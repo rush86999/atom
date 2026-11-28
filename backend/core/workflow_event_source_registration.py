@@ -140,7 +140,7 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
 
 def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                                 callback_base_url, db_factory=None, lifecycle_events=None,
-                                probe_only=False, provider_binding=None, credential_snapshot=None, source_options=None, allocate_operation=False):
+                                probe_only=False, provider_binding=None, credential_snapshot=None, source_options=None, allocate_operation=False, event_observation_version=None):
     """Prepare once; changed enrollment material requires explicit correction.
 
     The caller supplies a server-generated callback URL and adapter-owned event
@@ -159,6 +159,8 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
         raise SourceRegistrationError('INVALID_SOURCE_LIFECYCLE_EVENTS')
     if type(probe_only) is not bool or type(allocate_operation) is not bool:
         raise SourceRegistrationError('INVALID_SOURCE_REGISTRATION')
+    if event_observation_version is not None and (type(event_observation_version) is not int or event_observation_version != 1):
+        raise SourceRegistrationError('INVALID_SOURCE_OBSERVATION_VERSION')
     if provider_binding is not None and (not isinstance(provider_binding, dict) or not provider_binding
             or credential_snapshot is None):
         raise SourceRegistrationError('INVALID_SOURCE_PROVIDER_BINDING')
@@ -215,6 +217,8 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                 document['provider_binding'] = json.loads(_json(provider_binding))
             if source_options is not None:
                 document['source_options'] = source_options
+            if event_observation_version is not None:
+                document['event_observation_version'] = event_observation_version
             if allocate_operation:
                 from core.workflow_event_source_receipt import allocate_enrollment_operation
                 document['enrollment_claim'] = allocate_enrollment_operation(db, document)

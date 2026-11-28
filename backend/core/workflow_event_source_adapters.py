@@ -76,6 +76,7 @@ class OutlookMailSourceAdapter:
     oauth_provider = 'microsoft'
     binds_provider_identity = True
     registration_options = {'message_id_type': 'immutable'}
+    event_observation_version = 1
     lifecycle_events = ('reauthorizationRequired', 'missed', 'subscriptionRemoved')
 
     def __init__(self, source='outlook', service=None):
@@ -301,6 +302,26 @@ class OutlookMailSourceAdapter:
                 or receipt.get('subscription_id') != document['provider_subscription_id']):
             return False
         return self._verify_plan(document, receipt, observed, plan)
+
+    def event_reference(self, notification, document):
+        """Stable authenticated notification identity, without a content GET."""
+        if not self._immutable_ids(document):
+            raise ValueError('Canonical event identity is unavailable')
+        message_id = _id((notification.get('resourceData') or {}).get('id'))
+        return dict(event_type='message.created',
+                    provider_event_id=self.event_identity(message_id, document=document))
+
+    @staticmethod
+    def event_occurred_at(event):
+        # This is the provider's received timestamp, not the local observation
+        # clock. Temporal admission/catch-up policy remains a separate contract.
+        value = event.get('payload', {}).get('receivedDateTime')
+        if not isinstance(value, str):
+            raise ValueError('Provider event time is unavailable')
+        at = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        if at.tzinfo is None:
+            raise ValueError('Provider event time is unavailable')
+        return at.astimezone(timezone.utc)
 
     async def message_event(self, notification, credentials, *, document=None):
         """Fetch real content; keep mutable read/flag metadata out of created-event identity."""

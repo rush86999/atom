@@ -56,6 +56,9 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
     params = dict(actor_id=actor_id, connection_id=connection_id, source=adapter.source,
                   event_types=list(adapter.event_types), callback_base_url=callback_base_url,
                   db_factory=db_factory, allocate_operation=True)
+    observation_version = getattr(adapter, 'event_observation_version', None)
+    if observation_version is not None:
+        params['event_observation_version'] = observation_version
     lifecycle = getattr(adapter, 'lifecycle_events', ())
     if lifecycle:
         params['lifecycle_events'] = list(lifecycle)

@@ -209,3 +209,90 @@ sources, real ready-source PATCH and durable lease assertions. Production's
 The unsanitized development failure log includes a synthetic receiver value
 in pytest's provider-dictionary diagnostic and stays private in agent-control;
 retain its hash/verification metadata rather than publishing the raw log.
+
+
+### Encrypted first-observation replay (2026-11-28)
+
+The callback baseline `fb6d1e541` reproduces2failed/1passed: an already admitted
+immutable event with a later changed subject returns409; unavailable message
+content returns503. Preserve the original three controls as an unchanged file
+prefix. Canonical storage is a first-observation record, not a new event queue.
+
+New native registrations freeze event_observation_version=1 outside original
+provider intent material. Existing registrations keep their original version
+absence/plan/receipt semantics; no live migration or automatic reinterpretation.
+The existing private TenantSetting store holds one encrypted payload/explicit
+provider-received timestamp, full scope and original source provenance. A
+stable scope key excludes mutable content/folder/generation; one deterministic
+AuditLog identity commits its exact digest with that settings row. The current
+source/actor/connection/grant/original-operation proof is still mandatory.
+
+Reads validate semantic JSON, exact scope/provenance/envelope and the original
+audit, then no-op claim observed raw settings/audit bytes without rewriting
+formatting or timestamps. Missing cache with retained original audit is refused,
+even if the audit scope was moved. Store races return a fresh independently
+verified first winner. A newly committed store cannot adopt changed readback
+material. Snapshot fields are immutable strings; event payload access returns
+fresh copies. The helper never logs payload/provider IDs or raw exceptions.
+
+The actual callback derives a stable message reference without content I/O,
+reads the original observation before any new content GET, and repeats the
+cache/audit/current source/grant claim through existing intake hooks inside the
+actual reservation transaction. The existing coordinator payload digest is
+unchanged. Cached content grants no execution authority. One old duplicate
+negative injected a mutation in an intentionally eliminated content fetch; it
+now injects at the still-required subscription GET, preserving its authority
+refusal assertion. Actual cache/audit changes before reservation are separately
+exercised through the real manager/public callback.
+
+Provider receivedDateTime is explicit and timezone-aware; no local NOW fallback
+is used for occurrence. This does not yet apply temporal eligibility or perform
+catch-up. Cache provenance cannot be silently retargeted to another source
+operation. New-generation/legacy explicit succession, original-receipt recovery,
+activation cutoffs across BOTH callback/delta, complete cursor coverage/reset,
+and callback latency qualification remain required before family acceptance.
+No cursor advancement, days-offline, full-main/fresh-rule browser, second-domain,
+scoped-forwarding, PostgreSQL/multi-worker/soak/live or whole-app claim follows.
+
+The native CLI cache proposal used byte-verified public excerpts. Root corrected
+its nonexistent import, JSON-value-vs-text confusion, missing audit claim and
+retained-audit read check, Session/context-manager assumption, wrong audit
+vocabulary and mutable snapshot/raw-format comparison. No proposal was applied
+wholesale. Store/claim tests use the real encryption, scoped source/grant,
+settings, audit and operation ledgers on scratch SQLite; no migration, extra
+ledger/table, queue, runner, live provider/model campaign or deployment.
+
+Primary references remain [Microsoft delta semantics](https://learn.microsoft.com/en-us/graph/delta-query-messages),
+[webhook retries](https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks),
+and [SQLAlchemy transaction ownership](https://docs.sqlalchemy.org/en/20/orm/session_transaction.html).
+
+
+Current controlled canonical path (legacy registrations retain the separate
+original normalization path):
+
+```mermaid
+flowchart TD
+  Callback[Authenticated native notification] --> Proof[Receiver, subscription, current source and grant proof]
+  Proof --> Ref[Stable immutable event reference]
+  Ref --> Cache[Read and claim private observation plus original audit]
+  Cache -->|verified| Admission[Repeat source, grant, observation and audit claims in reservation transaction]
+  Cache -->|absent with no retained audit| Content[Verified content GET]
+  Content --> Store[Atomically store encrypted first observation and audit]
+  Store --> Readback[Fresh exact readback]
+  Readback --> Admission
+  Cache -->|missing or refuted proof| Refuse[503 with no replacement or new reservation]
+  Admission --> Coordinator[Existing receipt-first coordinator, strict payload digest]
+  Coordinator --> Execution[Existing durable execution and pending worker]
+```
+
+The observation is the first verified content read, not a reconstruction of
+content at event creation time and not a semantic truth/hallucination judgment.
+A fresh-OS-process supplemental probe reloads its ciphertext/source/claim/audit
+and calls the actual mounted callback with content GETs and provider writes
+refused: one duplicate, no new admission, one original execution. It uses a
+controlled provider and explicitly shared scratch DB; it is outside the main
+CI-selection count and does not qualify full-main authentication or live I/O.
+A separate temporal development negative confirms that a provider timestamp
+before the server activation cutoff still admits work. That remains the next
+required boundary before cursor/catch-up qualification; do not infer it from
+the canonical replay proof.

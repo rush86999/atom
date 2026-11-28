@@ -189,10 +189,29 @@ async def receive_source_notification(connection_id: str, request: Request,
             from core.workflow_event_source_enrollment import verify_source_subscription
             if verify_source_subscription(adapter, document, receipt, observed, factory) is not True:
                 raise ValueError('provider subscription is unverified')
-            event = await adapter.message_event(item, private, document=document)
+            reservation_guard = source_guard
+            if 'event_observation_version' in document:
+                from core.workflow_event_observation import read_observation, store_observation, claim_observation
+                reference = adapter.event_reference(item, document)
+                observation_args = dict(document=document, **reference, guard=source_guard)
+                with factory() as db:
+                    observation = read_observation(db, **observation_args)
+                if observation is None:
+                    observed_event = await adapter.message_event(item, private, document=document)
+                    if any(observed_event.get(k) != v for k, v in reference.items()):
+                        raise ValueError('Provider event reference changed')
+                    observation = store_observation(db_factory=factory, **observation_args,
+                        payload=observed_event['payload'], occurred_at=adapter.event_occurred_at(observed_event))
+                event = observation.event
+                def reservation_guard(db):
+                    claim_observation(db, expected=observation, **observation_args)
+            else:
+                # Legacy plans/receipts keep their existing normalization. A
+                # missing version cannot silently reinterpret old event proof.
+                event = await adapter.message_event(item, private, document=document)
             with factory() as db:
                 results = await admit_verified_source_event(db, connection_id=connection_id,
-                    source=document['source'], expected_identity=identity, source_guard=source_guard, **event)
+                    source=document['source'], expected_identity=identity, source_guard=reservation_guard, **event)
         except (EventPayloadConflict, EventScopeConflict):
             raise HTTPException(409, detail={'code': 'SOURCE_EVENT_REFUTED', 'do_not_repeat': True}) from None
         except Exception:

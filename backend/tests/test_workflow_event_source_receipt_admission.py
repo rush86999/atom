@@ -87,7 +87,14 @@ def test_unverified_duplicate_does_not_acknowledge_or_replace_original_execution
     def moved():
         with factory() as peer:
             peer.query(TaskOperationRecord).one().payload_sha256='0'*64;peer.commit()
-    provider['after_content']=moved
+    # A canonical replay intentionally does not fetch message content. Move
+    # proof during the still-required subscription GET, before cached replay.
+    original=adapter.service._make_graph_request.side_effect
+    async def wire(method,url,token,data=None,**options):
+        result=await original(method,url,token,data,**options)
+        if method=='GET' and '/subscriptions/' in url:moved()
+        return result
+    adapter.service._make_graph_request.side_effect=wire
     response=client.post(callback,json={'value':[item]})
     assert response.status_code==503,response.text
     with factory() as db:assert db.query(WorkflowExecution).count()==1
