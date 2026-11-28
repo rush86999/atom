@@ -143,6 +143,55 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             page.get_by_role('region', name='Connected event source').evaluate(
                 "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
             page.screenshot(path=str(tmp_path / 'source-reopened.png'))
+            # Current status/refresh successor, using the mounted real API and
+            # the same controlled provider/authoritative scratch owner.
+            from urllib.parse import urlsplit
+            from tests.test_workflow_event_source_lifecycle import report
+            from core.workflow_event_source_catchup import catchup_source_once
+            from core import workflow_event_source_registration as registry
+            from core.models import TenantSetting
+            created = next(call[2] for call in provider['calls'] if call[0] == 'POST')
+            callback = urlsplit(created['notificationUrl'])
+            content = {'subscriptionId': 'provider-subscription', 'clientState': created['clientState'],
+                'changeType': 'created', 'resourceData': {'id': 'message-one'}}
+            assert client.post(callback.path + '?' + callback.query,
+                json={'value': [report(provider, content, 'missed')]}).status_code == 202
+            before = len(provider['calls'])
+            page.get_by_role('button', name='Refresh source status', exact=True).click()
+            page.get_by_text('Missed events are waiting for recovery.', exact=True).wait_for()
+            assert len(provider['calls']) == before
+            page.screenshot(path=str(tmp_path / 'recovery-pending.png'))
+            wire = adapter.service._make_graph_request.side_effect
+            async def reset_wire(method, url, token, data=None, **options):
+                if '/messages/delta' in url:
+                    provider['calls'].append((method, url, None))
+                    return {'status': 'error', 'code': 410}
+                return await wire(method, url, token, data, **options)
+            adapter.service._make_graph_request.side_effect = reset_wire
+            with factory() as db:
+                source = db.query(TenantSetting).filter(TenantSetting.setting_key == registry._key('connection', 'outlook')).one()
+                current = registry._read_document(source)
+            from functools import partial
+            assert client.portal is not None
+            recovered = client.portal.call(partial(catchup_source_once, 'connection', current['operation_id'], adapter, db_factory=factory))
+            assert recovered['status'] == 'reset_required'
+            before = len(provider['calls'])
+            page.get_by_role('button', name='Refresh source status', exact=True).click()
+            page.get_by_text('Event history needs review before recovery can continue.', exact=True).wait_for()
+            assert len(provider['calls']) == before
+            assert page.get_by_role('button', name='Connect event delivery', exact=True).count() == 0
+            page.screenshot(path=str(tmp_path / 'recovery-review.png'))
+            page.reload(wait_until='domcontentloaded')
+            page.get_by_role('button', name='My Workflows', exact=True).click()
+            page.get_by_role('button', name='Edit workflow', exact=True).first.click()
+            page.locator('.react-flow__node[data-id="source-trigger"]').click()
+            page.get_by_text('Event history needs review before recovery can continue.', exact=True).wait_for()
+            assert page.get_by_label('Event connection', exact=True).input_value() == 'connection'
+            assert page.get_by_label('Event', exact=True).input_value() == 'message.created'
+            page.get_by_role('region', name='Connected event source').evaluate(
+                "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
+            page.screenshot(path=str(tmp_path / 'recovery-reopened.png'))
+            assert sum(call[0] == 'POST' for call in provider['calls']) == 1
             panel = page.get_by_role('region', name='Connected event source').bounding_box()
             assert panel is not None and panel['x'] >= 0 and panel['x'] + panel['width'] <= 1441, panel
             browser.close(); browser = None
