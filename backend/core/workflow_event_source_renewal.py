@@ -165,6 +165,20 @@ def _write(db, before, after, event_type, action, audit_id=None):
         raise registry.SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')
     from core.workflow_event_source_receipt import verify_enrollment_receipt
     verify_enrollment_receipt(db, before)
+    bridge = None
+    if 'catchup' in before and event_type != 'workflow_event_source_catchup_checkpoint':
+        from core import workflow_event_source_catchup as catchup
+        if (event_type not in catchup._TRANSITIONS or catchup._TRANSITIONS[event_type] != action
+                or after.get('catchup') != before['catchup']):
+            raise registry.SourceRegistrationError('SOURCE_CATCHUP_TRANSITION_REFUTED')
+        catchup._prove_checkpoint(db,before)
+        state = catchup._state(before)
+        state = dict(state,revision=state['revision']+1)
+        after['catchup'] = {'schema':catchup._SCHEMA,'ciphertext':ConnectionService()._encrypt(state)}
+        if catchup._state(after) != state:
+            raise registry.SourceRegistrationError('SOURCE_CATCHUP_TRANSITION_REFUTED')
+        audit_id = str(uuid.uuid4()) if audit_id is None else audit_id
+        bridge = dict(audit_id=audit_id,event_type=event_type,action=action)
     observed_value = row.setting_value
     changed = db.execute(update(TenantSetting).where(TenantSetting.id == row.id,
         TenantSetting.setting_value == observed_value).values(
@@ -175,6 +189,15 @@ def _write(db, before, after, event_type, action, audit_id=None):
         _audit(db, after, event_type, action)
     else:
         _audit(db, after, event_type, action, audit_id=audit_id)
+    if bridge is not None:
+        identity = after['identity']
+        db.add(AuditLog(id=catchup._checkpoint_id(after,state['revision']),
+            event_type='workflow_event_source_catchup_checkpoint',action='checkpoint_workflow_event_source_catchup',
+            user_id=identity['user_id'],tenant_id=identity['tenant_id'],workspace_id=identity['workspace_id'],
+            resource=after['connection_id'],success=True,security_level='INFO',threat_level='NONE',
+            description='Cursor coverage retained across source transition',
+            metadata_json=registry._json(dict(operation_id=after['operation_id'],source=after['source'],
+                request_digest=after['request_digest'],result_digest=registry._digest(after),source_transition=bridge))))
 
 
 def _new_intent(document, adapter, at, actor, connection, credential_commitment,

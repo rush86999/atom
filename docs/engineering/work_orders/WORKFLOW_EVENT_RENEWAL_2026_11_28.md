@@ -477,3 +477,23 @@ Atom keeps transport replacement separate from cursor restart so a history reset
 cannot silently create another provider subscription or imply missing business
 history was reconstructed. Qualification remains pending final frozen regression,
 source-bound actual-browser recovery capture, hosted checks and independent review.
+
+
+## Cursor proof across lifecycle and lease transitions
+
+A supplied real public path now reproduces a cross-cutting gap at `c6656abd6`:
+complete one native page, persist an authenticated missed report, then GET status
+returns unverified although cursor material is unchanged. The original checkpoint
+result digest binds the entire source document, so the legitimate lifecycle write
+invalidated it. Renewal writers have the same issue. Do not weaken that digest.
+
+The successor claims the original checkpoint and coverage, retains its immutable
+audit, and appends the next cursor checkpoint with the same cursor/coverage while
+joining it to the exact source transition audit in the same transaction. Status,
+maintenance and historical owner-recovery receipts claim both rows with exact
+scope/action/material. Ordinary cursor-page checkpoints keep their existing form;
+legacy audit rows are not rewritten. No provider request is introduced by the join.
+Qualification includes lifecycle-after-completion, renewal-after-completion,
+missing/corrupt parent or checkpoint, audit rollback, original coverage loss and
+historical recovery replay. The removed-delivery replacement negative is retained
+separately and remains intentionally open, not included as a passing capability.

@@ -38,6 +38,56 @@ def _checkpoint_id(document, revision):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, 'atom:source-catchup:' + key + ':' + str(revision)))
 
 
+_TRANSITIONS = {
+    'workflow_event_source_renewal_prepared':'prepare_workflow_event_source_renewal',
+    'workflow_event_source_renewed':'renew_workflow_event_source',
+    'workflow_event_source_lifecycle_received':'record_workflow_event_source_lifecycle',
+}
+
+
+def _claim_checkpoint_audit(db, document, revision, result_digest):
+    """Claim a current or historical checkpoint and its optional source writer.
+
+    A lifecycle/lease change retains cursor coverage but changes the whole source
+    digest. Its new checkpoint must join that exact source transition, not accept
+    an unrelated digest or mutate the original checkpoint.
+    """
+    fields = dict(event_type='workflow_event_source_catchup_checkpoint',
+        action='checkpoint_workflow_event_source_catchup', user_id=document['identity']['user_id'],
+        tenant_id=document['identity']['tenant_id'], workspace_id=document['identity']['workspace_id'],
+        resource=document['connection_id'], success=True, security_level='INFO', threat_level='NONE')
+    expected = dict(operation_id=document['operation_id'], source=document['source'],
+        request_digest=document['request_digest'], result_digest=result_digest)
+    def claim_row(record, predicates, metadata):
+        if (record is None or any(type(getattr(record,k)) is not type(v) or getattr(record,k) != v
+                                  for k,v in predicates.items())
+                or json.loads(record.metadata_json) != metadata):
+            raise _error('SOURCE_CATCHUP_CHECKPOINT_REFUTED')
+        changed = db.execute(update(AuditLog).where(AuditLog.id == record.id,
+            AuditLog.metadata_json == record.metadata_json,
+            *(getattr(AuditLog,k) == v for k,v in predicates.items())
+        ).values(metadata_json=AuditLog.metadata_json).execution_options(synchronize_session=False))
+        if changed.rowcount != 1:
+            raise _error('SOURCE_CATCHUP_CHECKPOINT_CHANGED')
+    row = db.get(AuditLog,_checkpoint_id(document,revision))
+    if row is None:
+        raise _error('SOURCE_CATCHUP_CHECKPOINT_REFUTED')
+    metadata = json.loads(row.metadata_json)
+    if isinstance(metadata,dict) and 'source_transition' in metadata:
+        parent = metadata['source_transition']
+        if (set(metadata) != set(expected) | {'source_transition'} or not isinstance(parent,dict)
+                or set(parent) != {'audit_id','event_type','action'}
+                or type(parent['audit_id']) is not str or not parent['audit_id']
+                or type(parent['event_type']) is not str or type(parent['action']) is not str
+                or parent['event_type'] not in _TRANSITIONS
+                or _TRANSITIONS[parent['event_type']] != parent['action']):
+            raise _error('SOURCE_CATCHUP_CHECKPOINT_REFUTED')
+        parent_fields = dict(fields,event_type=parent['event_type'],action=parent['action'])
+        claim_row(db.get(AuditLog,parent['audit_id']),parent_fields,expected)
+        expected = dict(expected,source_transition=parent)
+    claim_row(row,fields,expected)
+
+
 def _prove_checkpoint(db, document):
     from core.workflow_event_source_recovery import prove_current_gap
     prove_current_gap(db, document)
@@ -46,24 +96,9 @@ def _prove_checkpoint(db, document):
             raise _error('SOURCE_CATCHUP_STATE_MISSING')
         return
     state = _state(document)
-    fields = dict(event_type='workflow_event_source_catchup_checkpoint',
-        action='checkpoint_workflow_event_source_catchup', user_id=document['identity']['user_id'],
-        tenant_id=document['identity']['tenant_id'], workspace_id=document['identity']['workspace_id'],
-        resource=document['connection_id'], success=True, security_level='INFO', threat_level='NONE')
-    row = db.query(AuditLog.id, AuditLog.metadata_json, *[getattr(AuditLog, k) for k in fields]).filter(
-        AuditLog.id == _checkpoint_id(document, state['revision'])).one_or_none()
-    expected = dict(operation_id=document['operation_id'], source=document['source'],
-        request_digest=document['request_digest'], result_digest=registry._digest(document))
-    if (row is None or any(type(row._mapping[k]) is not type(v) or row._mapping[k] != v for k,v in fields.items())
-            or json.loads(row.metadata_json) != expected
-            or db.query(AuditLog.id).filter(AuditLog.id == _checkpoint_id(document, state['revision'] + 1)).first() is not None):
+    _claim_checkpoint_audit(db,document,state['revision'],registry._digest(document))
+    if db.query(AuditLog.id).filter(AuditLog.id == _checkpoint_id(document,state['revision']+1)).first() is not None:
         raise _error('SOURCE_CATCHUP_CHECKPOINT_REFUTED')
-    changed = db.execute(update(AuditLog).where(AuditLog.id == row.id,
-        AuditLog.metadata_json == row.metadata_json,
-        *(getattr(AuditLog,k) == v for k,v in fields.items())
-    ).values(metadata_json=AuditLog.metadata_json).execution_options(synchronize_session=False))
-    if changed.rowcount != 1:
-        raise _error('SOURCE_CATCHUP_CHECKPOINT_CHANGED')
     groups = [state['last_coverage']]
     if state['pending'] is not None:
         groups.append(state['pending']['coverage'])

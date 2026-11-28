@@ -49,18 +49,8 @@ def _prove_receipt(db, document, revision):
         require(material['acknowledge_history_gap'] is True)
         require(material['reason'] in ('provider_reset','cursor_loop'))
         require(all(type(material[k]) is str and len(material[k]) == 64 for k in ('previous_digest','result_digest')))
-        checkpoint = db.get(AuditLog, catchup._checkpoint_id(document, revision + 1))
-        require(checkpoint is not None)
-        expected = dict(operation_id=document['operation_id'], source=document['source'],
-            request_digest=document['request_digest'], result_digest=material['result_digest'])
-        require(json.loads(checkpoint.metadata_json) == expected)
-        expected_fields = dict(fields, event_type='workflow_event_source_catchup_checkpoint',
-            action='checkpoint_workflow_event_source_catchup')
-        require(all(type(getattr(checkpoint,k)) is type(v) and getattr(checkpoint,k) == v for k,v in expected_fields.items()))
-        previous = db.get(AuditLog, catchup._checkpoint_id(document, revision))
-        require(previous is not None)
-        require(json.loads(previous.metadata_json) == dict(expected,result_digest=material['previous_digest']))
-        require(all(type(getattr(previous,k)) is type(v) and getattr(previous,k) == v for k,v in expected_fields.items()))
+        catchup._claim_checkpoint_audit(db,document,revision+1,material['result_digest'])
+        catchup._claim_checkpoint_audit(db,document,revision,material['previous_digest'])
         require(catchup._state(document)['revision'] >= revision + 1)
         gap = document.get('recovery_gap')
         if isinstance(gap,dict) and gap.get('previous_revision') == revision:
@@ -68,7 +58,7 @@ def _prove_receipt(db, document, revision):
                 previous_revision=revision, history_unavailable=True))
     except Exception:
         raise registry.SourceRegistrationError('SOURCE_RECOVERY_RECEIPT_REFUTED') from None
-    for record, predicates in ((row,fields),(checkpoint,expected_fields),(previous,expected_fields)):
+    for record, predicates in ((row,fields),):
         result = db.execute(update(AuditLog).where(AuditLog.id == record.id,
             AuditLog.metadata_json == record.metadata_json,
             *(getattr(AuditLog,k) == v for k,v in predicates.items())).values(
