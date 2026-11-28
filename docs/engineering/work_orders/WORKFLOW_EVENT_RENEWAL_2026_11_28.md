@@ -533,3 +533,12 @@ matrix. Full frozen regression, actual-editor restoration, fresh-process recover
 commit/readback uncertainty, independent review and the wider original app goals
 remain open. No schema/migration, live application provider/model, merge or deployment
 is authorized by this checkpoint.
+
+
+### Automated excerpt review is not acceptance
+
+The bounded public-only Go CLI review completed. Its two lineage hypotheses need
+independent runtime reproduction against real scoped ledger proofs before changes
+to frozen source. [Review notes](../evidence/workflow_event_source_transport_20261128/REVIEW_NOTES.md)
+record the hypotheses and their limits; do not infer whole-family acceptance from
+this review or a selected green regression.
