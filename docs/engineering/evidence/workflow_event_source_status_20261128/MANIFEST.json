@@ -86,17 +86,20 @@
   "artifacts": {
     "recovery-reopened.png": "085ac32b135cda900f3aaf0b0e40412003a92d1f4278f7c86b8570cc3a58424c",
     "before-status-verification.json": "1d66da1d19d6a0d6baf2f947e74c1c799654b1301ab5bb1c9aa7aecbefe9b8eb",
+    "browser-verification.json": "d967a2ffb2b438efc79ef79417735a49c91cb55454e70f5dc50bd03b66aa39b5",
+    "frozen-verification.json": "83e097bd43dc5c126c7df69f91a43720b4e7bb7a785edd803a4237d5591bf449",
+    "development-verification.json": "2d1f3d752aa239ab9534edecee66e97a94bc6639a52644ce91f38a6c2d64e4b3",
+    "TEST_RESULTS.md": "d5aac1bfcbfac0c5451a47da9a2f4f07b7380452db8a78bd40dc1211176cbe09",
+    "native-review-unavailable.json": "81e217b84bdb94e5db8344d2e91dc04f5894d6620364d0a7964952ccff9ee70a"
+  },
+  "private_retained_artifacts": {
     "browser.log": "70c066c19a0a0ef38d2eec5dc292e198fa1038fcb301adb7b13023bf9ba3f9d2",
     "status-birth-python311.log": "54c86e741085959d1409957fa64b7b486a39b36d902dbe525967f3efbe78dc3e",
-    "browser-verification.json": "d967a2ffb2b438efc79ef79417735a49c91cb55454e70f5dc50bd03b66aa39b5",
     "before-status.log": "ae9076217ee41e13dcd72ba7310a051e7e7e9866afd346246eed23434f01dae5",
     "typecheck.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "python311.log": "7de951ff344ad7c24ac71898dfb11b1ca7228bb38e84de89ab2f1787d97ff2bd",
-    "frozen-verification.json": "83e097bd43dc5c126c7df69f91a43720b4e7bb7a785edd803a4237d5591bf449",
     "before-lost-document.log": "0354544cb2234a8367401cabe531bddd9d5442964c396de4e99ef71fcd299d2b",
-    "development-verification.json": "2d1f3d752aa239ab9534edecee66e97a94bc6639a52644ce91f38a6c2d64e4b3",
-    "TEST_RESULTS.md": "1b52fd99f381043ea577a02c707ccbefb1dcce1781210a76e5be81a42640e197",
-    "native-review-unavailable.json": "81e217b84bdb94e5db8344d2e91dc04f5894d6620364d0a7964952ccff9ee70a",
     "picker-jest.log": "737a089781cd5f2ea34c1cbb04585f0f2fe01f9566117f14215f912644ba18d3"
-  }
+  },
+  "publication_note": "Raw logs remain in the retained local evidence world. Automatic approval review blocked public upload pending sensitive-output review. Their hashes identify retained bytes, not remotely retrievable artifacts."
 }

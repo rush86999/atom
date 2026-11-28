@@ -35,3 +35,7 @@ A smaller tools-denied public-source DeepSeek review hit its180-second cap witho
 Keep PR1082 draft. Explicit reset/recovery actions, expired/removed/legacy-source succession, unavailable historical material, real days-offline, full-main/fresh-rule browser, another domain/forwarding, PostgreSQL/multi-worker/soak/live qualification and original143-claim/18-goal completion remain open. No merge, deployment, live application provider/model, credential/spend/send or download operation was performed.
 
 See [work order and original goal references](../../work_orders/WORKFLOW_EVENT_RENEWAL_2026_11_28.md).
+
+## Publication boundary
+
+Raw logs are retained locally, not published: automatic approval review blocked their upload pending sensitive-output review. The manifest separates their hashes from published artifacts. The reported local results remain locally recorded, but this packet is not a complete remotely reproducible log bundle and is not independent acceptance.
