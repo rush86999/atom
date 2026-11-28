@@ -143,15 +143,15 @@ def _row(db, document):
         TenantSetting.setting_key == registry._key(document['connection_id'], document['source'])).first()
 
 
-def _audit(db, document, event_type, action, audit_id=None):
+def _audit(db, document, event_type, action, audit_id=None, source_predecessor=None):
     identity = document['identity']
-    db.add(AuditLog(**({'id': audit_id} if audit_id is not None else {}), event_type=event_type, security_level='INFO', threat_level='NONE',
-        user_id=identity['user_id'], tenant_id=identity['tenant_id'],
-        workspace_id=identity['workspace_id'], resource=document['connection_id'], action=action,
-        description='Workflow event source lease transition', success=True,
-        metadata_json=registry._json({'operation_id': document['operation_id'],
-            'source': document['source'], 'request_digest': document['request_digest'],
-            'result_digest': registry._digest(document)})))
+    metadata=dict(operation_id=document['operation_id'],source=document['source'],
+        request_digest=document['request_digest'],result_digest=registry._digest(document))
+    if source_predecessor is not None:metadata['source_predecessor']=source_predecessor
+    db.add(AuditLog(**({'id':audit_id} if audit_id is not None else {}),event_type=event_type,security_level='INFO',threat_level='NONE',
+        user_id=identity['user_id'],tenant_id=identity['tenant_id'],workspace_id=identity['workspace_id'],resource=document['connection_id'],
+        action=action,description='Workflow event source lease transition',success=True,metadata_json=registry._json(metadata)))
+
 
 
 def _write(db, before, after, event_type, action, audit_id=None):
@@ -187,7 +187,10 @@ def _write(db, before, after, event_type, action, audit_id=None):
         setting_value=registry._json(after)).execution_options(synchronize_session=False))
     if changed.rowcount != 1:
         raise registry.SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')
-    if audit_id is None:
+    if event_type == 'workflow_event_source_transport_prepared':
+        from core.workflow_event_source_transport import predecessor_from_source
+        _audit(db,after,event_type,action,audit_id=audit_id,source_predecessor=predecessor_from_source(before))
+    elif audit_id is None:
         _audit(db, after, event_type, action)
     else:
         _audit(db, after, event_type, action, audit_id=audit_id)

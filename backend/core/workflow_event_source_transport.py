@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import hashlib
+import json
 import secrets
 import uuid
 from core import workflow_event_source_registration as registry
@@ -19,10 +20,11 @@ from core.workflow_event_source_binding import snapshot, claim
 from core.workflow_event_source_enrollment import source_credentials, EnrollmentRefused
 from core.workflow_event_source_receipt import source_claim, source_claim_record_id, claim_source_operation
 from core.connection_service import ConnectionService
-from core.models import TaskOperationRecord
+from core.models import TaskOperationRecord, AuditLog
+from sqlalchemy import update
 
 _ACTION = 'replace_workflow_event_source'
-_SCHEMA = 'workflow.source_transport.v1'
+_SCHEMA = 'workflow.source_transport.v2'
 _STABLE = ('identity','operation_id','source','connection_id','request_digest','event_types',
            'provider_binding','source_options','event_observation_version','event_reservation_version','lifecycle_events','callback_base_url')
 _PLAN = _STABLE + ('prepared_at','callback_url','receiver_state_ciphertext','receiver_state_digest')
@@ -56,10 +58,56 @@ def _hash(document,intent):
         execution_kind='source_transport',action=_ACTION,frozen_args={'source_operation_id':document['operation_id'],'intent':intent})
 
 
-def _receipt(document,intent,subscription_id):
+def preparation_audit_id(intent):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL,'atom:source-transport-preparation:'+intent['operation_id']))
+
+
+def expected_predecessor(intent):
+    return {key:intent[key] for key in ('previous_source_digest','previous_subscription_id','previous_generation','origin_digest')}
+
+
+def predecessor_from_source(document):
+    origin=ConnectionService()._decrypt(document['enrollment_origin']) if 'enrollment_origin' in document else document
+    return dict(previous_source_digest=registry._digest(document),previous_subscription_id=document['provider_subscription_id'],
+        previous_generation=generation(document),origin_digest=registry._digest(origin))
+
+
+def validate_predecessor(value):
+    if (not isinstance(value,dict) or set(value)!={'previous_source_digest','previous_subscription_id','previous_generation','origin_digest'}
+            or type(value['previous_generation']) is not int or value['previous_generation']<0
+            or type(value['previous_subscription_id']) is not str or not value['previous_subscription_id']
+            or any(type(value[k]) is not str or len(value[k])!=64
+                or any(c not in '0123456789abcdef' for c in value[k]) for k in ('previous_source_digest','origin_digest'))):
+        _fail('SOURCE_TRANSPORT_PREDECESSOR_REFUTED')
+    return value
+
+
+def prove_preparation(db,document,intent):
+    identity=document['identity']
+    fields=dict(event_type='workflow_event_source_transport_prepared',action='prepare_workflow_event_source_transport',
+        user_id=identity['user_id'],tenant_id=identity['tenant_id'],workspace_id=identity['workspace_id'],
+        resource=document['connection_id'],success=True,security_level='INFO',threat_level='NONE')
+    row=db.get(AuditLog,preparation_audit_id(intent))
+    if row is None:_fail('SOURCE_TRANSPORT_PREPARATION_MISSING')
+    metadata=json.loads(row.metadata_json)
+    if (any(type(getattr(row,k)) is not type(v) or getattr(row,k)!=v for k,v in fields.items())
+            or not isinstance(metadata,dict) or set(metadata)!={'operation_id','source','request_digest','result_digest','source_predecessor'}
+            or metadata['operation_id']!=document['operation_id'] or metadata['source']!=document['source']
+            or metadata['request_digest']!=document['request_digest']
+            or type(metadata['result_digest']) is not str or len(metadata['result_digest'])!=64
+            or registry._json(validate_predecessor(metadata['source_predecessor']))!=registry._json(expected_predecessor(intent))):
+        _fail('SOURCE_TRANSPORT_PREPARATION_REFUTED')
+    changed=db.execute(update(AuditLog).where(AuditLog.id==row.id,AuditLog.metadata_json==row.metadata_json,
+        *(getattr(AuditLog,k)==v for k,v in fields.items())).values(metadata_json=AuditLog.metadata_json)
+        .execution_options(synchronize_session=False))
+    if changed.rowcount!=1:_fail('SOURCE_TRANSPORT_PREPARATION_CHANGED')
+    return registry._digest(dict(id=row.id,fields=fields,metadata=metadata))
+
+
+def _receipt(document,intent,subscription_id,preparation_digest):
     return dict(operation_id=intent['operation_id'],source_operation_id=document['operation_id'],source=document['source'],
         connection_id=document['connection_id'],generation=intent['generation'],subscription_id=subscription_id,
-        plan_digest=registry._digest(intent['plan_document']))
+        plan_digest=registry._digest(intent['plan_document']),preparation_digest=preparation_digest)
 
 
 def _validate_intent(document,intent):
@@ -85,10 +133,16 @@ def _validate_intent(document,intent):
 
 
 def _prove_holder(db,document,holder,expected_generation):
-    if not isinstance(holder,dict) or set(holder)!={'intent','claim','subscription_id','receipt_digest'}:_fail()
-    intent=holder['intent'];_validate_intent(document,intent)
+    if not isinstance(holder,dict) or set(holder)!={'intent','claim','subscription_id','receipt_digest','preparation_digest'}:_fail()
+    intent=holder['intent'];origin=_validate_intent(document,intent)
+    if intent['origin_ciphertext']!=document.get('enrollment_origin'):_fail()
+    previous=(origin['provider_subscription_id'] if expected_generation==1
+        else (document['transport_history']+[document['current_transport']])[expected_generation-2]['subscription_id'])
+    if intent['previous_subscription_id']!=previous:_fail()
+    if expected_generation==1 and intent['previous_source_digest']!=intent['origin_digest']:_fail()
+    if prove_preparation(db,document,intent)!=holder['preparation_digest']:_fail()
     if intent['generation']!=expected_generation or type(holder['subscription_id']) is not str or not holder['subscription_id']:_fail()
-    receipt=_receipt(document,intent,holder['subscription_id'])
+    receipt=_receipt(document,intent,holder['subscription_id'],holder['preparation_digest'])
     if holder['receipt_digest']!=registry._digest(receipt):_fail()
     record_id=source_claim_record_id(holder['claim'],intent['operation_id'],_ACTION,_hash(document,intent))
     claim_source_operation(db,document['identity'],intent['operation_id'],_ACTION,_hash(document,intent),operations.SUCCEEDED,receipt,record_id)
@@ -109,7 +163,7 @@ def verify_current_transport(db,document,adapter=None):
         _prove_holder(db,document,holder,current)
         if (document.get('provider_subscription_id')!=holder['subscription_id']
                 or any(document.get(key)!=value for key,value in holder['intent']['plan_document'].items())):_fail()
-        return _receipt(document,holder['intent'],holder['subscription_id'])
+        return _receipt(document,holder['intent'],holder['subscription_id'],holder['preparation_digest'])
     except registry.SourceRegistrationError:raise
     except Exception:_fail()
 
@@ -122,8 +176,10 @@ def _inspect_pending(db,document):
     record_id=source_claim_record_id(pending['claim'],intent['operation_id'],_ACTION,_hash(document,intent))
     row=db.get(TaskOperationRecord,record_id)
     if row is None or row.status not in (operations.CLAIMED,operations.DISPATCHING,operations.UNCERTAIN_EFFECT,operations.FAILED_BEFORE_EFFECT):_fail()
-    claim_source_operation(db,document['identity'],intent['operation_id'],_ACTION,_hash(document,intent),row.status,None,record_id)
-    return record_id,row.status
+    preparation_digest=prove_preparation(db,document,intent)
+    claim_source_operation(db,document['identity'],intent['operation_id'],_ACTION,_hash(document,intent),row.status,
+        {'preparation_digest':preparation_digest},record_id)
+    return record_id,row.status,preparation_digest
 
 
 def _outcome(document,status,effect,intent=None,**extra):
@@ -147,16 +203,16 @@ def _factory(document,status,factory,grant=None,frozen=False):
             if identity!=document['identity']:_fail('SOURCE_AUTHORITY_CHANGED')
             registry._claim(db,actor,connection)
         registry.claim_delivery_registration(db,document)
-        _,observed=_inspect_pending(db,document)
+        _,observed,_=_inspect_pending(db,document)
         if observed!=status:_fail()
         yield db
 
 
-def _finish(document,subscription_id):
+def _finish(document,subscription_id,preparation_digest):
     def effect(db):
         pending=document['pending_transport'];intent=pending['intent']
-        holder=dict(intent=intent,claim=pending['claim'],subscription_id=subscription_id,
-                    receipt_digest=registry._digest(_receipt(document,intent,subscription_id)))
+        holder=dict(intent=intent,claim=pending['claim'],subscription_id=subscription_id,preparation_digest=preparation_digest,
+                    receipt_digest=registry._digest(_receipt(document,intent,subscription_id,preparation_digest)))
         history=list(document.get('transport_history',[]))
         if 'current_transport' in document:history.append(document['current_transport'])
         after=dict(document,**intent['plan_document'],provider_subscription_id=subscription_id,
@@ -249,13 +305,16 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
                 tenant_id=document['identity']['tenant_id'],operation_id=operation_id,action=_ACTION,
                 payload_hash=_hash(document,intent),execution_id=operation_id)
             after=dict(document,pending_transport={'intent':intent,'claim':source_claim(row)})
-            renewal._write(db,document,after,'workflow_event_source_transport_prepared','prepare_workflow_event_source_transport')
+            renewal._write(db,document,after,'workflow_event_source_transport_prepared','prepare_workflow_event_source_transport',
+                audit_id=preparation_audit_id(intent))
+            db.flush()
+            row.result_json={'preparation_digest':prove_preparation(db,after,intent)}
             db.commit()
         document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
         if document!=after:_fail()
     intent=document['pending_transport']['intent']
     with db_factory() as db:
-        registry.claim_delivery_registration(db,document);record_id,status=_inspect_pending(db,document);db.commit()
+        registry.claim_delivery_registration(db,document);record_id,status,preparation_digest=_inspect_pending(db,document);db.commit()
     if status==operations.FAILED_BEFORE_EFFECT:return _outcome(document,'not_applied','none',intent)
     with db_factory() as db:grant=snapshot(db,str(actor_id),connection_id,document['source'])
     private=grant['credentials'];subscription_id=observed_subscription_id
@@ -296,10 +355,10 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
         observed=await adapter.read(subscription_id,private)
         if adapter.verify(intent['plan_document'],{'subscription_id':subscription_id},observed) is not True:
             return _outcome(document,'committed_unverified','committed',intent)
-        receipt=_receipt(document,intent,subscription_id)
+        receipt=_receipt(document,intent,subscription_id,preparation_digest)
         saved=operations.mark_status(record_id,operations.SUCCEEDED,expected_status=status,
             expected_payload_sha256=_hash(document,intent),result=receipt,
-            db_factory=lambda:_factory(document,status,db_factory,grant),transition_effect=_finish(document,subscription_id))
+            db_factory=lambda:_factory(document,status,db_factory,grant),transition_effect=_finish(document,subscription_id,preparation_digest))
         if not saved:return _outcome(document,'committed_unverified','committed',intent)
         verified=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
         with db_factory() as db:verify_current_transport(db,verified,adapter);db.commit()

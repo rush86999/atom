@@ -122,9 +122,13 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
             }[audit.event_type]
             if audit.action != expected_action:
                 continue
-            if json.loads(audit.metadata_json) == expected:
+            expected_row=dict(expected)
+            if audit.event_type=='workflow_event_source_transport_prepared':
+                from core.workflow_event_source_transport import expected_predecessor
+                expected_row['source_predecessor']=expected_predecessor(document['pending_transport']['intent'])
+            if _json(json.loads(audit.metadata_json)) == _json(expected_row):
                 matches += 1
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, KeyError):
             continue
     if matches != 1:
         raise SourceRegistrationError('SOURCE_REGISTRATION_UNVERIFIED')

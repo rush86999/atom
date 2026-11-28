@@ -542,3 +542,37 @@ independent runtime reproduction against real scoped ledger proofs before change
 to frozen source. [Review notes](../evidence/workflow_event_source_transport_20261128/REVIEW_NOTES.md)
 record the hypotheses and their limits; do not infer whole-family acceptance from
 this review or a selected green regression.
+
+## Independently reproduced lineage repair
+
+The excerpt review led to three real coherent-lineage negatives at `cbb54036a`:
+historical origin mismatch, a wrong predecessor subscription and an unrelated
+previous-source digest could be accepted when the corresponding request/claim
+hashes were also made coherent. Original enrollment and other effect receipts
+were preserved. This is an internal durable-proof negative, not a claim of an
+external SQL exploit. The first probe omitted the embedded claim fingerprint and
+was correctly refused by that existing guard; the corrected probe exercises the
+intended relationship rather than bypassing an omitted check.
+
+A fourth negative checks boolean versus integer receipt generation. Its fixture
+now forces and verifies physical JSON storage because ORM dirty comparison also
+considers True equal to 1. The detached original source fails all four corrected
+probes; the repair passes them. Both initial fixture runs remain retained.
+
+New transport proof uses sub-contract v2. Every holder shares the exact root
+origin and joins its actual predecessor target. The preparation transaction
+independently captures predecessor facts from the verified BEFORE source in a
+deterministic existing AuditLog row. A digest of that exact scoped audit is stored
+in the existing operation result while CLAIMED, retained through dispatch and
+uncertainty, and joined to the final receipt/activation. No circular source hash
+or recursively embedded snapshots are needed: the source document does not contain
+the operation's stage result. Missing, moved, incorrectly typed or changed request,
+result or stage proof refuses before provider I/O. Source operation receipts use
+canonical JSON comparison so True cannot stand in for integer 1; original raw JSON
+storage representation is still claimed without false formatting conflicts.
+
+Earlier unqualified transport-v1 candidate worlds are not silently promoted to v2.
+Accepted initial enrollment/lease plans and receipts retain their original forms;
+there is no database schema/table migration. Legacy migration and explicit safe
+re-planning remain unfinished. The pre-repair 838-pass gate is predecessor evidence,
+not proof that these newly reproduced cases were closed at that source.

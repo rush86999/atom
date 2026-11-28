@@ -112,7 +112,7 @@ def source_status(document, adapter, *, db_factory, now=None):
             from core.workflow_event_source_transport import generation, _inspect_pending, _authority
             current_generation = generation(document)
             if 'pending_transport' in document:
-                _, pending_status = _inspect_pending(db,document)
+                _, pending_status, _ = _inspect_pending(db,document)
                 intent = document['pending_transport']['intent']
                 result['delivery_status'] = ('replacement_refused' if pending_status == operations.FAILED_BEFORE_EFFECT
                     else 'replacement_pending' if credentials else 'waiting_credentials')

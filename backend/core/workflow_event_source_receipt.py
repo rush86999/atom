@@ -62,8 +62,12 @@ def claim_source_operation(db, identity, operation_id, action, payload_hash, sta
     if len(rows) != 1:
         _fail()
     row = rows[0]
+    try:
+        result_matches = registry._json(row.result_json) == registry._json(result)
+    except (ValueError, TypeError, OverflowError):
+        _fail()
     if (any(type(row._mapping[key]) is not str or row._mapping[key] != value for key, value in expected.items())
-            or row.result_json != result or (record_id is not None and row.id != record_id)):
+            or not result_matches or (record_id is not None and row.id != record_id)):
         _fail()
     changed = db.execute(update(TaskOperationRecord).where(
         TaskOperationRecord.id == row.id,

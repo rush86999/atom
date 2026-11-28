@@ -85,7 +85,13 @@ def _claim_checkpoint_audit(db, document, revision, result_digest):
                 or _TRANSITIONS[parent['event_type']] != parent['action']):
             raise _error('SOURCE_CATCHUP_CHECKPOINT_REFUTED')
         parent_fields = dict(fields,event_type=parent['event_type'],action=parent['action'])
-        claim_row(db.get(AuditLog,parent['audit_id']),parent_fields,expected)
+        parent_row=db.get(AuditLog,parent['audit_id'])
+        parent_expected=dict(expected)
+        if parent['event_type']=='workflow_event_source_transport_prepared' and parent_row is not None:
+            from core.workflow_event_source_transport import validate_predecessor
+            parent_metadata=json.loads(parent_row.metadata_json)
+            parent_expected['source_predecessor']=validate_predecessor(parent_metadata.get('source_predecessor'))
+        claim_row(parent_row,parent_fields,parent_expected)
         expected = dict(expected,source_transition=parent)
     claim_row(row,fields,expected)
 
