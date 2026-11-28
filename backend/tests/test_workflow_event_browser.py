@@ -221,6 +221,31 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             page.get_by_role('button', name='Refresh source status', exact=True).click()
             page.get_by_text('Event delivery registered', exact=True).wait_for()
             page.get_by_text('The latest event recovery check is complete.', exact=True).wait_for()
+            previous_wire=adapter.service._make_graph_request.side_effect
+            async def replacement_wire(method,url,token,data=None,**options):
+                if method=='GET' and url.endswith('/subscriptions/provider-subscription'):
+                    provider['calls'].append((method,url,None))
+                    return {'status':'error','code':404}
+                response=await previous_wire(method,url,token,data,**options)
+                if method=='POST':
+                    response['data']['id']='browser-successor'
+                    provider['record']['id']='browser-successor'
+                return response
+            adapter.service._make_graph_request.side_effect=replacement_wire
+            assert client.post(callback.path+'?'+callback.query,
+                json={'value':[report(provider,content,'subscriptionRemoved')]}).status_code==202
+            page.get_by_role('button',name='Refresh source status',exact=True).click()
+            restore=page.get_by_role('button',name='Restore event delivery',exact=True)
+            restore.wait_for();assert not restore.is_enabled()
+            page.get_by_role('checkbox',name='I understand that unavailable event history may be missing.',exact=True).check()
+            restore.click()
+            page.get_by_text('Event delivery restored. Available events will be checked; unavailable history may be missing.',exact=True).wait_for()
+            assert page.get_by_role('button',name='Restore event delivery',exact=True).count()==0
+            assert sum(call[0]=='POST' for call in provider['calls'])==2
+            assert client.portal.call(partial(catchup_source_once,'connection',current['operation_id'],adapter,
+                db_factory=factory))['status']=='caught_up'
+            page.get_by_role('button',name='Refresh source status',exact=True).click()
+            page.get_by_text('The latest event recovery check is complete.',exact=True).wait_for()
             page.reload(wait_until='domcontentloaded')
             page.get_by_role('button', name='My Workflows', exact=True).click()
             page.get_by_role('button', name='Edit workflow', exact=True).first.click()
@@ -229,15 +254,15 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             page.get_by_text('Recovery checks available events only. Unavailable history may be missing.', exact=True).wait_for()
             page.get_by_role('region', name='Connected event source').evaluate(
                 "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
-            page.screenshot(path=str(tmp_path / 'recovery-completed-reopened.png'))
-            assert sum(call[0] == 'POST' for call in provider['calls']) == 1
+            page.screenshot(path=str(tmp_path / 'transport-restored-reopened.png'))
+            assert sum(call[0] == 'POST' for call in provider['calls']) == 2
             panel = page.get_by_role('region', name='Connected event source').bounding_box()
             assert panel is not None and panel['x'] >= 0 and panel['x'] + panel['width'] <= 1441, panel
             browser.close(); browser = None
         from urllib.parse import urlsplit
-        created = next(call[2] for call in provider['calls'] if call[0] == 'POST')
+        created = [call[2] for call in provider['calls'] if call[0] == 'POST'][-1]
         callback = urlsplit(created['notificationUrl'])
-        event = {'subscriptionId': 'provider-subscription', 'clientState': created['clientState'],
+        event = {'subscriptionId': 'browser-successor', 'clientState': created['clientState'],
             'changeType': 'created', 'resourceData': {'id': 'message-one'}}
         assert client.post(callback.path + '?' + callback.query, json={'value': [event]}).status_code == 200
         async def drain():
@@ -249,9 +274,9 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             notification = db.query(Notification).one()
             assert notification.user_id == 'owner' and notification.message == 'invoice'
             assert db.query(WorkflowExecution).one().status == 'COMPLETED'
-        assert sum(call[0] == 'POST' for call in provider['calls']) == 1
+        assert sum(call[0] == 'POST' for call in provider['calls']) == 2
         (tmp_path / 'browser-result.json').write_text(json.dumps({'source': subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),
-            'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'provider_creates': 1, 'notifications': 1,
+            'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'transport_restored': True, 'provider_creates': 2, 'notifications': 1,
             'settled_panel_bounds': panel, 'viewport_width': 1440, 'core_refused': True, 'editor_profile': 'full',
             'principal_transport': 'seeded scratch session', 'provider_transport': 'controlled Graph wire'}))
     finally:
