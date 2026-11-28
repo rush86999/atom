@@ -434,3 +434,14 @@ expired/removed/legacy succession, unavailable historical material, days-offline
 full-main/fresh-rule browser, another domain/forwarding, PostgreSQL/multi-worker/
 soak/live and all original app goals remain open. Do not promote a read-only
 status label into permission for a new provider write or whole-app readiness.
+
+
+### Owner status qualification retained
+
+Runtime `fb4c2d49d` and test-only browser harness `dab8cce04` are qualified by
+[evidence](../evidence/workflow_event_source_status_20261128/TEST_RESULTS.md):
+771 passed with 18 subtests, 19 picker tests, clean TypeScript, and one controlled
+real-editor refresh/reopen journey. All 61 frozen source hashes match Git.
+Exact-head hosted checks and independent review remain separate. PR1082 stays
+draft. Actual owner recovery/reset and expired/removed/legacy succession remain
+the next unfinished boundary; no whole-app completion claim.

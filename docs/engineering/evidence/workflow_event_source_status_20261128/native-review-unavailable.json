@@ -1,0 +1,30 @@
+{
+  "phase": "timeout_no_retry",
+  "exit_code": 143,
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "paid_fallback": false,
+  "attempts": 1,
+  "at": "2026-11-28T21:50:19.459734+00:00",
+  "verdict": "unavailable; not approval",
+  "tools": "hard denied",
+  "automatic_retry": false,
+  "public_source_proof": {
+    "repository": "https://github.com/rush86999/atom",
+    "visibility": "PUBLIC",
+    "public_ref": "fb4c2d49db1b5dd92f1ad23b32e9c157a9acc9d7",
+    "files": [
+      {
+        "path": "backend/core/workflow_event_source_status.py",
+        "sha256": "5f1b1eb7ff32574a3ed2eb411ba13f90391b1b114a51e06f5a1523faaa358fb5",
+        "matched_public_blob": true
+      },
+      {
+        "path": "frontend-nextjs/components/Automations/EventSourcePicker.tsx",
+        "sha256": "4ce7ced7b6c464caf9254875c7a24cecb7ea9185ef15577c38d417b121d111b6",
+        "matched_public_blob": true
+      }
+    ],
+    "packet_sha256": "b0d4d7b38bb0627118f7c4975a41bb9815d630f569180f2a1c2cad5a97797fc6"
+  },
+  "output_sha256": "817f82176f90babb747aff890df8b299fe0311d7350a374fbc8f19cc9a00c11a"
+}

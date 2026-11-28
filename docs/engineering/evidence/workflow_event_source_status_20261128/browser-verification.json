@@ -1,0 +1,26 @@
+{
+  "exit_code": 0,
+  "source_unchanged": true,
+  "source_ref": "fb4c2d49db1b5dd92f1ad23b32e9c157a9acc9d7",
+  "sources": {
+    "backend/tests/test_workflow_event_browser.py": "159992b4f1c8988922517d4dbd8286e5319ed9c544347fecf5f9257ce1d1e62c",
+    "frontend-nextjs/components/Automations/EventSourcePicker.tsx": "4ce7ced7b6c464caf9254875c7a24cecb7ea9185ef15577c38d417b121d111b6",
+    "backend/core/workflow_event_source_status.py": "5f1b1eb7ff32574a3ed2eb411ba13f90391b1b114a51e06f5a1523faaa358fb5",
+    "backend/core/workflow_event_source_routes.py": "5556110ff0212d78cea150bf2b89e5bc3c2e9b807443d50a59b6d63c77f4a2b1"
+  },
+  "command": [
+    "/usr/local/bin/python3.11",
+    "-m",
+    "pytest",
+    "-p",
+    "no:randomly",
+    "backend/tests/test_workflow_event_browser.py",
+    "--basetemp=/Users/rushiparikh/projects/atom/.worktrees/agent-control/source-status-browser-20261128-settled-sjv96yyc/worlds/browser",
+    "-q",
+    "--tb=short",
+    "--timeout=240",
+    "--timeout-method=thread"
+  ],
+  "scope": "Real Next editor + mounted production workflow/profile routers; seeded session and controlled Graph. No full-main authentication/live-provider claim.",
+  "harness_ref": "dab8cce04abaf74bc0206b23de2c1d257a89cc3d"
+}
