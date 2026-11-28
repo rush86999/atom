@@ -1,0 +1,134 @@
+{
+  "source_ref": "34012252ef9586db716656b1d363ba9600b94a59",
+  "harness_ref": "44f6ba4c7a205937c9e5f4dce25076dfa3eb0bc3",
+  "python311": {
+    "exit_code": 0,
+    "source_unchanged": true,
+    "passed": 806,
+    "subtests_passed": 18,
+    "deselected": 625,
+    "seconds": 732.08,
+    "command": [
+      "/usr/local/bin/python3.11",
+      "-m",
+      "pytest",
+      "-p",
+      "no:randomly",
+      "tests/test_workflow_event_source_checkpoint_transition.py",
+      "tests/test_workflow_event_source_recovery.py",
+      "tests/test_workflow_event_source_status.py",
+      "tests/test_workflow_event_source_lost_document.py",
+      "tests/test_workflow_event_source_catchup.py",
+      "tests/test_workflow_event_temporal.py",
+      "tests/test_workflow_event_temporal_policy.py",
+      "tests/test_workflow_event_observation_restart.py",
+      "tests/test_workflow_event_observation_callback.py",
+      "tests/test_workflow_event_observation.py",
+      "tests/test_workflow_event_admission.py",
+      "tests/test_workflow_event_source_lost_claim.py",
+      "tests/test_workflow_event_source_claim_allocation.py",
+      "tests/test_generic_approved_material_contract.py",
+      "tests/test_generic_request_expectations.py",
+      "tests/test_oracle_shopify_product_replay.py",
+      "tests/test_workflow_event_source_renewal_receipt_guard.py",
+      "tests/test_workflow_event_source_receipt_admission.py",
+      "tests/test_workflow_event_source_receipt_persistence.py",
+      "tests/test_workflow_event_source_receipt_proof.py",
+      "tests/test_workflow_event_source_receipt_claim.py",
+      "tests/test_workflow_event_source_immutable_ids.py",
+      "tests/test_microsoft365_immutable_id_transport.py",
+      "tests/test_workflow_event_source_binding_readback.py",
+      "tests/test_workflow_event_source_binding.py",
+      "tests/test_workflow_event_source_binding_authority.py",
+      "tests/test_workflow_event_activation.py",
+      "tests/test_workflow_event_source_delta_adapter.py",
+      "tests/test_workflow_event_source_resumption.py",
+      "tests/test_workflow_event_source_lifecycle.py",
+      "tests/test_workflow_event_source_lifecycle_adapter.py",
+      "tests/test_workflow_event_source_maintenance.py",
+      "tests/test_workflow_event_source_renewal.py",
+      "tests/test_workflow_event_source_renewal_adapter.py",
+      "tests/test_scoped_connection_refresh.py",
+      "tests/test_operation_transition_effect.py",
+      "tests/test_workflow_event_source_http.py",
+      "tests/test_workflow_event_source_enrollment.py",
+      "tests/test_workflow_event_source_registration.py",
+      "tests/test_outlook_subscription_receiver_state.py",
+      "tests/test_workflow_event_intake.py",
+      "tests/test_workflow_event_trigger_dispatch.py",
+      "tests/test_workflow_event_registration.py",
+      "tests/test_workflow_event_connection_metadata.py",
+      "tests/test_workflow_event_policy_owner.py",
+      "tests/test_workflow_event_pending_dispatch.py",
+      "tests/test_workflow_event_worker.py",
+      "tests/test_workflow_engine_reserved_event_launch.py",
+      "tests/test_workflow_event_reservation.py",
+      "-q",
+      "--tb=short",
+      "--timeout=120",
+      "--timeout-method=thread",
+      "tests/test_ci_backend_lane_contract.py",
+      "-k",
+      "not real_gate_shell"
+    ]
+  },
+  "browser": {
+    "passed": 1,
+    "seconds": 34.61,
+    "sources": {
+      "backend/tests/test_workflow_event_browser.py": "483f6ef4cf2d1d806f660c38f43d2dc68e635bc3483c13702477370bce693287",
+      "frontend-nextjs/components/Automations/EventSourcePicker.tsx": "a8e4a7775f14a9b625624d8eca98d60f182dd7d49477e4b74bb4282f0371ebac",
+      "backend/core/workflow_event_source_status.py": "312ee078dd12a316d891b176a0f71af47fddfe680e2804aa11b8d29c3ea6c884",
+      "backend/core/workflow_event_source_routes.py": "40438ed49475b75d85e67f9867cb4c27d94e170063a556850e7f358c73f4f8d4",
+      "backend/core/workflow_event_source_recovery.py": "00bece371a8a7fb71b73f280d647e9381ad758be6abae6a9e414e47acf48d918",
+      "backend/core/workflow_event_source_catchup.py": "8176bae5d70480963486671a44fd1f6da115c113eb9f9a57ecd730d008fc0d11"
+    },
+    "scope": "Actual Next editor/mounted production routers; seeded session and controlled Graph; no full-main auth/live provider claim."
+  },
+  "original_negative": {
+    "ref": "c6656abd6",
+    "sha256": "9cb9d001bba8c3c83d77d57a9a6b3cf9768696f4ca190809e4ddfebbf90591ad",
+    "prefix_unchanged": true
+  },
+  "reused_frontend": {
+    "picker_passed": 24,
+    "typescript_exit": 0,
+    "evidence": "../workflow_event_source_recovery_20261128",
+    "qualification": "exact unchanged UI source hashes; no frontend code change in this runtime successor"
+  },
+  "private_originals": {
+    "python311": {
+      "sha256": "0bf4746000f48dfe20f339fda8ee9f2f50b69b95d591fa5948d674630d0bf688",
+      "bytes": 257459
+    },
+    "original_negative": {
+      "sha256": "6db4e1626ba2e291ee10b8ef85f15b3fd3747171f1c2fb0fe90e0dc6d23a9336",
+      "bytes": 7531
+    },
+    "first23": {
+      "sha256": "bf1c79f50b3e113801aaadca52907357165c4cae5c30d35b25d3a800eb470df1",
+      "bytes": 25262
+    },
+    "clock_mismatch_matrix": {
+      "sha256": "140d6ffdead101ac6cdf53c828b3de7de81ee09b88cdf9632c0de7f8cbe64770",
+      "bytes": 74043
+    },
+    "isolated_clock_failure": {
+      "sha256": "68a297330326eefed84e4d77d8a44c8ee05ce233aa7e5a87f485bcebc3f99d5f",
+      "bytes": 7755
+    },
+    "safe_stage_trace": {
+      "sha256": "45594a223404bee7163ab21db71299798c6ef2b66c11b61fe081f84b79680f63",
+      "bytes": 9379
+    },
+    "clock_fixed13": {
+      "sha256": "87ba14fd60f133c6ecc20e538b12eead6358f26e9dfe64a4879b3fa1f0b38ae8",
+      "bytes": 18092
+    },
+    "browser": {
+      "sha256": "625c5cc245136020dde0dba5821b9d72063c909952682b39c9069224e3477e23",
+      "bytes": 8331
+    }
+  },
+  "publication": "Private raw logs; only allowlisted terminal count summaries, source-bound metadata and inspected screenshot are published. No independent acceptance/full remote raw-log claim."
+}
