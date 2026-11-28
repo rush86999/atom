@@ -48,6 +48,7 @@ def test_encrypted_first_winner_is_immutable_and_claimable(observation_world):
     first=stored(observation_world)
     second=observations.store_observation(db_factory=factory,**arguments,payload={'subject':'changed'},occurred_at=at)
     assert second==first and first.event['payload']==payload
+    assert first.event['occurred_at']==first.occurred_at==at.isoformat()
     mutated=first.event;mutated['payload']['subject']='caller mutation'
     assert first.event['payload']==payload
     with factory() as db:

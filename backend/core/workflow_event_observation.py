@@ -41,7 +41,7 @@ class Observation:
     @property
     def event(self):
         return dict(event_type=self.event_type, provider_event_id=self.provider_event_id,
-                    payload=json.loads(self.payload_json))
+                    payload=json.loads(self.payload_json), occurred_at=self.occurred_at)
 
 
 def _text(value):

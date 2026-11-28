@@ -6,6 +6,7 @@ and notification service are production implementations on scratch SQLite.
 """
 import asyncio
 import json
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from unittest.mock import AsyncMock
 import pytest
@@ -57,7 +58,7 @@ def http_world(enrollment_world, monkeypatch, tmp_path):
             return {'status': 'success', 'data': {
                 'id': 'message-one', 'subject': provider['subject'],
                 'body': {'contentType': 'text', 'content': 'Synthetic source text'},
-                'receivedDateTime': '2026-11-23T12:00:00Z',
+                'receivedDateTime': provider.setdefault('received_at', datetime.now(timezone.utc).isoformat()),
                 'user_id': 'forged-recipient', 'workspace_id': 'foreign', 'isRead': False}}
         return await original(method, url, token, data, **request_options)
     service._make_graph_request.side_effect = wire

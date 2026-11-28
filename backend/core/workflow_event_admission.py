@@ -125,6 +125,7 @@ class WorkflowEvent:
     event_type: str
     provider_event_id: str
     payload: Mapping[str, Any] = field(default_factory=dict)
+    occurred_at: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,7 @@ class EventAdmissionReceipt:
     payload_digest: str
     workflow_snapshot: Mapping[str, Any]
     input_data: Mapping[str, Any] = field(default_factory=dict)
+    occurred_at: Optional[str] = None
 
     @property
     def receipt_key(self) -> EventReceiptKey:
@@ -217,7 +219,7 @@ class EventAdmissionReceipt:
     @property
     def admission_context(self) -> Dict[str, Any]:
         """Server-owned context persisted with the admitted execution."""
-        return {
+        material = {
             "event_id": self.event_id,
             "execution_id": self.event_id,
             "tenant_id": self.tenant_id,
@@ -232,6 +234,10 @@ class EventAdmissionReceipt:
             "payload_digest": self.payload_digest,
             "workflow_snapshot": copy.deepcopy(self.workflow_snapshot),
         }
+
+        if self.occurred_at is not None:
+            material["occurred_at"] = self.occurred_at
+        return material
 
 
 @dataclass(frozen=True)
@@ -264,7 +270,7 @@ def _event_inputs(
     receipt: EventAdmissionReceipt, payload: Mapping[str, Any]
 ) -> Dict[str, Any]:
     """Build durable dispatcher inputs without mixing in workflow config."""
-    return {
+    material = {
         EVENT_ADMISSION_CONTEXT_KEY: receipt.admission_context,
         "event": {
             "tenant_id": receipt.tenant_id,
@@ -277,6 +283,10 @@ def _event_inputs(
             "payload": copy.deepcopy(dict(payload)),
         },
     }
+
+    if receipt.occurred_at is not None:
+        material["event"]["occurred_at"] = receipt.occurred_at
+    return material
 
 
 @dataclass(frozen=True)
@@ -343,10 +353,18 @@ def _normalize_event(event: Any) -> WorkflowEvent:
             event_type=event.get("event_type"),
             provider_event_id=event.get("provider_event_id"),
             payload=event.get("payload") or {},
+            occurred_at=event.get("occurred_at"),
         )
     else:
         raise EventAdmissionError("event must be a WorkflowEvent or mapping")
 
+    at = None
+    if raw.occurred_at is not None:
+        from core.workflow_event_activation import event_timestamp
+        try:
+            at = event_timestamp(raw.occurred_at).isoformat()
+        except (TypeError, ValueError):
+            raise EventAdmissionError('Event occurrence time is unavailable') from None
     return WorkflowEvent(
         tenant_id=_token(raw.tenant_id, "tenant_id"),
         workspace_id=_token(raw.workspace_id, "workspace_id"),
@@ -356,6 +374,7 @@ def _normalize_event(event: Any) -> WorkflowEvent:
         event_type=_token(raw.event_type, "event_type"),
         provider_event_id=_token(raw.provider_event_id, "provider_event_id"),
         payload=_payload_copy(raw.payload),
+        occurred_at=at,
     )
 
 
@@ -480,6 +499,12 @@ class WorkflowEventAdmissionCoordinator:
             )
 
         subscription = enabled[0]
+        if event.occurred_at is not None:
+            from core.workflow_event_activation import event_after_activation
+            binding = dict(id=subscription.id, connection_id=subscription.connection_id,
+                source=subscription.source, event_type=subscription.event_type, enabled=subscription.enabled)
+            if not event_after_activation(workflow, binding, event.occurred_at):
+                return None
         digest = payload_digest(event.payload)
         candidate = EventAdmissionReceipt(
             event_id=key.event_id,
@@ -494,6 +519,7 @@ class WorkflowEventAdmissionCoordinator:
             provider_event_id=event.provider_event_id,
             payload_digest=digest,
             workflow_snapshot=copy.deepcopy(dict(workflow)),
+            occurred_at=event.occurred_at,
         )
         candidate = replace(
             candidate, input_data=_event_inputs(candidate, event.payload)
@@ -536,6 +562,17 @@ class WorkflowEventAdmissionCoordinator:
             raise EventPayloadConflict(
                 f"provider event {event.provider_event_id} has a different payload"
             )
+        if receipt.occurred_at is not None:
+            from core.workflow_event_activation import event_timestamp
+            try:
+                frozen_at = event_timestamp(receipt.occurred_at).isoformat()
+            except (TypeError, ValueError):
+                raise EventAdmissionError('Stored event occurrence time is unavailable') from None
+            if receipt.occurred_at != frozen_at or event.occurred_at != frozen_at:
+                raise EventPayloadConflict('Original event occurrence material differs')
+            stored_event = receipt.input_data.get('event') if isinstance(receipt.input_data, Mapping) else None
+            if not isinstance(stored_event, Mapping) or stored_event.get('occurred_at') != frozen_at:
+                raise EventAdmissionError('Stored event occurrence proof is incomplete')
         return EventAdmission(
             receipt=receipt,
             payload=_payload_copy(event.payload),

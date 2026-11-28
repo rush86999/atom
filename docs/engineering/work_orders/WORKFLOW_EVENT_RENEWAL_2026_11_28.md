@@ -296,3 +296,35 @@ A separate temporal development negative confirms that a provider timestamp
 before the server activation cutoff still admits work. That remains the next
 required boundary before cursor/catch-up qualification; do not infer it from
 the canonical replay proof.
+
+
+## Temporal admission checkpoint — 2026-11-28
+
+The retained negative on 419404c6f reproduced a pre-activation callback
+admitting one execution. New native callback work now requires explicit aware
+provider occurrence time at or after the exact server-owned subscription
+activation cutoff. Missing/refuted cutoff cannot certify new timed work. Both
+canonical and original native-plan paths carry occurrence without changing
+provider intent or replacing old receipts. Internal legacy integrations retain
+their existing optional-time API contract.
+
+The sealed observation projection carries payload and occurrence together.
+Its shared admission wrapper repeats the existing source, observation, audit
+and authority claims inside reservation. Current saved workflow material is
+reloaded and compared at that boundary; the existing worker independently
+checks the complete snapshot before effect. This is no cross-file/DB atomicity
+or PostgreSQL concurrency claim.
+
+Receipt reconciliation precedes current enablement/cutoff checks. Timed
+receipts freeze normalized UTC time in context and inputs and refuse changed
+or incomplete proof. Absent legacy temporal metadata keeps its original
+shape, payload digest and replay semantics. Disable/re-enable and late-rule
+controls exercise the public route; first observation is not historical
+content reconstruction. The fresh-process callback proof is now a permanent
+CI-selected control rather than only a supplemental artifact.
+
+Catch-up/durable encrypted cursor, verified coverage before advancement,
+bootstrap/reset/410 handling, safe explicit source succession and visible
+recovery remain open. PR1082 stays draft. Full-main/browser, days-offline,
+second-domain/forwarding, live provider, PostgreSQL/multi-worker/soak and
+whole-app qualification are not conferred by this checkpoint.

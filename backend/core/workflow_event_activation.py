@@ -38,6 +38,31 @@ def activation_cutoff(workflow, subscription):
         return None
 
 
+def event_timestamp(value):
+    """Normalize only explicit aware producer time; never infer a clock."""
+    try:
+        if isinstance(value, datetime):
+            parsed = value
+        elif isinstance(value, str):
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        else:
+            raise ValueError()
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError()
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError('EVENT_TIME_UNAVAILABLE') from None
+
+
+def event_after_activation(workflow, subscription_mapping, occurred_at):
+    event_at = event_timestamp(occurred_at)
+    try:
+        cutoff = activation_cutoff(workflow, subscription_mapping)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return cutoff is not None and event_at >= cutoff
+
+
 def bind_activation(material, baseline=None):
     """Preserve only unchanged active bindings in unchanged owner scope."""
     previous = baseline if isinstance(baseline, dict) else {}
