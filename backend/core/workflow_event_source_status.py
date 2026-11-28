@@ -106,7 +106,19 @@ def source_status(document, adapter, *, db_factory, now=None):
                     'catching_up' if state['pending'] is not None else
                     'pending' if 'missed' in requests else
                     'caught_up' if state['complete'] else 'not_started')
-            return dict(delivery_status=delivery, recovery_status=recovery, setup_repeat_allowed=False)
+            result = dict(delivery_status=delivery, recovery_status=recovery, setup_repeat_allowed=False)
+            if recovery == 'reset_required':
+                result['recovery_revision'] = state['revision']
+                result['recovery_restart_allowed'] = bool(delivery == 'registered' and credentials
+                    and document.get('pending_lease') is None and state['pending'] is None
+                    and document.get('event_observation_version') == 1
+                    and document.get('source_options') == {'message_id_type':'immutable'}
+                    and callable(getattr(adapter,'read_delta_page',None)))
+            if 'recovery_gap' in document:
+                from core.workflow_event_source_recovery import prove_current_gap
+                prove_current_gap(db,document)
+                result['history_gap_acknowledged'] = True
+            return result
     except Exception:
         # No raw SQL, cipher/provider material or internal diagnostics in display.
         return dict(UNVERIFIED)

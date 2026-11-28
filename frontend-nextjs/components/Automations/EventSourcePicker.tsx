@@ -14,7 +14,8 @@ interface Source {
     source: string;
     events: { key: string; label: string }[];
     registration: { phase: string; enabled: boolean; delivery_status?: string;
-        recovery_status?: string; setup_repeat_allowed?: boolean } | null;
+        operation_id?: string; recovery_status?: string; setup_repeat_allowed?: boolean;
+        recovery_revision?: number; recovery_restart_allowed?: boolean; history_gap_acknowledged?: boolean } | null;
 }
 const endpoint = '/api/v1/workflows/event-sources';
 const deliveryLabels: Record<string, string> = {
@@ -53,6 +54,7 @@ export default function EventSourcePicker({ binding, onChange }: {
     const [refreshing, setRefreshing] = useState(false);
     const [statusUnavailable, setStatusUnavailable] = useState(false);
     const [message, setMessage] = useState('');
+    const [acknowledgeGap, setAcknowledgeGap] = useState(false);
     const [uncertain, setUncertain] = useState<Record<string, boolean>>({});
     const mounted = useRef(true);
     const request = useRef(0);
@@ -74,6 +76,7 @@ export default function EventSourcePicker({ binding, onChange }: {
                 (row.registration === null || (row.registration && typeof row.registration.phase === 'string' &&
                     typeof row.registration.enabled === 'boolean')))) throw new Error();
             setSources(data.sources);
+            setAcknowledgeGap(false);
             setStatusUnavailable(false);
             setConfigured(data.callback_configured === true);
             setUncertain(previous => {
@@ -145,6 +148,41 @@ export default function EventSourcePicker({ binding, onChange }: {
         } finally { if (mounted.current) setBusy(false); }
     }
 
+    const recovery = source?.registration;
+    const canRecover = recovery?.recovery_restart_allowed === true &&
+        recovery.recovery_status === 'reset_required' && typeof recovery.operation_id === 'string' &&
+        !!recovery.operation_id && Number.isSafeInteger(recovery.recovery_revision) &&
+        (recovery.recovery_revision || 0) > 0;
+
+    async function recover() {
+        if (!canRecover || !acknowledgeGap || busy || refreshing || statusUnavailable) return;
+        setBusy(true); setMessage('');
+        try {
+            const response = await authFetch(`${endpoint}/${encodeURIComponent(connection)}/recover`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ registration_id: recovery?.operation_id,
+                    expected_revision: recovery?.recovery_revision, acknowledge_history_gap: true }),
+            });
+            const result = await response.json();
+            if (!mounted.current) return;
+            setAcknowledgeGap(false);
+            if (response.ok && ['recovery_requested', 'already_applied'].includes(result.status) &&
+                result.verification?.status === 'verified') {
+                setMessage('Recovery requested. Available events will be checked; unavailable history cannot be reconstructed.');
+                try { await load(); }
+                catch { if (mounted.current) setMessage('Recovery was requested, but status could not be refreshed. Refresh source status before continuing.'); }
+            } else {
+                setStatusUnavailable(true);
+                setMessage('Recovery could not be confirmed. Refresh source status before continuing. No setup was repeated.');
+            }
+        } catch {
+            if (mounted.current) {
+                setAcknowledgeGap(false); setStatusUnavailable(true);
+                setMessage('Recovery confirmation was lost. Refresh source status before continuing. No setup was repeated.');
+            }
+        } finally { if (mounted.current) setBusy(false); }
+    }
+
     return <section aria-label="Connected event source" className="space-y-3 rounded border p-3">
         <h4 className="text-sm font-semibold">Connected event</h4>
         <p className="text-xs">Choose a supported event from one of your existing connections.</p>
@@ -153,7 +191,7 @@ export default function EventSourcePicker({ binding, onChange }: {
                 <select aria-label="Event connection" className="block w-full border rounded p-2" value={connection}
                     disabled={busy || refreshing} onChange={event => {
                         const id = event.target.value;
-                        setConnection(id); setMessage('');
+                        setConnection(id); setMessage(''); setAcknowledgeGap(false);
                         const next = sources.find(row => row.connection_id === id);
                         // Clear the previous binding immediately; a different connection
                         // must never retain another connection's selected event.
@@ -179,6 +217,17 @@ export default function EventSourcePicker({ binding, onChange }: {
                     ? deliveryLabels[source.registration.delivery_status] || deliveryLabels.unverified
                     : registered ? 'Event delivery registered' : 'Event delivery is not yet verified'}</p>
                 {source.registration?.recovery_status && <p role="status">{statusUnavailable ? recoveryLabels.unverified : recoveryLabels[source.registration.recovery_status] || recoveryLabels.unverified}</p>}
+                {source.registration?.history_gap_acknowledged === true && <p role="status">Recovery checks available events only. Unavailable history may be missing.</p>}
+                {canRecover && <div className="space-y-2">
+                    <p>Restart recovery using the same connection. Previously processed events will not be repeated. Unavailable history cannot be reconstructed.</p>
+                    <label className="block text-xs">
+                        <input type="checkbox" checked={acknowledgeGap} disabled={busy || refreshing || statusUnavailable}
+                            onChange={event => setAcknowledgeGap(event.target.checked)} />
+                        I understand that unavailable event history may be missing.
+                    </label>
+                    <Button type="button" disabled={!acknowledgeGap || busy || refreshing || statusUnavailable}
+                        onClick={recover}>{busy ? 'Requesting recovery…' : 'Restart event recovery'}</Button>
+                </div>}
                 {!registered && <Button type="button" disabled={!configured || busy || refreshing || statusUnavailable || uncertain[connection] ||
                     !!(source.registration && source.registration.setup_repeat_allowed !== true)}
                     onClick={enroll}>{busy ? 'Connecting…' : 'Connect event delivery'}</Button>}

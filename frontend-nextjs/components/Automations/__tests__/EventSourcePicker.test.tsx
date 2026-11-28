@@ -185,3 +185,53 @@ it('locks setup when the server finds retained history behind a lost source reco
     expect(screen.getByRole('button', { name: 'Connect event delivery' })).toBeDisabled();
     expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
 });
+
+const recoverable = { ...row, registration: { phase: 'registered', enabled: true,
+    operation_id: 'original-registration', delivery_status: 'registered', recovery_status: 'reset_required',
+    recovery_revision: 4, recovery_restart_allowed: true } };
+it('requires explicit history-gap acknowledgement and restarts the exact current revision', async () => {
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [recoverable] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Restart event recovery' });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    wire.mockResolvedValueOnce(reply({ status: 'recovery_requested', verification: { status: 'verified' } }))
+        .mockResolvedValue(reply({ callback_configured: true, sources: [{ ...recoverable, registration: {
+            ...recoverable.registration, recovery_status: 'not_started', recovery_restart_allowed: false,
+            history_gap_acknowledged: true } }] }));
+    fireEvent.click(button);
+    await screen.findByText('Recovery checks available events only. Unavailable history may be missing.');
+    const posts = wire.mock.calls.filter(call => call[1]?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0][0]).toBe('/api/v1/workflows/event-sources/mail%2Fone/recover');
+    expect(JSON.parse(posts[0][1].body)).toEqual({ registration_id: 'original-registration',
+        expected_revision: 4, acknowledge_history_gap: true });
+    expect(screen.queryByRole('button', { name: 'Restart event recovery' })).not.toBeInTheDocument();
+});
+it.each(['transport', 'effect_unknown'])('locks recovery after %s until a verified GET refresh', async outcome => {
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [recoverable] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Restart event recovery' });
+    fireEvent.click(screen.getByRole('checkbox'));
+    if (outcome === 'transport') wire.mockRejectedValueOnce(new Error('lost'));
+    else wire.mockResolvedValueOnce(reply({ status: 'effect_unknown', do_not_repeat: true }, false));
+    fireEvent.click(button);
+    await screen.findByText(outcome === 'transport'
+        ? 'Recovery confirmation was lost. Refresh source status before continuing. No setup was repeated.'
+        : 'Recovery could not be confirmed. Refresh source status before continuing. No setup was repeated.');
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh source status' }));
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeDisabled());
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(button).toBeDisabled();
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+});
+it.each([false, undefined])('does not offer unsupported recovery when allowance is %s', async allowed => {
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [{ ...recoverable,
+        registration: { ...recoverable.registration, recovery_restart_allowed: allowed } }] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    await screen.findByText('Event history needs review before recovery can continue.');
+    expect(screen.queryByRole('button', { name: 'Restart event recovery' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+});

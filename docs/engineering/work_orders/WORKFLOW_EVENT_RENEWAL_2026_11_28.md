@@ -445,3 +445,35 @@ real-editor refresh/reopen journey. All 61 frozen source hashes match Git.
 Exact-head hosted checks and independent review remain separate. PR1082 stays
 draft. Actual owner recovery/reset and expired/removed/legacy succession remain
 the next unfinished boundary; no whole-app completion claim.
+
+## Explicit cursor recovery candidate — 2026-11-28
+
+The actual owner route failure is frozen unchanged at `3ac6d5edb`: a valid
+registered source with a provider-reset checkpoint has no recover endpoint.
+The candidate adds an explicit owner action with the exact original registration
+and checkpoint revision, plus acknowledgement that unavailable history cannot
+be reconstructed. It performs no provider I/O or new subscription creation.
+
+The current actor/connection/credential snapshot, exact source and prior cursor
+checkpoint/coverage are claimed with the new checkpoint and indexed recovery
+receipt in one existing database transaction. Same-request replay verifies both
+original checkpoints and the original receipt; it never rewinds later progress.
+Missing/tampered proof blocks maintenance before provider I/O. Available events
+are re-enumerated by the existing worker and reconcile original observations and
+execution receipts. No new runner, table, queue or migration is introduced.
+
+The picker offers this action only from a proven server status, requires explicit
+history-gap acknowledgement, and refreshes after the action. Lost confirmation
+locks the action until a verified GET. The acknowledged history limit stays
+visible after available-event recovery completes. Expired or removed leases and
+legacy contracts are deliberately not authorized by this cursor action: their
+separate supported succession work remains necessary before family completion.
+
+Research: [Graph delta overview](https://learn.microsoft.com/en-us/graph/delta-query-overview)
+documents expired-token/410 reset semantics and fresh enumeration;
+[lifecycle guidance](https://learn.microsoft.com/en-us/graph/change-notifications-lifecycle-events)
+distinguishes removed-subscription replacement from missed-event resynchronization.
+Atom keeps transport replacement separate from cursor restart so a history reset
+cannot silently create another provider subscription or imply missing business
+history was reconstructed. Qualification remains pending final frozen regression,
+source-bound actual-browser recovery capture, hosted checks and independent review.

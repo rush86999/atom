@@ -39,6 +39,8 @@ def _checkpoint_id(document, revision):
 
 
 def _prove_checkpoint(db, document):
+    from core.workflow_event_source_recovery import prove_current_gap
+    prove_current_gap(db, document)
     if 'catchup' not in document:
         if db.query(AuditLog.id).filter(AuditLog.id == _checkpoint_id(document, 1)).first() is not None:
             raise _error('SOURCE_CATCHUP_STATE_MISSING')

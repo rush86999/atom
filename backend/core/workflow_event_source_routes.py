@@ -135,6 +135,40 @@ async def enroll_event_source(connection_id: str, body: Optional[EnrollmentReque
     return JSONResponse(result, status_code=code)
 
 
+class RecoveryRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    registration_id: str
+    expected_revision: int
+    acknowledge_history_gap: bool
+
+
+@router.post('/{connection_id}/recover')
+async def recover_event_source(connection_id: str, body: RecoveryRequest,
+        user: User = Depends(require_permission(Permission.WORKFLOW_MANAGE))):
+    from core.workflow_event_source_recovery import restart_source_recovery
+    factory = _database_factory()
+    with factory() as db:
+        actor = _managed_actor(db, user)
+        row = db.query(UserConnection.integration_id).filter(UserConnection.id == connection_id,
+            UserConnection.user_id == str(actor.id), UserConnection.tenant_id == actor.tenant_id,
+            UserConnection.workspace_id == actor.workspace_id, UserConnection.status == 'active').first()
+        if row is None:
+            raise HTTPException(404, detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
+        source = row.integration_id
+    try:
+        result = restart_source_recovery(actor_id=str(user.id),connection_id=connection_id,
+            registration_id=body.registration_id, expected_revision=body.expected_revision,
+            acknowledge_history_gap=body.acknowledge_history_gap,
+            adapter=source_adapter(source), db_factory=factory)
+    except registrations.SourceRegistrationError as exc:
+        if exc.code in ('SOURCE_RECOVERY_STALE','SOURCE_RECOVERY_NOT_AVAILABLE',
+                        'SOURCE_RECOVERY_NOT_APPLIED','SOURCE_RECOVERY_REQUEST_INVALID'):
+            raise HTTPException(409,detail={'code':exc.code,
+                'verification':{'effect':'none','status':'refused'}}) from None
+        raise _source_error(exc) from None
+    return JSONResponse(result,status_code=503 if result['status']=='effect_unknown' else 200)
+
+
 @router.post('/{connection_id}/notifications')
 async def receive_source_notification(connection_id: str, request: Request,
         registration: Optional[str] = Query(None), validation_token: Optional[str] = Query(None, alias='validationToken')):
