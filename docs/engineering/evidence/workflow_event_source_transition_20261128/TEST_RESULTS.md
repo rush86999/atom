@@ -1,0 +1,17 @@
+# Cursor proof across lifecycle and renewal — controlled qualification
+
+Runtime `34012252e`; browser-only harness `44f6ba4c7`. All 64 selected runtime/test/CI/UI hashes match Git and remained unchanged. The original public missed-report-after-completion negative at `c6656abd6` is an unchanged prefix of the expanded test.
+
+- Frozen Python 3.11 gate: 806 passed, 625 deselected, 18 subtests passed in 732.08 seconds. Existing shell-contract cases are locally deselected.
+- Thirteen transition controls pass. Existing 24 picker controls and independently recorded TypeScript exit 0 are reused by exact unchanged frontend hashes from the predecessor evidence; no new UI behavior is inferred from that reuse.
+- Actual Next editor and mounted production workflow/profile routers: one passed in 34.61 seconds, fresh explicitly provisioned guard-checked world, seeded session and controlled Graph transport. Not full-main authentication/bootstrap or live provider qualification.
+
+A lifecycle/lease write changes the whole source document, so it must not leave an unchanged cursor tied only to the old full-document digest. The repair claims original checkpoint/coverage and appends a new checkpoint joined to the exact source-transition audit in the same transaction. Both rows' identity, scope, action and material are claimed during current and historical proof. Original audits remain immutable. Ordinary cursor-page checkpoint form is unchanged; no provider request, schema, queue or runner is introduced.
+
+Controls cover a missed report after completion, real native renewal after completion, corrupt/missing parent and checkpoint, lost original coverage, audit rollback and historical owner-recovery replay. The actual editor journey requests owner recovery, completes controlled available-event catchup, receives a subsequent signed reauthorization request, performs real native lease renewal through the controlled wire, refreshes and reloads. Current delivery and cursor status remain verified, with the missing-history notice still visible. One provider subscription/create, one completed business execution, one scoped notification. Final settled screenshot visually inspected; existing optional skills fixture error and floating chat overlay are not qualified by this screenshot.
+
+The first expanded development matrix had 108 passed and one failed new renewal twin: the arbiter was simulated 59 hours ahead while the adapter's native 71-hour lease window used the real clock. Aligning the fixture clocks with the established due_world pattern corrected the twin, preserving the production lease-window guard. Failed matrix, isolated run and safe stage trace are retained privately. Development counts overlap and are not added to the final gate. Raw logs remain private after approval review rejected their earlier publication; public summaries are allowlisted count lines, not a complete raw-log bundle or independent acceptance.
+
+The separate removed-subscription replacement probe remains unimplemented in this qualified source. Its prototype belongs to the next isolated successor. Expired/removed/legacy transport succession, unavailable historical content, days-offline/full-main/another-domain/forwarding/PostgreSQL/multi-worker/soak/live qualification and the original app goals remain open. Keep PR1082 draft. No merge, deployment, live application provider/model/credential/spend/send/download operation was performed.
+
+[Work order and original goals](../../work_orders/WORKFLOW_EVENT_RENEWAL_2026_11_28.md)
