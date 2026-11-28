@@ -49,7 +49,10 @@ def _source_error(exc):
     code = exc.code
     status = 403 if code in ('SOURCE_OWNER_UNAVAILABLE', 'SOURCE_AUTHORITY_CHANGED') else (
         404 if code == 'SOURCE_CONNECTION_UNAVAILABLE' else 503)
-    return HTTPException(status, detail={'code': code})
+    detail = {'code': code}
+    if code == 'SOURCE_REGISTRATION_MISSING':
+        detail['do_not_repeat'] = True
+    return HTTPException(status, detail=detail)
 
 
 class EnrollmentRequest(BaseModel):
@@ -78,13 +81,27 @@ async def available_sources(user: User = Depends(require_permission(Permission.W
             registration = None
             setting = db.query(TenantSetting).filter(TenantSetting.tenant_id == identity['tenant_id'],
                 TenantSetting.setting_key == registrations._key(row.id, row.integration_id)).first()
-            if setting is not None:
+            if setting is None:
+                try:
+                    if registrations.source_history_exists(db, row.id, row.integration_id):
+                        registration = {'phase': 'unverified', 'enabled': False,
+                                        'delivery_status': 'unverified', 'recovery_status': 'unverified',
+                                        'setup_repeat_allowed': False}
+                except Exception:
+                    registration = {'phase': 'unverified', 'enabled': False,
+                                    'delivery_status': 'unverified', 'recovery_status': 'unverified',
+                                    'setup_repeat_allowed': False}
+            else:
                 try:
                     raw = registrations._read_document(setting)
                     verified = registrations.read_delivery_registration(row.id, raw['operation_id'], db_factory=factory)
                     registration = registrations.public_registration(verified)
+                    from core.workflow_event_source_status import source_status
+                    registration.update(source_status(verified, source_adapter(row.integration_id), db_factory=factory))
                 except Exception:
-                    registration = {'phase': 'unverified', 'enabled': False}
+                    registration = {'phase': 'unverified', 'enabled': False,
+                                    'delivery_status': 'unverified', 'recovery_status': 'unverified',
+                                    'setup_repeat_allowed': False}
             result.append({'connection_id': row.id, 'name': row.connection_name, 'source': row.integration_id,
                            'events': catalog[row.integration_id], 'registration': registration})
     return {'callback_configured': configured, 'sources': result}

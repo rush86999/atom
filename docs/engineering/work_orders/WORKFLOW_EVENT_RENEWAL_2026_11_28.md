@@ -398,3 +398,39 @@ only registered/enabled and no pending recovery status. The current picker
 cannot explain that condition and tells owners to refresh without offering a
 refresh action. A safe read-only status projection and supported recovery UI
 remain necessary; do not equate registered transport with completed work.
+
+
+## Owner status and refresh candidate — 2026-11-28
+
+The actual missed-report catalogue negative is frozen unchanged at `9f626c1e2`.
+An additive projection now distinguishes recorded registration from recovery,
+expired leases, pending/refused setup or renewal, missing credentials, legacy
+recovery limits and invalid durable proof. It uses current authority, original
+operation, lease and cursor/receipt claims without provider I/O, token refresh,
+new operation/audit allocation or target changes. Production-style commit-on-
+exit fingerprints are tested. These are durable status facts, not a live
+provider-health probe or certification of completed business work.
+
+The picker displays the recovery state and provides a real GET-only refresh.
+It bypasses browser response caching, ignores stale/unmounted responses and
+marks failed refresh unverified. Unknown setup stays locked; only a verified
+never-dispatched original intent permits explicit continuation. A successful
+setup followed by a catalogue read failure is not mislabeled lost setup, and
+cannot cause an automatic repeat. Existing permissions and product profiles
+are unchanged. No unsupported reset/recreation action is presented.
+
+A separate actual effect negative found that losing only the source document
+allowed a second provider-create request despite retained audit/operation
+history. Its unchanged test is frozen at `60893e99e`. Preparation and catalogue
+reads now treat retained source history as unverified, never new setup. New
+source births have a deterministic indexed AuditLog identity on the exact
+connection/source target, so moving audit scope/type fields cannot hide that
+history after document loss. Legacy history remains readable and blocks
+replacement when retained; no schema or provider plan migration is added.
+
+Qualification is pending the final frozen regression, exact-head hosted checks
+and an ordinary source-bound browser status/refresh capture. Explicit reset,
+expired/removed/legacy succession, unavailable historical material, days-offline,
+full-main/fresh-rule browser, another domain/forwarding, PostgreSQL/multi-worker/
+soak/live and all original app goals remain open. Do not promote a read-only
+status label into permission for a new provider write or whole-app readiness.

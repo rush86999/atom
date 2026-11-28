@@ -139,6 +139,22 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
     return document
 
 
+def source_birth_audit_id(connection_id, source):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, 'atom:source-birth:' + _key(connection_id, source)))
+
+
+def source_history_exists(db, connection_id, source):
+    """A missing local document does not erase a prior source intent.
+
+    Connection ids are server-owned. Any retained source transition on that
+    exact physical target requires recovery, not a newly allocated provider
+    operation. Do not scope this absence proof to mutable audit actor fields.
+    """
+    retained = ((AuditLog.resource == connection_id) &
+                AuditLog.event_type.startswith('workflow_event_source_', autoescape=True))
+    return db.query(AuditLog.id).filter((AuditLog.id == source_birth_audit_id(connection_id, source)) | retained).first() is not None
+
+
 def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                                 callback_base_url, db_factory=None, lifecycle_events=None,
                                 probe_only=False, provider_binding=None, credential_snapshot=None, source_options=None, allocate_operation=False, event_observation_version=None, event_reservation_version=None):
@@ -197,6 +213,8 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                 document = _verified_replay(db, row, request_digest, identity, connection_id, source)
                 db.commit()
                 return document
+            if source_history_exists(db, connection_id, source):
+                raise SourceRegistrationError('SOURCE_REGISTRATION_MISSING')
             if probe_only:
                 return None
             _claim_registration_authority(db, actor, identity, connection, credential_snapshot)
@@ -230,7 +248,7 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                 document['enrollment_claim'] = allocate_enrollment_operation(db, document)
             db.add(TenantSetting(tenant_id=identity['tenant_id'], setting_key=key,
                                  setting_value=_json(document)))
-            db.add(AuditLog(event_type='workflow_event_source_prepared', security_level='INFO',
+            db.add(AuditLog(id=source_birth_audit_id(connection_id, source), event_type='workflow_event_source_prepared', security_level='INFO',
                 threat_level='NONE', user_id=actor_id, tenant_id=identity['tenant_id'],
                 workspace_id=identity['workspace_id'], resource=connection_id,
                 action='prepare_workflow_event_source', description='Workflow event source prepared',
