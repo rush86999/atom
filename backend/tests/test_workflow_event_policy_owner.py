@@ -1,5 +1,4 @@
 import asyncio
-from dataclasses import fields
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -10,8 +9,9 @@ from core.models import ActionAutonomyRule, HITLAction
 from core.task_classification import build_workflow_task_profile
 from core.execution_state_manager import ExecutionStateManager
 from core.workflow_engine import WorkflowEngine
+from core.workflow_event_intake import _receipt_from_state
 from core.workflow_event_admission import (
-    EventAdmissionReceipt, ReservationResult, WorkflowEvent, WorkflowEventAdmissionCoordinator,
+    ReservationResult, WorkflowEvent, WorkflowEventAdmissionCoordinator,
 )
 from tests.test_workflow_event_reservation import event_db
 
@@ -91,10 +91,8 @@ def test_event_owner_saved_rule_pauses_before_any_action(event_db, monkeypatch, 
             assert correct["outcome"] == "review"
 
         def receipt(state):
-            data = state["context"]["_atom_event_admission"]
-            properties = {f.name: data[f.name] for f in fields(EventAdmissionReceipt)
-                          if f.name != "input_data"}
-            return EventAdmissionReceipt(**properties, input_data=state["input_data"])
+            # Use the same strict legacy-compatible decoder as real intake.
+            return _receipt_from_state(state)
 
         async def lookup(key):
             state = await manager.get_execution_state(key.event_id)
