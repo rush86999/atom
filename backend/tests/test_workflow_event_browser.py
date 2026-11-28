@@ -208,6 +208,19 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
                 db_factory=factory))['status'] == 'caught_up'
             page.get_by_role('button', name='Refresh source status', exact=True).click()
             page.get_by_text('The latest event recovery check is complete.', exact=True).wait_for()
+            # A later legitimate source write must preserve both cursor proof
+            # and the original owner acknowledgement through real lease renewal.
+            assert client.post(callback.path + '?' + callback.query,
+                json={'value':[report(provider,content,'reauthorizationRequired')]}).status_code == 202
+            page.get_by_role('button', name='Refresh source status', exact=True).click()
+            page.get_by_text('Event delivery renewal is waiting for confirmation.', exact=True).wait_for()
+            page.get_by_text('The latest event recovery check is complete.', exact=True).wait_for()
+            from core.workflow_event_source_renewal import renew_source
+            assert client.portal.call(partial(renew_source,'connection',current['operation_id'],adapter,
+                db_factory=factory))['status'] == 'renewed'
+            page.get_by_role('button', name='Refresh source status', exact=True).click()
+            page.get_by_text('Event delivery registered', exact=True).wait_for()
+            page.get_by_text('The latest event recovery check is complete.', exact=True).wait_for()
             page.reload(wait_until='domcontentloaded')
             page.get_by_role('button', name='My Workflows', exact=True).click()
             page.get_by_role('button', name='Edit workflow', exact=True).first.click()
