@@ -92,6 +92,24 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
     else:
         document = registrations.prepare_source_registration(**params)
     identity = document['identity']
+    if 'current_transport' in document:
+        # The original enrollment operation remains immutable; a successor is
+        # proved on its own ledger row, never by rehashing the old operation.
+        private = await source_credentials(document,adapter,db_factory)
+        if not private:
+            return _outcome(document,'credentials_unavailable','unknown')
+        try:
+            observed = await adapter.read(document['provider_subscription_id'],private)
+            if verify_source_subscription(adapter,document,
+                    {'subscription_id':document['provider_subscription_id']},observed,db_factory) is not True:
+                return _outcome(document,'committed_unverified','committed')
+            with db_factory() as db:
+                from core.workflow_event_source_binding import snapshot,claim
+                grant=snapshot(db,actor_id,connection_id,adapter.source,expected_credentials=private)
+                claim(db,grant);registrations.claim_delivery_registration(db,document);db.commit()
+            return _outcome(document,'already_applied','committed',subscription_id=document['provider_subscription_id'])
+        except Exception:
+            return _outcome(document,'committed_unverified','committed')
     from core.workflow_event_source_receipt import enrollment_material
     plan, payload_hash = enrollment_material(document, adapter)
     from core.workflow_event_source_receipt import inspect_enrollment_operation, verify_enrollment_intent

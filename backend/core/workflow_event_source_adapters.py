@@ -245,6 +245,16 @@ class OutlookMailSourceAdapter:
         data = response.get('data')
         return {'subscription_id': data.get('id') if isinstance(data, dict) else None}
 
+    async def inspect_subscription(self, subscription_id, credentials):
+        """Only native 404 proves absence; authentication/outages are unavailable."""
+        response = await self.service._make_graph_request('GET',self.service.base_url +
+            '/subscriptions/' + quote(subscription_id,safe=''),self._token(credentials))
+        if isinstance(response,dict) and response.get('status') == 'success':
+            return 'present'
+        if isinstance(response,dict) and type(response.get('code')) is int and response['code'] == 404:
+            return 'missing'
+        return 'unavailable'
+
     async def read(self, subscription_id, credentials):
         token = credentials.get('access_token')
         if not isinstance(token, str) or not token:

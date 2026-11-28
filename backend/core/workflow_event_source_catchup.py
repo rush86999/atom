@@ -39,6 +39,8 @@ def _checkpoint_id(document, revision):
 
 
 _TRANSITIONS = {
+    'workflow_event_source_transport_prepared':'prepare_workflow_event_source_transport',
+    'workflow_event_source_transport_activated':'replace_workflow_event_source',
     'workflow_event_source_renewal_prepared':'prepare_workflow_event_source_renewal',
     'workflow_event_source_renewed':'renew_workflow_event_source',
     'workflow_event_source_lifecycle_received':'record_workflow_event_source_lifecycle',
@@ -304,6 +306,8 @@ async def _catchup_source_once(connection_id, registration_id, adapter, *, db_fa
     with db_factory() as db:
         registry.claim_delivery_registration(db, document)
         _prove_checkpoint(db, document)
+    if 'pending_transport' in document:
+        return {'status':'transport_pending'}
     state = _state(document)
     if state['cursor'] is not None:
         adapter.validate_delta_cursor(document['provider_binding'], state['cursor'])

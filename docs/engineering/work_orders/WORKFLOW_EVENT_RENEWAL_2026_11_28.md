@@ -497,3 +497,39 @@ Qualification includes lifecycle-after-completion, renewal-after-completion,
 missing/corrupt parent or checkpoint, audit rollback, original coverage loss and
 historical recovery replay. The removed-delivery replacement negative is retained
 separately and remains intentionally open, not included as a passing capability.
+
+## Canonical transport successor candidate
+
+The removed-subscription public negative is unchanged at the beginning of
+`test_workflow_event_source_replacement.py`. The candidate retains the original
+source operation and encrypted original enrollment evidence, with an independent
+frozen operation for each replacement generation on the existing ledger. Exact
+original receipt and transport history are claimed; callbacks and immutable
+observations retain their original source identity. A stale request for an older
+superseded generation returns non-success and cannot create or certify current
+delivery. Current-generation replay independently GET-verifies the current native
+target/lease, without repeating creation.
+
+Local lease expiry is only an attention signal. A retained unpublished development
+probe demonstrated why it cannot authorize replacement: another provider writer
+may have extended that target. The candidate now requires an authoritative native
+missing-target response before preparing any replacement. Authentication failure,
+outage, refusal, changed authority and still-present targets never authorize a
+new create. No cross-store atomicity or protection against arbitrary external
+provider writers is claimed.
+
+Unknown creates retain their original identity and never re-POST. A callback with
+the frozen receiver capability may reconcile the exact frozen target by GET and
+join its receipt/source activation atomically. A reconnected credential must
+resolve to the original native account/folder before any uncertain target read.
+Pending transport blocks ordinary renewal/catchup and cursor reset until verified;
+it does not start a second runner. The UI requires explicit missing-history
+acknowledgement and locks unknown confirmation until a GET refresh.
+
+This candidate initially qualifies canonical immutable-ID contracts only. Explicit
+legacy migration and safe re-planning of known-never-dispatched/refused or expired
+pending intents remain unfinished; do not hide these behind a passing first-create
+matrix. Full frozen regression, actual-editor restoration, fresh-process recovery,
+commit/readback uncertainty, independent review and the wider original app goals
+remain open. No schema/migration, live application provider/model, merge or deployment
+is authorized by this checkpoint.

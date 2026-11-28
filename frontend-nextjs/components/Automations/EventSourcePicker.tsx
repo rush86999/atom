@@ -15,7 +15,8 @@ interface Source {
     events: { key: string; label: string }[];
     registration: { phase: string; enabled: boolean; delivery_status?: string;
         operation_id?: string; recovery_status?: string; setup_repeat_allowed?: boolean;
-        recovery_revision?: number; recovery_restart_allowed?: boolean; history_gap_acknowledged?: boolean } | null;
+        recovery_revision?: number; recovery_restart_allowed?: boolean; history_gap_acknowledged?: boolean;
+        delivery_generation?: number; replacement_allowed?: boolean; replacement_continue_allowed?: boolean } | null;
 }
 const endpoint = '/api/v1/workflows/event-sources';
 const deliveryLabels: Record<string, string> = {
@@ -25,6 +26,8 @@ const deliveryLabels: Record<string, string> = {
     setup_refused: 'Event delivery setup was refused. The original setup needs review.',
     expired: 'Event delivery has expired and needs attention.',
     waiting_credentials: 'Connection credentials need attention. Restore the same account, then refresh status.',
+    replacement_pending: 'Replacement delivery is waiting for confirmation. Do not repeat setup.',
+    replacement_refused: 'Replacement delivery was refused. Review the connection permissions before continuing.',
     renewal_pending: 'Event delivery renewal is waiting for confirmation.',
     renewal_refused: 'Event delivery renewal needs attention.',
     recovery_required: 'Event delivery needs recovery before it can continue.',
@@ -154,6 +157,38 @@ export default function EventSourcePicker({ binding, onChange }: {
         !!recovery.operation_id && Number.isSafeInteger(recovery.recovery_revision) &&
         (recovery.recovery_revision || 0) > 0;
 
+    const canRestore = (recovery?.replacement_allowed === true || recovery?.replacement_continue_allowed === true) &&
+        typeof recovery.operation_id === 'string' && !!recovery.operation_id &&
+        Number.isSafeInteger(recovery.delivery_generation) && (recovery.delivery_generation ?? -1) >= 0;
+
+    async function restore() {
+        if (!canRestore || !acknowledgeGap || busy || refreshing || statusUnavailable) return;
+        setBusy(true); setMessage('');
+        try {
+            const response = await authFetch(`${endpoint}/${encodeURIComponent(connection)}/replace`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ registration_id: recovery?.operation_id,
+                    expected_generation: recovery?.delivery_generation, acknowledge_history_gap: true }),
+            });
+            const result = await response.json();
+            if (!mounted.current) return;
+            setAcknowledgeGap(false);
+            if (response.ok && ['registered', 'already_applied'].includes(result.status)) {
+                setMessage('Event delivery restored. Available events will be checked; unavailable history may be missing.');
+                try { await load(); }
+                catch { if (mounted.current) setMessage('Delivery was restored, but status could not be refreshed. Refresh source status before continuing.'); }
+            } else {
+                setStatusUnavailable(true);
+                setMessage('Delivery restoration could not be confirmed. Refresh source status before continuing. Do not repeat setup.');
+            }
+        } catch {
+            if (mounted.current) {
+                setAcknowledgeGap(false); setStatusUnavailable(true);
+                setMessage('Delivery restoration confirmation was lost. Refresh source status before continuing. Do not repeat setup.');
+            }
+        } finally { if (mounted.current) setBusy(false); }
+    }
+
     async function recover() {
         if (!canRecover || !acknowledgeGap || busy || refreshing || statusUnavailable) return;
         setBusy(true); setMessage('');
@@ -227,6 +262,16 @@ export default function EventSourcePicker({ binding, onChange }: {
                     </label>
                     <Button type="button" disabled={!acknowledgeGap || busy || refreshing || statusUnavailable}
                         onClick={recover}>{busy ? 'Requesting recovery…' : 'Restart event recovery'}</Button>
+                </div>}
+                {canRestore && <div className="space-y-2">
+                    <p>Restore expired or missing event delivery using the same connection. Previously processed events will not be repeated.</p>
+                    <label className="block text-xs">
+                        <input type="checkbox" checked={acknowledgeGap} disabled={busy || refreshing || statusUnavailable}
+                            onChange={event => setAcknowledgeGap(event.target.checked)} />
+                        I understand that unavailable event history may be missing.
+                    </label>
+                    <Button type="button" disabled={!acknowledgeGap || busy || refreshing || statusUnavailable}
+                        onClick={restore}>{busy ? 'Restoring delivery…' : 'Restore event delivery'}</Button>
                 </div>}
                 {!registered && <Button type="button" disabled={!configured || busy || refreshing || statusUnavailable || uncertain[connection] ||
                     !!(source.registration && source.registration.setup_repeat_allowed !== true)}

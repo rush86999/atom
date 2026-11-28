@@ -95,6 +95,8 @@ def source_status(document, adapter, *, db_factory, now=None):
             elif type(contract) is not int or contract != 1:
                 return dict(UNVERIFIED)
             else:
+                if type(document.get('event_observation_version')) is not int or document['event_observation_version'] != 1:
+                    return dict(UNVERIFIED)
                 from core.workflow_event_source_catchup import _prove_checkpoint, _state
                 _prove_checkpoint(db, document)
                 state = _state(document)
@@ -107,9 +109,31 @@ def source_status(document, adapter, *, db_factory, now=None):
                     'pending' if 'missed' in requests else
                     'caught_up' if state['complete'] else 'not_started')
             result = dict(delivery_status=delivery, recovery_status=recovery, setup_repeat_allowed=False)
+            from core.workflow_event_source_transport import generation, _inspect_pending, _authority
+            current_generation = generation(document)
+            if 'pending_transport' in document:
+                _, pending_status = _inspect_pending(db,document)
+                intent = document['pending_transport']['intent']
+                result['delivery_status'] = ('replacement_refused' if pending_status == operations.FAILED_BEFORE_EFFECT
+                    else 'replacement_pending' if credentials else 'waiting_credentials')
+                result['delivery_generation'] = current_generation
+                result['replacement_continue_allowed'] = bool(credentials and pending_status == operations.CLAIMED
+                    and _authority(grant) == intent['authority']
+                    and renewal._time(adapter.material(intent['plan_document'])['expires_at']) > at)
+            elif (delivery in ('expired','recovery_required') and credentials
+                    and document.get('pending_lease') is None
+                    and document.get('event_observation_version') == 1
+                    and document.get('event_reservation_version') == 1
+                    and document.get('source_options') == {'message_id_type':'immutable'}
+                    and callable(getattr(adapter,'inspect_subscription',None))):
+                result['replacement_allowed'] = True
+                result['delivery_generation'] = current_generation
+            if current_generation:
+                result['history_gap_acknowledged'] = True
             if recovery == 'reset_required':
                 result['recovery_revision'] = state['revision']
                 result['recovery_restart_allowed'] = bool(delivery == 'registered' and credentials
+                    and document.get('pending_transport') is None
                     and document.get('pending_lease') is None and state['pending'] is None
                     and document.get('event_observation_version') == 1
                     and document.get('source_options') == {'message_id_type':'immutable'}

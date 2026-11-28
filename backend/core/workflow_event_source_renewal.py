@@ -174,6 +174,8 @@ def _write(db, before, after, event_type, action, audit_id=None):
         catchup._prove_checkpoint(db,before)
         state = catchup._state(before)
         state = dict(state,revision=state['revision']+1)
+        if event_type == 'workflow_event_source_transport_activated' and state['pending'] is None:
+            state['complete'] = False
         after['catchup'] = {'schema':catchup._SCHEMA,'ciphertext':ConnectionService()._encrypt(state)}
         if catchup._state(after) != state:
             raise registry.SourceRegistrationError('SOURCE_CATCHUP_TRANSITION_REFUTED')
@@ -471,6 +473,8 @@ async def renew_source(connection_id, registration_id, adapter, db_factory=None,
         raise registry.SourceRegistrationError('SOURCE_RENEWAL_UNAVAILABLE') from None
     if document['source'] != adapter.source or document.get('phase') != 'registered':
         return _outcome(document, 'refused', 'none', reason='SOURCE_SUBSCRIPTION_MISSING')
+    if 'pending_transport' in document:
+        return _outcome(document,'transport_pending','unknown')
     intent = document.get('pending_lease')
     if intent is None:
         expires = _time(_current_plan(document, adapter)['expires_at'])

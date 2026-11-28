@@ -91,11 +91,11 @@ def restart_source_recovery(*, actor_id, connection_id, registration_id, expecte
     if state['revision'] != expected_revision:
         raise registry.SourceRegistrationError('SOURCE_RECOVERY_STALE')
     if (document.get('phase') != 'registered' or document.get('enabled') is not True
-            or document.get('event_observation_version') != 1
-            or document.get('event_reservation_version') != 1
+            or type(document.get('event_observation_version')) is not int or document['event_observation_version'] != 1
+            or type(document.get('event_reservation_version')) is not int or document['event_reservation_version'] != 1
             or document.get('source_options') != {'message_id_type':'immutable'}
             or state['reset_required'] is None or state['pending'] is not None
-            or document.get('pending_lease') is not None
+            or document.get('pending_lease') is not None or document.get('pending_transport') is not None
             or 'subscriptionRemoved' in document.get('lifecycle_requests',{})
             or renewal._time(renewal._current_plan(document,adapter)['expires_at']) <= datetime.now(timezone.utc)):
         raise registry.SourceRegistrationError('SOURCE_RECOVERY_NOT_AVAILABLE')

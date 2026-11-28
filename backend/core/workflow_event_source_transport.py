@@ -1,0 +1,327 @@
+"""Explicit transport successors on existing source/operation/audit ledgers.
+
+Stable source identity owns observations and business receipts. Each replacement
+has a separate frozen operation; uncertain creates are callback/GET reconciled,
+never repeated. Graph lifecycle guidance requires replacement plus delta recovery:
+https://learn.microsoft.com/en-us/graph/change-notifications-lifecycle-events
+"""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+import hashlib
+import secrets
+import uuid
+from core import workflow_event_source_registration as registry
+from core import workflow_event_source_renewal as renewal
+from core import workflow_event_source_catchup as catchup
+from core import outbound_operation_claim as operations
+from core.workflow_event_source_binding import snapshot, claim
+from core.workflow_event_source_enrollment import source_credentials, EnrollmentRefused
+from core.workflow_event_source_receipt import source_claim, source_claim_record_id, claim_source_operation
+from core.connection_service import ConnectionService
+from core.models import TaskOperationRecord
+
+_ACTION = 'replace_workflow_event_source'
+_SCHEMA = 'workflow.source_transport.v1'
+_STABLE = ('identity','operation_id','source','connection_id','request_digest','event_types',
+           'provider_binding','source_options','event_observation_version','event_reservation_version','lifecycle_events','callback_base_url')
+_PLAN = _STABLE + ('prepared_at','callback_url','receiver_state_ciphertext','receiver_state_digest')
+
+
+def _fail(code='SOURCE_TRANSPORT_UNVERIFIED'):
+    raise registry.SourceRegistrationError(code)
+
+
+def _operation_id(document, generation):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL,'atom:source-transport:'+registry._digest(catchup._binding(document))+':'+str(generation)))
+
+
+def generation(document):
+    holder=document.get('current_transport')
+    if holder is None:
+        if 'enrollment_origin' in document or 'transport_history' in document:
+            _fail()
+        return 0
+    try:
+        value=holder['intent']['generation']
+        if type(value) is not int or value<1:_fail()
+        return value
+    except Exception:_fail()
+
+
+def _hash(document,intent):
+    identity=document['identity']
+    return operations.operation_payload_sha256(workspace_id=identity['workspace_id'],tenant_id=identity['tenant_id'],
+        actor_id=identity['user_id'],agent_id=None,execution_id=intent['operation_id'],actor_kind='user',
+        execution_kind='source_transport',action=_ACTION,frozen_args={'source_operation_id':document['operation_id'],'intent':intent})
+
+
+def _receipt(document,intent,subscription_id):
+    return dict(operation_id=intent['operation_id'],source_operation_id=document['operation_id'],source=document['source'],
+        connection_id=document['connection_id'],generation=intent['generation'],subscription_id=subscription_id,
+        plan_digest=registry._digest(intent['plan_document']))
+
+
+def _validate_intent(document,intent):
+    required={'schema','operation_id','generation','previous_generation','previous_subscription_id','previous_source_digest',
+        'source_operation_id','requested_at','origin_ciphertext','origin_digest','authority','plan_document','acknowledge_history_gap'}
+    if (not isinstance(intent,dict) or set(intent)!=required or intent['schema']!=_SCHEMA
+            or type(intent['generation']) is not int or intent['generation']<1
+            or type(intent['previous_generation']) is not int or intent['previous_generation']!=intent['generation']-1
+            or intent['operation_id']!=_operation_id(document,intent['previous_generation'])
+            or intent['source_operation_id']!=document['operation_id'] or intent['acknowledge_history_gap'] is not True
+            or type(intent['previous_subscription_id']) is not str or not intent['previous_subscription_id']
+            or type(intent['previous_source_digest']) is not str or len(intent['previous_source_digest'])!=64
+            or not isinstance(intent['authority'],dict) or set(intent['authority'])!={'actor','connection','credential_commitment'}
+            or not isinstance(intent['plan_document'],dict) or set(intent['plan_document'])!=set(_PLAN)):
+        _fail()
+    if any(intent['plan_document'][key]!=document.get(key) for key in _STABLE):_fail()
+    if renewal._time(intent['requested_at'])!=renewal._time(intent['plan_document']['prepared_at']):_fail()
+    origin=ConnectionService()._decrypt(intent['origin_ciphertext'])
+    if (not isinstance(origin,dict) or 'enrollment_origin' in origin or 'current_transport' in origin
+            or registry._digest(origin)!=intent['origin_digest']
+            or any(origin.get(key)!=document.get(key) for key in _STABLE)):_fail()
+    return origin
+
+
+def _prove_holder(db,document,holder,expected_generation):
+    if not isinstance(holder,dict) or set(holder)!={'intent','claim','subscription_id','receipt_digest'}:_fail()
+    intent=holder['intent'];_validate_intent(document,intent)
+    if intent['generation']!=expected_generation or type(holder['subscription_id']) is not str or not holder['subscription_id']:_fail()
+    receipt=_receipt(document,intent,holder['subscription_id'])
+    if holder['receipt_digest']!=registry._digest(receipt):_fail()
+    record_id=source_claim_record_id(holder['claim'],intent['operation_id'],_ACTION,_hash(document,intent))
+    claim_source_operation(db,document['identity'],intent['operation_id'],_ACTION,_hash(document,intent),operations.SUCCEEDED,receipt,record_id)
+
+
+def verify_current_transport(db,document,adapter=None):
+    """Independent local proof; never substitute a new plan for original enrollment."""
+    try:
+        current=generation(document)
+        if current<1:_fail()
+        history=document.get('transport_history')
+        if not isinstance(history,list) or len(history)!=current-1:_fail()
+        holder=document['current_transport'];origin=_validate_intent(document,holder['intent'])
+        if document.get('enrollment_origin')!=holder['intent']['origin_ciphertext']:_fail()
+        from core.workflow_event_source_receipt import verify_enrollment_receipt
+        verify_enrollment_receipt(db,origin,adapter=adapter)
+        for index,previous in enumerate(history,1):_prove_holder(db,document,previous,index)
+        _prove_holder(db,document,holder,current)
+        if (document.get('provider_subscription_id')!=holder['subscription_id']
+                or any(document.get(key)!=value for key,value in holder['intent']['plan_document'].items())):_fail()
+        return _receipt(document,holder['intent'],holder['subscription_id'])
+    except registry.SourceRegistrationError:raise
+    except Exception:_fail()
+
+
+def _inspect_pending(db,document):
+    pending=document.get('pending_transport')
+    if not isinstance(pending,dict) or set(pending)!={'intent','claim'}:_fail()
+    intent=pending['intent'];_validate_intent(document,intent)
+    if intent['previous_generation']!=generation(document) or intent['previous_subscription_id']!=document['provider_subscription_id']:_fail()
+    record_id=source_claim_record_id(pending['claim'],intent['operation_id'],_ACTION,_hash(document,intent))
+    row=db.get(TaskOperationRecord,record_id)
+    if row is None or row.status not in (operations.CLAIMED,operations.DISPATCHING,operations.UNCERTAIN_EFFECT,operations.FAILED_BEFORE_EFFECT):_fail()
+    claim_source_operation(db,document['identity'],intent['operation_id'],_ACTION,_hash(document,intent),row.status,None,record_id)
+    return record_id,row.status
+
+
+def _outcome(document,status,effect,intent=None,**extra):
+    return dict(registry.public_registration(document),status=status,effect=effect,
+        do_not_repeat=effect in ('unknown','committed'),
+        **({'replacement_operation_id':intent['operation_id'],'delivery_generation':intent['generation']} if intent else {}),**extra)
+
+
+def _authority(grant):
+    return {key:grant[key] for key in ('actor','connection','credential_commitment')}
+
+
+@contextmanager
+def _factory(document,status,factory,grant=None,frozen=False):
+    with factory() as db:
+        if grant is not None:
+            if frozen and _authority(grant)!=document['pending_transport']['intent']['authority']:_fail('SOURCE_AUTHORITY_CHANGED')
+            claim(db,grant)
+        else:
+            actor,identity,connection=registry._authority(db,document['identity']['user_id'],document['connection_id'],document['source'])
+            if identity!=document['identity']:_fail('SOURCE_AUTHORITY_CHANGED')
+            registry._claim(db,actor,connection)
+        registry.claim_delivery_registration(db,document)
+        _,observed=_inspect_pending(db,document)
+        if observed!=status:_fail()
+        yield db
+
+
+def _finish(document,subscription_id):
+    def effect(db):
+        pending=document['pending_transport'];intent=pending['intent']
+        holder=dict(intent=intent,claim=pending['claim'],subscription_id=subscription_id,
+                    receipt_digest=registry._digest(_receipt(document,intent,subscription_id)))
+        history=list(document.get('transport_history',[]))
+        if 'current_transport' in document:history.append(document['current_transport'])
+        after=dict(document,**intent['plan_document'],provider_subscription_id=subscription_id,
+            enrollment_origin=intent['origin_ciphertext'],current_transport=holder,transport_history=history)
+        after.pop('pending_transport',None);after.pop('current_lease',None)
+        lifecycle=list(document.get('lifecycle_history',[]))
+        for request in document.get('lifecycle_requests',{}).values():
+            if request['digest'] not in lifecycle:lifecycle.append(request['digest'])
+        after.update(lifecycle_requests={},lifecycle_history=lifecycle[-32:])
+        renewal._write(db,document,after,'workflow_event_source_transport_activated',_ACTION)
+    return effect
+
+
+async def _replace_source_transport(*,actor_id,connection_id,registration_id,expected_generation,
+        acknowledge_history_gap,adapter,db_factory,observed_subscription_id=None,observed_state=None):
+    if type(expected_generation) is not int or expected_generation<0 or acknowledge_history_gap is not True:_fail('SOURCE_TRANSPORT_REQUEST_INVALID')
+    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    if document['identity']['user_id']!=str(actor_id):_fail('SOURCE_CONNECTION_UNAVAILABLE')
+    if (document.get('phase')!='registered' or document.get('enabled') is not True
+            or type(document.get('event_observation_version')) is not int or document['event_observation_version']!=1
+            or type(document.get('event_reservation_version')) is not int or document['event_reservation_version']!=1
+            or document.get('source_options')!={'message_id_type':'immutable'}):
+        _fail('SOURCE_TRANSPORT_NOT_AVAILABLE')
+    current=generation(document)
+    replay_holder=None
+    with db_factory() as db:
+        grant=snapshot(db,str(actor_id),connection_id,document['source']);claim(db,grant)
+        registry.claim_delivery_registration(db,document);catchup._prove_checkpoint(db,document)
+        if expected_generation<current:
+            holders=document['transport_history']+[document['current_transport']]
+            holder=holders[expected_generation];_prove_holder(db,document,holder,expected_generation+1)
+            db.commit()
+            superseded=expected_generation+1<current
+            if superseded:return _outcome(document,'superseded','committed',holder['intent'],superseded=True)
+            replay_holder=holder
+        elif expected_generation!=current:_fail('SOURCE_TRANSPORT_STALE')
+        db.commit()
+    if replay_holder is not None:
+        # A durable historical create does not prove the current native target.
+        # Reconcile exact current transport/lease by GET, never repeat creation.
+        try:
+            from core.workflow_event_source_enrollment import verify_source_subscription
+            private=await source_credentials(document,adapter,db_factory)
+            if not private:raise ValueError()
+            with db_factory() as db:
+                replay_grant=snapshot(db,str(actor_id),connection_id,document['source'],expected_credentials=private)
+            observed=await adapter.read(document['provider_subscription_id'],private)
+            if verify_source_subscription(adapter,document,{'subscription_id':document['provider_subscription_id']},observed,db_factory) is not True:
+                raise ValueError()
+            with db_factory() as db:
+                claim(db,replay_grant);registry.claim_delivery_registration(db,document)
+                catchup._prove_checkpoint(db,document);_prove_holder(db,document,replay_holder,current);db.commit()
+            return _outcome(document,'already_applied','committed',replay_holder['intent'])
+        except Exception:
+            return _outcome(document,'committed_unverified','committed',replay_holder['intent'])
+    if 'pending_transport' not in document:
+        if (document.get('phase')!='registered' or document.get('enabled') is not True
+                or type(document.get('event_observation_version')) is not int or document['event_observation_version']!=1
+                or type(document.get('event_reservation_version')) is not int or document['event_reservation_version']!=1
+                or document.get('source_options')!={'message_id_type':'immutable'} or document.get('pending_lease') is not None):
+            _fail('SOURCE_TRANSPORT_NOT_AVAILABLE')
+        # Absence and expiry are different from an unavailable/mismatched GET.
+        private=await source_credentials(document,adapter,db_factory)
+        if not private:return _outcome(document,'credentials_unavailable','none')
+        with db_factory() as db:grant=snapshot(db,str(actor_id),connection_id,document['source'],expected_credentials=private)
+        # Local expiry cannot prove absence: another provider writer may have
+        # extended that target. Only a native missing-target response authorizes
+        # replacement; outages, authentication failures and live targets refuse.
+        state=await adapter.inspect_subscription(document['provider_subscription_id'],private)
+        if state!='missing':_fail('SOURCE_TRANSPORT_NOT_AVAILABLE')
+        now=datetime.now(timezone.utc).isoformat();operation_id=_operation_id(document,current)
+        secret=secrets.token_urlsafe(32);service=ConnectionService()
+        plan={key:document[key] for key in _PLAN}
+        url=urlsplit(document['callback_base_url'])
+        plan.update(prepared_at=now,receiver_state_ciphertext=service._encrypt({'client_state':secret}),
+            receiver_state_digest=hashlib.sha256(secret.encode()).hexdigest(),
+            callback_url=urlunsplit((url.scheme,url.netloc,url.path,urlencode(parse_qsl(url.query)+[
+                ('registration',registration_id),('delivery',operation_id)]),'')))
+        origin=document.get('enrollment_origin') or service._encrypt(document)
+        intent=dict(schema=_SCHEMA,operation_id=operation_id,generation=current+1,previous_generation=current,
+            previous_subscription_id=document['provider_subscription_id'],previous_source_digest=registry._digest(document),
+            source_operation_id=registration_id,requested_at=now,origin_ciphertext=origin,
+            origin_digest=registry._digest(service._decrypt(origin)),authority=_authority(grant),plan_document=plan,
+            acknowledge_history_gap=True)
+        _validate_intent(document,intent)
+        with db_factory() as db:
+            claim(db,grant);registry.claim_delivery_registration(db,document);catchup._prove_checkpoint(db,document)
+            if db.query(TaskOperationRecord.id).filter(TaskOperationRecord.operation_id==operation_id).first() is not None:_fail()
+            row=operations.allocate_generic_operation_record(db,workspace_id=document['identity']['workspace_id'],
+                tenant_id=document['identity']['tenant_id'],operation_id=operation_id,action=_ACTION,
+                payload_hash=_hash(document,intent),execution_id=operation_id)
+            after=dict(document,pending_transport={'intent':intent,'claim':source_claim(row)})
+            renewal._write(db,document,after,'workflow_event_source_transport_prepared','prepare_workflow_event_source_transport')
+            db.commit()
+        document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        if document!=after:_fail()
+    intent=document['pending_transport']['intent']
+    with db_factory() as db:
+        registry.claim_delivery_registration(db,document);record_id,status=_inspect_pending(db,document);db.commit()
+    if status==operations.FAILED_BEFORE_EFFECT:return _outcome(document,'not_applied','none',intent)
+    with db_factory() as db:grant=snapshot(db,str(actor_id),connection_id,document['source'])
+    private=grant['credentials'];subscription_id=observed_subscription_id
+    # A reconnected token must still resolve to the original native account and
+    # folder before an uncertain target is read/certified. A local connection ID
+    # alone is not provider authority.
+    try:
+        if await adapter.resolve_delta_binding(private) != document['provider_binding']:
+            return _outcome(document,'effect_unknown','unknown',intent)
+    except Exception:
+        return _outcome(document,'effect_unknown','unknown',intent)
+    if status==operations.CLAIMED:
+        if observed_subscription_id is not None:
+            return _outcome(document,'effect_unknown','unknown',intent)
+        secret=ConnectionService()._decrypt(intent['plan_document']['receiver_state_ciphertext']).get('client_state')
+        if not registry.receiver_state_matches(intent['plan_document'],secret):_fail()
+        if not operations.mark_status(record_id,operations.DISPATCHING,expected_status=status,
+            expected_payload_sha256=_hash(document,intent),
+            db_factory=lambda:_factory(document,status,db_factory,grant,frozen=True)):
+            return _outcome(document,'effect_unknown','unknown',intent)
+        status=operations.DISPATCHING
+        try:
+            created=await adapter.create(intent['plan_document'],private,secret)
+            subscription_id=created.get('subscription_id') if isinstance(created,dict) else None
+            if type(subscription_id) is not str or not subscription_id:raise ValueError()
+        except EnrollmentRefused:
+            saved=operations.mark_status(record_id,operations.FAILED_BEFORE_EFFECT,expected_status=status,
+                expected_payload_sha256=_hash(document,intent),db_factory=lambda:_factory(document,status,db_factory))
+            return _outcome(document,'not_applied' if saved else 'effect_unknown','none' if saved else 'unknown',intent)
+        except Exception:
+            operations.mark_status(record_id,operations.UNCERTAIN_EFFECT,expected_status=status,
+                expected_payload_sha256=_hash(document,intent),db_factory=lambda:_factory(document,status,db_factory))
+            return _outcome(document,'effect_unknown','unknown',intent)
+    elif (type(subscription_id) is not str or not subscription_id
+            or not registry.receiver_state_matches(intent['plan_document'],observed_state)):
+        return _outcome(document,'effect_unknown','unknown',intent)
+    try:
+        observed=await adapter.read(subscription_id,private)
+        if adapter.verify(intent['plan_document'],{'subscription_id':subscription_id},observed) is not True:
+            return _outcome(document,'committed_unverified','committed',intent)
+        receipt=_receipt(document,intent,subscription_id)
+        saved=operations.mark_status(record_id,operations.SUCCEEDED,expected_status=status,
+            expected_payload_sha256=_hash(document,intent),result=receipt,
+            db_factory=lambda:_factory(document,status,db_factory,grant),transition_effect=_finish(document,subscription_id))
+        if not saved:return _outcome(document,'committed_unverified','committed',intent)
+        verified=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        with db_factory() as db:verify_current_transport(db,verified,adapter);db.commit()
+        return _outcome(verified,'registered','committed',intent)
+    except Exception:return _outcome(document,'committed_unverified','committed',intent)
+
+
+async def replace_source_transport(**kwargs):
+    """No database/provider exception text escapes the authenticated boundary."""
+    try:
+        return await _replace_source_transport(**kwargs)
+    except registry.SourceRegistrationError:
+        raise
+    except Exception:
+        try:
+            document=registry.read_delivery_registration(kwargs['connection_id'],kwargs['registration_id'],
+                db_factory=kwargs['db_factory'])
+            pending=document.get('pending_transport',{})
+            intent=pending.get('intent') if isinstance(pending,dict) else None
+            if intent is not None:
+                with kwargs['db_factory']() as db:_inspect_pending(db,document);db.commit()
+                return _outcome(document,'effect_unknown','unknown',intent)
+        except Exception:
+            pass
+        _fail('SOURCE_TRANSPORT_UNAVAILABLE')

@@ -169,6 +169,38 @@ async def recover_event_source(connection_id: str, body: RecoveryRequest,
     return JSONResponse(result,status_code=503 if result['status']=='effect_unknown' else 200)
 
 
+class TransportRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    registration_id: str
+    expected_generation: int
+    acknowledge_history_gap: bool
+
+
+@router.post('/{connection_id}/replace')
+async def replace_event_source(connection_id: str, body: TransportRequest,
+        user: User = Depends(require_permission(Permission.WORKFLOW_MANAGE))):
+    from core.workflow_event_source_transport import replace_source_transport
+    factory = _database_factory()
+    with factory() as db:
+        actor = _managed_actor(db,user)
+        row = db.query(UserConnection.integration_id).filter(UserConnection.id==connection_id,
+            UserConnection.user_id==str(actor.id),UserConnection.tenant_id==actor.tenant_id,
+            UserConnection.workspace_id==actor.workspace_id,UserConnection.status=='active').first()
+        if row is None:
+            raise HTTPException(404,detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
+        source=row.integration_id
+    try:
+        result = await replace_source_transport(actor_id=str(user.id),connection_id=connection_id,
+            registration_id=body.registration_id,expected_generation=body.expected_generation,
+            acknowledge_history_gap=body.acknowledge_history_gap,adapter=source_adapter(source),db_factory=factory)
+    except registrations.SourceRegistrationError as exc:
+        if exc.code in ('SOURCE_TRANSPORT_REQUEST_INVALID','SOURCE_TRANSPORT_STALE','SOURCE_TRANSPORT_NOT_AVAILABLE'):
+            raise HTTPException(409,detail={'code':exc.code,'verification':{'effect':'none','status':'refused'}}) from None
+        raise _source_error(exc) from None
+    status=200 if result['status'] in ('registered','already_applied') else 409 if result['effect']=='none' else 503
+    return JSONResponse(result,status_code=status)
+
+
 @router.post('/{connection_id}/notifications')
 async def receive_source_notification(connection_id: str, request: Request,
         registration: Optional[str] = Query(None), validation_token: Optional[str] = Query(None, alias='validationToken')):
@@ -192,6 +224,22 @@ async def receive_source_notification(connection_id: str, request: Request,
         if not isinstance(item, dict):
             raise HTTPException(400, detail={'code': 'INVALID_SOURCE_NOTIFICATION'})
         state = item.get('clientState')
+        pending = document.get('pending_transport')
+        if isinstance(pending,dict):
+            plan = pending.get('intent',{}).get('plan_document',{})
+            if registrations.receiver_state_matches(plan,state):
+                from core.workflow_event_source_transport import replace_source_transport
+                try:
+                    recovered = await replace_source_transport(actor_id=document['identity']['user_id'],
+                        connection_id=connection_id,registration_id=document['operation_id'],
+                        expected_generation=pending['intent']['previous_generation'],acknowledge_history_gap=True,
+                        adapter=source_adapter(document['source']),db_factory=factory,
+                        observed_subscription_id=item.get('subscriptionId'),observed_state=state)
+                    if recovered['status'] not in ('registered','already_applied'):
+                        raise ValueError()
+                    document = registrations.read_delivery_registration(connection_id,registration,db_factory=factory)
+                except Exception:
+                    raise HTTPException(503,detail={'code':'SOURCE_TRANSPORT_UNVERIFIED','do_not_repeat':True}) from None
         if not registrations.receiver_state_matches(document, state):
             raise HTTPException(401, detail={'code': 'SOURCE_NOTIFICATION_REFUTED'})
         subscription_id = item.get('subscriptionId')

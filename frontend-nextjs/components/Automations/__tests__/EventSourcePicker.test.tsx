@@ -235,3 +235,42 @@ it.each([false, undefined])('does not offer unsupported recovery when allowance 
     expect(screen.queryByRole('button', { name: 'Restart event recovery' })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 });
+
+const replaceable = { ...row, registration: { phase: 'registered', enabled: true,
+    operation_id: 'stable-source', delivery_status: 'recovery_required', recovery_status: 'caught_up',
+    delivery_generation: 0, replacement_allowed: true } };
+it('restores the original source generation only after explicit acknowledgement', async () => {
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [replaceable] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Restore event delivery' });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    wire.mockResolvedValueOnce(reply({ status: 'registered' }))
+        .mockResolvedValue(reply({ callback_configured: true, sources: [{ ...replaceable, registration: {
+            ...replaceable.registration, delivery_status: 'registered', replacement_allowed: false,
+            delivery_generation: 1, history_gap_acknowledged: true } }] }));
+    fireEvent.click(button);
+    await screen.findByText('Recovery checks available events only. Unavailable history may be missing.');
+    const posts = wire.mock.calls.filter(call => call[1]?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0][0]).toBe('/api/v1/workflows/event-sources/mail%2Fone/replace');
+    expect(JSON.parse(posts[0][1].body)).toEqual({ registration_id: 'stable-source',
+        expected_generation: 0, acknowledge_history_gap: true });
+    expect(screen.queryByRole('button', { name: 'Restore event delivery' })).not.toBeInTheDocument();
+});
+it('does not repeat an uncertain replacement after refreshing its status', async () => {
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [replaceable] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Restore event delivery' });
+    fireEvent.click(screen.getByRole('checkbox'));
+    wire.mockResolvedValueOnce(reply({ status: 'effect_unknown', do_not_repeat: true }, false));
+    fireEvent.click(button);
+    await screen.findByText('Delivery restoration could not be confirmed. Refresh source status before continuing. Do not repeat setup.');
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [{ ...replaceable, registration: {
+        ...replaceable.registration, delivery_status: 'replacement_pending', replacement_allowed: false,
+        replacement_continue_allowed: false } }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh source status' }));
+    await screen.findByText('Replacement delivery is waiting for confirmation. Do not repeat setup.');
+    expect(screen.queryByRole('button', { name: 'Restore event delivery' })).not.toBeInTheDocument();
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+});

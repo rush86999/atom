@@ -116,6 +116,12 @@ def _claim_operation(db, document, payload_hash, status, result, record_id=None)
 
 def verify_enrollment_receipt(db, document, receipt=None, adapter=None):
     try:
+        if 'enrollment_origin' in document or 'current_transport' in document:
+            from core.workflow_event_source_transport import verify_current_transport
+            current = verify_current_transport(db,document,adapter)
+            if receipt is not None and receipt != current:
+                _fail()
+            return current
         if document.get('phase') not in ('prepared', 'registered'):
             _fail()
         plan, payload_hash = enrollment_material(document, adapter)
