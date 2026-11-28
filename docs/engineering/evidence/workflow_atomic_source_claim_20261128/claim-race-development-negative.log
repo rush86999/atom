@@ -1,0 +1,22 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_____ test_missing_between_inspection_and_generic_claim_cannot_reallocate ______
+../agent-control/lost-source-claim-20261128/test_enrollment_claim_race_development.py:23: in test_missing_between_inspection_and_generic_claim_cannot_reallocate
+    with factory() as db:assert db.query(TaskOperationRecord).count()==0
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   assert 1 == 0
+E    +  where 1 = count()
+E    +    where count = <sqlalchemy.orm.query.Query object at 0x140101e90>.count
+E    +      where <sqlalchemy.orm.query.Query object at 0x140101e90> = query(TaskOperationRecord)
+E    +        where query = <sqlalchemy.orm.session.Session object at 0x13fed0090>.query
+------------------------------ Captured log call -------------------------------
+ERROR    core.outbound_operation_claim:outbound_operation_claim.py:569 outbound claim status update failed (dispatching): SourceRegistrationError
+=============================== warnings summary ===============================
+backend/core/token_storage.py:17
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../agent-control/lost-source-claim-20261128/test_enrollment_claim_race_development.py::test_missing_between_inspection_and_generic_claim_cannot_reallocate
+1 failed, 1 warning in 3.86s

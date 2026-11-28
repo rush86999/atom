@@ -1,0 +1,12 @@
+{
+  "provenance": "development working tree, not Git-bound baseline, no selected edits for probe",
+  "exit_code": 1,
+  "result": "1 failed",
+  "test_sha256": "44f26275867962fe9584c3037d2e866d16e0a7da707ff18799768a1c405914eb",
+  "log_sha256": "bf2f5975df30ef5c6e9aef80ba1913788ceae6e0745f7e06ab69580f9b52c10f",
+  "sources": {
+    "backend/core/workflow_event_source_enrollment.py": "25f51a1f5f6273ac5c97ea51d55ede59821fd1b02e41b5227a1b332f9ffeaacb",
+    "backend/core/workflow_event_source_receipt.py": "7dd1e41e4d737b4037d421374fdaeb19e12896eda2336ef8b37bcd9f7dcbef47",
+    "backend/core/outbound_operation_claim.py": "a594f22739a456229d958712a26a4285430ea411ed5f308e6fd56835f329a585"
+  }
+}
