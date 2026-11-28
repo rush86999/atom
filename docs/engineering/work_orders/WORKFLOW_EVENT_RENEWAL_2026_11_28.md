@@ -576,3 +576,7 @@ Accepted initial enrollment/lease plans and receipts retain their original forms
 there is no database schema/table migration. Legacy migration and explicit safe
 re-planning remain unfinished. The pre-repair 838-pass gate is predecessor evidence,
 not proof that these newly reproduced cases were closed at that source.
+
+## Active next boundary: prepared transport re-planning
+
+The latest lineage checkpoint is faeb71e50 (runtime f7706c6e8; 850 passed plus18 subtests; editor restoration1 passed). A separately frozen public-route negative at04e8deac6 proves a known-never-dispatched transport plan cannot recover after same-native-account reconnection. The strengthened operation-attributed negative and uncertain-effect safety twin are retained in test_workflow_event_transport_replan.py. Runtime repair remains pending. Reuse the existing atomic renewal supersession pattern; preserve attempt-zero IDs, all exact preparation and original enrollment proofs, native identity and explicit owner action. Never turn an unknown create into a known-none retirement. No broad-family or app acceptance is inferred.
