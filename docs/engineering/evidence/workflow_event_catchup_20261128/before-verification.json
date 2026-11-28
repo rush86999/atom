@@ -1,0 +1,20 @@
+{
+  "source_ref": "70793a0e07111b7cab621ab01689acfa1dd8343c",
+  "result": "1 failed",
+  "exit_code": 1,
+  "diagnosis": "Real mounted authenticated missed lifecycle returns202; existing lease maintenance returns with zero WorkflowExecution rows for the available message; delta transport is never called.",
+  "sources": {
+    "backend/core/workflow_event_worker.py": "4b4fc73684e0f522b9d13df17b34a38391e010fe966ebbbee7a709093fdd56f2",
+    "backend/core/workflow_event_source_lifecycle.py": "994300feccc2ffb322934fa51bcba10fbc1a18222a54036ddee69f864d9b7cb1",
+    "backend/core/workflow_event_source_registration.py": "2eab3b48c0d2b7ee31d014d197855c021c12e25c234d4be003dbe3c369e9afb2",
+    "backend/core/workflow_event_source_renewal.py": "795995a2c87b7cd8064932265383eca9855b5777605bfb2b1f32900520744fbc",
+    "backend/core/workflow_event_source_adapters.py": "ddf1dfdce31bc49844f47f9ce0ae63cdb69fa160a382296983335b3b992c53c7",
+    "backend/core/workflow_event_intake.py": "debe2eb76a2837ebe95278d3f7d5148e8c6a8d49b03e108193e4ee0eff222be0",
+    "backend/core/workflow_event_observation.py": "d70f1babb31b94f82614a7d576043074286fb3b2a1982709f5a7f890079e2a98",
+    "backend/tests/test_workflow_event_source_http.py": "c94bb7b6622508f64068490850c7a94e79d5642620adad5f2c5925dbd918e966",
+    "backend/tests/test_workflow_event_source_enrollment.py": "787d4f072e1c72c6fbc73e2a8af92c2c419498f92c13dfcd408d973251ba6e2f"
+  },
+  "probe_sha256": "d0abce4c4abc9bb22f2abf102c9a8702e2aba2a39910e5d7be8c0c8078b0892a",
+  "log_sha256": "bd685825353ea07a4fa5dc833d2c6cde9729ab3af2dc6e867ff671d6e282b1b9",
+  "command": "TESTING=1 DATABASE_URL=sqlite:////private/tmp/atom-missed-catchup-negative.db SECRET_KEY=synthetic-renewal-test-key PYTHONPATH=\"$PWD/backend\" /usr/local/bin/python3.11 -m pytest -p no:randomly ../agent-control/cursor-review-native-20261128/test_missed_catchup_probe.py -q --tb=short --timeout=120 --timeout-method=thread"
+}

@@ -379,3 +379,22 @@ one bounded public-source-only tools-denied DeepSeek design packet; corrected
 the proposed binding location and did not apply its speculative patch. The
 existing adapter DOES have provider_binding; it belongs to source material,
 not workflow-subscription fields. No unpublished inputs were sent.
+
+
+### Catch-up controlled qualification
+
+Runtime `6c9dd572402e75806441f9c737a8d733316b8528` passed the frozen
+Python 3.11 selection: **742 tests and 18 subtests**, with 625 unchanged
+shell-contract cases deselected. All 56 selected source/test/CI hashes stayed
+unchanged. The evidence bundle is
+`docs/engineering/evidence/workflow_event_catchup_20261128/`; its original
+35-line negative is unchanged from `2eecbbe11`, and the actual baseline was
+executed on `70793a0e0`. This is controlled scratch/native-wire evidence, not
+whole-family acceptance or a live/days-offline/PostgreSQL claim.
+
+The next product negative is reproduced through the mounted catalogue: after
+an authenticated missed report is persisted, GET event-sources still exposes
+only registered/enabled and no pending recovery status. The current picker
+cannot explain that condition and tells owners to refresh without offering a
+refresh action. A safe read-only status projection and supported recovery UI
+remain necessary; do not equate registered transport with completed work.

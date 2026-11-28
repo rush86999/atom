@@ -1,0 +1,211 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-28 15:58:26 [ WARNING] Initializing DEPRECATED TokenStorage. Please migrate to ConnectionService.
+2026-11-28 15:58:26 [    INFO] No token storage file found, starting empty
+2026-11-28 15:58:26 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 15:58:26 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 15:58:26 [    INFO] EscalationManager initialized
+2026-11-28 15:58:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 15:58:26 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 15:58:26 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 15:58:26 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 15:58:26 [    INFO] EscalationManager initialized
+2026-11-28 15:58:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 15:58:26 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 15:58:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-28 15:58:26 [    INFO] MCP Service initialized
+2026-11-28 15:58:26 [ WARNING] WorkflowNotifier: Slack initialization deferred: 'list' object has no attribute 'get'
+
+backend/tests/test_workflow_event_source_catchup.py::test_missed_delivery_reaches_original_workflow_through_existing_maintenance 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:27 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:58:28 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:28 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+2026-11-28 15:58:28 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=94a0f366-cc5f-45c3-8f43-6f6f536123c7 "HTTP/1.1 202 Accepted"
+PASSED                                                                   [  4%]
+backend/tests/test_workflow_event_source_catchup.py::test_catchup_callback_and_empty_poll_share_original_observation_and_receipt 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:29 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:29 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:58:30 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=3d930856-c0d9-4e5b-9bf6-1a52dd7bd776 "HTTP/1.1 200 OK"
+PASSED                                                                   [  8%]
+backend/tests/test_workflow_event_source_catchup.py::test_partial_page_restart_replays_first_receipt_without_refetch_or_cursor_advance 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:31 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:31 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 12%]
+backend/tests/test_workflow_event_source_catchup.py::test_audit_failure_rolls_back_cursor_but_keeps_original_pending_page_and_receipt 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:32 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:32 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 16%]
+backend/tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[execution] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:34 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:34 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:58:35 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=d8590238-80c6-4e00-8474-54f1dfa429b5 "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 20%]
+backend/tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:36 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:36 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:58:36 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=7a1151ff-f8ef-498d-9ad6-4443239bf4e6 "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 25%]
+backend/tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit_scope] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:37 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:37 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:58:37 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=b1951b69-8427-42b6-a61e-7b9c853bc651 "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 29%]
+backend/tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit_material] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:39 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:39 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:58:39 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=6ab6871e-5255-462f-94a4-e3234e9f2cb8 "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 33%]
+backend/tests/test_workflow_event_source_catchup.py::test_empty_next_page_continues_and_empty_terminal_page_completes 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:40 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:40 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 37%]
+backend/tests/test_workflow_event_source_catchup.py::test_provider_reset_is_durable_without_silent_rebootstrap 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:41 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:41 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 41%]
+backend/tests/test_workflow_event_source_catchup.py::test_cursor_checkpoint_loss_or_rollback_never_restarts_history[missing] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:43 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:43 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 45%]
+backend/tests/test_workflow_event_source_catchup.py::test_cursor_checkpoint_loss_or_rollback_never_restarts_history[old_revision] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:44 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:44 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 50%]
+backend/tests/test_workflow_event_source_catchup.py::test_cursor_checkpoint_loss_or_rollback_never_restarts_history[audit] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:45 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:45 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 54%]
+backend/tests/test_workflow_event_source_catchup.py::test_cursor_checkpoint_loss_or_rollback_never_restarts_history[ciphertext] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:47 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:47 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 58%]
+backend/tests/test_workflow_event_source_catchup.py::test_old_source_without_reservation_contract_is_not_silently_upgraded 
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:58:48 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+PASSED                                                                   [ 62%]
+backend/tests/test_workflow_event_source_catchup.py::test_fresh_os_process_resumes_pending_page_without_delta_or_first_content 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:49 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:49 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 66%]
+backend/tests/test_workflow_event_source_catchup.py::test_competing_page_writers_preserve_one_cursor_and_original_execution 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:54 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:54 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 70%]
+backend/tests/test_workflow_event_source_catchup.py::test_completed_page_proof_loss_refuses_further_cursor_reads[execution] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:55 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:55 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 75%]
+backend/tests/test_workflow_event_source_catchup.py::test_completed_page_proof_loss_refuses_further_cursor_reads[observation] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:56 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:56 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 79%]
+backend/tests/test_workflow_event_source_catchup.py::test_lost_cursor_commit_confirmation_reconciles_exact_checkpoint 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:58 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:58 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 83%]
+backend/tests/test_workflow_event_source_catchup.py::test_only_complete_verified_round_consumes_exact_missed_report 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:58:59 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:58:59 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:58:59 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=c2989a21-2494-47a4-b2b1-cb3a60ff9b08 "HTTP/1.1 202 Accepted"
+2026-11-28 15:58:59 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=c2989a21-2494-47a4-b2b1-cb3a60ff9b08 "HTTP/1.1 202 Accepted"
+PASSED                                                                   [ 87%]
+backend/tests/test_workflow_event_source_catchup.py::test_reset_keeps_missed_report_pending 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:59:00 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:59:00 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:59:01 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=ddd26411-81bd-4f74-a029-6a4c2c80b797 "HTTP/1.1 202 Accepted"
+PASSED                                                                   [ 91%]
+backend/tests/test_workflow_event_source_catchup.py::test_native_reservation_audit_failure_rolls_back_execution_and_allows_one_retry 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:59:02 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:59:02 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 15:59:02 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=ce29ebae-ab7a-4d30-8d0d-055ee4017e4c "HTTP/1.1 503 Service Unavailable"
+2026-11-28 15:59:02 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=ce29ebae-ab7a-4d30-8d0d-055ee4017e4c "HTTP/1.1 200 OK"
+2026-11-28 15:59:02 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=ce29ebae-ab7a-4d30-8d0d-055ee4017e4c "HTTP/1.1 200 OK"
+PASSED                                                                   [ 95%]
+backend/tests/test_workflow_event_source_catchup.py::test_changed_authority_before_pending_page_is_stored_preserves_peer_and_zero_work 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:59:03 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 15:59:03 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+backend/core/token_storage.py:17
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+tests/test_workflow_event_source_catchup.py: 23 warnings
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/workflow_endpoints.py:1479: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    _validate_workflow_dag(workflow.dict())
+
+tests/test_workflow_event_source_catchup.py: 23 warnings
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/workflow_endpoints.py:1488: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    workflow_dict = workflow.dict()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 24 passed, 48 warnings in 38.03s =======================

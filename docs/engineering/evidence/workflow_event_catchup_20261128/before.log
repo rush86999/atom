@@ -1,0 +1,28 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_ test_missed_delivery_reaches_original_workflow_through_existing_maintenance __
+../agent-control/cursor-review-native-20261128/test_missed_catchup_probe.py:34: in test_missed_delivery_reaches_original_workflow_through_existing_maintenance
+    assert db.query(WorkflowExecution).count() == 1, 'missed event still has no durable workflow reservation'
+E   AssertionError: missed event still has no durable workflow reservation
+E   assert 0 == 1
+E    +  where 0 = count()
+E    +    where count = <sqlalchemy.orm.query.Query object at 0x14bb4d2d0>.count
+E    +      where <sqlalchemy.orm.query.Query object at 0x14bb4d2d0> = query(WorkflowExecution)
+E    +        where query = <sqlalchemy.orm.session.Session object at 0x14b9d2690>.query
+=============================== warnings summary ===============================
+backend/core/token_storage.py:17
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+agent-control/cursor-review-native-20261128/test_missed_catchup_probe.py::test_missed_delivery_reaches_original_workflow_through_existing_maintenance
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/workflow_endpoints.py:1479: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    _validate_workflow_dag(workflow.dict())
+
+agent-control/cursor-review-native-20261128/test_missed_catchup_probe.py::test_missed_delivery_reaches_original_workflow_through_existing_maintenance
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/workflow_endpoints.py:1488: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    workflow_dict = workflow.dict()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../agent-control/cursor-review-native-20261128/test_missed_catchup_probe.py::test_missed_delivery_reaches_original_workflow_through_existing_maintenance
+1 failed, 3 warnings in 3.42s
