@@ -1,0 +1,31 @@
+# Encrypted first-observation callback replay
+
+Executed runtime: `4c93c4b5c`. Final frozen Python3.11 gate:
+
+```text
+= 674 passed, 625 deselected, 128 warnings, 18 subtests passed in 554.01s (0:09:14) =
+```
+
+All49 selected source/test/CI hashes stayed unchanged and match Git objects. Commands/logs retained. The unchanged625 real_gate_shell controls are deselected locally. No Python3.14, live provider, PostgreSQL, multi-worker or soak result is implied.
+
+Git-bound baseline `fb6d1e541`:2failed/1passed. Its complete original three-control file is byte-identical as the prefix of the final file. After one admitted immutable event, changed provider content previously caused409 and unavailable message content503. New source observation contracts reconcile the first verified encrypted content without another message GET; one original execution and its strict payload digest remain authoritative.
+
+New registrations freeze event_observation_version=1 outside provider intent material. The existing private TenantSetting and AuditLog stores commit one scoped first observation and exact deterministic audit identity atomically. No extra table/ledger/schema/queue/runner/migration is added. Scope includes tenant/workspace/user/connection/source/type/provider ID; generation/folder/body stay out of the key. Current source provenance must match, so unsupported generation retargeting refuses instead of overwriting old data. Safe source succession remains open.
+
+The envelope encrypts JSON payload and explicit provider receivedDateTime normalized to aware UTC, with no current-time fallback. This is a first verified read, not a reconstruction of content at event creation and not a semantic truth/hallucination decision. Reads validate exact schema/types/scope/source provenance/ciphertext/envelope/audit and no-op claim actual observed settings/audit bytes. Semantic JSON formatting and peer timestamps are preserved. A missing cache with retained original audit refuses even after audit scope moves. A newly committed store must match its exact fresh readback; concurrent stores return a verified first winner. Lost commit confirmation reconciles the same original. Snapshot fields are immutable strings and event payload access returns fresh copies.
+
+Current actor/connection/grant/original source-operation proof still runs on reads/replay and inside actual admission transactions. The callback supplies observation/audit claims through the existing AsyncSession reservation hooks. Cache data is not authority. Existing coordinator payload-digest checks are unchanged and included directly in the gate. Actual cache/audit changes before reservation refuse with zero execution; corrupt/missing cached proof never triggers replacement content reads. Ordinary and commit/audit failure paths preserve original storage.
+
+Legacy registrations without the new version retain their original plan/receipt/normalization and payload-conflict behavior. One old duplicate negative injected corruption at a content fetch deliberately removed by canonical replay; it now injects at the still-required subscription GET, retaining503/one-original-execution assertions. Separate cache/audit reservation-race negatives cover the new path. Development callback25pass/1unreachable-hook and storage35pass/1timestamp-expectation diagnostics are retained privately with hashes/classification; the peer formatting write itself updates updated_at, so preservation is measured after that peer write. No raw encrypted diagnostic is published. Focused callback15, storage37, claim/race4, legacy/version/atomic7 and atomic-failure2 passes preceded the final expanded gate; only the final frozen gate is acceptance for current source.
+
+## Supplemental restart boundary
+
+The retained portable test_fresh_process_probe.py passes1/1 outside the main CI-selection count. Parent actual mounted callback persists ciphertext/audit and one original PENDING execution. A fresh OS process reloads that scratch DB/source/grant/operation/ciphertext, mounts the real callback, and refuses all message-content requests and provider writes in its controlled transport. The callback returns200/duplicates1/admitted0, with one original execution. Authentication/global-main bootstrap and live Graph behavior are not qualified; the async factory is explicitly wired to the same scratch file. Probe/log hashes and actual/portable commands are in fresh-process-verification.json. This supplemental test is a reproducible evidence artifact, not claimed as part of the main count or permanent CI selection.
+
+One bounded tools-denied OpenCode Go DeepSeek proposal used verified already-public GitHub source excerpts. Root reworked its nonexistent import, JSON-value/text confusion, missing retained-audit read and audit claim, raw-Session assumption, audit vocabulary, mutable snapshot and raw-format comparison. It was not applied wholesale; no unpublished source/logs/credentials were sent, no fallback or quota-free claim is made.
+
+## Open boundaries
+
+A separate development probe already reproduces pre-activation admission: receivedDateTime before the server event_activation cutoff still admits new work. It is not part of this replay acceptance. Apply temporal eligibility to BOTH callback/shared intake/future delta while preserving known-receipt replay; do not infer history from missing legacy cutoffs. Encrypted opaque cursor advancement only after complete durable reservation coverage, bootstrap/reset/410/empty-page handling, original-receipt/legacy/source succession and owner-visible recovery remain unfinished. Full-main/fresh-rule browser, second-domain, forwarding, callback latency, days-offline/PostgreSQL/multi-worker/soak/live and whole-app goals remain open. No merge, deployment or live application provider/model/credential campaign occurred.
+
+See [work order and controlled flow diagram](../../work_orders/WORKFLOW_EVENT_RENEWAL_2026_11_28.md). Primary references: [Graph delta](https://learn.microsoft.com/en-us/graph/delta-query-messages), [webhook retries](https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks), [SQLAlchemy transactions](https://docs.sqlalchemy.org/en/20/orm/session_transaction.html).

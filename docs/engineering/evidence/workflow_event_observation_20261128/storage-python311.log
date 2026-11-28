@@ -1,0 +1,105 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-28 14:37:46 [ WARNING] Initializing DEPRECATED TokenStorage. Please migrate to ConnectionService.
+2026-11-28 14:37:46 [    INFO] No token storage file found, starting empty
+2026-11-28 14:37:46 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:37:46 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:37:46 [    INFO] EscalationManager initialized
+2026-11-28 14:37:46 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 14:37:46 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:37:46 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:37:46 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:37:46 [    INFO] EscalationManager initialized
+2026-11-28 14:37:46 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 14:37:46 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:37:46 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-28 14:37:46 [    INFO] MCP Service initialized
+2026-11-28 14:37:46 [ WARNING] WorkflowNotifier: Slack initialization deferred: 'list' object has no attribute 'get'
+
+backend/tests/test_workflow_event_observation.py::test_encrypted_first_winner_is_immutable_and_claimable 
+-------------------------------- live log setup --------------------------------
+2026-11-28 14:37:47 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [  2%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[user_id] PASSED [  5%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[tenant_id] PASSED [  8%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[workspace_id] PASSED [ 10%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[resource] PASSED [ 13%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[action] PASSED [ 16%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[event_type] PASSED [ 18%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[security_level] PASSED [ 21%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[threat_level] PASSED [ 24%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[success] PASSED [ 27%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[metadata_json] PASSED [ 29%]
+backend/tests/test_workflow_event_observation.py::test_wrong_original_audit_never_repairs_or_rewrites[missing] PASSED [ 32%]
+backend/tests/test_workflow_event_observation.py::test_missing_cache_retained_audit_refuses_recreation[False] PASSED [ 35%]
+backend/tests/test_workflow_event_observation.py::test_missing_cache_retained_audit_refuses_recreation[True] PASSED [ 37%]
+backend/tests/test_workflow_event_observation.py::test_malformed_private_material_refused[schema] PASSED [ 40%]
+backend/tests/test_workflow_event_observation.py::test_malformed_private_material_refused[scope] PASSED [ 43%]
+backend/tests/test_workflow_event_observation.py::test_malformed_private_material_refused[provenance] PASSED [ 45%]
+backend/tests/test_workflow_event_observation.py::test_malformed_private_material_refused[plaintext] PASSED [ 48%]
+backend/tests/test_workflow_event_observation.py::test_malformed_private_material_refused[ciphertext] 
+-------------------------------- live log call ---------------------------------
+2026-11-28 14:38:08 [   ERROR] Failed to decrypt credentials: 
+PASSED                                                                   [ 51%]
+backend/tests/test_workflow_event_observation.py::test_malformed_private_material_refused[time] PASSED [ 54%]
+backend/tests/test_workflow_event_observation.py::test_malformed_private_material_refused[payload] PASSED [ 56%]
+backend/tests/test_workflow_event_observation.py::test_semantic_json_spacing_and_timestamps_preserved PASSED [ 59%]
+backend/tests/test_workflow_event_observation.py::test_cached_payload_does_not_grant_current_authority[actor] PASSED [ 62%]
+backend/tests/test_workflow_event_observation.py::test_cached_payload_does_not_grant_current_authority[connection] PASSED [ 64%]
+backend/tests/test_workflow_event_observation.py::test_cached_payload_does_not_grant_current_authority[grant] PASSED [ 67%]
+backend/tests/test_workflow_event_observation.py::test_read_never_flushes_or_commits_unrelated_caller_edit PASSED [ 70%]
+backend/tests/test_workflow_event_observation.py::test_lossy_payload_refuses_atomically[payload0] PASSED [ 72%]
+backend/tests/test_workflow_event_observation.py::test_lossy_payload_refuses_atomically[payload1] PASSED [ 75%]
+backend/tests/test_workflow_event_observation.py::test_lossy_payload_refuses_atomically[payload2] PASSED [ 78%]
+backend/tests/test_workflow_event_observation.py::test_lossy_payload_refuses_atomically[payload3] PASSED [ 81%]
+backend/tests/test_workflow_event_observation.py::test_missing_or_naive_provider_time_never_guessed[None] PASSED [ 83%]
+backend/tests/test_workflow_event_observation.py::test_missing_or_naive_provider_time_never_guessed[True] PASSED [ 86%]
+backend/tests/test_workflow_event_observation.py::test_missing_or_naive_provider_time_never_guessed[bad-time] PASSED [ 89%]
+backend/tests/test_workflow_event_observation.py::test_missing_or_naive_provider_time_never_guessed[2026-11-28T10:00:00] PASSED [ 91%]
+backend/tests/test_workflow_event_observation.py::test_missing_or_naive_provider_time_never_guessed[at4] PASSED [ 94%]
+backend/tests/test_workflow_event_observation.py::test_competing_observations_return_one_first_payload PASSED [ 97%]
+backend/tests/test_workflow_event_observation.py::test_async_guard_is_not_silently_unchecked PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+backend/core/token_storage.py:17
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 37 passed, 2 warnings in 43.20s ========================
