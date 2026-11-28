@@ -1,0 +1,145 @@
+{
+  "source_ref": "7cd1a994c5c3ac0f24d1a74e0b494d933a2693b5",
+  "harness_ref": "c8dcba9585119bc5fd779b4715bd1e51a2cb33cc",
+  "python311": {
+    "exit_code": 0,
+    "source_unchanged": true,
+    "passed": 793,
+    "subtests_passed": 18,
+    "deselected": 625,
+    "seconds": 743.5,
+    "command": [
+      "/usr/local/bin/python3.11",
+      "-m",
+      "pytest",
+      "-p",
+      "no:randomly",
+      "tests/test_workflow_event_source_recovery.py",
+      "tests/test_workflow_event_source_status.py",
+      "tests/test_workflow_event_source_lost_document.py",
+      "tests/test_workflow_event_source_catchup.py",
+      "tests/test_workflow_event_temporal.py",
+      "tests/test_workflow_event_temporal_policy.py",
+      "tests/test_workflow_event_observation_restart.py",
+      "tests/test_workflow_event_observation_callback.py",
+      "tests/test_workflow_event_observation.py",
+      "tests/test_workflow_event_admission.py",
+      "tests/test_workflow_event_source_lost_claim.py",
+      "tests/test_workflow_event_source_claim_allocation.py",
+      "tests/test_generic_approved_material_contract.py",
+      "tests/test_generic_request_expectations.py",
+      "tests/test_oracle_shopify_product_replay.py",
+      "tests/test_workflow_event_source_renewal_receipt_guard.py",
+      "tests/test_workflow_event_source_receipt_admission.py",
+      "tests/test_workflow_event_source_receipt_persistence.py",
+      "tests/test_workflow_event_source_receipt_proof.py",
+      "tests/test_workflow_event_source_receipt_claim.py",
+      "tests/test_workflow_event_source_immutable_ids.py",
+      "tests/test_microsoft365_immutable_id_transport.py",
+      "tests/test_workflow_event_source_binding_readback.py",
+      "tests/test_workflow_event_source_binding.py",
+      "tests/test_workflow_event_source_binding_authority.py",
+      "tests/test_workflow_event_activation.py",
+      "tests/test_workflow_event_source_delta_adapter.py",
+      "tests/test_workflow_event_source_resumption.py",
+      "tests/test_workflow_event_source_lifecycle.py",
+      "tests/test_workflow_event_source_lifecycle_adapter.py",
+      "tests/test_workflow_event_source_maintenance.py",
+      "tests/test_workflow_event_source_renewal.py",
+      "tests/test_workflow_event_source_renewal_adapter.py",
+      "tests/test_scoped_connection_refresh.py",
+      "tests/test_operation_transition_effect.py",
+      "tests/test_workflow_event_source_http.py",
+      "tests/test_workflow_event_source_enrollment.py",
+      "tests/test_workflow_event_source_registration.py",
+      "tests/test_outlook_subscription_receiver_state.py",
+      "tests/test_workflow_event_intake.py",
+      "tests/test_workflow_event_trigger_dispatch.py",
+      "tests/test_workflow_event_registration.py",
+      "tests/test_workflow_event_connection_metadata.py",
+      "tests/test_workflow_event_policy_owner.py",
+      "tests/test_workflow_event_pending_dispatch.py",
+      "tests/test_workflow_event_worker.py",
+      "tests/test_workflow_engine_reserved_event_launch.py",
+      "tests/test_workflow_event_reservation.py",
+      "-q",
+      "--tb=short",
+      "--timeout=120",
+      "--timeout-method=thread",
+      "tests/test_ci_backend_lane_contract.py",
+      "-k",
+      "not real_gate_shell"
+    ]
+  },
+  "picker": {
+    "passed": 24
+  },
+  "typescript": {
+    "exit_code": 0
+  },
+  "browser": {
+    "passed": 1,
+    "seconds": 29.81,
+    "scope": "Actual Next editor/mounted production routers; seeded session and controlled Graph; no full-main auth/live provider claim.",
+    "sources": {
+      "backend/tests/test_workflow_event_browser.py": "952e802d7b97a97d68d3aa9bc7c3b6196c08da39b9a165f28d92cd4ed69599ec",
+      "frontend-nextjs/components/Automations/EventSourcePicker.tsx": "a8e4a7775f14a9b625624d8eca98d60f182dd7d49477e4b74bb4282f0371ebac",
+      "backend/core/workflow_event_source_status.py": "312ee078dd12a316d891b176a0f71af47fddfe680e2804aa11b8d29c3ea6c884",
+      "backend/core/workflow_event_source_routes.py": "40438ed49475b75d85e67f9867cb4c27d94e170063a556850e7f358c73f4f8d4",
+      "backend/core/workflow_event_source_recovery.py": "337b9ed47d9ba1b9af90c58aa256bfacfc5b3d81fe7db3c1811aba136cf9ebc7",
+      "backend/core/workflow_event_source_catchup.py": "4c3b2b62559f5ab7b494c5f2dc47a8a5eace02273ade6bba385fa166544e775e"
+    }
+  },
+  "original_negative": {
+    "ref": "3ac6d5edb",
+    "sha256": "76c6a6204e582769aa215b89fb098fc5c3c8d268f022a09edaadb5d248502060",
+    "prefix_unchanged": true
+  },
+  "private_originals": {
+    "python311": {
+      "sha256": "331fa6fddb605f5099289260af857e4aab847d480d7e22af8a56bc95ff108a42",
+      "bytes": 245203
+    },
+    "original_negative": {
+      "sha256": "9e2a2e92f395f42b2153a7d5b0bb6ff4f2828e89453b978feb87a44aa461f1c7",
+      "bytes": 7195
+    },
+    "pytest_loopback_refusal": {
+      "sha256": "5aad4911f5d7f485372cfabe4fcc75741cfd1a422f16b267df8bf608e4dc5f69",
+      "bytes": 5736
+    },
+    "first_positive": {
+      "sha256": "8822bec7ded41143a0e9fe3ab117cc7ea4f5f9361d49bb6aa3f0b6ca27256d0c",
+      "bytes": 6722
+    },
+    "focused22": {
+      "sha256": "39bcf3b919fb094a6b363c68bcb016c67feea61d9e2f860519d18e947e5bb0c0",
+      "bytes": 23828
+    },
+    "development43": {
+      "sha256": "b696274b8a8fdf1dc902ca522f5457baae8398869a81edee8bc91a2b895a4ea4",
+      "bytes": 36955
+    },
+    "development73": {
+      "sha256": "d165ae192122ab3dd2fa1fa7dc20373f01898119242c4a2d036ed496bf6582f0",
+      "bytes": 57014
+    },
+    "jest_timing_fixture_failures": {
+      "sha256": "51fbeb0190b3bfcbe82bbb1522af0db37f3d700fd9d40e477b847301c65ed73a",
+      "bytes": 14867
+    },
+    "jest24": {
+      "sha256": "50b11971c4bd68c7ce42125f6a2ae775a7276345d51d2712671bfa082a12a598",
+      "bytes": 2375
+    },
+    "typescript": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "browser": {
+      "sha256": "52ee0625999322daa071beafb3de8ead23511d5610265a370a1a0d8a7d82ba5e",
+      "bytes": 8105
+    }
+  },
+  "boundary": "Raw logs are privately retained. Only allowlisted count lines and source-bound metadata/screenshot are published. No independent acceptance or complete remote raw-log bundle."
+}
