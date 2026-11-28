@@ -1,0 +1,12 @@
+{
+  "source_ref": "7cd1a994c5c3ac0f24d1a74e0b494d933a2693b5",
+  "harness_ref": "c8dcba9585119bc5fd779b4715bd1e51a2cb33cc",
+  "source_hashes": "9d9072f838ca0d9a906f6b3ed01ae08f1f19446ba3ac79fb8318146b2408fca8",
+  "artifacts": {
+    "PUBLIC_TEST_SUMMARIES.md": "350d9ffc00a5bf0ac7031a4f8a3a2d6e28ba6a2e356fe1471ad1c214eb397225",
+    "source-hashes.json": "9d9072f838ca0d9a906f6b3ed01ae08f1f19446ba3ac79fb8318146b2408fca8",
+    "recovery-completed-reopened.png": "8f34fee042ad713a6b1ef4e9ffa29dbf59d2ddb857f4573ca87893505be7db64",
+    "TEST_RESULTS.md": "4a38552feae92b32aa7e865a3ff115f51ce40ae9e724d99792462be81aa163b5",
+    "verification.json": "3dfbd9774cbfbe7dd91b61d1e9729499674cddf0b2916a248d99dfc160a9d839"
+  }
+}
