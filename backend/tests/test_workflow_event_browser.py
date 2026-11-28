@@ -165,7 +165,11 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             async def reset_wire(method, url, token, data=None, **options):
                 if '/messages/delta' in url:
                     provider['calls'].append((method, url, None))
-                    return {'status': 'error', 'code': 410}
+                    if not provider.get('recovery_rescan'):
+                        return {'status': 'error', 'code': 410}
+                    return {'status':'success','data':{'value':[{'id':'message-one',
+                        'createdDateTime':'2020-01-01T00:00:00Z'}],
+                        '@odata.deltaLink':'https://graph.microsoft.com/v1.0/users/mailbox-one/mailFolders/inbox-one/messages/delta?$deltatoken=controlled-recovered'}}
                 return await wire(method, url, token, data, **options)
             adapter.service._make_graph_request.side_effect = reset_wire
             with factory() as db:
@@ -191,6 +195,28 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             page.get_by_role('region', name='Connected event source').evaluate(
                 "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
             page.screenshot(path=str(tmp_path / 'recovery-reopened.png'))
+            restart = page.get_by_role('button', name='Restart event recovery', exact=True)
+            assert not restart.is_enabled()
+            page.get_by_role('checkbox', name='I understand that unavailable event history may be missing.', exact=True).check()
+            before = len(provider['calls'])
+            restart.click()
+            page.get_by_text('Recovery checks available events only. Unavailable history may be missing.', exact=True).wait_for()
+            assert len(provider['calls']) == before, 'owner recovery action performed provider I/O'
+            assert page.get_by_role('button', name='Restart event recovery', exact=True).count() == 0
+            provider['recovery_rescan'] = True
+            assert client.portal.call(partial(catchup_source_once, 'connection', current['operation_id'], adapter,
+                db_factory=factory))['status'] == 'caught_up'
+            page.get_by_role('button', name='Refresh source status', exact=True).click()
+            page.get_by_text('The latest event recovery check is complete.', exact=True).wait_for()
+            page.reload(wait_until='domcontentloaded')
+            page.get_by_role('button', name='My Workflows', exact=True).click()
+            page.get_by_role('button', name='Edit workflow', exact=True).first.click()
+            page.locator('.react-flow__node[data-id="source-trigger"]').click()
+            page.get_by_text('The latest event recovery check is complete.', exact=True).wait_for()
+            page.get_by_text('Recovery checks available events only. Unavailable history may be missing.', exact=True).wait_for()
+            page.get_by_role('region', name='Connected event source').evaluate(
+                "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
+            page.screenshot(path=str(tmp_path / 'recovery-completed-reopened.png'))
             assert sum(call[0] == 'POST' for call in provider['calls']) == 1
             panel = page.get_by_role('region', name='Connected event source').bounding_box()
             assert panel is not None and panel['x'] >= 0 and panel['x'] + panel['width'] <= 1441, panel
@@ -212,7 +238,7 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             assert db.query(WorkflowExecution).one().status == 'COMPLETED'
         assert sum(call[0] == 'POST' for call in provider['calls']) == 1
         (tmp_path / 'browser-result.json').write_text(json.dumps({'source': subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),
-            'browser_save_reopen': True, 'provider_creates': 1, 'notifications': 1,
+            'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'provider_creates': 1, 'notifications': 1,
             'settled_panel_bounds': panel, 'viewport_width': 1440, 'core_refused': True, 'editor_profile': 'full',
             'principal_transport': 'seeded scratch session', 'provider_transport': 'controlled Graph wire'}))
     finally:
