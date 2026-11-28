@@ -1,0 +1,11 @@
+{
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "attempts": 1,
+  "status": "completed",
+  "tools": "denied",
+  "public_source_proof": "PUBLIC_SOURCE_PROOF.json",
+  "packet_sha256": "1c68bde541de52872e208a5564f6f79417b8106f4c9b1a7b947375b2e565e67b",
+  "output_sha256": "d12977727daf2ff7d92e622ac127b7ac87ffe96866436f3feb3517d6afc455ef",
+  "proposal_sha256": "7a2ce2a23583980b5a38f8269c37e5a82a222659fcd70edeed06dc2d3d82dab8",
+  "root_review": "Reviewed additive timestamp/activation helpers; widened normalization error handling and refused invalid cutoffs. Root implemented integration and independent public-route/policy tests. No private inputs or automatic model fallback."
+}

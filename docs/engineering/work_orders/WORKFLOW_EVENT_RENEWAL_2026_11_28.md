@@ -1,6 +1,6 @@
 # Workflow event renewal successor
 
-This work order continues whole-app completion; it does not replace that finish line with the workflow slice. See [whole-app requirements](../../acceptance/WHOLE_APP_COMPLETION_2026-10-27.md).
+This work order continues whole-app completion; it does not replace that finish line with the workflow slice. See [current goal map](../CURRENT_GOAL_MAP_2026_11_17.md) and [original requirement audit](../APP_COMPLETION_REQUIREMENT_AUDIT_2026_11_07.json).
 
 ## Retained checkpoint
 

@@ -1,0 +1,53 @@
+
+backend/tests/test_workflow_event_temporal_policy.py::test_exact_cutoff_inclusive_without_historical_admission[-1-False] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 15:09:30 [    INFO] EscalationManager initialized
+2026-11-28 15:09:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 15:09:30 [    INFO] EscalationManager initialized
+2026-11-28 15:09:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 15:09:30 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-28 15:09:30 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [  2%]
+backend/tests/test_workflow_event_temporal_policy.py::test_exact_cutoff_inclusive_without_historical_admission[0-True] PASSED [  5%]
+backend/tests/test_workflow_event_temporal_policy.py::test_exact_cutoff_inclusive_without_historical_admission[1-True] PASSED [  8%]
+backend/tests/test_workflow_event_temporal_policy.py::test_missing_or_refuted_binding_is_not_a_history_window[missing] PASSED [ 11%]
+backend/tests/test_workflow_event_temporal_policy.py::test_missing_or_refuted_binding_is_not_a_history_window[digest] PASSED [ 13%]
+backend/tests/test_workflow_event_temporal_policy.py::test_missing_or_refuted_binding_is_not_a_history_window[naive] PASSED [ 16%]
+backend/tests/test_workflow_event_temporal_policy.py::test_missing_or_refuted_binding_is_not_a_history_window[wrong_type] PASSED [ 19%]
+backend/tests/test_workflow_event_temporal_policy.py::test_missing_or_refuted_binding_is_not_a_history_window[scope] PASSED [ 22%]
+backend/tests/test_workflow_event_temporal_policy.py::test_missing_or_refuted_binding_is_not_a_history_window[disabled] PASSED [ 25%]
+backend/tests/test_workflow_event_temporal_policy.py::test_producer_time_is_explicit_aware_and_errors_code_only[None] PASSED [ 27%]
+backend/tests/test_workflow_event_temporal_policy.py::test_producer_time_is_explicit_aware_and_errors_code_only[True] PASSED [ 30%]
+backend/tests/test_workflow_event_temporal_policy.py::test_producer_time_is_explicit_aware_and_errors_code_only[1] PASSED [ 33%]
+backend/tests/test_workflow_event_temporal_policy.py::test_producer_time_is_explicit_aware_and_errors_code_only[1.5] PASSED [ 36%]
+backend/tests/test_workflow_event_temporal_policy.py::test_producer_time_is_explicit_aware_and_errors_code_only[] PASSED [ 38%]
+backend/tests/test_workflow_event_temporal_policy.py::test_producer_time_is_explicit_aware_and_errors_code_only[private-invalid-time] PASSED [ 41%]
+backend/tests/test_workflow_event_temporal_policy.py::test_producer_time_is_explicit_aware_and_errors_code_only[2026-11-28T12:00:00] PASSED [ 44%]
+backend/tests/test_workflow_event_temporal_policy.py::test_producer_time_is_explicit_aware_and_errors_code_only[value7] PASSED [ 47%]
+backend/tests/test_workflow_event_temporal_policy.py::test_timezone_equivalence_normalizes_to_utc PASSED [ 50%]
+backend/tests/test_workflow_event_temporal_policy.py::test_known_receipt_replays_before_new_activation_and_disable_checks PASSED [ 52%]
+backend/tests/test_workflow_event_temporal_policy.py::test_changed_occurrence_cannot_acknowledge_a_known_timed_receipt PASSED [ 55%]
+backend/tests/test_workflow_event_temporal_policy.py::test_legacy_receipt_default_does_not_rewrite_or_infer_time PASSED [ 58%]
+backend/tests/test_workflow_event_temporal_policy.py::test_durable_temporal_proof_cannot_be_dropped_or_defaulted[null] PASSED [ 61%]
+backend/tests/test_workflow_event_temporal_policy.py::test_durable_temporal_proof_cannot_be_dropped_or_defaulted[missing_context] PASSED [ 63%]
+backend/tests/test_workflow_event_temporal_policy.py::test_durable_temporal_proof_cannot_be_dropped_or_defaulted[missing_input] PASSED [ 66%]
+backend/tests/test_workflow_event_temporal_policy.py::test_durable_temporal_proof_cannot_be_dropped_or_defaulted[different_input] PASSED [ 69%]
+backend/tests/test_workflow_event_temporal_policy.py::test_durable_temporal_proof_cannot_be_dropped_or_defaulted[mandatory_scope] PASSED [ 72%]
+backend/tests/test_workflow_event_admission.py::test_two_domains_and_exact_connection_are_required PASSED [ 75%]
+backend/tests/test_workflow_event_admission.py::test_event_id_is_deterministic_across_revision_owner_and_payload PASSED [ 77%]
+backend/tests/test_workflow_event_admission.py::test_concurrent_subscription_replacement_reserves_one_execution PASSED [ 80%]
+backend/tests/test_workflow_event_admission.py::test_disabled_subscription_blocks_new_work_but_replays_prior_receipt PASSED [ 83%]
+backend/tests/test_workflow_event_admission.py::test_workflow_mutation_preserves_admitted_snapshot_and_replay PASSED [ 86%]
+backend/tests/test_workflow_event_admission.py::test_disabled_workflow_blocks_new_work_but_replays_prior_receipt PASSED [ 88%]
+backend/tests/test_workflow_event_admission.py::test_event_type_twins_from_one_resource_keep_distinct_receipts PASSED [ 91%]
+backend/tests/test_workflow_event_admission.py::test_new_admission_requires_explicit_saved_tenant_and_workspace PASSED [ 94%]
+backend/tests/test_workflow_event_admission.py::test_reservation_persists_inputs_for_restart_and_recovery_claim PASSED [ 97%]
+backend/tests/test_workflow_event_admission.py::test_conflicting_payload_for_same_event_is_a_typed_conflict PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 36 passed, 1 warning in 2.15s =========================
