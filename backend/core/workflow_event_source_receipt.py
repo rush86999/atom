@@ -76,7 +76,40 @@ def claim_source_operation(db, identity, operation_id, action, payload_hash, sta
     return row.id
 
 
+def source_claim(record):
+    return dict(schema='workflow.source_claim.v1', record_id=record.id,
+        operation_id=record.operation_id, action=record.operation_type,
+        payload_sha256=record.payload_sha256)
+
+
+def source_claim_record_id(claim, operation_id, action, payload_hash):
+    if (not isinstance(claim, dict)
+            or set(claim) != {'schema', 'record_id', 'operation_id', 'action', 'payload_sha256'}
+            or claim['schema'] != 'workflow.source_claim.v1'
+            or type(claim['record_id']) is not str or not claim['record_id']
+            or claim['operation_id'] != operation_id
+            or claim['action'] != 'generic:agent:' + action
+            or claim['payload_sha256'] != payload_hash):
+        _fail()
+    return claim['record_id']
+
+
+def allocate_enrollment_operation(db, document):
+    _, payload_hash = enrollment_material(document)
+    identity = document['identity']
+    record = operations.allocate_generic_operation_record(db,
+        workspace_id=identity['workspace_id'], tenant_id=identity['tenant_id'],
+        operation_id=document['operation_id'], action=_ACTION, payload_hash=payload_hash,
+        execution_id=document['operation_id'])
+    return source_claim(record)
+
+
 def _claim_operation(db, document, payload_hash, status, result, record_id=None):
+    if 'enrollment_claim' in document:
+        bound_id = source_claim_record_id(document['enrollment_claim'], document['operation_id'], _ACTION, payload_hash)
+        if record_id is not None and record_id != bound_id:
+            _fail()
+        record_id = bound_id
     return claim_source_operation(db, document['identity'], document['operation_id'],
         _ACTION, payload_hash, status, result, record_id)
 
@@ -123,9 +156,9 @@ def inspect_enrollment_operation(db, document, adapter=None):
              (TaskOperationRecord.run_id == document['operation_id']) &
              (TaskOperationRecord.idempotency_key == document['operation_id']))).all()
         if not rows:
-            if document.get('phase') == 'registered':
-                _fail()
-            return None
+            # New intents allocate their claim atomically. For legacy prepared
+            # records, absence cannot prove that no provider attempt occurred.
+            _fail()
         if len(rows) != 1:
             _fail()
         row = rows[0]

@@ -150,3 +150,62 @@ old/new authority and audit contract. Whole source catch-up acceptance remains
 open: canonical event observations, encrypted durable cursor, activation
 coverage, safe source succession and owner-visible recovery are not supplied
 by this receipt repair.
+
+
+### Lost original claim integrity (2026-11-28)
+
+The preceding 533-control checkpoint does not qualify loss of a pending
+operation row. Git-bound baseline `705099cf3` records five failures with actual
+provider-call counts: missing unknown/refused enrollment and renewal rows,
+and an ambiguous legacy prepared document without a claim. A new operation
+must not be inferred from the absence of the old row.
+
+New enrollment preparation and new renewal/supersession intents now stage the
+existing generic CLAIMED row, a private exact record-ID/hash pointer, the
+source document and its existing audit in one caller-owned transaction. The
+ordinary arbiter shares a staging primitive and retains its transaction/replay
+semantics. The primitive never flushes, commits, rolls back, repairs or calls a
+provider. Late uniqueness/audit/source failures roll the whole transaction back.
+No extra ledger/table/audit stream/queue/runner or migration is added.
+
+New claim pointers remain outside original adapter intent/request hashes;
+they do not rewrite a legacy plan. Existing legacy operations remain eligible
+for exact readback/replay without synthesizing a pointer. A legacy prepared
+source with missing operation proof now returns unknown, without allocation
+or provider creation; safe explicit source succession remains a later boundary.
+Two former legacy fixture setups lacked any original operation. They now seed
+an actual legacy CLAIMED row, leaving the old source document/plan unchanged,
+while the new missing-proof negative explicitly covers the ambiguous case.
+This is an intentional fail-closed compatibility change, not a claim that
+missing historical proof can be recovered automatically.
+
+Current lease proof also binds its physical claim when the new pointer exists.
+Missing rows, simultaneous identity-slot moves and replacement rows with the
+same logical material cannot certify the original claim. These controls are
+separate from canonical payload replay and durable cursor recovery, which
+remain open. Source preparation success certifies local intent/audit/claim
+commit only, never an external effect.
+
+
+The allocation design follows the existing Session transaction boundary, not
+an extra commit: [SQLAlchemy transaction management](https://docs.sqlalchemy.org/en/20/orm/session_transaction.html)
+and [autoflush/rollback behavior](https://docs.sqlalchemy.org/en/20/orm/session_basics.html).
+The staging helper itself does not flush; later caller queries may autoflush
+within that same transaction. A native reviewer highlighted deferred uniqueness,
+loser UUID attachment, caller-owned rollback and commit-time failure; real
+constraint/rollback/replay controls exercise those cases. No claim is made that
+an ORM Session cannot autoflush later or that an uncommitted UUID is proof.
+
+
+An additional working-tree negative reproduced deletion between enrollment's
+preliminary inspection and generic allocation. Enrollment now repeats its exact
+source/claim proof inside the allocation transaction, as renewal already does.
+The earlier frozen development run recorded606passed/1fairness timeout; it is
+not final acceptance. That existing real-path fairness test used an artificial
+200ms per-source budget, which also timed out its ready source. The test budget
+is now1second, retaining a permanently blocked first source, two attempted
+sources, real ready-source PATCH and durable lease assertions. Production's
+15second source timeout is unchanged; no performance or soak claim is inferred.
+The unsanitized development failure log includes a synthetic receiver value
+in pytest's provider-dictionary diagnostic and stays private in agent-control;
+retain its hash/verification metadata rather than publishing the raw log.

@@ -250,6 +250,29 @@ def _generic_operation_scope(
         f"operation:{str(operation_id).strip()}")
 
 
+def allocate_generic_operation_record(db, *, workspace_id, tenant_id, operation_id,
+                                      action, payload_hash, execution_id=None,
+                                      scope_id=None, record_id=None):
+    """Stage the existing generic claim in a caller-owned transaction.
+
+    No flush, commit, rollback or transport. Intent-owning services can commit
+    their intent/audit and the original claim together; uniqueness remains the
+    existing ledger constraint. The ordinary public arbiter reuses this staging
+    primitive and retains its historical transaction/replay contract.
+    """
+    from core.models import TaskOperationRecord
+    if not str(workspace_id or '').strip() or not str(operation_id or '').strip():
+        raise ValueError('Explicit generic operation scope is required')
+    row = TaskOperationRecord(id=record_id or str(uuid.uuid4()),
+        workspace_id=str(workspace_id or ''), tenant_id=tenant_id,
+        run_id=_generic_operation_scope(execution_id, scope_id, operation_id),
+        idempotency_key=str(operation_id).strip(), payload_sha256=payload_hash,
+        operation_id=str(operation_id), operation_type=f"generic:agent:{str(action or '').strip()}",
+        status=CLAIMED)
+    db.add(row)
+    return row
+
+
 def claim_generic_operation(
     *,
     workspace_id: str,
@@ -292,17 +315,10 @@ def claim_generic_operation(
     try:
         with _factory(db_factory)() as db:
             try:
-                db.add(TaskOperationRecord(
-                    id=record_id,
-                    workspace_id=str(workspace_id or ""),
-                    tenant_id=tenant_id,
-                    run_id=run_id,
-                    idempotency_key=key,
-                    payload_sha256=payload_hash,
-                    operation_id=str(operation_id),
-                    operation_type=f"generic:agent:{str(action or '').strip()}",
-                    status=CLAIMED,
-                ))
+                allocate_generic_operation_record(db, workspace_id=workspace_id,
+                    tenant_id=tenant_id, operation_id=operation_id, action=action,
+                    payload_hash=payload_hash, execution_id=execution_id,
+                    scope_id=scope_id, record_id=record_id)
                 db.commit()
                 return {"won": True, "status": CLAIMED,
                         "record_id": record_id, "payload_sha256": payload_hash,

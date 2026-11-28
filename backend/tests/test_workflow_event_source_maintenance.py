@@ -150,7 +150,10 @@ def test_slow_first_source_does_not_block_real_later_source(due_world, monkeypat
         if connection_id == 'slow': await asyncio.Event().wait()
         return await real(connection_id, *args, **kwargs)
     monkeypatch.setattr(renewal, 'renew_source', first_slow)
-    monkeypatch.setattr(worker, 'SOURCE_LEASE_SOURCE_TIMEOUT_SECONDS', 0.2)
+    # Fairness through real DB proof, not a 200ms performance qualification.
+    # First source stays permanently blocked; later source uses the real path.
+    # Production retains its independent 15-second per-source timeout.
+    monkeypatch.setattr(worker, 'SOURCE_LEASE_SOURCE_TIMEOUT_SECONDS', 1.0)
     result = asyncio.run(worker.maintain_source_leases_once(db_factory=factory,
         adapter_factory=lambda source: args['adapter']))
     assert result == {'scanned': 2, 'attempted': 2, 'after_id': None}

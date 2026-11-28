@@ -55,7 +55,7 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
         db_factory = get_db_session
     params = dict(actor_id=actor_id, connection_id=connection_id, source=adapter.source,
                   event_types=list(adapter.event_types), callback_base_url=callback_base_url,
-                  db_factory=db_factory)
+                  db_factory=db_factory, allocate_operation=True)
     lifecycle = getattr(adapter, 'lifecycle_events', ())
     if lifecycle:
         params['lifecycle_events'] = list(lifecycle)
@@ -95,10 +95,24 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
     except registrations.SourceRegistrationError:
         return _outcome(document, 'committed_unverified' if document.get('phase') == 'registered'
                         else 'effect_unknown', 'committed' if document.get('phase') == 'registered' else 'unknown')
+    @contextmanager
+    def claim_factory():
+        with db_factory() as db:
+            row = db.query(TenantSetting).filter(
+                TenantSetting.tenant_id == identity['tenant_id'],
+                TenantSetting.setting_key == registrations._key(connection_id, adapter.source)).first()
+            if row is None or registrations._verified_replay(db, row, document['request_digest'],
+                    identity, connection_id, adapter.source) != document:
+                raise registrations.SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')
+            # Repeat proof inside allocation itself. A peer can delete/move the
+            # original after the preliminary inspection; absence is not a new
+            # operation and must never reach the generic INSERT.
+            inspect_enrollment_operation(db, document)
+            yield db
     claim = operations.claim_generic_operation(
         workspace_id=identity['workspace_id'], tenant_id=identity['tenant_id'],
         operation_id=document['operation_id'], action='enroll_workflow_event_source',
-        payload_hash=payload_hash, execution_id=document['operation_id'], db_factory=db_factory)
+        payload_hash=payload_hash, execution_id=document['operation_id'], db_factory=claim_factory)
     status = claim.get('status')
     recovered_readback = None
     if status in (operations.DISPATCHING, operations.UNCERTAIN_EFFECT):

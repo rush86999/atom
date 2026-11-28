@@ -43,24 +43,36 @@ def _receipt(document, intent):
 
 
 def _lease(document, intent):
-    return dict(intent=intent, receipt_digest=registry._digest(_receipt(document, intent)))
+    lease = dict(intent=intent, receipt_digest=registry._digest(_receipt(document, intent)))
+    if 'pending_lease_claim' in document:
+        lease['claim'] = document['pending_lease_claim']
+    return lease
 
 
 def verify_current_lease(db, document):
     """Exact current lease proof, inside the registry reader's own transaction."""
     lease = document.get('current_lease')
-    if not isinstance(lease, dict) or set(lease) != {'intent', 'receipt_digest'}:
+    if (not isinstance(lease, dict) or not {'intent', 'receipt_digest'} <= set(lease)
+            or not set(lease) <= {'intent', 'receipt_digest', 'claim'}):
         raise registry.SourceRegistrationError('SOURCE_LEASE_UNVERIFIED')
     intent = lease['intent']
     _verify_intent(document, intent)
     _verify_superseded(db, document, intent)
+    bound_id = None
+    if 'claim' in lease:
+        from core.workflow_event_source_receipt import source_claim_record_id
+        try:
+            bound_id = source_claim_record_id(lease['claim'], intent['operation_id'], _ACTION, _hash(document, intent))
+        except registry.SourceRegistrationError:
+            raise registry.SourceRegistrationError('SOURCE_LEASE_UNVERIFIED') from None
     identity = document['identity']
     rows = db.query(TaskOperationRecord).filter(
         TaskOperationRecord.workspace_id == identity['workspace_id'],
         TaskOperationRecord.tenant_id == identity['tenant_id'],
         TaskOperationRecord.operation_id == intent['operation_id']).all()
     receipt = _receipt(document, intent)
-    if (len(rows) != 1 or rows[0].status != operations.SUCCEEDED
+    if (len(rows) != 1 or (bound_id is not None and rows[0].id != bound_id)
+            or rows[0].status != operations.SUCCEEDED
             or rows[0].run_id != intent['operation_id']
             or rows[0].idempotency_key != intent['operation_id']
             or rows[0].operation_type != 'generic:agent:' + _ACTION
@@ -181,6 +193,16 @@ def _new_intent(document, adapter, at, actor, connection, credential_commitment,
     return intent
 
 
+def _allocate_renewal(db, document, intent):
+    from core.workflow_event_source_receipt import source_claim
+    identity = document['identity']
+    record = operations.allocate_generic_operation_record(db,
+        workspace_id=identity['workspace_id'], tenant_id=identity['tenant_id'],
+        operation_id=intent['operation_id'], action=_ACTION,
+        payload_hash=_hash(document, intent), execution_id=intent['operation_id'])
+    return source_claim(record)
+
+
 def _prepare(document, adapter, at, db_factory):
     identity = document['identity']
     with db_factory() as db:
@@ -192,6 +214,7 @@ def _prepare(document, adapter, at, db_factory):
         intent = _new_intent(document, adapter, at, actor, connection,
                              _credential_commitment(db, document['connection_id']))
         updated = dict(document, pending_lease=intent)
+        updated['pending_lease_claim'] = _allocate_renewal(db, document, intent)
         _write(db, document, updated, 'workflow_event_source_renewal_prepared',
                'prepare_workflow_event_source_renewal')
         db.commit()
@@ -231,8 +254,13 @@ def _claim_dispatch(db, document, intent):
 
 
 def _claim_operation(db, document, intent, status, result=None, record_id=None):
-    from core.workflow_event_source_receipt import claim_source_operation
+    from core.workflow_event_source_receipt import claim_source_operation, source_claim_record_id
     try:
+        if 'pending_lease_claim' in document:
+            bound_id = source_claim_record_id(document['pending_lease_claim'], intent['operation_id'], _ACTION, _hash(document, intent))
+            if record_id is not None and record_id != bound_id:
+                raise registry.SourceRegistrationError('SOURCE_RENEWAL_UNVERIFIED')
+            record_id = bound_id
         return claim_source_operation(db, document['identity'], intent['operation_id'],
             _ACTION, _hash(document, intent), status, result, record_id)
     except registry.SourceRegistrationError:
@@ -249,7 +277,7 @@ def _inspect_operation(db, document, intent):
          (TaskOperationRecord.run_id == operation_id) &
          (TaskOperationRecord.idempotency_key == operation_id))).all()
     if not rows:
-        return
+        raise registry.SourceRegistrationError('SOURCE_RENEWAL_UNVERIFIED')
     if len(rows) != 1 or rows[0].status not in (operations.CLAIMED,
             operations.DISPATCHING, operations.UNCERTAIN_EFFECT, operations.FAILED_BEFORE_EFFECT):
         raise registry.SourceRegistrationError('SOURCE_RENEWAL_UNVERIFIED')
@@ -352,6 +380,7 @@ def _supersede(document, adapter, at, intent, payload_hash, record_id, db_factor
                         'payload_sha256': payload_hash})
         _claim_dispatch(db, document, replacement)
         updated = dict(document, pending_lease=replacement)
+        updated['pending_lease_claim'] = _allocate_renewal(db, document, replacement)
         _write(db, document, updated, 'workflow_event_source_renewal_prepared',
                'prepare_workflow_event_source_renewal')
         prepared['document'] = updated
@@ -374,6 +403,7 @@ def _finish(document, intent):
         _claim_dispatch(db, document, intent)
         updated = dict(document, current_lease=_lease(document, intent))
         updated.pop('pending_lease', None)
+        updated.pop('pending_lease_claim', None)
         challenge = intent.get('lifecycle_request')
         requests = dict(document.get('lifecycle_requests', {}))
         reauthorization = requests.get('reauthorizationRequired')

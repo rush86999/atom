@@ -88,9 +88,23 @@ def test_bad_provider_binding_refuses_without_durable_intent(binding_world, malf
         assert db.query(AuditLog).count() == db.query(TenantSetting).count() == db.query(TaskOperationRecord).count() == 0
 
 
+def _seed_legacy_claim(factory, document, adapter):
+    # This twin represents a real legacy CLAIMED row, not ambiguous missing
+    # proof. Keep the source document and original provider plan unchanged.
+    from core import outbound_operation_claim as operations
+    from core.workflow_event_source_receipt import enrollment_material
+    _, payload_hash = enrollment_material(document, adapter)
+    identity = document['identity']
+    assert operations.claim_generic_operation(workspace_id=identity['workspace_id'],
+        tenant_id=identity['tenant_id'], operation_id=document['operation_id'],
+        action='enroll_workflow_event_source', payload_hash=payload_hash,
+        execution_id=document['operation_id'], db_factory=factory)['status'] == operations.CLAIMED
+
+
 def test_legacy_prepared_material_is_not_silently_upgraded(binding_world):
     factory, params, args, provider = binding_world
     original = registry.prepare_source_registration(**params)
+    _seed_legacy_claim(factory, original, args['adapter'])
     result = asyncio.run(enroll_source(**args))
     assert result['status'] == 'registered'
     assert result['operation_id'] == original['operation_id']
@@ -160,7 +174,8 @@ def test_missing_credentials_does_not_create_unbound_native_intent(binding_world
 
 def test_legacy_unknown_intent_is_never_replanned_for_new_mailbox(binding_world):
     factory, params, args, provider = binding_world
-    registry.prepare_source_registration(**params)
+    legacy = registry.prepare_source_registration(**params)
+    _seed_legacy_claim(factory, legacy, args['adapter'])
     provider['mode'] = 'timeout'
     first = asyncio.run(enroll_source(**args))
     original = saved(factory)
