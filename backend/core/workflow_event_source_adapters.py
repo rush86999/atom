@@ -77,6 +77,7 @@ class OutlookMailSourceAdapter:
     binds_provider_identity = True
     registration_options = {'message_id_type': 'immutable'}
     event_observation_version = 1
+    event_reservation_version = 1
     lifecycle_events = ('reauthorizationRequired', 'missed', 'subscriptionRemoved')
 
     def __init__(self, source='outlook', service=None):
@@ -117,7 +118,11 @@ class OutlookMailSourceAdapter:
         return {'user_id': await self._resolve_id(token, '/me?$select=id'),
                 'folder_id': await self._resolve_id(token, '/me/mailFolders/Inbox?$select=id')}
 
-    async def read_delta_page(self, binding, credentials, cursor=None):
+    def validate_delta_cursor(self, binding, cursor):
+        binding = self.provider_binding(binding)
+        return _cursor(cursor, binding['user_id'], binding['folder_id'])
+
+    async def read_delta_page(self, binding, credentials, cursor=None, *, include_evidence=False):
         if not isinstance(binding, dict):
             raise ValueError('Delta binding is unavailable')
         user_id, folder_id = _id(binding.get('user_id')), _id(binding.get('folder_id'))
@@ -154,10 +159,12 @@ class OutlookMailSourceAdapter:
         else:
             _cursor(delta, user_id, folder_id)
             link, complete = delta, True
-        items = []
+        items, removed = [], []
         for row in values:
             if not isinstance(row, dict): raise ValueError('Delta page entry is malformed') from None
             if '@removed' in row:
+                if include_evidence:
+                    removed.append(_id(row.get('id')))
                 continue
             message_id, created = row.get('id'), row.get('createdDateTime')
             if (not isinstance(message_id, str) or not message_id
@@ -173,7 +180,10 @@ class OutlookMailSourceAdapter:
             if stamp.tzinfo is None:
                 raise ValueError('Delta entry time is invalid') from None
             items.append({'id': message_id, 'created_at': stamp.astimezone(timezone.utc)})
-        return {'items': items, 'cursor': link, 'complete': complete}
+        result = {'items': items, 'cursor': link, 'complete': complete}
+        if include_evidence:
+            result['removed'] = removed
+        return result
 
     @staticmethod
     def provider_binding(value):
@@ -302,6 +312,12 @@ class OutlookMailSourceAdapter:
                 or receipt.get('subscription_id') != document['provider_subscription_id']):
             return False
         return self._verify_plan(document, receipt, observed, plan)
+
+    def delta_notification(self, item, document):
+        # Delta rows are references only; use the same verified content path.
+        if not self._immutable_ids(document):
+            raise ValueError('Canonical delta identity is unavailable')
+        return {'resourceData': {'id': _id(item.get('id'))}}
 
     def event_reference(self, notification, document):
         """Stable authenticated notification identity, without a content GET."""

@@ -37,7 +37,7 @@ def _receipt_from_state(state):
 
 
 async def admit_verified_source_event(db, *, connection_id, source, event_type,
-                                      provider_event_id, payload, expected_identity=None, source_guard=None, occurred_at=None):
+                                      provider_event_id, payload, expected_identity=None, source_guard=None, occurred_at=None, reservation_audit=False):
     """Reserve matching saved workflows under the authoritative connection owner.
 
     ``provider_event_id`` identifies a delivery/event, not a mutable resource.
@@ -52,6 +52,8 @@ async def admit_verified_source_event(db, *, connection_id, source, event_type,
         _load_current_actor, _actor_is_active, _actor_has_run_permission,
     )
 
+    if type(reservation_audit) is not bool:
+        raise EventAdmissionError('Native reservation contract is unavailable')
     if source_guard is not None and not callable(source_guard):
         raise EventAdmissionError('Source proof guard is unavailable')
     if any(not isinstance(v, str) or not v.strip()
@@ -105,6 +107,11 @@ async def admit_verified_source_event(db, *, connection_id, source, event_type,
 
     async def lookup(key):
         state = await manager.get_execution_state(key.event_id)
+        if reservation_audit:
+            from core.workflow_event_reservation_audit import verify
+            async def proof(session):
+                await session.run_sync(lambda db: verify(db, key.event_id, state, identity))
+            await manager.verify_event_authority(proof)
         if not state:
             return None
         receipt = _receipt_from_state(state)
@@ -113,6 +120,10 @@ async def admit_verified_source_event(db, *, connection_id, source, event_type,
         return receipt
 
     async def reserve(candidate):
+        admission = candidate.admission_context
+        if reservation_audit:
+            from core.workflow_event_reservation_audit import MARKER, audit_id
+            admission = dict(admission, **{MARKER: audit_id(candidate.event_id)})
         async def claim_reservation(session):
             await claim_authority(session)
             if candidate.occurred_at is not None:
@@ -124,10 +135,18 @@ async def admit_verified_source_event(db, *, connection_id, source, event_type,
                     if str(item.get('id') or item.get('workflow_id')) == candidate.workflow_id]
                 if len(current) != 1 or payload_digest(current[0]) != payload_digest(candidate.workflow_snapshot):
                     raise EventScopeConflict('Workflow policy changed before event reservation')
+            if reservation_audit:
+                from core.workflow_event_reservation_audit import stage
+                await session.run_sync(lambda db: stage(db, candidate, identity))
         state, created = await manager.reserve_event_execution(
             candidate.workflow_id, dict(candidate.input_data), execution_id=candidate.event_id,
-            identity=identity, admission=candidate.admission_context,
+            identity=identity, admission=admission,
             reservation_guard=claim_reservation)
+        if reservation_audit:
+            from core.workflow_event_reservation_audit import verify
+            async def proof(session):
+                await session.run_sync(lambda db: verify(db, candidate.event_id, state, identity))
+            await manager.verify_event_authority(proof)
         winner = _receipt_from_state(state)
         if winner.owner_id != identity['user_id']:
             raise EventScopeConflict('Original event receipt belongs to a different owner')
@@ -162,8 +181,12 @@ async def admit_verified_observation(db, *, observation, observation_arguments):
     document = observation_arguments.get('document')
     if not isinstance(document, dict):
         raise EventAdmissionError('Verified observation scope is unavailable')
+    if 'event_reservation_version' in document and (type(document['event_reservation_version']) is not int
+            or document['event_reservation_version'] != 1):
+        raise EventAdmissionError('Native reservation contract is unavailable')
     def sealed_guard(session):
         claim_observation(session, expected=observation, **observation_arguments)
     return await admit_verified_source_event(db, connection_id=document['connection_id'],
         source=document['source'], expected_identity=document['identity'], source_guard=sealed_guard,
+        reservation_audit=document.get('event_reservation_version') == 1,
         **observation.event)

@@ -143,9 +143,9 @@ def _row(db, document):
         TenantSetting.setting_key == registry._key(document['connection_id'], document['source'])).first()
 
 
-def _audit(db, document, event_type, action):
+def _audit(db, document, event_type, action, audit_id=None):
     identity = document['identity']
-    db.add(AuditLog(event_type=event_type, security_level='INFO', threat_level='NONE',
+    db.add(AuditLog(**({'id': audit_id} if audit_id is not None else {}), event_type=event_type, security_level='INFO', threat_level='NONE',
         user_id=identity['user_id'], tenant_id=identity['tenant_id'],
         workspace_id=identity['workspace_id'], resource=document['connection_id'], action=action,
         description='Workflow event source lease transition', success=True,
@@ -154,7 +154,7 @@ def _audit(db, document, event_type, action):
             'result_digest': registry._digest(document)})))
 
 
-def _write(db, before, after, event_type, action):
+def _write(db, before, after, event_type, action, audit_id=None):
     row = _row(db, before)
     if row is None or registry._digest(registry._read_document(row)) != registry._digest(before):
         raise registry.SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')
@@ -171,7 +171,10 @@ def _write(db, before, after, event_type, action):
         setting_value=registry._json(after)).execution_options(synchronize_session=False))
     if changed.rowcount != 1:
         raise registry.SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')
-    _audit(db, after, event_type, action)
+    if audit_id is None:
+        _audit(db, after, event_type, action)
+    else:
+        _audit(db, after, event_type, action, audit_id=audit_id)
 
 
 def _new_intent(document, adapter, at, actor, connection, credential_commitment,

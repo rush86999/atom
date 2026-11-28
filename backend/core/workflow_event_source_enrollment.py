@@ -59,6 +59,9 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
     observation_version = getattr(adapter, 'event_observation_version', None)
     if observation_version is not None:
         params['event_observation_version'] = observation_version
+    reservation_version = getattr(adapter, 'event_reservation_version', None)
+    if reservation_version is not None:
+        params['event_reservation_version'] = reservation_version
     lifecycle = getattr(adapter, 'lifecycle_events', ())
     if lifecycle:
         params['lifecycle_events'] = list(lifecycle)

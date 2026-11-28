@@ -104,7 +104,7 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
     for audit in db.query(AuditLog).filter(
             AuditLog.event_type.in_(['workflow_event_source_prepared', 'workflow_event_source_activated',
                 'workflow_event_source_renewal_prepared', 'workflow_event_source_renewed',
-                'workflow_event_source_lifecycle_received']),
+                'workflow_event_source_lifecycle_received', 'workflow_event_source_catchup_checkpoint']),
             AuditLog.user_id == identity['user_id'], AuditLog.tenant_id == identity['tenant_id'],
             AuditLog.workspace_id == identity['workspace_id'], AuditLog.resource == connection_id,
             AuditLog.success.is_(True)).all():
@@ -115,6 +115,7 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
                 'workflow_event_source_renewal_prepared': 'prepare_workflow_event_source_renewal',
                 'workflow_event_source_renewed': 'renew_workflow_event_source',
                 'workflow_event_source_lifecycle_received': 'record_workflow_event_source_lifecycle',
+                'workflow_event_source_catchup_checkpoint': 'checkpoint_workflow_event_source_catchup',
             }[audit.event_type]
             if audit.action != expected_action:
                 continue
@@ -140,7 +141,7 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
 
 def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                                 callback_base_url, db_factory=None, lifecycle_events=None,
-                                probe_only=False, provider_binding=None, credential_snapshot=None, source_options=None, allocate_operation=False, event_observation_version=None):
+                                probe_only=False, provider_binding=None, credential_snapshot=None, source_options=None, allocate_operation=False, event_observation_version=None, event_reservation_version=None):
     """Prepare once; changed enrollment material requires explicit correction.
 
     The caller supplies a server-generated callback URL and adapter-owned event
@@ -161,6 +162,9 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
         raise SourceRegistrationError('INVALID_SOURCE_REGISTRATION')
     if event_observation_version is not None and (type(event_observation_version) is not int or event_observation_version != 1):
         raise SourceRegistrationError('INVALID_SOURCE_OBSERVATION_VERSION')
+    if event_reservation_version is not None and (type(event_reservation_version) is not int
+            or event_reservation_version != 1 or event_observation_version != 1):
+        raise SourceRegistrationError('INVALID_SOURCE_RESERVATION_VERSION')
     if provider_binding is not None and (not isinstance(provider_binding, dict) or not provider_binding
             or credential_snapshot is None):
         raise SourceRegistrationError('INVALID_SOURCE_PROVIDER_BINDING')
@@ -219,6 +223,8 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                 document['source_options'] = source_options
             if event_observation_version is not None:
                 document['event_observation_version'] = event_observation_version
+            if event_reservation_version is not None:
+                document['event_reservation_version'] = event_reservation_version
             if allocate_operation:
                 from core.workflow_event_source_receipt import allocate_enrollment_operation
                 document['enrollment_claim'] = allocate_enrollment_operation(db, document)

@@ -328,3 +328,54 @@ bootstrap/reset/410 handling, safe explicit source succession and visible
 recovery remain open. PR1082 stays draft. Full-main/browser, days-offline,
 second-domain/forwarding, live provider, PostgreSQL/multi-worker/soak and
 whole-app qualification are not conferred by this checkpoint.
+
+
+## Durable catch-up candidate — 2026-11-28 (qualification pending)
+
+The retained mounted lifecycle/maintenance negative on70793a0e0 returns202
+for a signed missed report but creates zero workflow reservations. The unchanged
+probe is frozen at2eecbbe11 before runtime edits. A new candidate uses the
+EXISTING source document's encrypted catchup state, source CAS/AuditLog and
+existing maintenance worker. There is no new table, ledger engine or runner.
+
+New native preparations freeze event_reservation_version=1 outside provider
+intent material. Their original execution reservation and deterministic
+AuditLog proof commit in one transaction. Missing/corrupt original execution
+or proof refuses replay rather than recreating work. Legacy plans/receipt
+shapes are not silently upgraded; catch-up on pre-contract sources remains
+unsupported pending explicit safe succession/migration.
+
+A bounded native page is persisted before admission. Each covered item commits
+progress under exact current source/grant/observation/execution/audit claims;
+subsequent ticks skip that verified prefix. Cancellation or a slow tail cannot
+restart indefinitely at the first item. Current rule material is re-evaluated
+when policy changes, preserving original event keys. The opaque page cursor
+moves only after every required original reservation is independently verified.
+The pending page and last completed coverage retain proof references. Indexed
+revision audits reject missing/restored-old cursor state. Cursor values and
+page references stay encrypted; public audit metadata contains only digests.
+
+Callback and delta share sealed canonical observations and receipt-first
+admission. Delta createdDateTime is a reference, never occurrence; verified
+content receivedDateTime drives activation eligibility. Tombstone identities
+are retained in page proof without new actions. Empty next pages continue;
+only terminal delta coverage completes a round. A verified unchanged empty
+terminal poll adds no audit churn. Signed missed lifecycle requests are consumed
+only after exact completed coverage; partial work and410/reset stay pending.
+No silent rebootstrap or provider POST is introduced.
+
+This candidate is NOT accepted from focused tests. The final source-frozen
+regression and exact-head hosted checks remain required. Controlled restart,
+competing writes, atomic audit rollback, missing proof, lost confirmation and
+stored-URL scope negatives are being retained. Explicit reset/recovery UI,
+initial/expired/removed/legacy source succession, real days-offline operation,
+full-main/fresh-rule browser, second-domain/forwarding, PostgreSQL/multi-worker/
+soak/live qualification and whole-app goals remain open. No cross-file/DB atomic
+claim, historical content reconstruction, merge or deployment is conferred.
+
+Design follows [Graph's folder-scoped opaque page protocol](https://learn.microsoft.com/en-us/graph/delta-query-messages),
+including initial synchronization containing existing messages. Root reviewed
+one bounded public-source-only tools-denied DeepSeek design packet; corrected
+the proposed binding location and did not apply its speculative patch. The
+existing adapter DOES have provider_binding; it belongs to source material,
+not workflow-subscription fields. No unpublished inputs were sent.

@@ -145,3 +145,14 @@ def test_binding_and_endpoint_are_exact(cursor):
     with pytest.raises(ValueError):
         page(service, cursor)
     assert len(wire.calls) == 2
+
+
+def test_catchup_evidence_keeps_tombstone_identity_without_admitting_deleted_content():
+    service, _ = make(ids() + [{'status':'success','data':{
+        'value':[{'id':'deleted-message','@removed':{'reason':'deleted'}}],'@odata.deltaLink':N}}])
+    result=asyncio.run(OutlookMailSourceAdapter(service=service).read_delta_page(B,C,include_evidence=True))
+    assert result=={'items':[],'removed':['deleted-message'],'cursor':N,'complete':True}
+    service, _ = make(ids() + [{'status':'success','data':{
+        'value':[{'@removed':{'reason':'deleted'}}],'@odata.deltaLink':N}}])
+    with pytest.raises(ValueError):
+        asyncio.run(OutlookMailSourceAdapter(service=service).read_delta_page(B,C,include_evidence=True))

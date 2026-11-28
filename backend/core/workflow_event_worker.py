@@ -271,8 +271,11 @@ async def maintain_source_leases_once(after_id=None, limit=SOURCE_LEASE_BATCH_LI
         try:
             adapter = adapter_factory(source)
             attempted += 1
-            await asyncio.wait_for(renew_source(connection_id, operation_id, adapter,
-                db_factory=db_factory), timeout=SOURCE_LEASE_SOURCE_TIMEOUT_SECONDS)
+            async def maintain():
+                await renew_source(connection_id, operation_id, adapter, db_factory=db_factory)
+                from core.workflow_event_source_catchup import catchup_source_once
+                await catchup_source_once(connection_id, operation_id, adapter, db_factory=db_factory)
+            await asyncio.wait_for(maintain(), timeout=SOURCE_LEASE_SOURCE_TIMEOUT_SECONDS)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
