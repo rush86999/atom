@@ -90,7 +90,8 @@
     "frozen-verification.json": "83e097bd43dc5c126c7df69f91a43720b4e7bb7a785edd803a4237d5591bf449",
     "development-verification.json": "2d1f3d752aa239ab9534edecee66e97a94bc6639a52644ce91f38a6c2d64e4b3",
     "TEST_RESULTS.md": "d5aac1bfcbfac0c5451a47da9a2f4f07b7380452db8a78bd40dc1211176cbe09",
-    "native-review-unavailable.json": "81e217b84bdb94e5db8344d2e91dc04f5894d6620364d0a7964952ccff9ee70a"
+    "native-review-unavailable.json": "81e217b84bdb94e5db8344d2e91dc04f5894d6620364d0a7964952ccff9ee70a",
+    "PUBLIC_TEST_SUMMARIES.md": "3722cf225eaef35b068d1d5192659ae40c625d49504c0496e6ec041fa17a7d36"
   },
   "private_retained_artifacts": {
     "browser.log": "70c066c19a0a0ef38d2eec5dc292e198fa1038fcb301adb7b13023bf9ba3f9d2",
