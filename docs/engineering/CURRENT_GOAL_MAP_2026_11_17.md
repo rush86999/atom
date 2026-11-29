@@ -31,6 +31,8 @@ The later `292fab69194d` checkpoint fixes stale ORM certification after a losing
 
 A later real-agent diagnostic audit found private input/error log echoes beyond the earlier facade test double. The source-bound negative controls and cross-caller class-only diagnostic repair are recorded in the [work order](work_orders/AGENT_JOB_TASK_APPROVAL_CONTINUATION_2026_11_29.md). Its17 targeted controls pass on each interpreter while preserving full model instructions and approved business output; wider qualification remains pending. This does not certify arbitrary integration/tool errors or full-app privacy.
 
+The task-consumer local qualification is now **441 passed on each Python version at `83036f6ce814`**, with5,534 unchanged monitored source files matched to Git. [Safe evidence](../acceptance/evidence/agent_task_approval_continuation_20261129/README.md) and the work order retain the negative checkpoints and named historical failures. Hosted exact-head checks and final review remain pending; live/day-scale/multi-worker and the prepared UI acknowledgement journey remain open. No original claim or whole-goal completion state is changed.
+
 ## November 21 evidence checkpoint
 
 This checkpoint is based on main `9d544273b2ee0125aca7e6db12b9ed07db508eab`.

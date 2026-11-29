@@ -1,6 +1,6 @@
 # Durable task-admission approval continuation
 
-Status: implemented on an isolated successor of main `e9f5b90ec`; lifecycle and shared-consumer qualification in progress. Advance Goal10 and never-autonomous exceptions without broadening graduation authority or weakening existing receipt guards.
+Status: locally qualified at product checkpoint `83036f6ce814`; exact-head hosted checks and final review pending. The branch includes the merged source prerequisite `4904f170c119`. Advance Goal10 and never-autonomous exceptions without broadening graduation authority or weakening existing receipt guards.
 
 ## Observed boundary
 
@@ -106,3 +106,9 @@ Real privacy negatives are retained at `ce4708fb6`: pending/approved task text r
 The draft successor removes two incidental task-content log echoes, keeps full saved instructions and model-loop input unchanged, reports fixed ordinary failure copy without raw provider text, and changes42 caught-exception log/trace positions in GenericAgent to class-only diagnostics without exception tracebacks. It reuses the existing safe-class pattern; no logger engine, regex classifier, routing/policy change or input flattening is added. This is a cross-caller observability change. Actual pending, approved success, real model failure, optional SQL-governance failure, caller-loss, messaging, replay and peer-stop controls pass17/17 on both interpreters. Successful business output remains verified despite optional governance recording failure, and the OperationalError class remains observable without its raw parameters.
 
 Two constructor-only legacy direct-agent controls remain2failed/94deselected, matching exact28e155370 baseline and the same blocked-versus-failed assertion. They are refused before reaching model code; no guard was weakened to manufacture coverage. Real public approved-loop controls provide the relevant privacy proof. These legacy failures remain disclosed, not deleted, skipped or xfailed. Broader successor cross-version and hosted qualification still remains before acceptance. No arbitrary third-party tool-error payload, live provider, full-app privacy, day-scale or whole-goal claim is made.
+
+### Final local qualification at83036f6ce814
+
+The expanded source-monitored gates pass **441 controls on Python3.11 and3.14**, with625 generated CI-shell combinations deselected locally and retained for hosted qualification. All5,534 monitored Python files remained unchanged and their content matched Git. The [sanitized evidence packet](../../acceptance/evidence/agent_task_approval_continuation_20261129/README.md) lists35 source objects and six artifact objects plus its containing manifest; raw logs, worlds and original negatives remain private. Ordinary live-peer projection, foreign-terminal refusal, actual Generic privacy paths and existing intervention/workflow/information consumers are included in the green gates.
+
+No full app or Goal10 acceptance follows from this slice. Live model/provider/identity operation, PostgreSQL runtime/soak, multi-worker qualification, arbitrary mid-tool restarts, third-party tool error payloads and day-scale operation remain open. The prepared prompt web-acknowledgement successor still needs a real UI baseline. Exact-head hosted CI and final review must precede merging; documentation-only evidence changes do not require replaying the unchanged runtime gates.
