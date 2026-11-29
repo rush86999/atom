@@ -490,16 +490,29 @@ async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,
         return _creation_outcome(document,'committed_unverified','committed')
 
 
-def is_historical_observation(document,occurred_at):
-    """Projection for an already-verified source; no legacy timestamp inference.
+def contract_epoch(document):
+    """Local projection of an already-verified source's canonical epoch.
 
-    Callers claim source/observation/contract proof before committing a skip.
-    Catch-up uses the same projection when deriving expected business receipts.
+    The caller must claim the source and its enrollment/transport receipts in
+    its transaction before using this projection to authorize any effect.
     """
-    holder=document.get('current_contract')
-    if holder is None: return False
     try:
-        cutoff=renewal._time(holder['intent']['cutoff'])
+        epoch=document
+        if 'current_transport' in document or 'enrollment_origin' in document:
+            # Later transport proof owns the immutable origin, not incidental
+            # copies of a prior contract on the latest delivery document.
+            from core.workflow_event_source_transport import _validate_intent
+            epoch=_validate_intent(document,document['current_transport']['intent'])
+        return epoch if 'current_contract' in epoch else None
+    except Exception: _fail('SOURCE_UPGRADE_CUTOFF_UNVERIFIED')
+
+
+def is_historical_observation(document,occurred_at):
+    """Shared callback/catch-up projection; no legacy timestamp inference."""
+    try:
+        epoch=contract_epoch(document)
+        if epoch is None:return False
+        cutoff=renewal._time(epoch['current_contract']['intent']['cutoff'])
         return renewal._time(occurred_at)<cutoff
     except Exception: _fail('SOURCE_UPGRADE_CUTOFF_UNVERIFIED')
 

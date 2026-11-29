@@ -78,3 +78,40 @@ def test_current_source_copy_cannot_override_the_verified_origin_cutoff(http_wor
     assert response.json()['admitted']==0,response.json()
     assert response.json()['ignored']==1,response.json()
     with factory() as db:assert db.query(WorkflowExecution).count()==0
+    from tests.test_workflow_event_source_status import public
+    view=public(client)
+    assert view['contract_upgrade_completed'] is True
+    assert view['history_gap_acknowledged'] is True
+
+
+@pytest.mark.parametrize('damage',['missing_copy','changed_copy'])
+def test_catchup_after_copy_drift_uses_same_authoritative_cutoff(http_world,damage):
+    import asyncio,json
+    from core.models import TenantSetting,AuditLog
+    from core.workflow_event_source_catchup import catchup_source_once
+    client,factory,provider,adapter,old,url,sent=replaced(http_world)
+    document=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    before=registry._digest(document)
+    if damage=='missing_copy':document.pop('current_contract')
+    else:document['current_contract']['intent']['cutoff']='1999-01-01T00:00:00+00:00'
+    with factory() as db:
+        row=db.query(TenantSetting).filter_by(setting_key=registry._key('connection','outlook')).one()
+        row.setting_value=registry._json(document)
+        for audit in db.query(AuditLog).filter_by(resource='connection').all():
+            value=json.loads(audit.metadata_json)
+            if value.get('result_digest')==before:value['result_digest']=registry._digest(document);audit.metadata_json=registry._json(value)
+        db.commit()
+    fresh=datetime.now(timezone.utc).isoformat();previous=adapter.service._make_graph_request.side_effect
+    async def delta(method,url,token,data=None,**options):
+        if '/messages/delta' in url:
+            return {'status':'success','data':{'value':[{'id':'immutable-old','createdDateTime':'2000-01-01T00:00:00Z'},{'id':'immutable-fresh','createdDateTime':fresh}],'@odata.deltaLink':'https://graph.microsoft.com/v1.0/users/mailbox-one/mailFolders/inbox-one/messages/delta?$deltatoken=cutoff-lineage'}}
+        if '/messages/immutable-' in url:
+            identifier=urlsplit(url).path.rsplit('/',1)[-1]
+            return {'status':'success','data':{'id':identifier,'subject':'invoice','body':{'contentType':'text','content':'Synthetic'},'receivedDateTime':'2000-01-01T00:00:00Z' if identifier=='immutable-old' else fresh}}
+        return await previous(method,url,token,data,**options)
+    adapter.service._make_graph_request.side_effect=delta
+    result=asyncio.run(catchup_source_once('connection',old['operation_id'],adapter,db_factory=factory))
+    assert result['status']=='caught_up',result
+    with factory() as db:
+        assert db.query(WorkflowExecution).count()==1
+        assert 'immutable-fresh' in json.loads(db.query(WorkflowExecution).one().input_data)['event']['provider_event_id']

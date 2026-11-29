@@ -10,7 +10,9 @@ Restored-grant confirmation successor `36467b3d7` now reconciles an original unc
 
 Editor runtime `dfacbfdee` now passes the actual Full-profile editor consent/upgrade/reload chain while refusing the action in Core. The source-bound browser checkpoint also retains pending work and completes two scoped notifications; 32 picker and four display controls pass, with TypeScript clean. Evidence is retained in [the editor bundle](../evidence/workflow_event_upgrade_editor_20261129/README.md).
 
-Creation-only recovery successor now passes the two frozen negative continuations and a 12-control retirement/authority/audit/callback matrix. It preserves the original cutoff, enrollment and completed delete row; unknown native creation cannot be retired. Unchanged native refusals remain SQL-only until the grant changes or the plan expires. Final expanded/hosted and fresh-process qualification of this successor are still required.
+Creation-only recovery successor now passes the two frozen negative continuations and a 12-control retirement/authority/audit/callback matrix. It preserves the original cutoff, enrollment and completed delete row; unknown native creation cannot be retired. Unchanged native refusals remain SQL-only until the grant changes or the plan expires. The successor also passes a separate Python-process receipt readback, bounded-maintenance continuation, repeated retirements, lease renewal and later transport replacement. Exact final/hosted qualification remains required.
+
+A later coherent source projection writer could remove/change the copied current contract after transport replacement while the genuine canonical origin remained intact. Its frozen callback negative admits an old event. The correction makes callback/catchup filtering and upgrade display use the already-verified transport origin, preserving the original server cutoff. This does not claim that ordinary transport replacement itself loses the contract; its valid old/new twins passed.
 
 This work order remains open: full expanded/hosted gate, complete failure matrix and unbound legacy ownership are not qualified. Preserve the original product contract below.
 

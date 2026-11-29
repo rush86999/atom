@@ -114,7 +114,8 @@ def source_status(document, adapter, *, db_factory, now=None):
                     'caught_up' if state['complete'] else 'not_started')
             result = dict(delivery_status=delivery, recovery_status=recovery, setup_repeat_allowed=False)
             result['event_contract_version'] = 0 if contract is None else 1
-            result['contract_upgrade_completed'] = 'current_contract' in document
+            from core.workflow_event_source_upgrade import contract_epoch
+            result['contract_upgrade_completed'] = contract_epoch(document) is not None
             upgrade_allowed = (contract is None and delivery == 'registered' and credentials
                 and 'event_observation_version' not in document and 'source_options' not in document
                 and document.get('pending_lease') is None and document.get('pending_transport') is None
@@ -148,7 +149,7 @@ def source_status(document, adapter, *, db_factory, now=None):
                     and callable(getattr(adapter,'inspect_subscription',None))):
                 result['replacement_allowed'] = True
                 result['delivery_generation'] = current_generation
-            if current_generation or 'current_contract' in document:
+            if current_generation or result['contract_upgrade_completed']:
                 result['history_gap_acknowledged'] = True
             if recovery == 'reset_required':
                 result['recovery_revision'] = state['revision']
