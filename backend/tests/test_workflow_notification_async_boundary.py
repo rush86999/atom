@@ -40,3 +40,30 @@ def test_caller_owned_session_stays_on_its_original_thread(monkeypatch):
         return {'success':True}
     monkeypatch.setattr(NotificationService,'_persist_workflow_notification',persist)
     assert asyncio.run(service.send_workflow_notification(**ARGS))['success'] is True
+
+
+def test_owned_cancellation_waits_for_session_close_before_finishing(monkeypatch):
+    import pytest
+    entered=threading.Event();release=threading.Event();closed=threading.Event()
+    @contextmanager
+    def owned_session():
+        try: yield object()
+        finally: closed.set()
+    monkeypatch.setattr('core.database.SessionLocal',owned_session)
+    def persist(self,**kwargs):
+        entered.set()
+        assert release.wait(2),'test did not release the controlled persistence'
+        return {'success':True}
+    monkeypatch.setattr(NotificationService,'_persist_workflow_notification',persist)
+    async def scenario():
+        task=asyncio.create_task(NotificationService().send_workflow_notification(**ARGS))
+        assert await asyncio.to_thread(entered.wait,1)
+        task.cancel()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        finished_before_session_close=task.done() and not closed.is_set()
+        release.set()
+        with pytest.raises(asyncio.CancelledError): await task
+        assert closed.wait(1)
+        assert finished_before_session_close is False,'cancelled caller finished while owned persistence was still running'
+    asyncio.run(scenario())
