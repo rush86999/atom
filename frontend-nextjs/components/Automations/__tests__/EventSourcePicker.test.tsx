@@ -332,6 +332,7 @@ it('requires separate explicit consent for a Full-profile legacy upgrade and con
     view.unmount(); render(<EventSourcePicker binding={binding} onChange={change} />);
     await screen.findByText('Event delivery registered');
     expect(screen.queryByRole('button', { name: 'Upgrade event delivery' })).not.toBeInTheDocument();
+    expect(screen.getByText('Only events from this upgrade onward start new work. Existing pending work is retained.')).toBeInTheDocument();
 });
 it.each(['core', 'full-without-server-allowance'])('does not offer legacy upgrade in %s', async mode => {
     if (mode !== 'core') fullProfile();

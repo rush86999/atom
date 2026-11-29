@@ -296,6 +296,7 @@ export default function EventSourcePicker({ binding, onChange }: {
                     ? deliveryLabels[source.registration.delivery_status] || deliveryLabels.unverified
                     : registered ? 'Event delivery registered' : 'Event delivery is not yet verified'}</p>
                 {source.registration?.recovery_status && <p role="status">{statusUnavailable ? recoveryLabels.unverified : recoveryLabels[source.registration.recovery_status] || recoveryLabels.unverified}</p>}
+                {source.registration?.contract_upgrade_completed === true && <p role="status">Only events from this upgrade onward start new work. Existing pending work is retained.</p>}
                 {source.registration?.history_gap_acknowledged === true && <p role="status">Recovery checks available events only. Unavailable history may be missing.</p>}
                 {canUpgrade && <div className="space-y-2">
                     <p>This upgrade keeps existing pending work. Only events from now on will start new work. Delivery can pause, and earlier history may be missing.</p>

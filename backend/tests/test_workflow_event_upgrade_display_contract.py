@@ -44,7 +44,7 @@ def test_completion_flag_requires_independent_canonical_bridge(http_world):
     assert create(factory,adapter,old)['status']=='registered'
     view=public(client)
     assert view['contract_upgrade_completed'] is True and view['event_contract_version']==1
-    assert view['contract_upgrade_allowed'] is False
+    assert view['contract_upgrade_allowed'] is False and view['history_gap_acknowledged'] is True
     with factory() as db:
         db.delete(db.query(AuditLog).filter_by(event_type='workflow_event_source_upgrade_created').one());db.commit()
     damaged=public(client)

@@ -148,7 +148,7 @@ def source_status(document, adapter, *, db_factory, now=None):
                     and callable(getattr(adapter,'inspect_subscription',None))):
                 result['replacement_allowed'] = True
                 result['delivery_generation'] = current_generation
-            if current_generation:
+            if current_generation or 'current_contract' in document:
                 result['history_gap_acknowledged'] = True
             if recovery == 'reset_required':
                 result['recovery_revision'] = state['revision']
