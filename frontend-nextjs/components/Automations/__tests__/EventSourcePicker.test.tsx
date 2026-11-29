@@ -357,3 +357,34 @@ it.each(['unknown', 'stale-readback'])('does not claim or repeat an upgrade afte
     fireEvent.click(button);
     expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
 });
+
+const ownershipRow = { ...legacyUpgradeRow, registration: { ...legacyUpgradeRow.registration,
+    contract_upgrade_allowed: false, ownership_verified: false, ownership_verification_allowed: true } };
+it('verifies ownership separately and requires matching fresh status before offering consent', async () => {
+    fullProfile(); const change = jest.fn();
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [ownershipRow] }));
+    render(<EventSourcePicker binding={binding} onChange={change} />);
+    const button = await screen.findByRole('button', { name: 'Verify connection ownership' });
+    expect(screen.queryByRole('button', { name: 'Upgrade event delivery' })).not.toBeInTheDocument();
+    wire.mockResolvedValueOnce(reply({ status: 'ownership_verified',registration_id:'original-enrollment',operation_id:'ownership-one',
+        verification:{effect:'committed',status:'verified',native_effect:'none'} }))
+        .mockResolvedValue(reply({ callback_configured:true,sources:[{...ownershipRow,registration:{...ownershipRow.registration,
+            ownership_verified:true,ownership_verification_allowed:false,ownership_operation_id:'ownership-one',contract_upgrade_allowed:true}}] }));
+    fireEvent.click(button);
+    await screen.findByText('Connection ownership verified. Review the separate upgrade consent before continuing.');
+    const upgrade = await screen.findByRole('button', {name:'Upgrade event delivery'});
+    expect(upgrade).toBeDisabled();
+    const posts=wire.mock.calls.filter(call=>call[1]?.method==='POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0][0]).toBe('/api/v1/workflows/event-sources/mail%2Fone/verify-upgrade-ownership');
+    expect(JSON.parse(posts[0][1].body)).toEqual({registration_id:'original-enrollment',expected_contract_version:0});
+    expect(change).not.toHaveBeenCalled();
+});
+it.each(['core','full-without-server-allowance'])('does not offer ownership verification in %s', async mode=>{
+    if(mode!=='core')fullProfile();
+    wire.mockResolvedValue(reply({callback_configured:true,sources:[{...ownershipRow,registration:{...ownershipRow.registration,
+        ownership_verification_allowed:mode==='core'}}]}));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    await screen.findByText('Event delivery registered');
+    expect(screen.queryByRole('button',{name:'Verify connection ownership'})).not.toBeInTheDocument();
+});
