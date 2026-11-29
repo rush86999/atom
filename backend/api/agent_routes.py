@@ -1565,13 +1565,17 @@ async def execute_agent_task(
 
             # Safe stage/type diagnostics retain observability without raw
             # provider text, private task material or SQL parameters.
-            await notification_manager.send_urgent_notification(
-                message="An agent execution failed. Review the agent run before retrying.",
-                workspace_id=(
-                    locals().get("namespace", {}).get("workspace_id")
-                    or "default"),
-                channel="slack"
-            )
+            try:
+                await notification_manager.send_urgent_notification(
+                    message="An agent execution failed. Review the agent run before retrying.",
+                    workspace_id=(
+                        locals().get("namespace", {}).get("workspace_id")
+                        or "default"),
+                    channel="slack"
+                )
+            except Exception as notice_error:
+                logger.warning("Agent failure notice unavailable: agent=%s error_class=%s",
+                    agent_id, type(notice_error).__name__)
 
             if admitted:
                 # The unexpected failure may have happened after a transport

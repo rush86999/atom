@@ -1071,7 +1071,50 @@ class InterventionService:
         with get_db_session() as session:
             return _read(session)
 
-    async def approve_intervention(
+    async def _decide_and_wake_task(self, action_id, approver_id, *, approved,
+            modified_params=None, reason=None):
+        # Other intervention families retain their existing consumer semantics.
+        bind = None
+        with get_db_session() as db:
+            action = db.query(HITLAction).filter(HITLAction.id == action_id).first()
+            snapshot = action.context_snapshot if action is not None else None
+            if (action is not None and action.action_type == 'never_autonomous_task'
+                    and isinstance(snapshot, dict) and snapshot.get('job_id')):
+                from core.models import AgentJob
+                if db.get(AgentJob, str(snapshot['job_id'])) is not None:
+                    from core.review_decision_authority import authorize_task_admission_decision
+                    check = authorize_task_admission_decision(db, action, approver_id,
+                        modified_params=modified_params)
+                    if not check.get('ok'):
+                        return check
+                    bind = db.get_bind()
+                    from core.agent_task_admission_resume import expire_task_admission_if_due
+                    expiry = expire_task_admission_if_due(action, bind=bind, db_session=db)
+                    if expiry.get('expired'):
+                        return _refusal('The task approval deadline passed.',
+                            'TASK_ADMISSION_EXPIRED', 409, action_id)
+        if approved:
+            result = await self._approve_intervention_decision(action_id, approver_id,
+                modified_params=modified_params, reason=reason)
+        else:
+            result = await self._reject_intervention_decision(action_id, approver_id, reason)
+        # The decision session has closed before any agent/model await.
+        if bind is not None and result.get('success'):
+            from core.agent_task_admission_resume import resume_task_admission
+            result['resume'] = await resume_task_admission(action_id, approved=approved,
+                reviewer_id=approver_id, bind=bind)
+        return result
+
+    async def approve_intervention(self, action_id, approver_id,
+            modified_params=None, reason=None):
+        return await self._decide_and_wake_task(action_id, approver_id, approved=True,
+            modified_params=modified_params, reason=reason)
+
+    async def reject_intervention(self, action_id, approver_id, reason):
+        return await self._decide_and_wake_task(action_id, approver_id,
+            approved=False, reason=reason)
+
+    async def _approve_intervention_decision(
         self,
         action_id: str,
         approver_id: str,
@@ -1248,16 +1291,13 @@ class InterventionService:
 
             db.commit()
 
-            # In a real system, this would resume the suspended workflow/agent.
-            # For now, we just mark it approved. The agent/workflow needs to poll or be triggered.
-
             return {
                 "success": True,
                 "message": "Action approved",
                 "action_id": action.id
             }
 
-    async def reject_intervention(self, action_id: str, approver_id: str, reason: str) -> Dict[str, Any]:
+    async def _reject_intervention_decision(self, action_id: str, approver_id: str, reason: str) -> Dict[str, Any]:
         """
         Reject a pending intervention.
 

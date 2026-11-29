@@ -359,7 +359,15 @@ def _guard(prepared,action_id,reviewer_id,bind):
     return claim
 
 
-async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None):
+async def resume_task_admission(action_id, *, approved, reviewer_id=None, bind=None):
+    """Caller loss does not cancel work owned by the existing task registry."""
+    import asyncio
+    child = asyncio.create_task(_resume_task_admission_owned(action_id,
+        approved=approved, reviewer_id=reviewer_id, bind=bind))
+    return await asyncio.shield(child)
+
+
+async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bind=None):
     from api import agent_routes as routes
     if bind is None:return dict(handled=False,reason='review_store_unavailable')
     prepared=None
@@ -391,6 +399,20 @@ async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None)
             return dict(handled=True,resumed=False,status='already_claimed_or_settled',
                 job_id=prepared['job_id'],execution_id=prepared['execution_id'],
                 job_status=current.get('job_status'),do_not_repeat=True)
+        # Only the winning durable claim owns a registry task. Register before
+        # the first transport await; explicit stop still reaches this child.
+        import asyncio
+        import uuid
+        from core.agent_task_registry import agent_task_registry
+        owned = asyncio.current_task()
+        task_id = 'task-admission:' + str(uuid.uuid4())
+        agent_task_registry.register_task(task_id, prepared['agent_id'],
+            prepared['execution_id'], owned, prepared['actor_id'])
+        def completed(task):
+            agent_task_registry.unregister_task(task_id)
+            if not task.cancelled():
+                task.exception()
+        owned.add_done_callback(completed)
         trusted=dict(prepared['trusted'],_task_admission_input=prepared['full_input'])
         # The successful claim bound the entire preflight summary. Its exact
         # deadline is already known; another fallible read here cannot add

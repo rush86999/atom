@@ -404,12 +404,14 @@ async def decide_approval(
     try:
         from core.hitl_resume import resume_after_hitl_decision
 
-        resume = await resume_after_hitl_decision(
-            approval_id,
-            approved=decision == "approved",
-            reviewer_id=str(user.id),
-            guidance=body.reason,
-        )
+        resume = result.get("resume")
+        if resume is None:
+            resume = await resume_after_hitl_decision(
+                approval_id,
+                approved=decision == "approved",
+                reviewer_id=str(user.id),
+                guidance=body.reason,
+            )
     except Exception as resume_err:  # noqa: BLE001 — decision already committed
         logger.exception("HITL %s decided but resume failed: %s", approval_id, resume_err)
         resume = {"handled": True, "resumed": False, "error": str(resume_err)}
