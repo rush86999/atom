@@ -177,7 +177,23 @@ class NotificationService:
                     from core.database import SessionLocal
                     with SessionLocal() as session:
                         return NotificationService(session)._persist_workflow_notification(**material)
-                return await asyncio.to_thread(persist_owned)
+                persistence = asyncio.create_task(asyncio.to_thread(persist_owned))
+                try:
+                    return await asyncio.shield(persistence)
+                except asyncio.CancelledError:
+                    # Cancellation cannot undo a running SQL commit. Complete
+                    # owned-session cleanup before the caller may finalize the
+                    # cancelled step; never leave an untracked late writer.
+                    while not persistence.done():
+                        try:
+                            await asyncio.shield(persistence)
+                        except asyncio.CancelledError:
+                            continue
+                        except Exception:
+                            break
+                    if not persistence.cancelled():
+                        persistence.exception()  # consume a failed worker result
+                    raise
             return self._persist_workflow_notification(**material)
         except Exception as exc:
             # The workflow caller must see a failure; do not pretend a row was
