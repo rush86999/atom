@@ -45,6 +45,7 @@
     "Run chat transcript actor-scope controls",
     "Run generic approved-material consumption controls",
     "Run owner-scoped audit evidence and correction controls",
-    "Run native subscription target and private-error controls"
+    "Run native subscription target and private-error controls",
+    "Run owned async workflow notification controls"
   ]
 }

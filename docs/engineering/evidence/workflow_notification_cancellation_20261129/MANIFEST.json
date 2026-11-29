@@ -1,0 +1,19 @@
+{
+  "sources": {
+    "backend/core/notification_service.py": "1989d1d39acf8b8b68dadd08ea3c3d940d8379f49d01d06692e84234d23c5cc8",
+    "backend/tests/test_workflow_notification_async_boundary.py": "0c91c84839ba40b7be235d118e3e281384d19c23243268e6fbcb256df7e219a0",
+    "backend/tests/test_workflow_notification_boundary.py": "8afba49c6bc42a6d5128ba60221c20d6977833f3dc64f9d5c07888cf66ff451c",
+    "backend/tests/test_covpush_w21_workflow_engine.py": "4708baacee58f64d4eefd9822308281d3457b035a46bad304c192e4ec6e3b7f3",
+    "backend/tests/test_ci_backend_lane_contract.py": "aac9d04c641d629693ee209bc87a9cd98813d3935e11549342a8939b24ccb05e",
+    ".github/workflows/ci.yml": "5ff01d6eba00bdf29b5fd720e2a727e09f4a04e8bcb8c87edeaf2af759b22f30",
+    "backend/tests/fixtures/ci_backend_additions.json": "993df751c5f1e38db4dd2e2624fe4cf6909f806d6302a5d369b31fd8a69fedb5",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "20a6b153337ce57972928c0c60c757ad931724fd446fe64acf1393b44157f008",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "cbf529fa43674f4983b7f95de68ef98091380dd17ad51c9957e673812e090a7e",
+    "backend/tests/fixtures/ci_backend_before_parallel.json": "179d54dc5118368e1b34946e4681552dead10ec9574bbfe9ba52407520cb2dff"
+  },
+  "artifacts": {
+    "COMMANDS.json": "5fb77f3edc267a31180cce60aee10d29a8235d6cb9921679667d27c3eef9de71",
+    "README.md": "7d1b83cf08246623b19529d2abb5e4078b52d573089b0834c295c1f005c736fc",
+    "verification.json": "427d3723fb3d6cc99c1fcdab46990210950c6e1c8596d028191c56379a5f06c2"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "runtime_source": "059a21e6dca27bc350e5f9c5f0f8cac507158a81",
+  "accepted_main": "f82f1eecf9a8b0a1d6fad79baf0d3949d9cdfb0c",
+  "python": "3.11",
+  "passed": 113,
+  "deselected": 625,
+  "warnings": 2,
+  "seconds": 12.6,
+  "command": [
+    "python3.11",
+    "-m",
+    "pytest",
+    "-p",
+    "no:randomly",
+    "backend/tests/test_workflow_notification_async_boundary.py",
+    "backend/tests/test_workflow_notification_boundary.py",
+    "backend/tests/test_covpush_w21_workflow_engine.py::TestWorkflowNotification",
+    "backend/tests/test_microsoft365_subscription_target_contract.py",
+    "backend/tests/test_microsoft365_subscription_create_error_contract.py",
+    "backend/tests/test_microsoft365_subscription_wire_contract.py",
+    "backend/tests/test_microsoft365_subscription_error_result_contract.py",
+    "backend/tests/test_ci_backend_lane_contract.py",
+    "-k",
+    "not real_gate_shell",
+    "-q"
+  ],
+  "environment": "TESTING=1, owned scratch SQLite, synthetic key, PYTHONPATH=backend",
+  "hosted_head_inherits_green": false,
+  "physical_stop_qualified": false
+}

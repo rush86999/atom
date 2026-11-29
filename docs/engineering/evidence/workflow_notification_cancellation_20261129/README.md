@@ -1,0 +1,9 @@
+# Owned notification cancellation cleanup
+
+Successor to the [event-loop repair](../workflow_notification_async_20261129/README.md). Runtime `e87f17d51` retains the owned persistence task, shields it from caller cancellation, waits for its session cleanup and then propagates cancellation. It neither repeats the write nor claims to stop a running SQL operation. The caller cannot finish cancellation while an untracked owned writer is still running.
+
+A bounded OpenCode Go GLM Flash review of GitHub-verified public code proposed this risk. Root independently reproduced it before editing: **1 failed, 2 deselected**, 1 warning, 1.40 seconds. The corrected main notification/engine/CI-preservation gate is **86 passed, 625 deselected**, 2 warnings, 8.64 seconds. The actual source consumer is **22 passed**, 12 warnings, 32.03 seconds at `93d5044bb`, including the unchanged full public contract with two real scoped notifications. The main and source notification implementations match byte-for-byte.
+
+The model's separate caller-session concurrency claim does not describe same-event-loop execution: that branch is synchronous and contains no await; original thread/session ownership is preserved. Its original-thread twin remains selected. Model output is advisory, never execution evidence or self-acceptance. The worker completed one subscribed Go request and reported cost0; this is not a claim of unlimited or free subscription allowance. The free Console provider remains under its supplied cooldown; no account rotation or paid fallback occurred.
+
+Primary pattern: [Python3.11 cancellation cleanup and thread offloading](https://docs.python.org/3.11/library/asyncio-task.html). Raw negative logs stay private. The predecessor packet remains bound to its original runtime; its evidence was not rewritten. No live database, provider campaign inside the app, send/email, schema change, deployment or physical-stop qualification.
