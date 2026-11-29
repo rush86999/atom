@@ -168,7 +168,7 @@ class ContractUpgradeRequest(BaseModel):
 @router.post('/{connection_id}/upgrade')
 async def upgrade_event_source(connection_id: str, body: ContractUpgradeRequest,
         user: User = Depends(require_permission(Permission.WORKFLOW_MANAGE))):
-    from core.workflow_event_source_upgrade import prepare_contract_upgrade
+    from core.workflow_event_source_upgrade import upgrade_source_contract
     factory=_database_factory()
     with factory() as db:
         actor=_managed_actor(db,user)
@@ -178,7 +178,7 @@ async def upgrade_event_source(connection_id: str, body: ContractUpgradeRequest,
         if row is None: raise HTTPException(404,detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
         source=row.integration_id
     try:
-        result=await prepare_contract_upgrade(actor_id=str(user.id),connection_id=connection_id,
+        result=await upgrade_source_contract(actor_id=str(user.id),connection_id=connection_id,
             adapter=source_adapter(source),db_factory=factory,**body.model_dump())
     except registrations.SourceRegistrationError as exc:
         raise _source_error(exc) from None
@@ -186,9 +186,8 @@ async def upgrade_event_source(connection_id: str, body: ContractUpgradeRequest,
         raise HTTPException(503,detail={'code':'SOURCE_UPGRADE_OUTCOME_UNVERIFIED',
             'registration_id':body.registration_id,'do_not_repeat':True,
             'verification':{'effect':'unknown','status':'unverified'}}) from None
-    # Preparation is durable, but native cutover has not yet been qualified.
-    # Never report registered/success from only a paused intent.
-    return JSONResponse(result,status_code=503)
+    status=200 if result['status'] in ('registered','already_applied') else 503
+    return JSONResponse(result,status_code=status)
 
 
 class RecoveryRequest(BaseModel):
@@ -297,7 +296,21 @@ async def receive_source_notification(connection_id: str, request: Request,
                 except Exception:
                     raise HTTPException(503,detail={'code':'SOURCE_TRANSPORT_UNVERIFIED','do_not_repeat':True}) from None
         if 'pending_contract_upgrade' in document:
-            raise HTTPException(503,detail={'code':'SOURCE_UPGRADE_PENDING','do_not_repeat':True})
+            intent=document['pending_contract_upgrade']['intent']
+            if request.query_params.get('delivery')==intent['operation_id'] and registrations.receiver_state_matches(intent['plan_document'],state):
+                from core.workflow_event_source_upgrade import reconcile_canonical_creation
+                try:
+                    recovered=await reconcile_canonical_creation(actor_id=document['identity']['user_id'],
+                        connection_id=connection_id,registration_id=registration,adapter=adapter,db_factory=factory,
+                        observed_subscription_id=item.get('subscriptionId'),observed_state=state)
+                    if recovered['status'] not in ('registered','already_applied'): raise ValueError()
+                    document=registrations.read_delivery_registration(connection_id,registration,db_factory=factory)
+                except Exception:
+                    raise HTTPException(503,detail={'code':'SOURCE_UPGRADE_PENDING','do_not_repeat':True}) from None
+            else:
+                if not registrations.receiver_state_matches(document,state):
+                    raise HTTPException(401,detail={'code':'SOURCE_NOTIFICATION_REFUTED'})
+                raise HTTPException(503,detail={'code':'SOURCE_UPGRADE_PENDING','do_not_repeat':True})
         if not registrations.receiver_state_matches(document, state):
             raise HTTPException(401, detail={'code': 'SOURCE_NOTIFICATION_REFUTED'})
         subscription_id = item.get('subscriptionId')
@@ -380,6 +393,7 @@ async def receive_source_notification(connection_id: str, request: Request,
             raise HTTPException(503, detail={'code': 'SOURCE_EVENT_UNAVAILABLE'}) from None
         admitted += sum(row['status'] == 'admitted' for row in results)
         duplicates += sum(row['status'] == 'already_applied' for row in results)
+        ignored += sum(row['status'] == 'ignored' for row in results)
     result = {'status': 'accepted', 'admitted': admitted, 'duplicates': duplicates, 'ignored': ignored}
     if lifecycle_received or lifecycle_duplicates:
         result.update(lifecycle_received=lifecycle_received, lifecycle_duplicates=lifecycle_duplicates)

@@ -1,4 +1,5 @@
 """Cutover preparation is atomic and never masquerades as native activation."""
+import pytest
 from core import workflow_event_source_registration as registry
 from core.workflow_event_source_binding import snapshot
 from core.workflow_event_source_upgrade import verify_pending_upgrade
@@ -7,6 +8,14 @@ from tests.test_workflow_event_source_http import http_world,setup_source,save_r
 from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 from tests.test_workflow_event_reservation import event_db
+
+
+@pytest.fixture(autouse=True)
+def preparation_stage_boundary(monkeypatch):
+    # These six controls isolate the atomic preparation prefix. The separate
+    # frozen full-upgrade contract exercises the complete public controller.
+    from core import workflow_event_source_upgrade as upgrade
+    monkeypatch.setattr(upgrade,'upgrade_source_contract',upgrade.prepare_contract_upgrade)
 
 
 def test_prepare_freezes_cutoff_and_both_operations_without_repeating_native_effects(http_world):

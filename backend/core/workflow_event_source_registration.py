@@ -106,7 +106,7 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
                 'workflow_event_source_renewal_prepared', 'workflow_event_source_renewed',
                 'workflow_event_source_lifecycle_received', 'workflow_event_source_catchup_checkpoint',
                 'workflow_event_source_transport_prepared','workflow_event_source_transport_activated',
-                'workflow_event_source_upgrade_prepared']),
+                'workflow_event_source_upgrade_prepared','workflow_event_source_upgrade_activated']),
             AuditLog.user_id == identity['user_id'], AuditLog.tenant_id == identity['tenant_id'],
             AuditLog.workspace_id == identity['workspace_id'], AuditLog.resource == connection_id,
             AuditLog.success.is_(True)).all():
@@ -121,6 +121,7 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
                 'workflow_event_source_transport_prepared':'prepare_workflow_event_source_transport',
                 'workflow_event_source_transport_activated':'replace_workflow_event_source',
                 'workflow_event_source_upgrade_prepared':'prepare_workflow_event_source_upgrade',
+                'workflow_event_source_upgrade_activated':'upgrade_workflow_event_source',
             }[audit.event_type]
             if audit.action != expected_action:
                 continue

@@ -14,8 +14,9 @@ from tests.test_workflow_event_reservation import event_db
 
 def prepared(http_world):
     client,factory,provider,adapter,old,body=legacy(http_world)
-    result=client.post('/api/v1/workflows/event-sources/connection/upgrade',json=body)
-    assert result.status_code==503 and result.json()['status']=='upgrade_prepared',result.text
+    from core.workflow_event_source_upgrade import prepare_contract_upgrade
+    result=asyncio.run(prepare_contract_upgrade(actor_id='owner',connection_id='connection',adapter=adapter,db_factory=factory,**body))
+    assert result['status']=='upgrade_prepared',result
     return client,factory,provider,adapter,old,body
 
 
@@ -59,8 +60,9 @@ def test_delete_confirmation_and_timeout_reconcile_without_second_delete(http_wo
     assert run(factory,adapter,old)['status']=='legacy_absence_verified'
     assert sum(c[0]=='DELETE' for c in provider['calls'])==1
     assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
-    replay=client.post('/api/v1/workflows/event-sources/connection/upgrade',json=body)
-    assert replay.json()['verification']['native_effect']=='absent'
+    from core.workflow_event_source_upgrade import prepare_contract_upgrade
+    replay=asyncio.run(prepare_contract_upgrade(actor_id='owner',connection_id='connection',adapter=adapter,db_factory=factory,**body))
+    assert replay['verification']['native_effect']=='absent'
 
 
 def test_uncertain_delete_never_repeats_when_target_still_present(http_world):

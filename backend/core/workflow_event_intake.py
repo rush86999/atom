@@ -186,6 +186,13 @@ async def admit_verified_observation(db, *, observation, observation_arguments):
         raise EventAdmissionError('Native reservation contract is unavailable')
     def sealed_guard(session):
         claim_observation(session, expected=observation, **observation_arguments)
+    if 'current_contract' in document:
+        from core.workflow_event_source_upgrade import is_historical_observation
+        from core.workflow_event_source_receipt import verify_enrollment_receipt
+        if is_historical_observation(document,observation.occurred_at):
+            sealed_guard(db)
+            verify_enrollment_receipt(db,document)
+            return [{'status':'ignored','reason':'before_contract_cutoff'}]
     return await admit_verified_source_event(db, connection_id=document['connection_id'],
         source=document['source'], expected_identity=document['identity'], source_guard=sealed_guard,
         reservation_audit=document.get('event_reservation_version') == 1,

@@ -255,6 +255,9 @@ def _owned_catalog(document):
 
 
 async def _receipts(document, observation, catalog):
+    from core.workflow_event_source_upgrade import is_historical_observation
+    if is_historical_observation(document,observation.occurred_at):
+        return []
     identity = document['identity']; manager = get_state_manager()
     async def lookup(key):
         state = await manager.get_execution_state(key.event_id)

@@ -19,7 +19,7 @@ from core import outbound_operation_claim as operations
 from core.workflow_event_source_binding import snapshot, claim
 from core.workflow_event_source_receipt import (verify_enrollment_receipt, source_claim,
     source_claim_record_id, claim_source_operation)
-from core.workflow_event_source_enrollment import verify_source_subscription
+from core.workflow_event_source_enrollment import verify_source_subscription, EnrollmentRefused
 from core.connection_service import ConnectionService
 
 _SCHEMA = 'workflow.source_contract_upgrade.v1'
@@ -78,6 +78,7 @@ def verify_pending_upgrade(db, document):
                 or plan['prepared_at'] != intent['cutoff']): _fail()
         for key in ('identity','operation_id','source','connection_id','request_digest','provider_binding','event_types','callback_base_url'):
             if plan.get(key) != origin.get(key): _fail()
+        _prove_preparation(db,document,intent)
         for stage in _STAGES:
             _inspect_stage(db,document,intent,stage)
         return intent
@@ -160,11 +161,15 @@ def _deleted_receipt(document,intent):
         origin_digest=intent['origin_digest'],cutoff=intent['cutoff'])
 
 
-def _deletion_audit_fields(document):
-    return dict(event_type='workflow_event_source_upgrade_deleted',action=_STAGES['delete'],
+def _audit_fields(document,event_type,action):
+    return dict(event_type=event_type,action=action,
         user_id=document['identity']['user_id'],tenant_id=document['identity']['tenant_id'],
         workspace_id=document['identity']['workspace_id'],resource=document['connection_id'],
         success=True,security_level='INFO',threat_level='NONE')
+
+
+def _deletion_audit_fields(document):
+    return _audit_fields(document,'workflow_event_source_upgrade_deleted',_STAGES['delete'])
 
 
 def _prove_deletion_audit(db,document,intent):
@@ -184,13 +189,22 @@ def _inspect_stage(db,document,intent,stage):
     record_id=source_claim_record_id(document['pending_contract_upgrade']['claims'][stage],
         _id(document,stage),action,_hash(document,intent,stage))
     row=db.get(TaskOperationRecord,record_id)
-    allowed=(operations.CLAIMED,) if stage=='create' else (
-        operations.CLAIMED,operations.DISPATCHING,operations.UNCERTAIN_EFFECT,operations.SUCCEEDED)
+    allowed=(operations.CLAIMED,operations.DISPATCHING,operations.UNCERTAIN_EFFECT,operations.SUCCEEDED)
+    if stage=='create': allowed=allowed+(operations.FAILED_BEFORE_EFFECT,)
     if row is None or row.status not in allowed: _fail('SOURCE_UPGRADE_STAGE_UNVERIFIED')
     receipt=None
     if row.status==operations.SUCCEEDED:
-        receipt=_deleted_receipt(document,intent)
-        _prove_deletion_audit(db,document,intent)
+        if stage=='delete':
+            receipt=_deleted_receipt(document,intent)
+            _prove_deletion_audit(db,document,intent)
+        else:
+            subscription_id=row.result_json.get('subscription_id') if isinstance(row.result_json,dict) else None
+            if type(subscription_id) is not str or not subscription_id: _fail()
+            receipt=_created_receipt(document,intent,subscription_id)
+            _prove_creation_audit(db,document,intent,receipt)
+    if stage=='create' and row.status!=operations.CLAIMED:
+        previous=db.get(TaskOperationRecord,document['pending_contract_upgrade']['claims']['delete']['record_id'])
+        if previous is None or previous.status!=operations.SUCCEEDED: _fail()
     claim_source_operation(db,document['identity'],_id(document,stage),action,
         _hash(document,intent,stage),row.status,receipt,record_id)
     return record_id,row.status
@@ -281,3 +295,197 @@ async def reconcile_legacy_deletion(*,actor_id,connection_id,registration_id,ada
     except Exception:
         return _deletion_outcome(document,'delete_confirmation_pending','unknown')
     return _deletion_outcome(document,'legacy_absence_verified','absent')
+
+
+def _claim_audit(db,rows,fields,metadata):
+    matches=[row for row in rows if all(type(getattr(row,k)) is type(v) and getattr(row,k)==v for k,v in fields.items())
+             and json.loads(row.metadata_json)==metadata]
+    if len(matches)!=1: _fail('SOURCE_UPGRADE_AUDIT_UNVERIFIED')
+    row=matches[0]
+    changed=db.execute(update(AuditLog).where(AuditLog.id==row.id,AuditLog.metadata_json==row.metadata_json,
+        *(getattr(AuditLog,k)==v for k,v in fields.items())).values(metadata_json=AuditLog.metadata_json)
+        .execution_options(synchronize_session=False))
+    if changed.rowcount!=1: _fail('SOURCE_UPGRADE_AUDIT_UNVERIFIED')
+
+
+def _prove_preparation(db,document,intent):
+    fields=_audit_fields(document,_EVENT,_ACTION)
+    metadata=dict(operation_id=document['operation_id'],source=document['source'],
+        request_digest=document['request_digest'],result_digest=registry._digest(document))
+    rows=db.query(AuditLog).filter(AuditLog.event_type==_EVENT,
+        AuditLog.resource==document['connection_id']).all()
+    _claim_audit(db,rows,fields,metadata)
+
+
+def _created_receipt(document,intent,subscription_id):
+    return dict(operation_id=_id(document,'create'),source_operation_id=document['operation_id'],
+        subscription_id=subscription_id,plan_digest=registry._digest(intent['plan_document']),
+        origin_digest=intent['origin_digest'],cutoff=intent['cutoff'])
+
+
+def _creation_fields(document):
+    return _audit_fields(document,'workflow_event_source_upgrade_created',_STAGES['create'])
+
+
+def _prove_creation_audit(db,document,intent,receipt):
+    row=db.get(AuditLog,_id(document,'create-audit'))
+    _claim_audit(db,[row] if row else [],_creation_fields(document),
+        {'receipt_digest':registry._digest(receipt)})
+
+
+def verify_current_contract(db,document):
+    """Join the unchanged legacy enrollment to the separate canonical receipt."""
+    try:
+        holder=document['current_contract']
+        if set(holder)!={'intent','claims','subscription_id','receipt_digest'}: _fail()
+        intent=holder['intent'];origin=ConnectionService()._decrypt(intent['origin_ciphertext'])
+        pending=dict(origin,enabled=False,pending_contract_upgrade={'intent':intent,'claims':holder['claims']})
+        verify_pending_upgrade(db,pending)
+        for stage in _STAGES:
+            if _inspect_stage(db,pending,intent,stage)[1]!=operations.SUCCEEDED: _fail()
+        receipt=_created_receipt(pending,intent,holder['subscription_id'])
+        if holder['receipt_digest']!=registry._digest(receipt): _fail()
+        _prove_creation_audit(db,pending,intent,receipt)
+        from core.workflow_event_source_transport import _PLAN
+        if (document.get('phase')!='registered' or document['provider_subscription_id']!=holder['subscription_id']
+                or document.get('provider_receipt_digest')!=registry._digest(receipt)
+                or any(document.get(k)!=intent['plan_document'].get(k) for k in _PLAN)):
+            _fail('SOURCE_UPGRADE_CONTRACT_REFUTED')
+        return receipt
+    except registry.SourceRegistrationError: raise
+    except Exception: _fail('SOURCE_UPGRADE_CONTRACT_UNVERIFIED')
+
+
+def _activate_contract(document,intent,subscription_id):
+    def effect(db):
+        receipt=_created_receipt(document,intent,subscription_id)
+        db.add(AuditLog(id=_id(document,'create-audit'),description='Canonical native subscription verified',
+            metadata_json=registry._json({'receipt_digest':registry._digest(receipt)}),**_creation_fields(document)))
+        db.flush()
+        holder=dict(document['pending_contract_upgrade'],subscription_id=subscription_id,
+                    receipt_digest=registry._digest(receipt))
+        after=dict(intent['plan_document'],provider_subscription_id=subscription_id,
+            provider_receipt_digest=registry._digest(receipt),enabled=True,current_contract=holder)
+        after.pop('current_lease',None)
+        after.pop('pending_lease',None)
+        after.pop('pending_lease_claim',None)
+        renewal._write(db,document,after,'workflow_event_source_upgrade_activated','upgrade_workflow_event_source')
+    return effect
+
+
+def _creation_outcome(document,status,effect):
+    return dict(status=status,registration_id=document['operation_id'],operation_id=_id(document,'upgrade'),
+        create_operation_id=_id(document,'create'),do_not_repeat=status not in ('registered','already_applied'),
+        verification={'effect':effect,'status':'verified' if status in ('registered','already_applied') else 'unverified'})
+
+
+async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,adapter,db_factory,
+        observed_subscription_id=None,observed_state=None):
+    """Create at most once; uncertain POSTs need authenticated callback/GET proof."""
+    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    if document['identity']['user_id']!=str(actor_id): _fail('SOURCE_CONNECTION_UNAVAILABLE')
+    with db_factory() as db:
+        grant=snapshot(db,str(actor_id),connection_id,document['source'])
+        claim(db,grant);registry.claim_delivery_registration(db,document)
+        if 'current_contract' in document:
+            verify_current_contract(db,document);db.commit()
+            replay=True
+        else:
+            intent=verify_pending_upgrade(db,document)
+            if {k:grant[k] for k in ('actor','connection','credential_commitment')}!=intent['authority']:
+                _fail('SOURCE_AUTHORITY_CHANGED')
+            if _inspect_stage(db,document,intent,'delete')[1]!=operations.SUCCEEDED:
+                _fail('SOURCE_UPGRADE_DELETION_UNVERIFIED')
+            record_id,status=_inspect_stage(db,document,intent,'create');db.commit();replay=False
+    private=grant['credentials']
+    try:
+        binding=adapter.provider_binding(await adapter.resolve_delta_binding(private))
+        if binding!=adapter.provider_binding(document['provider_binding']): _fail('SOURCE_PROVIDER_BINDING_REFUTED')
+    except registry.SourceRegistrationError: raise
+    except Exception: return _creation_outcome(document,'effect_unknown','unknown')
+    if replay:
+        observed=await adapter.read(document['provider_subscription_id'],private)
+        if verify_source_subscription(adapter,document,{'subscription_id':document['provider_subscription_id']},observed,db_factory) is not True:
+            return _creation_outcome(document,'committed_unverified','committed')
+        with db_factory() as db:
+            claim(db,grant);registry.claim_delivery_registration(db,document);verify_current_contract(db,document);db.commit()
+        return _creation_outcome(document,'already_applied','committed')
+    subscription_id=observed_subscription_id
+    if status==operations.FAILED_BEFORE_EFFECT:
+        return _creation_outcome(document,'not_applied','none')
+    if status==operations.CLAIMED:
+        if observed_subscription_id is not None: return _creation_outcome(document,'effect_unknown','unknown')
+        # Re-prove absence immediately before new native creation. Outages,
+        # authentication failures or an externally restored legacy target refuse.
+        if await adapter.inspect_subscription(document['provider_subscription_id'],private)!='missing':
+            _fail('SOURCE_UPGRADE_DELETION_UNVERIFIED')
+        if renewal._time(adapter.material(intent['plan_document'])['expires_at'])<=datetime.now(timezone.utc):
+            _fail('SOURCE_UPGRADE_PLAN_EXPIRED')
+        secret=ConnectionService()._decrypt(intent['plan_document']['receiver_state_ciphertext']).get('client_state')
+        if not registry.receiver_state_matches(intent['plan_document'],secret): _fail()
+        if not operations.mark_status(record_id,operations.DISPATCHING,expected_status=status,
+                expected_payload_sha256=_hash(document,intent,'create'),
+                db_factory=lambda:_stage_factory(document,grant,'create',status,db_factory)):
+            return _creation_outcome(document,'effect_unknown','unknown')
+        status=operations.DISPATCHING
+        try:
+            created=await adapter.create(intent['plan_document'],private,secret)
+            subscription_id=created.get('subscription_id') if isinstance(created,dict) else None
+            if type(subscription_id) is not str or not subscription_id: raise ValueError()
+        except EnrollmentRefused:
+            saved=operations.mark_status(record_id,operations.FAILED_BEFORE_EFFECT,expected_status=status,
+                expected_payload_sha256=_hash(document,intent,'create'),
+                db_factory=lambda:_stage_factory(document,grant,'create',status,db_factory))
+            return _creation_outcome(document,'not_applied' if saved else 'effect_unknown','none' if saved else 'unknown')
+        except Exception:
+            operations.mark_status(record_id,operations.UNCERTAIN_EFFECT,expected_status=status,
+                expected_payload_sha256=_hash(document,intent,'create'),
+                db_factory=lambda:_stage_factory(document,grant,'create',status,db_factory))
+            return _creation_outcome(document,'effect_unknown','unknown')
+    elif (type(subscription_id) is not str or not subscription_id
+            or not registry.receiver_state_matches(intent['plan_document'],observed_state)):
+        return _creation_outcome(document,'effect_unknown','unknown')
+    try:
+        observed=await adapter.read(subscription_id,private)
+        if adapter.verify(intent['plan_document'],{'subscription_id':subscription_id},observed) is not True:
+            return _creation_outcome(document,'committed_unverified','committed')
+        saved=operations.mark_status(record_id,operations.SUCCEEDED,expected_status=status,
+            expected_payload_sha256=_hash(document,intent,'create'),result=_created_receipt(document,intent,subscription_id),
+            db_factory=lambda:_stage_factory(document,grant,'create',status,db_factory),
+            transition_effect=_activate_contract(document,intent,subscription_id))
+        if not saved: return _creation_outcome(document,'committed_unverified','committed')
+        current=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        with db_factory() as db:
+            claim(db,grant);registry.claim_delivery_registration(db,current);verify_current_contract(db,current);db.commit()
+        return _creation_outcome(current,'registered','committed')
+    except Exception:
+        return _creation_outcome(document,'committed_unverified','committed')
+
+
+def is_historical_observation(document,occurred_at):
+    """Projection for an already-verified source; no legacy timestamp inference.
+
+    Callers claim source/observation/contract proof before committing a skip.
+    Catch-up uses the same projection when deriving expected business receipts.
+    """
+    holder=document.get('current_contract')
+    if holder is None: return False
+    try:
+        cutoff=renewal._time(holder['intent']['cutoff'])
+        return renewal._time(occurred_at)<cutoff
+    except Exception: _fail('SOURCE_UPGRADE_CUTOFF_UNVERIFIED')
+
+
+async def upgrade_source_contract(**kwargs):
+    """One public consent path, reusing the same bounded internal stage calls."""
+    actor_id=kwargs['actor_id'];connection_id=kwargs['connection_id'];registration_id=kwargs['registration_id']
+    adapter=kwargs['adapter'];factory=kwargs['db_factory']
+    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=factory)
+    common=dict(actor_id=actor_id,connection_id=connection_id,registration_id=registration_id,
+                adapter=adapter,db_factory=factory)
+    if 'current_contract' in document:
+        return await reconcile_canonical_creation(**common)
+    await prepare_contract_upgrade(**kwargs)
+    deleted=await reconcile_legacy_deletion(**common)
+    if deleted['status']!='legacy_absence_verified': return deleted
+    return await reconcile_canonical_creation(**common)

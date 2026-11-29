@@ -126,6 +126,11 @@ def verify_enrollment_receipt(db, document, receipt=None, adapter=None):
             if receipt is not None and receipt != current:
                 _fail()
             return current
+        if 'current_contract' in document:
+            from core.workflow_event_source_upgrade import verify_current_contract
+            current=verify_current_contract(db,document)
+            if receipt is not None and receipt!=current: _fail()
+            return current
         if document.get('phase') not in ('prepared', 'registered'):
             _fail()
         plan, payload_hash = enrollment_material(document, adapter)
