@@ -1,6 +1,7 @@
 """Both mounted approval aliases and non-executing lifecycle safety twins."""
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -94,3 +95,25 @@ def test_waiting_execution_write_failure_cannot_certify_a_durable_pause(approval
             assert job.status == 'failed'
             assert json.loads(job.result_summary)['requires_reconciliation'] is True
             assert db.query(AgentExecution).count() == 0
+
+
+@pytest.mark.parametrize('alias', [False, True])
+def test_task_deadline_refusal_has_the_task_type_on_both_surfaces(approval_world, alias):
+    state, calls = approval_world
+    if alias:
+        _alias(state)
+    with _client(state) as client:
+        job_id, execution, action_id = start_wait(client, state, calls)
+        with state.SessionLocal() as db:
+            job = db.get(AgentJob, job_id)
+            payload = json.loads(job.result_summary)
+            payload['deadline'] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+            job.result_summary = json.dumps(payload)
+            db.commit()
+        response = client.post('/api/agents/approvals/' + action_id, json={'decision': 'approved'})
+        assert response.status_code == 409 and not calls, response.text
+        detail = response.json().get('detail', response.json())
+        assert detail['error']['code'] == 'TASK_ADMISSION_EXPIRED', response.text
+        with state.SessionLocal() as db:
+            assert db.get(HITLAction, action_id).status == 'expired'
+            assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution).status == 'failed'

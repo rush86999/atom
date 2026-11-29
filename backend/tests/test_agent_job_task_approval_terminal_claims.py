@@ -10,7 +10,7 @@ from tests.test_agent_job_task_approval_continuation import approval_world, star
 from tests.test_agent_run_outcome_join_contract import real_env, _client, _job_payload
 
 
-@pytest.mark.parametrize('change', ['receipt', 'job', 'execution'])
+@pytest.mark.parametrize('change', ['receipt', 'receipt_revision', 'job', 'execution'])
 def test_rejection_cleanup_loses_to_changed_bound_material(approval_world, monkeypatch, change):
     from api import agent_routes as routes
     state, calls = approval_world
@@ -19,10 +19,10 @@ def test_rejection_cleanup_loses_to_changed_bound_material(approval_world, monke
         job_id, execution, action_id = start_wait(client, state, calls)
         def raced(*args, **kwargs):
             with state.SessionLocal() as db:
-                if change == 'receipt':
+                if change in ('receipt', 'receipt_revision'):
                     action = db.get(HITLAction, action_id)
                     params = dict(action.params)
-                    params['execution_id'] = 'peer-execution'
+                    params['execution_id' if change == 'receipt' else 'task_fingerprint'] = 'peer-execution' if change == 'receipt' else 'peer-fingerprint'
                     action.params = params
                 elif change == 'job':
                     db.get(AgentJob, job_id).status = 'cancelled'
@@ -39,6 +39,8 @@ def test_rejection_cleanup_loses_to_changed_bound_material(approval_world, monke
             assert db.get(AgentExecution, execution).status == ('completed' if change == 'execution' else 'waiting')
             if change == 'receipt':
                 assert db.get(HITLAction, action_id).params['execution_id'] == 'peer-execution'
+            if change == 'receipt_revision':
+                assert db.get(HITLAction, action_id).params['task_fingerprint'] == 'peer-fingerprint'
 
 
 @pytest.mark.parametrize('loser', ['agent_jobs', 'agent_executions'])

@@ -611,8 +611,11 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
                 "status": "skipped", "reason": "unknown_owner",
                 "owner_source": owner_source, **info}
 
-        if str(execution.status or "") not in ("waiting", "running"):
-            return {"status": "skipped", "reason": "execution_already_settled"}
+        execution_status = str(execution.status or "")
+        execution_terminal = execution_status in (
+            "success", "completed", "failed", "cancelled", "timeout")
+        if execution_status not in ("waiting", "running") and not execution_terminal:
+            return {"status": "skipped", "reason": "execution_state_unverified"}
 
         now = datetime.now(timezone.utc)
         payload.update({
@@ -648,10 +651,20 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
             "reason": "resume_claim_interrupted_uncertain",
             "owner_state": state,
         }
-        # CAS the execution too: a peer that independently settled this
-        # execution must win over stale cleanup. If it already left the
-        # waiting/running states, roll the job update back rather than
-        # recording a contradictory failed job over a completed execution.
+        # A terminal execution recorded before a lost job finalization is
+        # retained, not overwritten or used alone to invent verified success.
+        # The dead owned job still needs an explicit uncertain disposition.
+        # Fence its exact execution material so a later peer always wins.
+        execution_values = {"metadata_json": metadata}
+        if not execution_terminal:
+            execution_values.update(
+                status="failed",
+                error_message=(
+                    "Process restarted after the decision was accepted and the "
+                    "same job was claimed, but before a durable result. The "
+                    "effect is uncertain; reconcile before retrying."),
+                completed_at=now,
+            )
         settled_execution = session.execute(
             update(AgentExecution)
             .where(
@@ -662,15 +675,7 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
                 AgentExecution.tenant_id == execution.tenant_id,
                 AgentExecution.metadata_json == execution.metadata_json,
             )
-            .values(
-                status="failed",
-                error_message=(
-                    "Process restarted after the decision was accepted and the "
-                    "same job was claimed, but before a durable result. The "
-                    "effect is uncertain; reconcile before retrying."),
-                completed_at=now,
-                metadata_json=metadata,
-            ))
+            .values(**execution_values))
         if settled_execution.rowcount != 1:
             session.rollback()
             return {

@@ -1172,7 +1172,8 @@ async def decide_hitl_action(
             or str(action.status or "") == HITLActionStatus.EXPIRED.value
         ):
             raise router.error_response(
-                "INFORMATION_WAIT_EXPIRED",
+                ("TASK_ADMISSION_EXPIRED" if action.action_type == NEVER_TASK_ADMISSION_ACTION
+                    else "INFORMATION_WAIT_EXPIRED"),
                 "The owner-set deadline for this job passed. No decision "
                 "was applied; review the deadline or start a new authorized "
                 "run.",

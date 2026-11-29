@@ -64,7 +64,8 @@ def _bound_task_job(db, action):
     for row in (action, execution):
         if canonical_scope_id(row.workspace_id) != canonical_scope_id(workspace_id):
             _refuse('review_scope_changed')
-    if any(row.tenant_id != tenant_id for row in (action, job, execution)):
+    if any(canonical_scope_id(row.tenant_id) != canonical_scope_id(tenant_id)
+            for row in (action, job, execution)):
         _refuse('review_scope_changed')
     try:
         payload = json.loads(job.result_summary or '{}')
@@ -154,7 +155,9 @@ def _settle_rejected_task(action_id, bind, reviewer_id):
             _refuse('job_changed')
         if fresh['action'].status != 'rejected':
             _refuse('review_changed')
-        _claim_terminal_binding(db, fresh)
+        # The preflight reviewed this exact receipt/execution, not whatever
+        # coherent replacement a peer wrote before the settlement callback.
+        _claim_terminal_binding(db, binding)
         execution = fresh['execution']
         changed = db.execute(update(AgentExecution).where(
             AgentExecution.id == binding['execution_id'],

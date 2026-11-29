@@ -281,7 +281,9 @@ async def decide_approval(
                 detail={
                     "success": False,
                     "error": {
-                        "code": "INFORMATION_WAIT_EXPIRED",
+                        "code": ("TASK_ADMISSION_EXPIRED"
+                            if action.action_type == NEVER_TASK_ADMISSION_ACTION
+                            else "INFORMATION_WAIT_EXPIRED"),
                         "message": (
                             "The owner-set deadline for this job passed. No "
                             "decision was applied; review the deadline or "
