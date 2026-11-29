@@ -1,20 +1,22 @@
 # Explicit legacy event-contract cutover
 
-Continue the [whole-app goal map](../CURRENT_GOAL_MAP_2026_11_17.md), not a smaller source-only finish line. PR1082 remains draft. Runtime48743547f has a separately verified873-control/18-subtest gate; that does not implement legacy migration.
+Continue the [whole-app goal map](../CURRENT_GOAL_MAP_2026_11_17.md), not a smaller source-only finish line. PR1082 remains draft. Historical runtime48743547f has a separately verified873-control/18-subtest gate; it does not by itself qualify the later legacy migration.
 
 ## Current progress — 2026-11-29
 
-Runtime `ddd7dc550` now passes the unchanged full public cutover positive: original receipt preserved, old event ignored, retained and new work complete into two scoped notifications, and replay adds no native mutation. Existing bounded maintenance and callback recovery are implemented; uncertain create waits SQL-only. Separate-process receipt proof is retained at `93d5044bb`; replay/enrollment/replacement selection62 passes at the current runtime. [Source-bound evidence](../evidence/workflow_event_upgrade_canonical_20261129/README.md) records exact versions and limits.
+Latest controlled checkpoint: delegated unbound ownership, explicit consent and downstream proof are implemented. The later November29 qualification section records the164-control Python3.14 gate, named cross-version successor controls and43-picker-test explanation repair. Exact-head hosted qualification/review remain open; paragraphs below retain earlier checkpoint-specific limits.
+
+Runtime `ddd7dc550` now passes the unchanged full public cutover positive: original receipt preserved, old event ignored, retained and new work complete into two scoped notifications, and replay adds no native mutation. Existing bounded maintenance and callback recovery are implemented; uncertain create waits SQL-only. Separate-process receipt proof is retained at `93d5044bb`; replay/enrollment/replacement selection62 passes at the current runtime. [Source-bound evidence](../../acceptance/evidence/workflow_event_upgrade_canonical_20261129/README.md) records exact versions and limits.
 
 Restored-grant confirmation successor `36467b3d7` now reconciles an original uncertain creation with a new token only for the same frozen actor/raw scope and independently verified native account/folder/target. Original-credential dispatch remains strict; creation/public/scope gate36 passes plus the changed-still-claimed dispatch negative. This does not implement known-none/expired-plan re-planning.
 
-Editor runtime `dfacbfdee` now passes the actual Full-profile editor consent/upgrade/reload chain while refusing the action in Core. The source-bound browser checkpoint also retains pending work and completes two scoped notifications; 32 picker and four display controls pass, with TypeScript clean. Evidence is retained in [the editor bundle](../evidence/workflow_event_upgrade_editor_20261129/README.md).
+Editor runtime `dfacbfdee` now passes the actual Full-profile editor consent/upgrade/reload chain while refusing the action in Core. The source-bound browser checkpoint also retains pending work and completes two scoped notifications; 32 picker and four display controls pass, with TypeScript clean. Evidence is retained in [the editor bundle](../../acceptance/evidence/workflow_event_upgrade_editor_20261129/README.md).
 
 Creation-only recovery successor now passes the two frozen negative continuations and a 12-control retirement/authority/audit/callback matrix. It preserves the original cutoff, enrollment and completed delete row; unknown native creation cannot be retired. Unchanged native refusals remain SQL-only until the grant changes or the plan expires. The successor also passes a separate Python-process receipt readback, bounded-maintenance continuation, repeated retirements, lease renewal and later transport replacement. Exact final/hosted qualification remains required.
 
 A later coherent source projection writer could remove/change the copied current contract after transport replacement while the genuine canonical origin remained intact. Its frozen callback negative admits an old event. The correction makes callback/catchup filtering and upgrade display use the already-verified transport origin, preserving the original server cutoff. This does not claim that ordinary transport replacement itself loses the contract; its valid old/new twins passed.
 
-This work order remains open: full expanded/hosted gate, complete failure matrix and unbound legacy ownership are not qualified. Preserve the original product contract below.
+At the earlier bound-only checkpoint, full expanded/hosted coverage, the complete failure matrix and unbound legacy ownership were not qualified. Later controlled coverage is recorded below; final exact-head hosted qualification/review still keep this work order open. Preserve the original product contract below.
 
 ## Product contract
 
@@ -57,3 +59,11 @@ A prerequisite probe, `test_microsoft365_subscription_target_contract.py`, also 
 [Microsoft immutable IDs](https://learn.microsoft.com/en-us/graph/outlook-immutable-id) states that existing subscriptions retain the original ID format and must be deleted/recreated to change it; delta links can continue with the requested ID format. [Subscription properties](https://learn.microsoft.com/en-us/graph/api/resources/subscription?view=graph-rest-1.0) describes optional `creatorId`; its absence cannot certify ownership. [translateExchangeIds](https://learn.microsoft.com/en-us/graph/api/user-translateexchangeids?view=graph-rest-1.0) is available if a separately consented historical-ID migration later needs it. It is not a license to replay historical business actions.
 
 No live provider/account deletion, credential action, spend, send, deployment or schema migration is authorized by this controlled development work order.
+
+## November29 downstream qualification
+
+The delegated unbound ownership path now has separate sealed proof, explicit owner verification, independent from-now consent, canonical activation and historical proof through renewal, transport replacement, fresh process and catch-up. Restored scoped grants preserve the original cutoff/delete receipt; unknown creation is never reposted and confirms through its signed callback; a changed issuing application is refused. Missing historical ownership/issuer evidence cannot certify canonical state or start catch-up. Strict requests reject caller-provided ownership material.
+
+The Python3.14 broader gate passed164 controls with84 monitored files unchanged at20a0709fe. Additional named downstream/recovery/catch-up gates passed on3.11 and3.14. Final fixed availability/refusal copy passes43 picker controls and TypeScript. Exact scopes and content checkpoints: [downstream packet](../../acceptance/evidence/workflow_legacy_ownership_downstream_20261129/README.md).
+
+No additional backend product edit was needed for the downstream cases. The actual editor evidence stays bound to its original successful source; it was not rerun for fixed error-copy changes. This work order remains open for final exact-head hosted qualification/review. Missing optional native evidence still refuses; application-only/shared-mailbox and live provider operation are not inferred from the delegated controlled case.

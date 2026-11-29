@@ -1,6 +1,6 @@
 # Legacy native ownership: remaining upgrade work order
 
-Status: proof-only producer implemented at c472a88a3 with typed uncertainty at 0890bc8bd; full cutover bridge and user-facing qualification remain in progress. Continue the whole-app goal map and original [cutover contract](WORKFLOW_EVENT_CONTRACT_UPGRADE_2026_11_28.md). Existing bound-source controls do not qualify unbound legacy ownership. PR1082 remains draft.
+Status: delegated controlled ownership and cutover bridge implemented, with actual-editor and downstream coverage; final exact-head hosted qualification/review remain open. Continue the whole-app goal map and original [cutover contract](WORKFLOW_EVENT_CONTRACT_UPGRADE_2026_11_28.md). Existing bound-source controls do not qualify unbound legacy ownership. PR1082 remains draft.
 
 ## User outcome
 
@@ -52,10 +52,18 @@ The existing deletion, creation and creation-only replan consumers now derive th
 
 The broader failure matrix additionally removes the issuer audit after the final native read, before the dispatch claim. The existing arbiter rolls back the transition and returns a conservative pending outcome; zero native deletion and a still-claimed operation are the decisive assertions. This is a refusal, not verified absence or successful cutover. A first test draft incorrectly expected an exception from that existing arbiter and is retained privately.
 
-Public status/Full-profile verification UI, broader downstream consumers and final hosted qualification are still open. No live OAuth/provider qualification follows from the controlled positive.
+At this controller-only checkpoint, public status/Full-profile verification UI, broader downstream consumers and final hosted qualification were still open. No live OAuth/provider qualification follows from the controlled positive.
 
 ### Owner-facing checkpoint
 
 Runtime `eb596555c` adds provider-I/O-free local eligibility, current proof identity and a separate Full+automations verification action. Existing status/display controls: 30 passed; two new current-proof controls passed; picker:39 passed; TypeScript clean. The new unbound-proof real-editor case at `0381d50d5` passed once in30.63s with all monitored sources unchanged; the historical bound browser case was not repeated. Evidence: [editor checkpoint](../../acceptance/evidence/workflow_legacy_ownership_editor_20261129/README.md).
 
-This is controlled user-boundary evidence, not live provider or complete-family acceptance. The remaining broader downstream/corruption/restart cases, Python3.14 and exact-head hosted qualification still apply.
+This is controlled user-boundary evidence, not live provider or complete-family acceptance. At that editor checkpoint, broader downstream/corruption/restart cases, Python3.14 and exact-head hosted qualification were still outstanding; the later downstream checkpoint records subsequent coverage.
+
+## November29 downstream qualification
+
+The delegated unbound ownership path now has separate sealed proof, explicit owner verification, independent from-now consent, canonical activation and historical proof through renewal, transport replacement, fresh process and catch-up. Restored scoped grants preserve the original cutoff/delete receipt; unknown creation is never reposted and confirms through its signed callback; a changed issuing application is refused. Missing historical ownership/issuer evidence cannot certify canonical state or start catch-up. Strict requests reject caller-provided ownership material.
+
+The Python3.14 broader gate passed164 controls with84 monitored files unchanged at20a0709fe. Additional named downstream/recovery/catch-up gates passed on3.11 and3.14. Final fixed availability/refusal copy passes43 picker controls and TypeScript. Exact scopes and content checkpoints: [downstream packet](../../acceptance/evidence/workflow_legacy_ownership_downstream_20261129/README.md).
+
+No additional backend product edit was needed for the downstream cases. The actual editor evidence stays bound to its original successful source; it was not rerun for fixed error-copy changes. This work order remains open for final exact-head hosted qualification/review. Missing optional native evidence still refuses; application-only/shared-mailbox and live provider operation are not inferred from the delegated controlled case.
