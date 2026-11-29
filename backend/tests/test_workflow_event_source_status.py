@@ -56,7 +56,10 @@ def test_registered_transport_and_pending_recovery_are_distinct_readonly_facts(c
     assert view['setup_repeat_allowed'] is False
     assert fingerprint(factory)==before and len(provider['calls'])==calls
     assert set(view)=={'operation_id','source','connection_id','event_types','phase','enabled',
-                       'delivery_status','recovery_status','setup_repeat_allowed'}
+                       'delivery_status','recovery_status','setup_repeat_allowed',
+                       'event_contract_version','contract_upgrade_allowed','contract_upgrade_completed'}
+    assert type(view['event_contract_version']) is int and view['event_contract_version']==1
+    assert view['contract_upgrade_allowed'] is False and view['contract_upgrade_completed'] is False
 
 
 def test_partial_completed_and_reset_status_use_current_checkpoint_proof(catchup_world,monkeypatch):

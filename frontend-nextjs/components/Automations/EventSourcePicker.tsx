@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { authFetch } from '@/lib/auth-headers';
 import { Button } from '@/components/ui/button';
+import { useProductProfile } from '@/lib/product-profile';
 
 export interface EventBinding {
     connection_id: string;
@@ -16,7 +17,8 @@ interface Source {
     registration: { phase: string; enabled: boolean; delivery_status?: string;
         operation_id?: string; recovery_status?: string; setup_repeat_allowed?: boolean;
         recovery_revision?: number; recovery_restart_allowed?: boolean; history_gap_acknowledged?: boolean;
-        delivery_generation?: number; replacement_allowed?: boolean; replacement_continue_allowed?: boolean } | null;
+        delivery_generation?: number; replacement_allowed?: boolean; replacement_continue_allowed?: boolean;
+        event_contract_version?: number; contract_upgrade_allowed?: boolean; contract_upgrade_completed?: boolean } | null;
 }
 const endpoint = '/api/v1/workflows/event-sources';
 const deliveryLabels: Record<string, string> = {
@@ -33,6 +35,7 @@ const deliveryLabels: Record<string, string> = {
     renewal_refused: 'Event delivery renewal needs attention.',
     recovery_required: 'Event delivery needs recovery before it can continue.',
     disabled: 'Event delivery is disabled.',
+    upgrade_pending: 'Event delivery upgrade is waiting for confirmation. Existing pending work is retained. Do not repeat setup.',
     unverified: 'Event delivery status could not be verified.',
 };
 const recoveryLabels: Record<string, string> = {
@@ -50,6 +53,7 @@ const recoveryLabels: Record<string, string> = {
 export default function EventSourcePicker({ binding, onChange }: {
     binding?: EventBinding; onChange: (binding: EventBinding) => void;
 }) {
+    const { profile, isCapabilityEnabled } = useProductProfile();
     const [sources, setSources] = useState<Source[]>([]);
     const [connection, setConnection] = useState(binding?.connection_id || '');
     const [configured, setConfigured] = useState(false);
@@ -59,6 +63,7 @@ export default function EventSourcePicker({ binding, onChange }: {
     const [statusUnavailable, setStatusUnavailable] = useState(false);
     const [message, setMessage] = useState('');
     const [acknowledgeGap, setAcknowledgeGap] = useState(false);
+    const [acknowledgeUpgrade, setAcknowledgeUpgrade] = useState(false);
     const [uncertain, setUncertain] = useState<Record<string, boolean>>({});
     const mounted = useRef(true);
     const request = useRef(0);
@@ -80,7 +85,7 @@ export default function EventSourcePicker({ binding, onChange }: {
                 (row.registration === null || (row.registration && typeof row.registration.phase === 'string' &&
                     typeof row.registration.enabled === 'boolean')))) throw new Error();
             setSources(data.sources);
-            setAcknowledgeGap(false);
+            setAcknowledgeGap(false); setAcknowledgeUpgrade(false);
             setStatusUnavailable(false);
             setConfigured(data.callback_configured === true);
             setUncertain(previous => {
@@ -91,6 +96,7 @@ export default function EventSourcePicker({ binding, onChange }: {
                 }
                 return next;
             });
+            return data.sources as Source[];
         } catch {
             if (mounted.current && ticket === request.current) {
                 setStatusUnavailable(true);
@@ -162,6 +168,43 @@ export default function EventSourcePicker({ binding, onChange }: {
         typeof recovery.operation_id === 'string' && !!recovery.operation_id &&
         Number.isSafeInteger(recovery.delivery_generation) && (recovery.delivery_generation ?? -1) >= 0;
 
+    const canUpgrade = profile.profile === 'full' && isCapabilityEnabled('automations') && registered &&
+        recovery?.contract_upgrade_allowed === true && recovery.event_contract_version === 0 &&
+        recovery.recovery_status === 'legacy_limited' && typeof recovery.operation_id === 'string' &&
+        recovery.operation_id.trim().length > 0;
+
+    async function upgrade() {
+        const id = connection; const registrationId = recovery?.operation_id;
+        if (!canUpgrade || !acknowledgeUpgrade || !configured || busy || refreshing ||
+            statusUnavailable || uncertain[id] || typeof registrationId !== 'string') return;
+        setBusy(true); setMessage('');
+        setUncertain(previous => ({ ...previous, [id]: true }));
+        try {
+            const response = await authFetch(`${endpoint}/${encodeURIComponent(id)}/upgrade`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ registration_id: registrationId, expected_contract_version: 0,
+                    acknowledge_history_gap: true, history_mode: 'from_now' }),
+            });
+            const result = await response.json();
+            if (!mounted.current) return;
+            setAcknowledgeUpgrade(false);
+            if (!response.ok || !['registered', 'already_applied'].includes(result.status) ||
+                result.verification?.status !== 'verified' || result.verification?.effect !== 'committed') throw new Error();
+            const fresh = (await load())?.find(row => row.connection_id === id);
+            if (!mounted.current) return;
+            if (fresh?.registration?.operation_id !== registrationId || fresh.registration.phase !== 'registered' ||
+                fresh.registration.enabled !== true || fresh.registration.event_contract_version !== 1 ||
+                fresh.registration.contract_upgrade_completed !== true) throw new Error();
+            setMessage('Event delivery upgraded. Your existing pending work is retained.');
+        } catch {
+            if (mounted.current) {
+                setAcknowledgeUpgrade(false); setStatusUnavailable(true);
+                setUncertain(previous => ({ ...previous, [id]: true }));
+                setMessage('Upgrade could not be confirmed. Refresh source status before continuing. Do not repeat setup.');
+            }
+        } finally { if (mounted.current) setBusy(false); }
+    }
+
     async function restore() {
         if (!canRestore || !acknowledgeGap || busy || refreshing || statusUnavailable) return;
         setBusy(true); setMessage('');
@@ -227,7 +270,7 @@ export default function EventSourcePicker({ binding, onChange }: {
                 <select aria-label="Event connection" className="block w-full border rounded p-2" value={connection}
                     disabled={busy || refreshing} onChange={event => {
                         const id = event.target.value;
-                        setConnection(id); setMessage(''); setAcknowledgeGap(false);
+                        setConnection(id); setMessage(''); setAcknowledgeGap(false); setAcknowledgeUpgrade(false);
                         const next = sources.find(row => row.connection_id === id);
                         // Clear the previous binding immediately; a different connection
                         // must never retain another connection's selected event.
@@ -254,6 +297,17 @@ export default function EventSourcePicker({ binding, onChange }: {
                     : registered ? 'Event delivery registered' : 'Event delivery is not yet verified'}</p>
                 {source.registration?.recovery_status && <p role="status">{statusUnavailable ? recoveryLabels.unverified : recoveryLabels[source.registration.recovery_status] || recoveryLabels.unverified}</p>}
                 {source.registration?.history_gap_acknowledged === true && <p role="status">Recovery checks available events only. Unavailable history may be missing.</p>}
+                {canUpgrade && <div className="space-y-2">
+                    <p>This upgrade keeps existing pending work. Only events from now on will start new work. Delivery can pause, and earlier history may be missing.</p>
+                    <label className="block text-xs">
+                        <input type="checkbox" checked={acknowledgeUpgrade}
+                            disabled={!configured || busy || refreshing || statusUnavailable || uncertain[connection]}
+                            onChange={event => setAcknowledgeUpgrade(event.target.checked)} />
+                        I understand only future events will start new work and unavailable history may be missing.
+                    </label>
+                    <Button type="button" disabled={!acknowledgeUpgrade || !configured || busy || refreshing || statusUnavailable || uncertain[connection]}
+                        onClick={upgrade}>{busy ? 'Upgrading delivery…' : 'Upgrade event delivery'}</Button>
+                </div>}
                 {canRecover && <div className="space-y-2">
                     <p>Restart recovery using the same connection. Previously processed events will not be repeated. Unavailable history cannot be reconstructed.</p>
                     <label className="block text-xs">

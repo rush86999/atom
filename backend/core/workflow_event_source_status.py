@@ -59,6 +59,10 @@ def source_status(document, adapter, *, db_factory, now=None):
             if document.get('phase') == 'prepared':
                 return _prepared(db, document, adapter, at)
             if document['enabled'] is False:
+                if 'pending_contract_upgrade' in document:
+                    return dict(delivery_status='upgrade_pending', recovery_status='paused',
+                        setup_repeat_allowed=False, contract_upgrade_allowed=False,
+                        contract_upgrade_pending=True)
                 return dict(delivery_status='disabled', recovery_status='paused', setup_repeat_allowed=False)
             if document.get('phase') != 'registered':
                 return dict(UNVERIFIED)
@@ -109,6 +113,16 @@ def source_status(document, adapter, *, db_factory, now=None):
                     'pending' if 'missed' in requests else
                     'caught_up' if state['complete'] else 'not_started')
             result = dict(delivery_status=delivery, recovery_status=recovery, setup_repeat_allowed=False)
+            result['event_contract_version'] = 0 if contract is None else 1
+            result['contract_upgrade_completed'] = 'current_contract' in document
+            upgrade_allowed = (contract is None and delivery == 'registered' and credentials
+                and 'event_observation_version' not in document and 'source_options' not in document
+                and document.get('pending_lease') is None and document.get('pending_transport') is None
+                and callable(getattr(adapter,'provider_binding',None)))
+            if upgrade_allowed:
+                try: adapter.provider_binding(document.get('provider_binding'))
+                except Exception: upgrade_allowed = False
+            result['contract_upgrade_allowed'] = bool(upgrade_allowed)
             from core.workflow_event_source_transport import generation, _inspect_pending, _authority
             current_generation = generation(document)
             if 'pending_transport' in document:

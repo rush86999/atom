@@ -3,6 +3,10 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import '@testing-library/jest-dom';
 import EventSourcePicker from '../EventSourcePicker';
 import NodeConfigSidebar from '../NodeConfigSidebar';
+import { useProductProfile } from '@/lib/product-profile';
+jest.mock('@/lib/product-profile', () => ({
+    ...jest.requireActual('@/lib/product-profile'), useProductProfile: jest.fn(),
+}));
 jest.mock('../VariablePicker', () => () => null);
 jest.mock('../ManageConnectionsModal', () => () => null);
 const binding = { connection_id: 'mail/one', source: 'outlook', event_type: 'message.created', enabled: true };
@@ -10,6 +14,8 @@ const row = { connection_id: 'mail/one', name: 'My inbox', source: 'outlook', ev
 const reply = (body: any, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => body } as Response);
 let wire: jest.Mock;
 beforeEach(() => {
+    jest.mocked(useProductProfile).mockReturnValue({ profile: { profile: 'core' },
+        isCapabilityEnabled: () => false } as any);
     localStorage.setItem('auth_token', 'synthetic-session');
     wire = jest.fn().mockResolvedValue(reply({ callback_configured: true, sources: [row] }));
     global.fetch = wire;
@@ -293,4 +299,60 @@ it('offers known-none recovery after reconnect while retaining acknowledgement a
     expect(posts).toHaveLength(1);
     expect(JSON.parse(posts[0][1].body)).toEqual({ registration_id: 'stable-source',
         expected_generation: 0, acknowledge_history_gap: true });
+});
+
+
+const legacyUpgradeRow = { ...row, registration: { phase: 'registered', enabled: true,
+    operation_id: 'original-enrollment', delivery_status: 'registered', recovery_status: 'legacy_limited',
+    event_contract_version: 0, contract_upgrade_allowed: true } };
+function fullProfile() {
+    jest.mocked(useProductProfile).mockReturnValue({ profile: { profile: 'full' },
+        isCapabilityEnabled: () => true } as any);
+}
+it('requires separate explicit consent for a Full-profile legacy upgrade and confirms fresh readback', async () => {
+    fullProfile(); const change = jest.fn();
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [legacyUpgradeRow] }));
+    const view = render(<EventSourcePicker binding={binding} onChange={change} />);
+    const button = await screen.findByRole('button', { name: 'Upgrade event delivery' });
+    expect(button).toBeDisabled(); fireEvent.click(button);
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('checkbox', { name: /only future events/ }));
+    wire.mockResolvedValueOnce(reply({ status: 'registered', verification: { effect: 'committed', status: 'verified' } }))
+        .mockResolvedValue(reply({ callback_configured: true, sources: [{ ...legacyUpgradeRow, registration: {
+            ...legacyUpgradeRow.registration, event_contract_version: 1, contract_upgrade_allowed: false,
+            contract_upgrade_completed: true, recovery_status: 'not_started' } }] }));
+    fireEvent.click(button);
+    await screen.findByText('Event delivery upgraded. Your existing pending work is retained.');
+    const posts = wire.mock.calls.filter(call => call[1]?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0][0]).toBe('/api/v1/workflows/event-sources/mail%2Fone/upgrade');
+    expect(JSON.parse(posts[0][1].body)).toEqual({ registration_id: 'original-enrollment',
+        expected_contract_version: 0, acknowledge_history_gap: true, history_mode: 'from_now' });
+    expect(change).not.toHaveBeenCalled();
+    view.unmount(); render(<EventSourcePicker binding={binding} onChange={change} />);
+    await screen.findByText('Event delivery registered');
+    expect(screen.queryByRole('button', { name: 'Upgrade event delivery' })).not.toBeInTheDocument();
+});
+it.each(['core', 'full-without-server-allowance'])('does not offer legacy upgrade in %s', async mode => {
+    if (mode !== 'core') fullProfile();
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [{ ...legacyUpgradeRow,
+        registration: { ...legacyUpgradeRow.registration, contract_upgrade_allowed: mode === 'core' } }] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    await screen.findByText('Event delivery registered');
+    expect(screen.queryByRole('button', { name: 'Upgrade event delivery' })).not.toBeInTheDocument();
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(0);
+});
+it.each(['unknown', 'stale-readback'])('does not claim or repeat an upgrade after %s', async mode => {
+    fullProfile(); wire.mockResolvedValue(reply({ callback_configured: true, sources: [legacyUpgradeRow] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Upgrade event delivery' });
+    fireEvent.click(screen.getByRole('checkbox', { name: /only future events/ }));
+    if (mode === 'unknown') wire.mockResolvedValueOnce(reply({ status: 'effect_unknown', do_not_repeat: true }, false));
+    else wire.mockResolvedValueOnce(reply({ status: 'registered', verification: { effect: 'committed', status: 'verified' } }));
+    fireEvent.click(button);
+    await screen.findByText(/Upgrade could not be confirmed/);
+    expect(screen.queryByText('Event delivery upgraded. Your existing pending work is retained.')).not.toBeInTheDocument();
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
 });
