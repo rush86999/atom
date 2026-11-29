@@ -27,6 +27,8 @@ PR-head hosted checks and final source review are complete. Post-merge [CI462332
 
 The [task-admission work order](work_orders/AGENT_JOB_TASK_APPROVAL_CONTINUATION_2026_11_29.md) addresses permission decisions that persisted but left their original agent job waiting. The shared-decision checkpoint `41846ed6d` passed313 controls on Python3.11 and3.14 with monitored sources unchanged. Subsequent retained negatives cover shared-service replay, messaging acknowledgement, caller loss, cancellation and receipt-loss recovery. Their current draft uses existing jobs, task registry and conditional finalization; no second runner/table is introduced. Twenty-two task/stop controls and a later49-control local ownership/recovery gate pass on3.11; broader cross-version qualification of the latest changes is pending. This is bounded progress, not acceptance of Goal10 or whole-app readiness. Day-scale operation, broader action approvals and live connected work remain unqualified.
 
+The later `292fab69194d` checkpoint fixes stale ORM certification after a losing finalizer CAS and fences durable agent/execution/physical tenant readback. Four committed-peer twins plus the supported-version JSONB compile guard pass on both interpreters; its expanded source-monitored gates are running. The [prepared prompt-acknowledgement web journey](work_orders/AGENT_TASK_APPROVAL_ASYNC_WEB_JOURNEY_2026_11_29.md) is source-diagnosed only and still needs a real user-boundary baseline. Messaging readiness and caller-loss backend tests do not certify browser responsiveness.
+
 ## November 21 evidence checkpoint
 
 This checkpoint is based on main `9d544273b2ee0125aca7e6db12b9ed07db508eab`.
