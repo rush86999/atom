@@ -1336,7 +1336,7 @@ jobs:
           SECRET_KEY: "ci-test-secret-key"
           ENVIRONMENT: "development"
         run: |
-          python -m pytest tests/test_microsoft365_subscription_target_contract.py tests/test_microsoft365_subscription_create_error_contract.py tests/test_microsoft365_subscription_wire_contract.py -q --tb=short --timeout=120 --timeout-method=thread
+          python -m pytest tests/test_microsoft365_subscription_target_contract.py tests/test_microsoft365_subscription_create_error_contract.py tests/test_microsoft365_subscription_wire_contract.py tests/test_microsoft365_subscription_error_result_contract.py -q --tb=short --timeout=120 --timeout-method=thread
 
   backend-oracle:
     runs-on: ubuntu-latest
