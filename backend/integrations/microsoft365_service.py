@@ -7,6 +7,7 @@ Teams, Outlook, OneDrive, SharePoint, and Power Platform.
 """
 
 import logging
+from urllib.parse import quote
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -971,26 +972,32 @@ class Microsoft365Service(IntegrationService):
             logger.error("Create subscription failed: error_class=%s", type(e).__name__)
             return {"status": "error", "message": "Create subscription failed"}
 
+    def _subscription_url(self, subscription_id: str) -> str:
+        # Identifiers are opaque material, not URL fragments. Preserve the
+        # exact reviewed value while preventing path/query reinterpretation.
+        if (not isinstance(subscription_id, str) or not subscription_id.strip()
+                or subscription_id in ('.', '..')
+                or any(ord(char) < 32 or ord(char) == 127 for char in subscription_id)):
+            raise ValueError('Invalid subscription target')
+        return self.base_url + '/subscriptions/' + quote(subscription_id, safe='')
+
     async def renew_subscription(self, token: str, subscription_id: str, expiration_datetime: str) -> Dict[str, Any]:
-         """Renew a webhook subscription."""
-         try:
-            url = f"{self.base_url}/subscriptions/{subscription_id}"
-            payload = {
-                "expirationDateTime": expiration_datetime
-            }
-            return await self._make_graph_request("PATCH", url, token, payload)
-         except Exception as e:
-            logger.error(f"Renew subscription failed: {e}")
-            return {"status": "error", "message": "Renew subscription failed"}
+        """Renew the exact subscription without exposing provider errors."""
+        try:
+            url = self._subscription_url(subscription_id)
+            payload = {'expirationDateTime': expiration_datetime}
+            return await self._make_graph_request('PATCH', url, token, payload)
+        except Exception as exc:
+            logger.error('Renew subscription failed: error_class=%s', type(exc).__name__)
+            return {'status': 'error', 'message': 'Renew subscription failed'}
 
     async def delete_subscription(self, token: str, subscription_id: str) -> Dict[str, Any]:
-        """Delete a webhook subscription."""
+        """Delete the exact subscription without exposing provider errors."""
         try:
-            url = f"{self.base_url}/subscriptions/{subscription_id}"
-            return await self._make_graph_request("DELETE", url, token)
-        except Exception as e:
-            logger.error(f"Delete subscription failed: {e}")
-            return {"status": "error", "message": "Delete subscription failed"}
+            return await self._make_graph_request('DELETE', self._subscription_url(subscription_id), token)
+        except Exception as exc:
+            logger.error('Delete subscription failed: error_class=%s', type(exc).__name__)
+            return {'status': 'error', 'message': 'Delete subscription failed'}
 
     async def _send_message(self, team_id: str, channel_id: str, content: str) -> Dict[str, Any]:
         """Send message to Microsoft Teams channel."""
