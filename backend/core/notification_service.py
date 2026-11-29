@@ -19,6 +19,7 @@ Design notes:
 """
 import logging
 import uuid
+import asyncio
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -165,14 +166,19 @@ class NotificationService:
             return _workflow_failure("invalid_arguments", detail=str(exc))
 
         try:
-            return self._persist_workflow_notification(
-                user_id=user_id,
-                workspace_id=workspace_id,
-                tenant_id=tenant_id,
-                operation_id=operation_id,
-                title=title,
-                message=message,
-            )
+            material = dict(user_id=user_id, workspace_id=workspace_id,
+                tenant_id=tenant_id, operation_id=operation_id, title=title, message=message)
+            if self.db is None:
+                # A synchronous SQLite wait must not block the event loop that
+                # owns another async transaction's commit. Construct and close
+                # the owned session on the worker; never move a caller session
+                # across threads or share one between concurrent deliveries.
+                def persist_owned():
+                    from core.database import SessionLocal
+                    with SessionLocal() as session:
+                        return NotificationService(session)._persist_workflow_notification(**material)
+                return await asyncio.to_thread(persist_owned)
+            return self._persist_workflow_notification(**material)
         except Exception as exc:
             # The workflow caller must see a failure; do not pretend a row was
             # written. Roll back the caller-owned session when applicable.
