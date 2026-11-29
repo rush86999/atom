@@ -2269,6 +2269,7 @@ def _admission_receipt_metadata(
     agent_id: str,
     actor_id: Optional[str],
     operation_id: str,
+    db=None,
 ) -> Optional[Dict[str, Any]]:
     """Authenticate the original admission receipt for this job.
 
@@ -2280,7 +2281,8 @@ def _admission_receipt_metadata(
         # Legacy/probe jobs predate the receipt payload; the route always
         # supplies one. Admission authority is still enforced upstream.
         return {}
-    receipt = _safe_get(bind, AuditLog, operation_id)
+    receipt = (db.get(AuditLog, operation_id, populate_existing=True)
+        if db is not None else _safe_get(bind, AuditLog, operation_id))
     if receipt is None or getattr(receipt, "success", None) is not True:
         return None
     try:
@@ -2339,13 +2341,15 @@ def _admitted_parameters_match(
     *,
     job_id: str,
     parameters: Dict[str, Any],
+    db=None,
 ) -> bool:
     """The dispatch material must match the admitted parameters digest.
 
     The active job row alone is not authority for newly changed body
     parameters; compare against the digest frozen at admission.
     """
-    job = _safe_get(bind, AgentJob, job_id)
+    job = (db.get(AgentJob, job_id, populate_existing=True)
+        if db is not None else _safe_get(bind, AgentJob, job_id))
     if job is None:
         return False
     try:
@@ -2452,15 +2456,20 @@ def _trusted_execution_context(
     job_id: str,
     actor_id: Optional[str],
     execution_id: str,
+    db=None,
 ) -> Optional[Dict[str, Any]]:
     """Build the frozen run namespace from durable server-owned rows."""
-    job = _safe_get(bind, AgentJob, job_id)
+    def get_row(model, identity):
+        return (db.get(model, identity, populate_existing=True)
+            if db is not None else _safe_get(bind, model, identity))
+
+    job = get_row(AgentJob, job_id)
     if job is None or str(job.agent_id or "") != str(agent_id):
         logger.debug(
             "trusted context refused: job missing/mismatch job=%s", job_id)
         return None
-    agent = _safe_get(bind, AgentRegistry, agent_id)
-    actor = _safe_get(bind, User, actor_id) if actor_id else None
+    agent = get_row(AgentRegistry, agent_id)
+    actor = get_row(User, actor_id) if actor_id else None
     if actor_id and (
         actor is None
         or not bool(getattr(actor, "is_active", False))
@@ -2485,6 +2494,7 @@ def _trusted_execution_context(
         agent_id=agent_id,
         actor_id=actor_id,
         operation_id=operation_id,
+        db=db,
     )
     if receipt is None:
         logger.debug(

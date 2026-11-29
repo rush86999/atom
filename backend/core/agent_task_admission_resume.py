@@ -7,7 +7,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 from sqlalchemy import update
 from sqlalchemy.orm import Session
-from core.models import AgentRegistry,AgentJob,AgentExecution,HITLAction,ActionAutonomyRule
+from core.models import AgentRegistry,AgentJob,AgentExecution,HITLAction,ActionAutonomyRule,AuditLog
 from core import autonomy_policy as policy
 from core.review_decision_authority import (
     task_admission_binding_denial,task_admission_binding_conditions,
@@ -229,8 +229,8 @@ def _prepared(db,action_id,reviewer_id,bind):
     if routes._deadline_passed(payload):_refuse('task_deadline_elapsed')
     parameters=payload.get('resume_parameters')
     if not isinstance(parameters,dict) or not payload.get('parameters_digest'):_refuse('admission_material_unavailable')
-    if not routes._admitted_parameters_match(bind,job_id=job_id,parameters=parameters):_refuse('task_material_changed')
-    trusted=routes._trusted_execution_context(bind,agent_id=agent_id,job_id=job_id,actor_id=actor_id,execution_id=execution_id)
+    if not routes._admitted_parameters_match(bind,job_id=job_id,parameters=parameters,db=db):_refuse('task_material_changed')
+    trusted=routes._trusted_execution_context(bind,agent_id=agent_id,job_id=job_id,actor_id=actor_id,execution_id=execution_id,db=db)
     if not trusted or trusted.get('_governance_tier_error'):_refuse('execution_authority_unavailable')
     actor,reason=current_actor_authority(db,actor_id=actor_id,workspace_id=trusted['workspace_id'],tenant_id=trusted.get('tenant_id'))
     if reason:_refuse(reason)
@@ -251,6 +251,11 @@ def _prepared(db,action_id,reviewer_id,bind):
     if not reviewer.get('ok') or not actor_authority.get('ok'):_refuse('current_authority_unavailable')
     agent,raw_config,raw_schedule=_load_replace_source(db,agent_id)
     if agent is None or agent.enabled is not True:_refuse('agent_unavailable')
+    audit=db.get(AuditLog,str(payload.get('operation_id') or ''))
+    if audit is None:_refuse('admission_receipt_unavailable')
+    audit_fields=('id','event_type','security_level','threat_level','user_id','tenant_id',
+        'workspace_id','resource','action','metadata_json','success')
+    admission_audit={key:deepcopy(getattr(audit,key)) for key in audit_fields}
     fields=('id','action_type','agent_id','workspace_id','tenant_id','user_id','params','context_snapshot',
         'required_role','reviewed_by','reviewed_at','status')
     frozen=SimpleNamespace(**{k:deepcopy(getattr(action,k)) for k in fields})
@@ -258,7 +263,7 @@ def _prepared(db,action_id,reviewer_id,bind):
     return dict(action=frozen,job_id=job_id,execution_id=execution_id,agent_id=agent_id,actor_id=actor_id,
         summary=job.result_summary,deadline=routes.canonical_deadline(payload.get('deadline')),
         parameters=deepcopy(parameters),trusted=trusted,full_input=full_input,
-        reviewer=reviewer,actor_authority=actor_authority,agent=agent,raw_config=raw_config,raw_schedule=raw_schedule,
+        reviewer=reviewer,actor_authority=actor_authority,admission_audit=admission_audit,agent=agent,raw_config=raw_config,raw_schedule=raw_schedule,
         rules=[{k:deepcopy(getattr(row,k)) for k in ('id','user_id','tenant_id','workspace_id','name','enabled','match_json','revision')} for row in rules])
 
 
@@ -269,6 +274,12 @@ def _guard(prepared,action_id,reviewer_id,bind):
         if fresh is None or job.result_summary!=prepared['summary']:_refuse('job_changed')
         if not claim_task_admission_reviewer(db,prepared['reviewer']):_refuse('reviewer_changed')
         if not claim_task_admission_reviewer(db,prepared['actor_authority']):_refuse('actor_changed')
+        # The original admission ledger is part of execution authority, not
+        # a read-only hint. Fence the exact same row as the job claim.
+        audit=prepared['admission_audit']
+        if db.execute(update(AuditLog).where(*[
+            _exact(getattr(AuditLog,key),value) for key,value in audit.items()
+        ]).values(action=AuditLog.action)).rowcount!=1:_refuse('admission_receipt_changed')
         action=prepared['action']
         conditions=task_admission_binding_conditions(action)+[
             HITLAction.status=='approved',_exact(HITLAction.required_role,action.required_role),

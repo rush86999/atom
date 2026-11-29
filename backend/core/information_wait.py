@@ -591,15 +591,17 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
         # The claim records the process that won it. That is the authoritative
         # liveness signal: the execution owner stamp still names the original
         # waiting run, which is expected to be dead even when a successor is
-        # actively resuming right now. Older claims without an owner fall back
-        # to the execution stamp.
+        # actively resuming right now. Older claims without their own owner
+        # remain unverified rather than borrowing the original stamp.
         claim_owner = claim.get("claim_owner")
         if isinstance(claim_owner, dict) and claim_owner.get("pid"):
             state, info = owner_liveness({"owner": claim_owner})
             owner_source = "resume_claim"
         else:
-            state, info = owner_liveness(execution.metadata_json)
-            owner_source = "execution"
+            # The execution stamp names the original waiting process, not
+            # necessarily the successor that claimed this continuation. Its
+            # death cannot prove an unowned successor claim is safe to retire.
+            return {"status": "skipped", "reason": "resume_claim_owner_unverified"}
         if state in ("live", "self"):
             return {
                 "status": "skipped", "reason": "live_owner",
@@ -654,12 +656,16 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
             update(AgentExecution)
             .where(
                 AgentExecution.id == binding["execution_id"],
-                AgentExecution.status.in_(("waiting", "running")),
+                AgentExecution.status == execution.status,
+                AgentExecution.agent_id == execution.agent_id,
+                AgentExecution.workspace_id == execution.workspace_id,
+                AgentExecution.tenant_id == execution.tenant_id,
+                AgentExecution.metadata_json == execution.metadata_json,
             )
             .values(
                 status="failed",
                 error_message=(
-                    "Process restarted after the answer was accepted and the "
+                    "Process restarted after the decision was accepted and the "
                     "same job was claimed, but before a durable result. The "
                     "effect is uncertain; reconcile before retrying."),
                 completed_at=now,
