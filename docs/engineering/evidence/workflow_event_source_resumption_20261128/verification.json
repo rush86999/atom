@@ -1,0 +1,41 @@
+{
+  "runtime_source": "48743547ff57b3ac52f2947c44699208e35fe4c7",
+  "browser_harness_source": "83fb46ee70165d750dd7b544327b1838d9ba952f",
+  "development": {
+    "expanded_passed": 42,
+    "warnings": 76,
+    "seconds": 92.48,
+    "final_six_after_last_stale_status_guard": {
+      "passed": 6,
+      "warnings": 18,
+      "seconds": 28.24
+    },
+    "not_a_frozen_whole_selection_result": true
+  },
+  "browser": {
+    "passed": 1,
+    "warnings": 6,
+    "seconds": 39.4,
+    "sources_verified_against_git": 70,
+    "existing_maintenance_resumed": true,
+    "second_owner_submission": false,
+    "provider_creates_total": 2,
+    "durable_executions": 1,
+    "durable_notifications": 1,
+    "authentication": "seeded scratch session",
+    "reconnection": "scratch credential update for same native account",
+    "provider": "controlled Graph"
+  },
+  "frozen_gate": {
+    "status": "running",
+    "source_files": 69,
+    "results_not_claimed": true
+  },
+  "limits": [
+    "No live OAuth/provider or full-main authentication qualification.",
+    "No whole-family or app completion; PR1082 remains draft.",
+    "Legacy contract migration, days-offline and applicable PostgreSQL/multi-worker qualification remain open.",
+    "Raw original logs/worlds retained privately."
+  ],
+  "screenshot": "Byte-identical to previous settled manual-recovery PNG; execution/source assertions distinguish the actual new run."
+}

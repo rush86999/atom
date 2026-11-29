@@ -278,8 +278,9 @@
     }
   },
   "artifacts": {
-    "README.md": "6628aa67dbe54551e5519e58b0cf9afe8183ead89d6c4d2b51df7cb8114f53be",
+    "README.md": "2039742488265289567db95ab5ed5805dad619cbeebe0550582d480bc44014d7",
     "restored-reopened.png": "8f34fee042ad713a6b1ef4e9ffa29dbf59d2ddb857f4573ca87893505be7db64",
-    "verification.json": "7e0569d94ecd6ce81afce8eb788bb123ff331dc5c870d63cc6d1fe9e277273be"
+    "verification.json": "2fdb1684b42d0981719cf00d3b57b06cdb74cd43052aed9b2df62ce504bf2620",
+    "FRESH_PROCESS.json": "9136991b9409ab2c3cd79c22f3c8b1bca1b4d8e1c3f2adb043c36269fa0eacb5"
   }
 }

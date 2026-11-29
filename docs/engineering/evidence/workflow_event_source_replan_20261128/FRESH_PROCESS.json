@@ -1,0 +1,12 @@
+{
+  "verified": true,
+  "separate_os_process": true,
+  "retirement_and_current_receipt_verified": true,
+  "original_origin_preserved": true,
+  "cursor_checkpoint_verified": true,
+  "executions": 1,
+  "notifications": 1,
+  "provider_io": false,
+  "scope": "Copied stopped synthetic browser SQLite world; local proof only, not application restart or live provider qualification.",
+  "runtime_source": "da09c34f279198335ef8aebf0e1f7c29662fa12f"
+}
