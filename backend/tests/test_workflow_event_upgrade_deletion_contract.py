@@ -93,3 +93,30 @@ def test_missing_deletion_audit_cannot_certify_or_repeat_effect(http_world):
     calls=list(provider['calls'])
     with pytest.raises(registry.SourceRegistrationError): run(factory,adapter,old)
     assert provider['calls']==calls
+
+
+def test_audit_failure_preserves_unknown_dispatch_and_reconciles_without_delete_replay(http_world,monkeypatch):
+    client,factory,provider,adapter,old,body=prepared(http_world)
+    wire(provider,adapter,'confirmed')
+    from core import workflow_event_source_upgrade as upgrade
+    real=upgrade._deletion_audit_fields
+    def fail_once(document):
+        raise RuntimeError('synthetic audit unavailable')
+    monkeypatch.setattr(upgrade,'_deletion_audit_fields',fail_once)
+    assert run(factory,adapter,old)['status']=='delete_confirmation_pending'
+    with factory() as db:
+        assert db.query(TaskOperationRecord).filter_by(operation_id=_id(old,'delete')).one().status==operations.DISPATCHING
+        assert db.get(AuditLog,_id(old,'delete-audit')) is None
+    monkeypatch.setattr(upgrade,'_deletion_audit_fields',real)
+    assert run(factory,adapter,old)['status']=='legacy_absence_verified'
+    assert sum(c[0]=='DELETE' for c in provider['calls'])==1
+
+
+def test_wrong_native_target_material_refuses_before_delete(http_world):
+    client,factory,provider,adapter,old,body=prepared(http_world)
+    wire(provider,adapter,'confirmed')
+    provider['record']['notificationUrl']='https://foreign.invalid/callback'
+    with pytest.raises(registry.SourceRegistrationError): run(factory,adapter,old)
+    assert not any(c[0]=='DELETE' for c in provider['calls'])
+    with factory() as db:
+        assert db.query(TaskOperationRecord).filter_by(operation_id=_id(old,'delete')).one().status==operations.CLAIMED
