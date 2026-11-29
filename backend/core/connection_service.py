@@ -491,7 +491,11 @@ class ConnectionService:
                     return None
                 result_digest=hmac.new(self.security_config.secret_key.encode(),encrypted.encode(),hashlib.sha256).hexdigest()
                 receipt=dict(connection_id=connection_id,result_digest=result_digest,expires_at=expiry.isoformat())
-                operation=db.get(TaskOperationRecord,proof['record_id'])
+                rows=db.query(TaskOperationRecord).filter_by(operation_id=proof['operation_id'],
+                    tenant_id=tenant_id,workspace_id=workspace_id).all()
+                if len(rows)!=1 or rows[0].id!=proof['record_id']:
+                    return None
+                operation=rows[0]
                 expected=dict(operation_id=proof['operation_id'],run_id=proof['operation_id'],
                     idempotency_key=proof['operation_id'],tenant_id=tenant_id,workspace_id=workspace_id,
                     operation_type='generic:agent:refresh_connection_credentials',status=operations.SUCCEEDED,
