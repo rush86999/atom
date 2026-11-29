@@ -402,6 +402,14 @@ class ConnectionService:
                 raise ValueError('refresh lifetime is invalid')
             expires_at = datetime.now(timezone.utc) + timedelta(seconds=seconds)
             renewed = {**credentials, **grant}
+            # Server-owned issuance context stays inside the existing encrypted
+            # grant. The ordinary success receipt commits to these exact bytes;
+            # provider/client supplied metadata can never select this context.
+            renewed['_oauth_application'] = dict(
+                schema='connection.oauth_application.v1', identity=scope,
+                provider=provider, client_id=authorized_material['client_id'],
+                token_url=authorized_material['token_url'], operation_id=operation_id,
+                record_id=record_id, payload_sha256=payload_hash)
             encrypted = self._encrypt(renewed)
             commitment = hmac.new(self.security_config.secret_key.encode(), encrypted.encode(), hashlib.sha256).hexdigest()
             receipt = dict(connection_id=connection_id, result_digest=commitment, expires_at=expires_at.isoformat())
@@ -435,6 +443,76 @@ class ConnectionService:
             logger.warning('Scoped credential refresh unavailable (%s)', type(exc).__name__)
             operations.mark_status(record_id, operations.UNCERTAIN_EFFECT, expected_status=operations.DISPATCHING,
                 expected_payload_sha256=payload_hash, db_factory=factory)
+            return None
+
+    def get_scoped_oauth_application(
+        self, *, user_id, tenant_id, workspace_id, connection_id, integration_id,
+        provider, db_factory=None, expected_encrypted_credentials=None,
+    ):
+        """Read issuance context proved by the exact current refresh ledger.
+
+        No provider/config lookup, refresh, repair or write. Legacy credentials
+        without this evidence remain unavailable. A mutation consumer still
+        owns its current-authority/credential claim and transaction; this view
+        alone never authorizes a native operation.
+        """
+        import hmac
+        from core.models import User, TaskOperationRecord, AuditLog
+        from core import outbound_operation_claim as operations
+        identifiers=(user_id,tenant_id,workspace_id,connection_id,integration_id,provider)
+        if not all(self._has_nonempty_identifier(value) for value in identifiers):
+            return None
+        if expected_encrypted_credentials is not None and not self._has_nonempty_identifier(expected_encrypted_credentials):
+            return None
+        scope=dict(id=connection_id,user_id=user_id,tenant_id=tenant_id,
+            workspace_id=workspace_id,integration_id=integration_id,status='active')
+        try:
+            with (db_factory or get_db_session)() as db:
+                actor=db.query(User).filter(User.id==user_id,User.tenant_id==tenant_id,
+                    User.workspace_id==workspace_id,User.is_active.is_(True),User.status=='active').first()
+                row=db.query(UserConnection).filter(*(getattr(UserConnection,k)==v for k,v in scope.items())).first()
+                if actor is None or row is None or type(row.credentials) is not str:
+                    return None
+                encrypted=row.credentials
+                if expected_encrypted_credentials is not None and encrypted!=expected_encrypted_credentials:
+                    return None
+                expiry=self._ensure_aware_datetime(row.expires_at)
+                if expiry is None or expiry<=datetime.now(timezone.utc):
+                    return None
+                credentials=self._decrypt(encrypted)
+                proof=credentials.get('_oauth_application') if isinstance(credentials,dict) else None
+                fields={'schema','identity','provider','client_id','token_url','operation_id','record_id','payload_sha256'}
+                if (not isinstance(proof,dict) or set(proof)!=fields
+                        or proof['schema']!='connection.oauth_application.v1'
+                        or proof['identity']!=scope or proof['provider']!=provider
+                        or not all(type(proof[k]) is str and proof[k].strip() for k in fields-{'identity'})
+                        or len(proof['payload_sha256'])!=64
+                        or any(c not in '0123456789abcdef' for c in proof['payload_sha256'])):
+                    return None
+                result_digest=hmac.new(self.security_config.secret_key.encode(),encrypted.encode(),hashlib.sha256).hexdigest()
+                receipt=dict(connection_id=connection_id,result_digest=result_digest,expires_at=expiry.isoformat())
+                operation=db.get(TaskOperationRecord,proof['record_id'])
+                expected=dict(operation_id=proof['operation_id'],run_id=proof['operation_id'],
+                    idempotency_key=proof['operation_id'],tenant_id=tenant_id,workspace_id=workspace_id,
+                    operation_type='generic:agent:refresh_connection_credentials',status=operations.SUCCEEDED,
+                    payload_sha256=proof['payload_sha256'])
+                if operation is None or any(type(getattr(operation,k)) is not str or getattr(operation,k)!=v for k,v in expected.items()):
+                    return None
+                if json.dumps(operation.result_json,sort_keys=True,allow_nan=False)!=json.dumps(receipt,sort_keys=True,allow_nan=False):
+                    return None
+                metadata=dict(operation_id=proof['operation_id'],provider=provider,result_digest=result_digest)
+                audits=db.query(AuditLog).filter_by(event_type='connection_credential_refreshed',
+                    action='refresh_connection_credentials',user_id=user_id,tenant_id=tenant_id,
+                    workspace_id=workspace_id,resource=connection_id,success=True,
+                    security_level='INFO',threat_level='NONE').all()
+                matches=[audit for audit in audits if type(audit.metadata_json) is str
+                    and json.dumps(json.loads(audit.metadata_json),sort_keys=True,allow_nan=False)==json.dumps(metadata,sort_keys=True,allow_nan=False)]
+                if len(matches)!=1:
+                    return None
+                return {key:proof[key] for key in ('provider','client_id','token_url')}
+        except Exception:
+            # Unavailable evidence must never expose credentials or database
+            # parameters, and must not opportunistically regenerate a proof.
             return None
 
     def create_scoped_connection(

@@ -70,3 +70,55 @@ def test_current_configuration_cannot_relabel_an_already_issued_grant(refresh_wo
     assert application(service,args,provider='google') is None
     assert application(service,args,workspace_id='foreign') is None
     assert wire['calls']==1
+
+
+def test_provider_metadata_and_midflight_configuration_cannot_choose_application(refresh_world,monkeypatch,caplog):
+    factory,service,args,wire,old=refresh_world
+    wire['grant']['_oauth_application']={'client_id':'synthetic-forged-app','client_secret':'synthetic-forged-secret'}
+    wire['after']=lambda:monkeypatch.setenv('TEST_REFRESH_CLIENT_ID','synthetic-midflight-app')
+    result=asyncio.run(service.ensure_scoped_connection_credentials(**args))
+    assert application(service,args)['client_id']=='synthetic-config-value'
+    assert result['_oauth_application']['client_id']=='synthetic-config-value'
+    assert 'client_secret' not in result['_oauth_application']
+    with factory() as db:
+        operation=db.query(TaskOperationRecord).one();audit=db.query(AuditLog).one()
+        public=json.dumps(operation.result_json)+audit.metadata_json+caplog.text
+        for value in ['synthetic-new-access','synthetic-new-refresh','synthetic-forged-secret','synthetic-config-value']:
+            assert value not in public
+    assert wire['calls']==1
+
+
+def test_proof_can_be_bound_to_the_observed_ciphertext_without_refresh(refresh_world):
+    factory,service,args,wire,old=refresh_world
+    asyncio.run(service.ensure_scoped_connection_credentials(**args))
+    with factory() as db:encrypted=db.get(UserConnection,'connection').credentials
+    assert application(service,args,expected_encrypted_credentials=encrypted)['provider']=='microsoft'
+    assert application(service,args,expected_encrypted_credentials=old) is None
+    assert application(service,args,expected_encrypted_credentials=True) is None
+    assert wire['calls']==1
+
+
+def test_expired_connection_has_no_current_application_proof(refresh_world):
+    from datetime import datetime,timedelta,timezone
+    factory,service,args,wire,old=refresh_world
+    asyncio.run(service.ensure_scoped_connection_credentials(**args))
+    with factory() as db:
+        db.get(UserConnection,'connection').expires_at=datetime.now(timezone.utc)-timedelta(seconds=1)
+        db.commit()
+    assert application(service,args) is None
+    assert wire['calls']==1
+
+
+def test_duplicate_or_foreign_audit_is_not_unique_issuance_proof(refresh_world):
+    factory,service,args,wire,old=refresh_world
+    asyncio.run(service.ensure_scoped_connection_credentials(**args))
+    with factory() as db:
+        row=db.query(AuditLog).one()
+        fields={column.name:getattr(row,column.name) for column in row.__table__.columns if column.name not in ('id','timestamp')}
+        db.add(AuditLog(id='duplicate-issuance-audit',**fields));db.commit()
+    assert application(service,args) is None
+    with factory() as db:
+        db.delete(db.get(AuditLog,'duplicate-issuance-audit'))
+        db.query(AuditLog).update({'workspace_id':'foreign'});db.commit()
+    assert application(service,args) is None
+    assert wire['calls']==1
