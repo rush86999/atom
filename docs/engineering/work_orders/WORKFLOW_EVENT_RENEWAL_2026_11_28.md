@@ -580,3 +580,11 @@ not proof that these newly reproduced cases were closed at that source.
 ## Active next boundary: prepared transport re-planning
 
 The latest lineage checkpoint is faeb71e50 (runtime f7706c6e8; 850 passed plus18 subtests; editor restoration1 passed). A separately frozen public-route negative at04e8deac6 proves a known-never-dispatched transport plan cannot recover after same-native-account reconnection. The strengthened operation-attributed negative and uncertain-effect safety twin are retained in test_workflow_event_transport_replan.py. Runtime repair remains pending. Reuse the existing atomic renewal supersession pattern; preserve attempt-zero IDs, all exact preparation and original enrollment proofs, native identity and explicit owner action. Never turn an unknown create into a known-none retirement. No broad-family or app acceptance is inferred.
+
+## Re-planning runtime successor
+
+The source-transport service now retires only a physically verified CLAIMED/FAILED_BEFORE_EFFECT attempt after a changed same-scope grant or expired frozen plan, with a fresh same-native-account/folder check and native missing-target read. The existing generic transition_effect atomically writes the old no-effect retirement receipt, distinct linked successor operation, source CAS, preparation audit and cursor checkpoint. Attempt-zero identity is unchanged. Flat retirement holders preserve the original origin and independently verify every predecessor preparation and physical no-effect receipt; missing/corrupt proof refuses. Unknown operations never enter this transition. Unchanged refusals remain not_applied without provider retry.
+
+The read-only catalog exposes replacement_ready only for known-none eligible attempts; the existing Restore event delivery UI retains explicit history-gap acknowledgement. This affects source status/catalog and existing enrollment/callback/current-transport proof consumers; no new table, queue, runner or migration.
+
+The original two reconnect probes pass; expanded races/rollback/expiry/proof-loss and selected transport regression results are recorded separately. Full source-frozen qualification and real-editor reconnect restoration remain required before claiming this successor qualified. The earlier850+18/browser1 checkpoint certifies its earlier source only.

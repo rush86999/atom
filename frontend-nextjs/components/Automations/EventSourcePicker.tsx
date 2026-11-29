@@ -27,6 +27,7 @@ const deliveryLabels: Record<string, string> = {
     expired: 'Event delivery has expired and needs attention.',
     waiting_credentials: 'Connection credentials need attention. Restore the same account, then refresh status.',
     replacement_pending: 'Replacement delivery is waiting for confirmation. Do not repeat setup.',
+    replacement_ready: 'Event delivery restoration is ready to continue. Review and acknowledge the history gap.',
     replacement_refused: 'Replacement delivery was refused. Review the connection permissions before continuing.',
     renewal_pending: 'Event delivery renewal is waiting for confirmation.',
     renewal_refused: 'Event delivery renewal needs attention.',

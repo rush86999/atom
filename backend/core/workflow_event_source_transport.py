@@ -34,8 +34,12 @@ def _fail(code='SOURCE_TRANSPORT_UNVERIFIED'):
     raise registry.SourceRegistrationError(code)
 
 
-def _operation_id(document, generation):
-    return str(uuid.uuid5(uuid.NAMESPACE_URL,'atom:source-transport:'+registry._digest(catchup._binding(document))+':'+str(generation)))
+def _operation_id(document, generation, attempt=0):
+    # Preserve the published attempt-zero identity: changing it could strand an
+    # existing uncertain create and accidentally permit another native POST.
+    name='atom:source-transport:'+registry._digest(catchup._binding(document))+':'+str(generation)
+    if attempt:name+=':attempt:'+str(attempt)
+    return str(uuid.uuid5(uuid.NAMESPACE_URL,name))
 
 
 def generation(document):
@@ -67,7 +71,10 @@ def expected_predecessor(intent):
 
 
 def predecessor_from_source(document):
-    origin=ConnectionService()._decrypt(document['enrollment_origin']) if 'enrollment_origin' in document else document
+    ciphertext=document.get('enrollment_origin')
+    if ciphertext is None and 'pending_transport' in document:
+        ciphertext=document['pending_transport']['intent']['origin_ciphertext']
+    origin=ConnectionService()._decrypt(ciphertext) if ciphertext is not None else document
     return dict(previous_source_digest=registry._digest(document),previous_subscription_id=document['provider_subscription_id'],
         previous_generation=generation(document),origin_digest=registry._digest(origin))
 
@@ -113,16 +120,22 @@ def _receipt(document,intent,subscription_id,preparation_digest):
 def _validate_intent(document,intent):
     required={'schema','operation_id','generation','previous_generation','previous_subscription_id','previous_source_digest',
         'source_operation_id','requested_at','origin_ciphertext','origin_digest','authority','plan_document','acknowledge_history_gap'}
-    if (not isinstance(intent,dict) or set(intent)!=required or intent['schema']!=_SCHEMA
+    if (not isinstance(intent,dict) or set(intent) not in (required,required|{'attempt','supersedes'}) or intent['schema']!=_SCHEMA
             or type(intent['generation']) is not int or intent['generation']<1
             or type(intent['previous_generation']) is not int or intent['previous_generation']!=intent['generation']-1
-            or intent['operation_id']!=_operation_id(document,intent['previous_generation'])
+            or type(intent.get('attempt',0)) is not int or intent.get('attempt',0)<0
+            or intent['operation_id']!=_operation_id(document,intent['previous_generation'],intent.get('attempt',0))
             or intent['source_operation_id']!=document['operation_id'] or intent['acknowledge_history_gap'] is not True
             or type(intent['previous_subscription_id']) is not str or not intent['previous_subscription_id']
             or type(intent['previous_source_digest']) is not str or len(intent['previous_source_digest'])!=64
             or not isinstance(intent['authority'],dict) or set(intent['authority'])!={'actor','connection','credential_commitment'}
             or not isinstance(intent['plan_document'],dict) or set(intent['plan_document'])!=set(_PLAN)):
         _fail()
+    if 'attempt' in intent:
+        link=intent['supersedes']
+        if (intent['attempt']<1 or not isinstance(link,dict) or set(link)!={'operation_id','payload_sha256'}
+                or type(link['operation_id']) is not str or type(link['payload_sha256']) is not str
+                or len(link['payload_sha256'])!=64):_fail()
     if any(intent['plan_document'][key]!=document.get(key) for key in _STABLE):_fail()
     if renewal._time(intent['requested_at'])!=renewal._time(intent['plan_document']['prepared_at']):_fail()
     origin=ConnectionService()._decrypt(intent['origin_ciphertext'])
@@ -139,7 +152,8 @@ def _prove_holder(db,document,holder,expected_generation):
     previous=(origin['provider_subscription_id'] if expected_generation==1
         else (document['transport_history']+[document['current_transport']])[expected_generation-2]['subscription_id'])
     if intent['previous_subscription_id']!=previous:_fail()
-    if expected_generation==1 and intent['previous_source_digest']!=intent['origin_digest']:_fail()
+    if expected_generation==1 and intent.get('attempt',0)==0 and intent['previous_source_digest']!=intent['origin_digest']:_fail()
+    _verify_retirements(db,document,intent)
     if prove_preparation(db,document,intent)!=holder['preparation_digest']:_fail()
     if intent['generation']!=expected_generation or type(holder['subscription_id']) is not str or not holder['subscription_id']:_fail()
     receipt=_receipt(document,intent,holder['subscription_id'],holder['preparation_digest'])
@@ -173,6 +187,7 @@ def _inspect_pending(db,document):
     if not isinstance(pending,dict) or set(pending)!={'intent','claim'}:_fail()
     intent=pending['intent'];_validate_intent(document,intent)
     if intent['previous_generation']!=generation(document) or intent['previous_subscription_id']!=document['provider_subscription_id']:_fail()
+    _verify_retirements(db,document,intent)
     record_id=source_claim_record_id(pending['claim'],intent['operation_id'],_ACTION,_hash(document,intent))
     row=db.get(TaskOperationRecord,record_id)
     if row is None or row.status not in (operations.CLAIMED,operations.DISPATCHING,operations.UNCERTAIN_EFFECT,operations.FAILED_BEFORE_EFFECT):_fail()
@@ -180,6 +195,92 @@ def _inspect_pending(db,document):
     claim_source_operation(db,document['identity'],intent['operation_id'],_ACTION,_hash(document,intent),row.status,
         {'preparation_digest':preparation_digest},record_id)
     return record_id,row.status,preparation_digest
+
+
+def _retirement_receipt(document,prior,following,preparation_digest):
+    return dict(preparation_digest=preparation_digest,effect='none',
+        superseded_by=following['operation_id'],successor_payload_sha256=_hash(document,following))
+
+
+def _verify_retirements(db,document,intent):
+    """Prove every prior known-none attempt against its original physical row.
+
+    Flat holders avoid recursively embedding the pending source at every
+    reconnect. Every retirement is linked to the exact succeeding request.
+    """
+    rows=document.get('transport_retirements',[])
+    if not isinstance(rows,list):_fail()
+    prior=[]
+    limit=generation(document)+(1 if 'pending_transport' in document else 0)
+    for holder in rows:
+        if not isinstance(holder,dict) or set(holder)!={'intent','claim','preparation_digest'}:_fail()
+        item=holder['intent'];_validate_intent(document,item)
+        if not 1<=item['generation']<=limit:_fail()
+        if item['generation']==intent['generation']:prior.append(holder)
+    if len(prior)!=intent.get('attempt',0):_fail()
+    for index,holder in enumerate(prior):
+        item=holder['intent'];following=(prior[index+1]['intent'] if index+1<len(prior) else intent)
+        if (item.get('attempt',0)!=index or following.get('attempt',0)!=index+1
+                or item['origin_ciphertext']!=intent['origin_ciphertext']
+                or item['previous_subscription_id']!=intent['previous_subscription_id']
+                or following.get('supersedes')!={'operation_id':item['operation_id'],'payload_sha256':_hash(document,item)}):_fail()
+        if index==0 and item['generation']==1 and item['previous_source_digest']!=item['origin_digest']:_fail()
+        digest=prove_preparation(db,document,item)
+        if digest!=holder['preparation_digest']:_fail()
+        record_id=source_claim_record_id(holder['claim'],item['operation_id'],_ACTION,_hash(document,item))
+        claim_source_operation(db,document['identity'],item['operation_id'],_ACTION,_hash(document,item),
+            operations.FAILED_BEFORE_EFFECT,_retirement_receipt(document,item,following,digest),record_id)
+
+
+def _new_intent(document,grant,prior=None):
+    current=generation(document);attempt=prior.get('attempt',0)+1 if prior else 0
+    now=datetime.now(timezone.utc).isoformat();operation_id=_operation_id(document,current,attempt)
+    secret=secrets.token_urlsafe(32);service=ConnectionService()
+    plan={key:document[key] for key in _PLAN}
+    url=urlsplit(document['callback_base_url'])
+    plan.update(prepared_at=now,receiver_state_ciphertext=service._encrypt({'client_state':secret}),
+        receiver_state_digest=hashlib.sha256(secret.encode()).hexdigest(),
+        callback_url=urlunsplit((url.scheme,url.netloc,url.path,urlencode(parse_qsl(url.query)+[
+            ('registration',document['operation_id']),('delivery',operation_id)]),'')))
+    origin=(prior['origin_ciphertext'] if prior else document.get('enrollment_origin') or service._encrypt(document))
+    intent=dict(schema=_SCHEMA,operation_id=operation_id,generation=current+1,previous_generation=current,
+        previous_subscription_id=document['provider_subscription_id'],previous_source_digest=registry._digest(document),
+        source_operation_id=document['operation_id'],requested_at=now,origin_ciphertext=origin,
+        origin_digest=registry._digest(service._decrypt(origin)),authority=_authority(grant),plan_document=plan,
+        acknowledge_history_gap=True)
+    if prior:intent.update(attempt=attempt,supersedes={'operation_id':prior['operation_id'],'payload_sha256':_hash(document,prior)})
+    _validate_intent(document,intent)
+    return intent
+
+
+def _prepare(db,document,intent,retired=None):
+    if db.query(TaskOperationRecord.id).filter(TaskOperationRecord.operation_id==intent['operation_id']).first() is not None:_fail()
+    row=operations.allocate_generic_operation_record(db,workspace_id=document['identity']['workspace_id'],
+        tenant_id=document['identity']['tenant_id'],operation_id=intent['operation_id'],action=_ACTION,
+        payload_hash=_hash(document,intent),execution_id=intent['operation_id'])
+    after=dict(document,pending_transport={'intent':intent,'claim':source_claim(row)})
+    if retired is not None:after['transport_retirements']=list(document.get('transport_retirements',[]))+[retired]
+    renewal._write(db,document,after,'workflow_event_source_transport_prepared','prepare_workflow_event_source_transport',
+        audit_id=preparation_audit_id(intent))
+    db.flush();row.result_json={'preparation_digest':prove_preparation(db,after,intent)}
+    return after
+
+
+def _supersede(document,intent,record_id,status,preparation_digest,grant,db_factory):
+    # Only a known-none row can enter this transaction. The factory claims the
+    # actual source/authority/credential bytes before the status CAS; allocation,
+    # retirement receipt, source CAS and both audits commit together.
+    if status not in (operations.CLAIMED,operations.FAILED_BEFORE_EFFECT):_fail()
+    replacement=_new_intent(document,grant,intent);prepared={}
+    retired=dict(intent=intent,claim=document['pending_transport']['claim'],preparation_digest=preparation_digest)
+    def effect(db):
+        prepared['document']=_prepare(db,document,replacement,retired)
+    saved=operations.mark_status(record_id,operations.FAILED_BEFORE_EFFECT,expected_status=status,
+        expected_payload_sha256=_hash(document,intent),
+        result=_retirement_receipt(document,intent,replacement,preparation_digest),
+        db_factory=lambda:_factory(document,status,db_factory,grant),transition_effect=effect)
+    if not saved:return None
+    return prepared['document']
 
 
 def _outcome(document,status,effect,intent=None,**extra):
@@ -283,39 +384,15 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
         # replacement; outages, authentication failures and live targets refuse.
         state=await adapter.inspect_subscription(document['provider_subscription_id'],private)
         if state!='missing':_fail('SOURCE_TRANSPORT_NOT_AVAILABLE')
-        now=datetime.now(timezone.utc).isoformat();operation_id=_operation_id(document,current)
-        secret=secrets.token_urlsafe(32);service=ConnectionService()
-        plan={key:document[key] for key in _PLAN}
-        url=urlsplit(document['callback_base_url'])
-        plan.update(prepared_at=now,receiver_state_ciphertext=service._encrypt({'client_state':secret}),
-            receiver_state_digest=hashlib.sha256(secret.encode()).hexdigest(),
-            callback_url=urlunsplit((url.scheme,url.netloc,url.path,urlencode(parse_qsl(url.query)+[
-                ('registration',registration_id),('delivery',operation_id)]),'')))
-        origin=document.get('enrollment_origin') or service._encrypt(document)
-        intent=dict(schema=_SCHEMA,operation_id=operation_id,generation=current+1,previous_generation=current,
-            previous_subscription_id=document['provider_subscription_id'],previous_source_digest=registry._digest(document),
-            source_operation_id=registration_id,requested_at=now,origin_ciphertext=origin,
-            origin_digest=registry._digest(service._decrypt(origin)),authority=_authority(grant),plan_document=plan,
-            acknowledge_history_gap=True)
-        _validate_intent(document,intent)
+        intent=_new_intent(document,grant)
         with db_factory() as db:
             claim(db,grant);registry.claim_delivery_registration(db,document);catchup._prove_checkpoint(db,document)
-            if db.query(TaskOperationRecord.id).filter(TaskOperationRecord.operation_id==operation_id).first() is not None:_fail()
-            row=operations.allocate_generic_operation_record(db,workspace_id=document['identity']['workspace_id'],
-                tenant_id=document['identity']['tenant_id'],operation_id=operation_id,action=_ACTION,
-                payload_hash=_hash(document,intent),execution_id=operation_id)
-            after=dict(document,pending_transport={'intent':intent,'claim':source_claim(row)})
-            renewal._write(db,document,after,'workflow_event_source_transport_prepared','prepare_workflow_event_source_transport',
-                audit_id=preparation_audit_id(intent))
-            db.flush()
-            row.result_json={'preparation_digest':prove_preparation(db,after,intent)}
-            db.commit()
+            after=_prepare(db,document,intent);db.commit()
         document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
         if document!=after:_fail()
     intent=document['pending_transport']['intent']
     with db_factory() as db:
         registry.claim_delivery_registration(db,document);record_id,status,preparation_digest=_inspect_pending(db,document);db.commit()
-    if status==operations.FAILED_BEFORE_EFFECT:return _outcome(document,'not_applied','none',intent)
     with db_factory() as db:grant=snapshot(db,str(actor_id),connection_id,document['source'])
     private=grant['credentials'];subscription_id=observed_subscription_id
     # A reconnected token must still resolve to the original native account and
@@ -326,6 +403,24 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
             return _outcome(document,'effect_unknown','unknown',intent)
     except Exception:
         return _outcome(document,'effect_unknown','unknown',intent)
+    if status in (operations.CLAIMED,operations.FAILED_BEFORE_EFFECT):
+        changed=_authority(grant)!=intent['authority']
+        expired=renewal._time(adapter.material(intent['plan_document'])['expires_at'])<=datetime.now(timezone.utc)
+        if changed or expired:
+            if (observed_subscription_id is not None
+                    or not renewal._same_source_scope(document,intent,grant['identity'],grant['actor'],grant['connection'])):
+                return _outcome(document,'authority_unavailable','none',intent)
+            if await adapter.inspect_subscription(document['provider_subscription_id'],private)!='missing':
+                return _outcome(document,'transport_unavailable','none',intent)
+            updated=_supersede(document,intent,record_id,status,preparation_digest,grant,db_factory)
+            if updated is None:return _outcome(document,'effect_unknown','unknown',intent)
+            document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+            if document!=updated:_fail()
+            intent=document['pending_transport']['intent']
+            with db_factory() as db:
+                registry.claim_delivery_registration(db,document)
+                record_id,status,preparation_digest=_inspect_pending(db,document);db.commit()
+        elif status==operations.FAILED_BEFORE_EFFECT:return _outcome(document,'not_applied','none',intent)
     if status==operations.CLAIMED:
         if observed_subscription_id is not None:
             return _outcome(document,'effect_unknown','unknown',intent)

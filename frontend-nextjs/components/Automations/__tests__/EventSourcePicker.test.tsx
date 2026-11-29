@@ -274,3 +274,23 @@ it('does not repeat an uncertain replacement after refreshing its status', async
     expect(screen.queryByRole('button', { name: 'Restore event delivery' })).not.toBeInTheDocument();
     expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
 });
+it('offers known-none recovery after reconnect while retaining acknowledgement and source identity', async () => {
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [{ ...replaceable,
+        registration: { ...replaceable.registration, delivery_status: 'replacement_ready',
+            replacement_allowed: false, replacement_continue_allowed: true } }] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    await screen.findByText('Event delivery restoration is ready to continue. Review and acknowledge the history gap.');
+    const button = screen.getByRole('button', { name: 'Restore event delivery' });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    wire.mockResolvedValueOnce(reply({ status: 'registered' }))
+        .mockResolvedValue(reply({ callback_configured: true, sources: [{ ...replaceable,
+            registration: { ...replaceable.registration, delivery_status: 'registered',
+                replacement_allowed: false, delivery_generation: 1 } }] }));
+    fireEvent.click(button);
+    await screen.findByText('Event delivery registered');
+    const posts = wire.mock.calls.filter(call => call[1]?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0][1].body)).toEqual({ registration_id: 'stable-source',
+        expected_generation: 0, acknowledge_history_gap: true });
+});

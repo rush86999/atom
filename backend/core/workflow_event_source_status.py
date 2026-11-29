@@ -117,9 +117,15 @@ def source_status(document, adapter, *, db_factory, now=None):
                 result['delivery_status'] = ('replacement_refused' if pending_status == operations.FAILED_BEFORE_EFFECT
                     else 'replacement_pending' if credentials else 'waiting_credentials')
                 result['delivery_generation'] = current_generation
-                result['replacement_continue_allowed'] = bool(credentials and pending_status == operations.CLAIMED
-                    and _authority(grant) == intent['authority']
-                    and renewal._time(adapter.material(intent['plan_document'])['expires_at']) > at)
+                changed = bool(credentials and _authority(grant) != intent['authority'])
+                expired = renewal._time(adapter.material(intent['plan_document'])['expires_at']) <= at
+                same_scope = bool(credentials and renewal._same_source_scope(document,intent,
+                    grant['identity'],grant['actor'],grant['connection']))
+                result['replacement_continue_allowed'] = bool(same_scope
+                    and pending_status in (operations.CLAIMED,operations.FAILED_BEFORE_EFFECT)
+                    and (pending_status == operations.CLAIMED or changed or expired))
+                if result['replacement_continue_allowed']:
+                    result['delivery_status'] = 'replacement_ready'
             elif (delivery in ('expired','recovery_required') and credentials
                     and document.get('pending_lease') is None
                     and document.get('event_observation_version') == 1
