@@ -296,7 +296,8 @@ async def receive_source_notification(connection_id: str, request: Request,
                 except Exception:
                     raise HTTPException(503,detail={'code':'SOURCE_TRANSPORT_UNVERIFIED','do_not_repeat':True}) from None
         if 'pending_contract_upgrade' in document:
-            intent=document['pending_contract_upgrade']['intent']
+            from core.workflow_event_upgrade_attempts import effective
+            intent=effective(document,document['pending_contract_upgrade']['intent'])
             if request.query_params.get('delivery')==intent['operation_id'] and registrations.receiver_state_matches(intent['plan_document'],state):
                 from core.workflow_event_source_upgrade import reconcile_canonical_creation
                 try:

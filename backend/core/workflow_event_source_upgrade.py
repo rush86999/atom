@@ -33,6 +33,11 @@ def _fail(code='SOURCE_UPGRADE_UNVERIFIED'):
 
 
 def _id(document, stage):
+    if stage in ('create','create-audit'):
+        from core import workflow_event_upgrade_attempts as attempts
+        if attempts.attempts(document):
+            operation_id=attempts.operation_id(document)
+            return operation_id if stage=='create' else str(uuid.uuid5(uuid.NAMESPACE_URL,operation_id+':audit'))
     return str(uuid.uuid5(uuid.NAMESPACE_URL,
         'atom:source-contract-upgrade:' + document['operation_id'] + ':' + stage))
 
@@ -47,6 +52,9 @@ def _stage_authority_matches(grant,intent,status):
 
 
 def _hash(document, intent, stage):
+    if stage=='create':
+        from core.workflow_event_upgrade_attempts import effective
+        intent=effective(document,intent)
     identity = document['identity']
     return operations.operation_payload_sha256(workspace_id=identity['workspace_id'],
         tenant_id=identity['tenant_id'], actor_id=identity['user_id'], agent_id=None,
@@ -58,7 +66,7 @@ def verify_pending_upgrade(db, document):
     """Claim the frozen intent and both original operation rows, never allocate on replay."""
     try:
         pending = document['pending_contract_upgrade']
-        if set(pending) != {'intent','claims'} or set(pending['claims']) != set(_STAGES): _fail()
+        if set(pending) not in ({'intent','claims'},{'intent','claims','creation_attempts'}) or set(pending['claims']) != set(_STAGES): _fail()
         intent = pending['intent']
         fields = {'schema','operation_id','source_operation_id','origin_ciphertext','origin_digest',
                   'cutoff','history_mode','acknowledge_history_gap','authority','plan_document'}
@@ -195,7 +203,10 @@ def _prove_deletion_audit(db,document,intent):
 
 def _inspect_stage(db,document,intent,stage):
     action=_STAGES[stage]
-    record_id=source_claim_record_id(document['pending_contract_upgrade']['claims'][stage],
+    from core import workflow_event_upgrade_attempts as attempts
+    if stage=='create':attempts.verify(db,document,intent)
+    stage_claim=attempts.current_claim(document) if stage=='create' else document['pending_contract_upgrade']['claims'][stage]
+    record_id=source_claim_record_id(stage_claim,
         _id(document,stage),action,_hash(document,intent,stage))
     row=db.get(TaskOperationRecord,record_id)
     allowed=(operations.CLAIMED,operations.DISPATCHING,operations.UNCERTAIN_EFFECT,operations.SUCCEEDED)
@@ -318,6 +329,8 @@ def _claim_audit(db,rows,fields,metadata):
 
 
 def _prove_preparation(db,document,intent):
+    from core.workflow_event_upgrade_attempts import original_document
+    document=original_document(document)
     fields=_audit_fields(document,_EVENT,_ACTION)
     metadata=dict(operation_id=document['operation_id'],source=document['source'],
         request_digest=document['request_digest'],result_digest=registry._digest(document))
@@ -327,6 +340,8 @@ def _prove_preparation(db,document,intent):
 
 
 def _created_receipt(document,intent,subscription_id):
+    from core.workflow_event_upgrade_attempts import effective
+    intent=effective(document,intent)
     return dict(operation_id=_id(document,'create'),source_operation_id=document['operation_id'],
         subscription_id=subscription_id,plan_digest=registry._digest(intent['plan_document']),
         origin_digest=intent['origin_digest'],cutoff=intent['cutoff'])
@@ -346,9 +361,9 @@ def verify_current_contract(db,document):
     """Join the unchanged legacy enrollment to the separate canonical receipt."""
     try:
         holder=document['current_contract']
-        if set(holder)!={'intent','claims','subscription_id','receipt_digest'}: _fail()
+        if set(holder) not in ({'intent','claims','subscription_id','receipt_digest'},{'intent','claims','subscription_id','receipt_digest','creation_attempts'}): _fail()
         intent=holder['intent'];origin=ConnectionService()._decrypt(intent['origin_ciphertext'])
-        pending=dict(origin,enabled=False,pending_contract_upgrade={'intent':intent,'claims':holder['claims']})
+        pending=dict(origin,enabled=False,pending_contract_upgrade={k:v for k,v in holder.items() if k not in ('subscription_id','receipt_digest')})
         verify_pending_upgrade(db,pending)
         for stage in _STAGES:
             if _inspect_stage(db,pending,intent,stage)[1]!=operations.SUCCEEDED: _fail()
@@ -356,9 +371,10 @@ def verify_current_contract(db,document):
         if holder['receipt_digest']!=registry._digest(receipt): _fail()
         _prove_creation_audit(db,pending,intent,receipt)
         from core.workflow_event_source_transport import _PLAN
+        from core.workflow_event_upgrade_attempts import effective
         if (document.get('phase')!='registered' or document['provider_subscription_id']!=holder['subscription_id']
                 or document.get('provider_receipt_digest')!=registry._digest(receipt)
-                or any(document.get(k)!=intent['plan_document'].get(k) for k in _PLAN)):
+                or any(document.get(k)!=effective(document,intent)['plan_document'].get(k) for k in _PLAN)):
             _fail('SOURCE_UPGRADE_CONTRACT_REFUTED')
         return receipt
     except registry.SourceRegistrationError: raise
@@ -373,7 +389,8 @@ def _activate_contract(document,intent,subscription_id):
         db.flush()
         holder=dict(document['pending_contract_upgrade'],subscription_id=subscription_id,
                     receipt_digest=registry._digest(receipt))
-        after=dict(intent['plan_document'],provider_subscription_id=subscription_id,
+        from core.workflow_event_upgrade_attempts import effective
+        after=dict(effective(document,intent)['plan_document'],provider_subscription_id=subscription_id,
             provider_receipt_digest=registry._digest(receipt),enabled=True,current_contract=holder)
         after.pop('current_lease',None)
         after.pop('pending_lease',None)
@@ -404,6 +421,8 @@ async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,
             if _inspect_stage(db,document,intent,'delete')[1]!=operations.SUCCEEDED:
                 _fail('SOURCE_UPGRADE_DELETION_UNVERIFIED')
             record_id,status=_inspect_stage(db,document,intent,'create')
+            from core.workflow_event_upgrade_attempts import effective
+            intent=effective(document,intent)
             if not _stage_authority_matches(grant,intent,status): _fail('SOURCE_AUTHORITY_CHANGED')
             db.commit();replay=False
     if not replay and status==operations.FAILED_BEFORE_EFFECT:
@@ -495,8 +514,21 @@ async def upgrade_source_contract(**kwargs):
     if 'current_contract' in document:
         return await reconcile_canonical_creation(**common)
     await prepare_contract_upgrade(**kwargs)
+    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=factory)
+    with factory() as db:
+        intent=verify_pending_upgrade(db,document)
+        create_status=_inspect_stage(db,document,intent,'create')[1];db.commit()
+    if create_status==operations.FAILED_BEFORE_EFFECT:
+        from core.workflow_event_upgrade_attempts import replan_if_needed
+        document=await replan_if_needed(**common)
+        with factory() as db:
+            intent=verify_pending_upgrade(db,document)
+            unchanged=_inspect_stage(db,document,intent,'create')[1]==operations.FAILED_BEFORE_EFFECT;db.commit()
+        if unchanged:return _creation_outcome(document,'not_applied','none')
     deleted=await reconcile_legacy_deletion(**common)
     if deleted['status']!='legacy_absence_verified': return deleted
+    from core.workflow_event_upgrade_attempts import replan_if_needed
+    await replan_if_needed(**common)
     return await reconcile_canonical_creation(**common)
 
 
@@ -518,10 +550,17 @@ async def resume_source_upgrade_once(connection_id,registration_id,adapter,*,db_
         create_status=_inspect_stage(db,document,intent,'create')[1];db.commit()
     if create_status in (operations.DISPATCHING,operations.UNCERTAIN_EFFECT):
         return {'pending':True,'status':'confirmation_pending'}
-    if create_status==operations.FAILED_BEFORE_EFFECT:
-        return {'pending':True,'status':'not_applied'}
     common=dict(actor_id=actor_id,connection_id=connection_id,registration_id=registration_id,adapter=adapter,db_factory=db_factory)
+    if create_status==operations.FAILED_BEFORE_EFFECT:
+        from core.workflow_event_upgrade_attempts import replan_if_needed
+        document=await replan_if_needed(**common)
+        with db_factory() as db:
+            intent=verify_pending_upgrade(db,document)
+            unchanged=_inspect_stage(db,document,intent,'create')[1]==operations.FAILED_BEFORE_EFFECT;db.commit()
+        if unchanged:return {'pending':True,'status':'not_applied'}
     deleted=await reconcile_legacy_deletion(**common)
     if deleted['status']!='legacy_absence_verified': return {'pending':True,'status':deleted['status']}
+    from core.workflow_event_upgrade_attempts import replan_if_needed
+    await replan_if_needed(**common)
     created=await reconcile_canonical_creation(**common)
     return {'pending':created['status'] not in ('registered','already_applied'),'status':created['status']}
