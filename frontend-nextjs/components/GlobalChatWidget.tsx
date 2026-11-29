@@ -52,6 +52,8 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     // account (2026-09-10: canvas chat looked wiped after a restart).
     const [historyError, setHistoryError] = useState(false);
     const [pendingApproval, setPendingApproval] = useState<{ action_id: string; tool: string; reason: string } | null>(null);
+    const [decisionSubmitting, setDecisionSubmitting] = useState(false);
+    const decisionInFlightRef = useRef(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     // WS reasoning steps that arrive before this turn's assistant message
     // exists (see the agent_step_update handler).
@@ -531,6 +533,9 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     };
 
     const handleHITLDecision = async (actionId: string, decision: 'approved' | 'rejected') => {
+        if (decisionInFlightRef.current) return;
+        decisionInFlightRef.current = true;
+        setDecisionSubmitting(true);
         try {
             const { apiClient } = await import('../lib/api-client');
             const response = await apiClient.post(`/api/agents/approvals/${actionId}`, {
@@ -538,13 +543,25 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
             }) as any;
             const data = response.data || response;
             if (data.success) {
-                toast({ title: `Action ${decision}`, description: `Decision recorded.`, variant: "default" });
+                const resume = data.resume;
+                const continuing = resume?.kind === 'agent_job' && resume?.status === 'scheduled';
+                const unverified = resume?.handled && !resume?.resumed && !continuing
+                    && !['rejected', 'already_claimed_or_settled'].includes(resume?.status);
+                toast({ title: `Action ${decision}`, description: continuing
+                    ? 'Permission recorded. Your original task is continuing; completion is not yet confirmed.'
+                    : unverified
+                        ? 'Decision recorded. The task outcome is unverified; inspect the original run before retrying.'
+                        : 'Decision recorded.', variant: "default" });
                 setPendingApproval(null);
             } else {
                 throw new Error(data.error || "Failed to submit decision");
             }
-        } catch (e) {
-            toast({ title: "Error", description: String(e), variant: "error" });
+        } catch {
+            toast({ title: "Decision confirmation unavailable",
+                description: 'Refresh approvals and inspect the original task before trying again.', variant: "error" });
+        } finally {
+            decisionInFlightRef.current = false;
+            setDecisionSubmitting(false);
         }
     };
 
@@ -710,10 +727,10 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                                     <strong>Reason:</strong> {pendingApproval.reason}
                                 </p>
                                 <div className="flex gap-2">
-                                    <Button size="sm" onClick={() => handleHITLDecision(pendingApproval.action_id, 'approved')}>
+                                    <Button size="sm" disabled={decisionSubmitting} onClick={() => handleHITLDecision(pendingApproval.action_id, 'approved')}>
                                         Approve
                                     </Button>
-                                    <Button size="sm" variant="destructive" onClick={() => handleHITLDecision(pendingApproval.action_id, 'rejected')}>
+                                    <Button size="sm" variant="destructive" disabled={decisionSubmitting} onClick={() => handleHITLDecision(pendingApproval.action_id, 'rejected')}>
                                         Reject
                                     </Button>
                                 </div>

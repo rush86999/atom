@@ -1109,6 +1109,7 @@ async def decide_hitl_action(
                         reviewer_id=str(user.id),
                         guidance=review_guidance,
                         bind=db.get_bind(),
+                        wait_for_task_completion=False,
                     )
                 except Exception as resume_err:  # noqa: BLE001
                     logger.exception(
@@ -1302,8 +1303,10 @@ async def decide_hitl_action(
         db.commit()
 
     # A decision is not the end of the journey: goal runs and workflows are
-    # waiting on this row. Resume the durable work before answering the UI so
-    # "approved" cannot mean "marked approved, still stuck".
+    # waiting on this row. A task admission acknowledges the winning durable
+    # claim/registered owner, not model completion; other consumers retain
+    # their existing semantics. Never hold a browser decision open for work
+    # that can continue for days.
     resume: Dict[str, Any] = {"handled": False}
     try:
         from core.hitl_resume import resume_after_hitl_decision
@@ -1314,6 +1317,7 @@ async def decide_hitl_action(
             reviewer_id=str(user.id),
             guidance=req.feedback,
             bind=db.get_bind(),
+            wait_for_task_completion=False,
         )
     except Exception as resume_err:  # noqa: BLE001 — decision already committed
         logger.exception("HITL %s decided but resume bridge failed: %s", action_id, resume_err)
