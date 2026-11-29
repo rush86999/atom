@@ -67,7 +67,8 @@ def test_messaging_task_decision_acknowledges_before_transport_finishes(approval
         asyncio.run(scenario())
 
 
-def test_explicit_stop_settles_original_registered_task(approval_world, monkeypatch):
+@pytest.mark.parametrize('receipt_failure', [False, True])
+def test_explicit_stop_settles_original_registered_task(approval_world, monkeypatch, receipt_failure):
     import core.agent_task_admission_resume as continuation
     import core.generic_agent as generic
     from core.agent_decision_write_service import stop_agent
@@ -100,13 +101,21 @@ def test_explicit_stop_settles_original_registered_task(approval_world, monkeypa
                 reviewer_id='member-1', bind=state.engine))
             await asyncio.wait_for(entered.wait(), 5)
             with state.SessionLocal() as db:
+                if receipt_failure:
+                    def fail_receipt():
+                        raise RuntimeError('Controlled stop receipt outage')
+                    monkeypatch.setattr(db, 'commit', fail_receipt)
                 result = await stop_agent(db, actor=db.get(User, 'member-1'),
                     agent_id='a1', operation_id='stop-reviewed-task')
-            assert result['status'] == 'verified', (result, settlement_refusals)
+            assert result['status'] == ('effect_unknown' if receipt_failure else 'verified'), (result, settlement_refusals)
             with pytest.raises(asyncio.CancelledError):
                 await caller
+            if receipt_failure:
+                recovered = await continuation.recover_task_admission(action_id, bind=state.engine)
+                assert recovered['status'] == 'uncertain', recovered
             with state.SessionLocal() as db:
-                assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution_id).status == 'cancelled'
+                expected = 'failed' if receipt_failure else 'cancelled'
+                assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution_id).status == expected
                 payload = json.loads(db.get(AgentJob, job_id).result_summary)
                 assert payload['requires_reconciliation'] is True
                 assert payload['execution_id'] == execution_id
