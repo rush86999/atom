@@ -1,0 +1,37 @@
+{
+  "diagnostics": [
+    {
+      "file": "status-cursor-before.log",
+      "sha256": "c93b5519ab8bc396ee739d4be9aa6805f51378c9a868d06aafbef35c9af38d3b",
+      "retained_privately": true
+    },
+    {
+      "file": "status-matrix.log",
+      "sha256": "e0136e4e82d10b3affa40fa2745a90c0d2ea2411cff72765bd3950a76e0582b6",
+      "retained_privately": true
+    },
+    {
+      "file": "status-matrix-second.log",
+      "sha256": "f20b32397c30a6dbd327e2a3d41342dabbb8fcde0ed74599547f77f2ae3df6c5",
+      "retained_privately": true
+    },
+    {
+      "file": "source-status-jest-first.log",
+      "sha256": "2b9cc96fe634adee1dbdb79aab8c94cab04ab6eeae16fbe2121b13e8047f3cfe",
+      "retained_privately": true
+    },
+    {
+      "world": "source-status-browser-20261128-3666giup",
+      "exit_code": 1,
+      "log_sha256": "b113454899a468077b98dbd91f82adeae70a75e860550c2da1f66f460d72aa0e",
+      "retained_privately": true
+    },
+    {
+      "world": "source-status-browser-20261128-fixed-uxlldwge",
+      "exit_code": 1,
+      "log_sha256": "ef08c6f1244942932eed49b8db73b2df44302157c6121b9aaec341870c149607",
+      "retained_privately": true
+    }
+  ],
+  "classification": "Cursor status negative fixed by independent URL scope validation. First Jest launch hit Watchman permission before tests; watchman=false avoids unrelated global state. First browser failed on nested asyncio.run inside Playwright; corrected to the existing TestClient portal. Second browser captured a moving drawer and failed unchanged viewport bounds; corrected by waiting for the existing CSS animation, not weakening bounds. Both worlds and original logs remain retained. Final pending image is also retained privately because it captured animation; the published reopened image is settled."
+}

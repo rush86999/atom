@@ -1,0 +1,20 @@
+{
+  "runtime_source": "b4a009f0269edcbcdb2e7304c349c4cde995ffae",
+  "status": "unfinished draft",
+  "deletion_native_gate": {
+    "passed": 57,
+    "warnings": 8,
+    "seconds": 56.53,
+    "python": "3.11"
+  },
+  "native_compatibility": {
+    "passed": 44,
+    "warnings": 6,
+    "seconds": 21.57,
+    "python": "3.11"
+  },
+  "full_upgrade_positive": "not satisfied; canonical creation and activation remain unfinished",
+  "live_provider": false,
+  "model_acceptance": false,
+  "original_receipt_rewritten": false
+}

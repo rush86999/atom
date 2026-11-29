@@ -1,0 +1,15 @@
+{
+  "source": "dfacbfdee8171220468ebd2f81aab618bb21f495",
+  "core_refused": true,
+  "editor_profile": "full",
+  "explicit_consent": true,
+  "original_enrollment_preserved": true,
+  "original_binding_after_reload": true,
+  "old_event_ignored": true,
+  "executions": 2,
+  "notifications": 2,
+  "native_creates": 2,
+  "native_deletes": 1,
+  "principal_transport": "seeded scratch session",
+  "provider_transport": "controlled Graph wire"
+}

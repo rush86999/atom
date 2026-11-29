@@ -1,0 +1,46 @@
+{
+  "worker_status": {
+    "phase": "completed",
+    "exit_code": 0,
+    "model": "opencode-go/deepseek-v4.1-flash",
+    "paid_fallback": false,
+    "attempts": 1,
+    "at": "2026-11-28T19:14:32.180787+00:00"
+  },
+  "public_source_proof": {
+    "public_ref": "3ae0ed5de85939f9c82f5d7b74b55d61b8ab8d4a",
+    "sources": [
+      {
+        "path": "backend/core/workflow_event_source_registration.py",
+        "sha256": "4c2b33e49708108853e7af4e6592ef8bdec35191a75bf392dae57df4d8b95ad6",
+        "matched_published_github_blob": true
+      },
+      {
+        "path": "backend/core/connection_service.py",
+        "sha256": "9637d736ef8bd66ef2a10fd7cbc8d67d1a296a7c89e9e02c9be6fb5c8aec07db",
+        "matched_published_github_blob": true
+      }
+    ],
+    "unpublished_source": false
+  },
+  "packet_sha256": "dda555b38564e380e19acfbd665eb85efaa50c278495380adf3307736cf2fc50",
+  "output_sha256": "d92c1dd0ebb099635615486fc0c065789e31364404c578c2da8c5022b132ad3e",
+  "proposal_sha256": "01dddc849c5c1ada2709c0ee4806082b20617bdcf75e091a7b065f912878d0e5",
+  "applied": false,
+  "tools_executed": false,
+  "paid_fallback": false,
+  "root_review": [
+    "Wrong import core.operations; real helper is core.outbound_operation_claim.",
+    "strict_json_roundtrip validates already-parsed JSON values, not JSON text. _valid_payload and _decode reject normal dict payloads/reads; must json.loads then validate losslessly.",
+    "read missing-cache path fails to check retained audit, despite requirement.",
+    "Audit is read but never conditionally claimed; current guard/receipt/cache proof must join actual downstream admission TX.",
+    "db_factory may be a context manager, not a raw Session with close(); use existing with factory() pattern.",
+    "Use INFO/NONE audit vocabulary and bind all exact audit fields, not only metadata/action/scope.",
+    "Equivalent JSON formatting before observed-storage CAS should remain semantically valid; distinguish physical-byte CAS from semantic expected proof.",
+    "A frozen dataclass still exposes mutable dict payload/document. Copy/validate private material through claim and ensure admission uses verified canonical winner.",
+    "Legacy original receipts, source-version/temporal semantics, bootstrap/cursor and callback latency are separate unresolved integrations. No acceptance from this proposal."
+  ],
+  "applied_wholesale": false,
+  "implementation_reworked": true,
+  "qualified_scope": "See final source-bound evidence; proposal itself is not acceptance."
+}

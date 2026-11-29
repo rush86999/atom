@@ -1,0 +1,17 @@
+{
+  "sources": {
+    "backend/core/workflow_event_source_upgrade.py": "5410f11076fdba583be823f7c8dbce64406833fe7e67c76a62bae647c894025b",
+    "backend/core/workflow_event_source_binding.py": "c73de32c734b8a52958da94b1bcd929a118fc08b5189e56b25cdebba08ba6a43",
+    "backend/core/workflow_event_source_receipt.py": "5a1f21f0c7ab6bf5bb40f6727d6c37365b216c4fc6c9fdad6983a7e8c259122c",
+    "backend/core/workflow_event_source_routes.py": "96b25f55fc276fc88ab5b02a012f8c0d1c78447aa8e13568bfc07f2f91bf2fd6",
+    "backend/tests/test_workflow_event_upgrade_creation_contract.py": "28ab4d7a6e77e3e5f010c698b925072bd29ea6078330457e982d8fbadca06199",
+    "backend/tests/test_workflow_event_source_upgrade.py": "bec0116be2f392e1730f73722a774571597565365814a14dc4138454acf27302",
+    "backend/tests/test_workflow_event_upgrade_deletion_contract.py": "1febe2299bfd245de8268c5d887789346a006aabb80913ec8f9e433f4b8fc7a7",
+    "backend/tests/test_workflow_event_source_upgrade_preparation.py": "425e5507cef5f0124be766c116db541a8e6e28f0464d37859f46cceca030a352",
+    "backend/tests/test_workflow_event_source_binding_authority.py": "4f1a028d1c3710934ef1f3de121b7897376a25429e3f2995a2c13177092e6602"
+  },
+  "artifacts": {
+    "README.md": "bde4f864fe93c1ca5acf7c21f7d481b9ce009df953b2d498519dc8cb8dd32fe9",
+    "verification.json": "cf75294903a4989edaab6d883b752066cc899154a694bb185fb4c2f4c69851ac"
+  }
+}

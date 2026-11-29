@@ -250,6 +250,29 @@ def _generic_operation_scope(
         f"operation:{str(operation_id).strip()}")
 
 
+def allocate_generic_operation_record(db, *, workspace_id, tenant_id, operation_id,
+                                      action, payload_hash, execution_id=None,
+                                      scope_id=None, record_id=None):
+    """Stage the existing generic claim in a caller-owned transaction.
+
+    No flush, commit, rollback or transport. Intent-owning services can commit
+    their intent/audit and the original claim together; uniqueness remains the
+    existing ledger constraint. The ordinary public arbiter reuses this staging
+    primitive and retains its historical transaction/replay contract.
+    """
+    from core.models import TaskOperationRecord
+    if not str(workspace_id or '').strip() or not str(operation_id or '').strip():
+        raise ValueError('Explicit generic operation scope is required')
+    row = TaskOperationRecord(id=record_id or str(uuid.uuid4()),
+        workspace_id=str(workspace_id or ''), tenant_id=tenant_id,
+        run_id=_generic_operation_scope(execution_id, scope_id, operation_id),
+        idempotency_key=str(operation_id).strip(), payload_sha256=payload_hash,
+        operation_id=str(operation_id), operation_type=f"generic:agent:{str(action or '').strip()}",
+        status=CLAIMED)
+    db.add(row)
+    return row
+
+
 def claim_generic_operation(
     *,
     workspace_id: str,
@@ -292,17 +315,10 @@ def claim_generic_operation(
     try:
         with _factory(db_factory)() as db:
             try:
-                db.add(TaskOperationRecord(
-                    id=record_id,
-                    workspace_id=str(workspace_id or ""),
-                    tenant_id=tenant_id,
-                    run_id=run_id,
-                    idempotency_key=key,
-                    payload_sha256=payload_hash,
-                    operation_id=str(operation_id),
-                    operation_type=f"generic:agent:{str(action or '').strip()}",
-                    status=CLAIMED,
-                ))
+                allocate_generic_operation_record(db, workspace_id=workspace_id,
+                    tenant_id=tenant_id, operation_id=operation_id, action=action,
+                    payload_hash=payload_hash, execution_id=execution_id,
+                    scope_id=scope_id, record_id=record_id)
                 db.commit()
                 return {"won": True, "status": CLAIMED,
                         "record_id": record_id, "payload_sha256": payload_hash,
@@ -455,6 +471,7 @@ def mark_status(
     expected_payload_sha256: Optional[str] = None,
     result: Optional[Any] = None,
     db_factory=None,
+    transition_effect=None,
 ) -> bool:
     """Persist a claim status transition. Never raises.
 
@@ -476,11 +493,18 @@ def mark_status(
     the write: nothing is persisted and the caller must treat the effect as
     uncertain rather than commit lossy proof.
 
+    A trusted synchronous ``transition_effect(session)`` can attach a local
+    target write to a winning conditional transition. It runs after exactly
+    one operation row matched and before commit; refusal rolls back both.
+    It is never executed for a losing CAS or an unconditional legacy call.
+
     Existing callers that pass no expectation keep the historical
     unconditional primary-key update; that path is NOT a CAS.
     """
     from core.models import TaskOperationRecord
 
+    if transition_effect is not None and (expected_status is None or not callable(transition_effect)):
+        return False
     allowed = None
     if expected_status is not None:
         if isinstance(expected_status, (str, bytes)):
@@ -500,6 +524,7 @@ def mark_status(
             row = db.query(TaskOperationRecord).filter(
                 TaskOperationRecord.id == record_id).first()
             if row is None:
+                db.rollback()
                 return False
             if allowed is not None:
                 from sqlalchemy import update
@@ -521,6 +546,17 @@ def mark_status(
                 ).values(**values).execution_options(
                     synchronize_session=False)
                 updated = db.execute(stmt)
+                if int(updated.rowcount or 0) != 1:
+                    db.rollback()
+                    return False
+                if transition_effect is not None:
+                    import inspect
+                    effect_result = transition_effect(db)
+                    if inspect.isawaitable(effect_result) or inspect.isasyncgen(effect_result):
+                        if inspect.iscoroutine(effect_result):
+                            effect_result.close()
+                        raise TypeError('transition effect must be synchronous')
+                    db.flush()
                 db.expire_all()
                 db.commit()
                 return int(updated.rowcount or 0) == 1
@@ -530,7 +566,7 @@ def mark_status(
             db.commit()
             return True
     except Exception as exc:  # noqa: BLE001
-        logger.error("outbound claim status update failed (%s): %s", status, exc)
+        logger.error("outbound claim status update failed (%s): %s", status, type(exc).__name__)
         return False
 
 

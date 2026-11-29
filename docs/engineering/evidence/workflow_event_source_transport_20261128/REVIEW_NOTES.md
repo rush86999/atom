@@ -1,0 +1,22 @@
+# Canonical transport candidate — review in progress
+
+Runtime `0809f8fe6` is a candidate, not independent acceptance. Its full frozen regression and actual-editor restoration qualification are still separate. Earlier cursor/lifecycle evidence at `d69b8ff9f` does not qualify this transport successor.
+
+A single bounded OpenCode Go DeepSeek public-code excerpt review completed without tools or a scripted provider/model fallback. Only 6,291 bytes of GitHub-verified published code/context were supplied. No private world, log, credential or unpublished source was supplied. The review performed no execution and does not certify the app. A launcher path-newline error occurred before spawning any process; fixing it did not retry an inference. The CLI permission/agent configuration uses the documented [V2 rules](https://opencode.ai/docs/permissions/) and [agent configuration](https://opencode.ai/docs/agents/).
+
+The model raised two hypotheses for independent reproduction:
+
+1. Constructor reuse of the root enrollment origin is not explicitly enforced for every historical holder at readback. A different purported valid history claim cannot simply come from another source: the actual claim binds physical record, source namespace, generation, status, payload and receipt. Reproduce while leaving original/current genuine proofs intact before judging the excerpt's attack premise.
+2. Previous subscription identity and source digest are captured by the trusted preparation transaction but not independently linked to all predecessor facts during historical readback. Verify the target chain and whether a deterministic preparation audit/receipt can anchor the exact prior material. Historical audit existence alone would not necessarily establish the exact predecessor generation; do not weaken digest checks or recursively duplicate full snapshots.
+
+No model patch was applied. Frozen source remains unchanged while these hypotheses are investigated. Whole-family acceptance remains withheld even if selected checks pass. Known-never-dispatched/refused/expired-intent re-planning, legacy migration, fresh-process/browser restoration, deeper uncertainty qualification and original app goals remain open. Public test evidence will contain safe summaries/metadata/screenshots; original raw logs stay private.
+
+## Independently reproduced follow-through
+
+The corrected probes reproduced all three lineage hypotheses while preserving genuine original/other effect receipts. A fourth receipt-type probe was corrected to force physical boolean JSON storage: ORM equality had suppressed its intended corrupt write. The detached original source at `cbb54036a` fails all four corrected probes, with all 66 production hashes verified unchanged against Git. Runtime `f7706c6e8` passes all four. An expanded development matrix has 79 passing lineage/transport/receipt controls; the fresh full source-frozen regression remains pending.
+
+New transport proof uses v2, independently captures actual predecessor facts in a deterministic existing preparation audit, and seals that exact audit digest in existing operation stage/final results. Common origin and predecessor target links are explicit. Canonical JSON receipt comparison distinguishes boolean true from integer one while retaining physical representation CAS. Accepted initial enrollment/lease formats are unchanged; unqualified v1 candidate worlds are not auto-promoted.
+
+The real editor harness `077738260` passed in 36.17 seconds on runtime `f7706c6e8`, with 68 browser/runtime/test hashes unchanged and matched to Git. It covers owner cursor recovery, reauthorization/native renewal, authenticated missing-delivery restoration, reload and a successor callback using the original event: two provider creates total (initial plus one replacement), one completed business execution and one scoped notification. Core deferral remains tested; Full profile, session and Graph transport are controlled. This does not qualify full-main authentication/bootstrap, live provider, all Full-profile features, legacy migration or safe pending-intent re-planning. The final screenshot was visually inspected with the unchanged viewport bounds.
+
+The model itself executed none of these controls. Review findings and green predecessor counts are not app acceptance. Raw logs remain private; final publication uses safe summaries, metadata and inspected screenshots.

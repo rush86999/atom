@@ -1,0 +1,31 @@
+{
+  "runtime_source": "ddd7dc55070a4967f45dd7c9501a6d0010e3d420",
+  "status": "draft; qualification incomplete",
+  "original_full_positive_unchanged": true,
+  "public_stage_gate": {
+    "source": "e1ea479f154c3c96d1b63472dcf93ab8c2f683f7",
+    "passed": 18,
+    "warnings": 12,
+    "seconds": 43.03
+  },
+  "maintenance_consumer": {
+    "source": "93d5044bb319d203e939721b4c55a328f3c7834d",
+    "passed": 22,
+    "warnings": 12,
+    "seconds": 32.03
+  },
+  "replay_before": {
+    "failed": 1,
+    "deselected": 7,
+    "seconds": 17.14
+  },
+  "replay_after": {
+    "passed": 62,
+    "warnings": 76,
+    "seconds": 105.77
+  },
+  "live_provider": false,
+  "whole_app_acceptance": false,
+  "browser_qualification": false,
+  "final_expanded_gate": false
+}

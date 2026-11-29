@@ -1,0 +1,83 @@
+{
+  "sources": [
+    {
+      "path": "backend/core/connection_service.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "78e2d244b26bc7d332c40b9f191e45ccbf9631b0eb3a8302a40f540afed54be4"
+    },
+    {
+      "path": "backend/core/oauth_handler.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "a0eb6427a70e7e915ed44a100d6a66fe8867a8f72ab8d06498cdd018f6689dde"
+    },
+    {
+      "path": "backend/core/models.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "51d02fe92f8e611948151443eaca752a6e968e1a0aaf41a12604a4bf3ebcb938"
+    },
+    {
+      "path": "backend/core/outbound_operation_claim.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "a594f22739a456229d958712a26a4285430ea411ed5f308e6fd56835f329a585"
+    },
+    {
+      "path": "backend/tests/test_scoped_oauth_application_proof.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "88e40f6ccc6a7dca0b7f2615eba571fa90d003b63b06c8d46cec31368c5c3216"
+    },
+    {
+      "path": "backend/tests/test_scoped_connection_refresh.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "a551de6e4d93103b66487490555bdb0ae0514f049510c0191bad8a15636ea79d"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "c7eecf26cc787f34c98138913f6e227bcec54cc90f3cb271127c78e385fa25c1"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "b779b87bc12be4efffb1da97fb9aaf7425bab0e0adc9d08057108861d26a55b7"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "49e25d39d25d19b029c44a321060ad5ff803cff00e7f0894fc0efeb297961083"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding_authority.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "4f1a028d1c3710934ef1f3de121b7897376a25429e3f2995a2c13177092e6602"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding_readback.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "9671db08d5177b370864a83f389e2803a709cca999662046a85fd1b314bba93c"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_resumption.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "2cb76f1c46022f294ee6d1f4a4b99f6a0953d4211f5ef4fcd1538a2d34819b5a"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_transport_replan.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "e6f005614aa3bbb1addf4b1e5a1d4af44e7b1c53e6c2e8cce7d3dbd515982e73"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_replan.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "4f6b79818474e098a0613b3b8a7c2ddea493a6d7fd2620b0ffc4343c746794ba"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_creation_contract.py",
+      "ref": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+      "sha256": "28ab4d7a6e77e3e5f010c698b925072bd29ea6078330457e982d8fbadca06199"
+    }
+  ],
+  "artifacts": {
+    "README.md": "e3a9de99de411fa56bf0650e2260607516ec9bd54ed981934b23c7ad9a1e4eb4",
+    "verification.json": "95a24fe66270c8f9f8c372d4d0806de4f204df051f7500c80a571c98bda0e11e"
+  }
+}

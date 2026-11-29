@@ -1,0 +1,7 @@
+{
+  "path_in_private_control": "pre-race-and-timing-lost-claim-frozen-gate.log",
+  "sha256": "a66ecd3d602210276a970c49c5a195eef56ba76b101e8d53185d5b5df9d1c6b2",
+  "result": "606 passed, 1 test-only 200ms fairness timeout, 625 deselected, 18 subtests",
+  "not_published_reason": "pytest provider-dictionary diagnostic includes synthetic receiver state; no raw diagnostic copied to Git",
+  "original_bytes_retained": true
+}

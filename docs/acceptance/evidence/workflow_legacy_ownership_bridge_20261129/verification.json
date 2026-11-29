@@ -1,0 +1,118 @@
+{
+  "source_checkpoint": "fe64fa3b1",
+  "status": "partial_local_qualification_not_family_acceptance",
+  "source_files": [
+    {
+      "path": "backend/core/connection_service.py",
+      "git_blob_prefix": "78526b448a1d",
+      "bytes": 41167,
+      "matches_checkpoint": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_ownership.py",
+      "git_blob_prefix": "c468f6b080ab",
+      "bytes": 13626,
+      "matches_checkpoint": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_registration.py",
+      "git_blob_prefix": "707a8fa4be30",
+      "bytes": 23610,
+      "matches_checkpoint": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_routes.py",
+      "git_blob_prefix": "9fc6f3489069",
+      "bytes": 25673,
+      "matches_checkpoint": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_upgrade.py",
+      "git_blob_prefix": "a7d42e660dbd",
+      "bytes": 38109,
+      "matches_checkpoint": true
+    },
+    {
+      "path": "backend/core/workflow_event_upgrade_attempts.py",
+      "git_blob_prefix": "5cd9f7f8b6b9",
+      "bytes": 8661,
+      "matches_checkpoint": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_ownership.py",
+      "git_blob_prefix": "0f8e165f2593",
+      "bytes": 21623,
+      "matches_checkpoint": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_ownership_restart.py",
+      "git_blob_prefix": "e9d52824bb74",
+      "bytes": 2314,
+      "matches_checkpoint": true
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "git_blob_prefix": "3456262ae9ce",
+      "bytes": 116583,
+      "matches_checkpoint": true
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "git_blob_prefix": "c633c8c175a0",
+      "bytes": 43135,
+      "matches_checkpoint": true
+    }
+  ],
+  "checks": [
+    {
+      "name": "ownership_and_existing_cutover_consumers",
+      "interpreter": "Python 3.11",
+      "passed": 70,
+      "failed": 0,
+      "seconds": 119.99,
+      "terminal_exit": 0,
+      "modules": [
+        "test_workflow_event_upgrade_ownership",
+        "test_workflow_event_source_upgrade_preparation",
+        "test_workflow_event_upgrade_deletion_contract",
+        "test_workflow_event_upgrade_creation_contract",
+        "test_workflow_event_upgrade_replan",
+        "test_workflow_event_source_upgrade"
+      ]
+    },
+    {
+      "name": "fresh_process_ownership_and_ci_preservation",
+      "interpreter": "Python 3.11",
+      "passed": 68,
+      "failed": 0,
+      "deselected": 625,
+      "seconds": 28.13,
+      "terminal_exit": 0,
+      "selection_note": "The existing generated real_gate_shell CI matrix was not run locally; its hosted qualification is outstanding."
+    }
+  ],
+  "boundaries": [
+    "Controlled native transport and scratch databases only",
+    "Original legacy enrollment preserved unchanged",
+    "No live OAuth/provider or deployment qualification",
+    "No current Full/Core verification-action UI qualification",
+    "No Python 3.14 qualification of this successor yet",
+    "PR1082 remains draft at its separately declared predecessor; this successor is on its own branch"
+  ],
+  "retained_negative_checkpoints": [
+    {
+      "checkpoint": "b4747786b",
+      "boundary": "Mounted ownership producer absent"
+    },
+    {
+      "checkpoint": "be9739d81",
+      "boundary": "Verified unbound preparation unavailable"
+    },
+    {
+      "checkpoint": "8afe9c62c",
+      "boundary": "Full cutover returned delete_confirmation_pending"
+    }
+  ],
+  "test_draft_disclosure": "Initial affected gate: 69 passed, 1 failed because the new post-read issuer-loss control expected an exception from the existing arbiter. Corrected only that new test to assert pending outcome, no DELETE, no new POST, unchanged original enrollment and still-claimed delete row. Final full gate:70 passed.",
+  "evidence_policy": "Raw logs remain private retained scratch evidence; this public packet contains safe summaries and Git-verified source metadata only. Packaging comparison does not claim a continuous source monitor."
+}

@@ -1,0 +1,25 @@
+# Atomic source intent and original operation claim
+
+Executed runtime: `f2481982a`. Final frozen Python3.11 gate:
+
+```text
+= 608 passed, 625 deselected, 108 warnings, 18 subtests passed in 480.53s (0:08:00) =
+```
+
+All44 selected source/test/CI hashes stayed unchanged and match Git objects. Commands and full logs are retained. The unchanged625 real_gate_shell controls are deselected locally. No Python3.14, PostgreSQL, multi-worker, live-provider or days-long result is implied.
+
+Original Git baseline `705099cf3`:5failed. The complete original five-control file is byte-identical at the final source. Actual provider call counts are captured in the negative assertions. Missing unknown/refused enrollment/renewal operation proof and a legacy prepared source with no operation previously permitted fresh allocation, repeated creation or false no-effect certification. They now retain original identities, return unknown/do_not_repeat, leave missing proof absent and make no additional POST/PATCH.
+
+A staging primitive adds the existing generic CLAIMED row in the caller Session without flush/commit/rollback/transport. The ordinary generic arbiter reuses it without changing its transaction, uniqueness, conflict or replay contract. New enrollment preparation and new renewal/supersession intents commit the original row, private physical-record/hash pointer, source and its existing audit in one transaction. No extra table/ledger/audit stream/queue/runner/migration is added. Source preparation proves local intent commit only, not an external effect.
+
+New private claim pointers do not change adapter plans or original operation payload material. Missing rows, complete identity-slot moves and replacement rows with otherwise identical material cannot certify a new claim. Current lease proof carries and verifies its new physical pointer. Genuine existing legacy rows without new pointers remain usable through their original exact metadata; no pointer/plan is synthesized. A legacy prepared record with missing proof is intentionally unavailable/unknown. Safe explicit source succession remains unfinished.
+
+Tests exercise caller-owned rollback, ordinary/late audit failure, actual duplicate-audit constraint rollback, no provider calls during preparation, exact replay, physical replacement and old/new source claims. Two old legacy test setups had no operation at all; they now seed a genuine historical CLAIMED row while leaving the legacy source/plan unchanged. The separate new legacy negative covers absent proof. This is a deliberate fail-closed compatibility change, not deletion or weakening of its legacy material controls. Generic approved-material/request-expectation/Shopify replay consumers are included in the final gate.
+
+Development logs are retained honestly: first legacy fixture run2failed/30passed; expanded run89passed/1invalid control-audit fixture. Its required security/threat/description fields were corrected; the actual duplicate-audit rollback then passed. One prematurely started broad run was explicitly interrupted only at the verified owned pytest child before selected source corrections; its log/JSON are retained and never counted green. A later frozen development run recorded606passed/1real-path fairness timeout at an artificial200ms budget. That test budget is now1second, with its blocked first source, real ready-source PATCH and durable lease assertions retained; production stays15seconds. A separate development negative reproduced deletion between enrollment inspection/allocation; same-transaction proof now prevents that replacement. Its log/hashes are retained. The raw606/1failure log contains a synthetic receiver-state diagnostic and stays private; only verification metadata is published. The final gate above was freshly source-frozen after these corrections and is authoritative.
+
+One tools-denied OpenCode Go DeepSeek review used a5KB byte-verified already-public GitHub source excerpt and abstract transaction design, no unpublished implementation/logs/credentials. Root corrected the review's Session-wide no-autoflush assumption and legacy-pointer distinction; no worker patch was applied. No fallback or quota-free claim is made.
+
+Open: encrypted canonical first-observed payload shared by callback/delta, opaque durable cursor/reservation coverage, temporal/bootstrap/reset semantics, safe initial/expired/removed/legacy source succession, visible owner recovery, callback latency qualification, full-main/fresh-rule browser, another native domain, scoped forwarding, days-offline/PostgreSQL/multi-worker/soak/live qualification and whole-app completion. A separate callback replay negative remains retained as next work; this gate does not certify canonical replay. No merge, deployment or live application provider/model/credential/account campaign occurred.
+
+References: [renewal work order](../../work_orders/WORKFLOW_EVENT_RENEWAL_2026_11_28.md), [SQLAlchemy transactions](https://docs.sqlalchemy.org/en/20/orm/session_transaction.html) and [autoflush/rollback](https://docs.sqlalchemy.org/en/20/orm/session_basics.html).

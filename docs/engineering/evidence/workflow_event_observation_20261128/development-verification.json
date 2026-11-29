@@ -1,0 +1,19 @@
+{
+  "scope": "uncommitted development diagnostics, not original Git-bound baseline or final acceptance",
+  "records": [
+    {
+      "private_control_path": "callback-first.log",
+      "sha256": "2ce54c730a3547b019cab44fa14f3da5c03a31ee4d292e98e89e30aa321226b2",
+      "result": "25 passed, 1 stale negative-hook failure",
+      "classification": "Negative injected into a content fetch intentionally removed by canonical replay; hook moved to required subscription GET with refusal assertions retained.",
+      "original_bytes_retained": true
+    },
+    {
+      "private_control_path": "storage-first.log",
+      "sha256": "209c4a4a89c6f1b18de066c96718ef21fd6ff34c373bb486dfee4c21ce69b112",
+      "result": "35 passed, 1 timestamp expectation failure",
+      "classification": "Expected timestamp was captured before the peer formatting write; corrected to preserve the timestamp after that peer write. Raw pytest diagnostic includes encrypted synthetic material; not published.",
+      "original_bytes_retained": true
+    }
+  ]
+}

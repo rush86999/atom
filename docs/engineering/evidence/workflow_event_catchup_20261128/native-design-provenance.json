@@ -1,0 +1,13 @@
+{
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "attempts": 1,
+  "exit_code": 0,
+  "tools": "hard denied",
+  "public_source_proof": "PUBLIC_SOURCE_PROOF.json",
+  "packet_sha256": "02816c830ea370314c9b001dfc83b3d50ff22eab6a217b884b24dbeeef345f61",
+  "output_sha256": "229c68cd48b0f0c2ec13892763876d02083d85da900332f794801bcb83ed2cd5",
+  "proposal_sha256": "62143ce0f8ea3f70adc726c5bf2a8029cc59c03643645a550920e96111c9e2f2",
+  "root_review_sha256": "899a5ffc3e6d93336ab3648f2d4a39ff3e3cd7a0448a752e89923e109e8ca90c",
+  "applied_runtime_patch": false,
+  "automatic_fallback": false
+}

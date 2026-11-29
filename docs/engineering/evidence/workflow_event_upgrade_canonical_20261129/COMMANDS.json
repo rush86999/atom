@@ -1,0 +1,17 @@
+{
+  "replay_after": [
+    "python3.11",
+    "-m",
+    "pytest",
+    "-p",
+    "no:randomly",
+    "tests/test_workflow_event_upgrade_creation_contract.py",
+    "tests/test_workflow_event_source_upgrade.py",
+    "tests/test_workflow_event_source_enrollment.py",
+    "tests/test_workflow_event_source_replacement.py",
+    "tests/test_workflow_notification_async_boundary.py",
+    "-q"
+  ],
+  "environment": "Python3.11, TESTING=1, owned scratch SQLite, synthetic test key; no installs or app-provider campaign",
+  "fresh_process": "Independent Python3.11 process verifies receipt chain on owned writable SQLite copy from retained readonly backup; no native provider I/O"
+}

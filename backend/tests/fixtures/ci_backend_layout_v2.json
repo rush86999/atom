@@ -15,6 +15,7 @@
       "Run utility-target regression controls",
       "Run goal-write authority regression controls",
       "Run automatic source-answer continuation controls",
+      "Run reserved workflow event owner and pending-dispatch controls",
       "Run evidence manifest Git-ref controls",
       "Run real MCP governance-budget controls",
       "Run local backup/restore contract",
@@ -50,7 +51,8 @@
       "Run goal-run checkpoint approval and active-intervention controls",
       "Run reviewed lesson correction conversation learning controls",
       "Run never-autonomous task boundary controls",
-      "Run Meta approved-material consumption controls"
+      "Run Meta approved-material consumption controls",
+      "Run explicit workflow event contract upgrade controls"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
@@ -134,6 +136,7 @@
       "Run invoice replay transport guard controls",
       "Run goal-write authority regression controls",
       "Run automatic source-answer continuation controls",
+      "Run reserved workflow event owner and pending-dispatch controls",
       "Run evidence manifest Git-ref controls",
       "Run real MCP governance-budget controls",
       "Run local backup/restore contract",
@@ -161,7 +164,8 @@
       "Run goal-run checkpoint approval and active-intervention controls",
       "Run reviewed lesson correction conversation learning controls",
       "Run never-autonomous task boundary controls",
-      "Run Meta approved-material consumption controls"
+      "Run Meta approved-material consumption controls",
+      "Run explicit workflow event contract upgrade controls"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
