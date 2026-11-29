@@ -168,3 +168,63 @@ def test_recovery_does_not_retire_a_live_or_foreign_registry_task(approval_world
                 assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution_id).status == 'success'
             assert len(calls) == 1
         asyncio.run(scenario())
+
+
+def test_losing_cancel_settlement_preserves_peer_material_and_stays_unverified(approval_world, monkeypatch):
+    import core.agent_task_admission_resume as continuation
+    import core.generic_agent as generic
+    from api import agent_routes as routes
+    from core.agent_task_registry import agent_task_registry
+    state, calls = approval_world
+    resume = continuation.resume_task_admission
+    async def lost_wake(*args, **kwargs):
+        return {'handled': True, 'resumed': False}
+    with _client(state) as client:
+        job_id, execution_id, action_id = start_wait(client, state, calls)
+        monkeypatch.setattr(continuation, 'resume_task_admission', lost_wake)
+        assert client.post('/api/agents/approvals/' + action_id, json={'decision':'approved'}).status_code == 200
+        monkeypatch.setattr(continuation, 'resume_task_admission', resume)
+        async def scenario():
+            entered = asyncio.Event()
+            async def blocked(*args, **kwargs):
+                entered.set()
+                await asyncio.Event().wait()
+            monkeypatch.setattr(generic.GenericAgent, '_react_step', blocked)
+            caller = asyncio.create_task(resume(action_id, approved=True,
+                reviewer_id='member-1', bind=state.engine))
+            await asyncio.wait_for(entered.wait(), 5)
+            tasks = [task for task in agent_task_registry.get_agent_tasks('a1')
+                if task.agent_run_id == execution_id]
+            assert len(tasks) == 1
+            assert await agent_task_registry.cancel_agent_run(execution_id) is True
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+            finish = routes._finish_job
+            def peer_before_finish(*args, **kwargs):
+                with state.SessionLocal() as peer:
+                    row = peer.get(AgentJob, job_id)
+                    payload = json.loads(row.result_summary)
+                    payload['peer_marker'] = 'material-winner'
+                    row.result_summary = json.dumps(payload, sort_keys=True)
+                    peer.commit()
+                return finish(*args, **kwargs)
+            monkeypatch.setattr(routes, '_finish_job', peer_before_finish)
+            with state.SessionLocal() as db:
+                try:
+                    with pytest.raises(continuation.AdmissionResumeRefused):
+                        continuation.settle_cancelled_task_admissions(db, tasks)
+                finally:
+                    db.rollback()
+            with state.SessionLocal() as db:
+                row = db.get(AgentJob, job_id)
+                assert row.status == 'running'
+                assert json.loads(row.result_summary)['peer_marker'] == 'material-winner'
+            recovered = await continuation.recover_task_admission(action_id, bind=state.engine)
+            assert recovered['status'] == 'uncertain', recovered
+            with state.SessionLocal() as db:
+                row = db.get(AgentJob, job_id)
+                assert row.status == 'failed'
+                assert json.loads(row.result_summary)['peer_marker'] == 'material-winner'
+                assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 1
+            assert not calls
+        asyncio.run(scenario())
