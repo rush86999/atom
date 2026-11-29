@@ -74,6 +74,15 @@ def test_explicit_stop_settles_original_registered_task(approval_world, monkeypa
     from core.models import User
     state, calls = approval_world
     resume = continuation.resume_task_admission
+    settlement_refusals = []
+    settle = continuation.settle_cancelled_task_admissions
+    def capture_settlement(db, tasks):
+        try:
+            return settle(db, tasks)
+        except continuation.AdmissionResumeRefused as exc:
+            settlement_refusals.append(str(exc))
+            raise
+    monkeypatch.setattr(continuation, 'settle_cancelled_task_admissions', capture_settlement)
     async def lost_wake(*args, **kwargs):
         return {'handled': True, 'resumed': False}
     with _client(state) as client:
@@ -93,7 +102,7 @@ def test_explicit_stop_settles_original_registered_task(approval_world, monkeypa
             with state.SessionLocal() as db:
                 result = await stop_agent(db, actor=db.get(User, 'member-1'),
                     agent_id='a1', operation_id='stop-reviewed-task')
-            assert result['status'] == 'verified', result
+            assert result['status'] == 'verified', (result, settlement_refusals)
             with pytest.raises(asyncio.CancelledError):
                 await caller
             with state.SessionLocal() as db:

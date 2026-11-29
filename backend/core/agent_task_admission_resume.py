@@ -359,15 +359,29 @@ def _guard(prepared,action_id,reviewer_id,bind):
     return claim
 
 
-async def resume_task_admission(action_id, *, approved, reviewer_id=None, bind=None):
-    """Caller loss does not cancel work owned by the existing task registry."""
+async def resume_task_admission(action_id, *, approved, reviewer_id=None, bind=None,
+        wait_for_completion=True):
+    """Keep work owned independently; messaging may acknowledge admission.
+
+    The readiness signal is emitted only after the winning durable claim is
+    registered. An acknowledgement never labels scheduled work completed.
+    """
     import asyncio
+    ready = asyncio.Event()
+    ownership = {}
     child = asyncio.create_task(_resume_task_admission_owned(action_id,
-        approved=approved, reviewer_id=reviewer_id, bind=bind))
+        approved=approved, reviewer_id=reviewer_id, bind=bind,
+        ownership_signal=(ready, ownership)))
+    child.add_done_callback(lambda task: ready.set())
+    if not wait_for_completion:
+        await ready.wait()
+        if not child.done():
+            return dict(ownership)
     return await asyncio.shield(child)
 
 
-async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bind=None):
+async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bind=None,
+        ownership_signal=None):
     from api import agent_routes as routes
     if bind is None:return dict(handled=False,reason='review_store_unavailable')
     prepared=None
@@ -391,21 +405,30 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             prepared=_prepared(db,action_id,reviewer_id,bind)
         if prepared is None:return dict(handled=False,reason='not_an_agent_job_review')
         if not approved:return dict(handled=True,resumed=False,status='refused',reason='review_not_approved')
+        # Prepare ownership material before the durable claim. Missing local
+        # metadata must refuse before admission, never strand a claimed job.
+        import asyncio
+        import uuid
+        from core.agent_task_registry import agent_task_registry
+        from core.execution_ownership import current_owner
+        owned = asyncio.current_task()
+        task_id = 'task-admission:' + str(uuid.uuid4())
+        task_identity = {key: prepared['binding'][key] for key in (
+            'job_id', 'execution_id', 'agent_id', 'actor_id',
+            'workspace_id', 'tenant_id')}
+        task_identity.update(action_id=str(action_id), claim_owner=current_owner())
         if not routes._claim_waiting_job_for_resume(prepared['job_id'],bind,agent_id=prepared['agent_id'],
             execution_id=prepared['execution_id'],action_id=action_id,actor_id=prepared['actor_id'],
             workspace_id=prepared['trusted']['workspace_id'],tenant_id=prepared['trusted'].get('tenant_id'),
-            resume_guard=_guard(prepared,action_id,reviewer_id,bind)):
+            resume_guard=_guard(prepared,action_id,reviewer_id,bind),
+            resume_owner=task_identity['claim_owner']):
             current=routes._job_outcome_projection(prepared['job_id'],bind) or {}
             return dict(handled=True,resumed=False,status='already_claimed_or_settled',
                 job_id=prepared['job_id'],execution_id=prepared['execution_id'],
                 job_status=current.get('job_status'),do_not_repeat=True)
         # Only the winning durable claim owns a registry task. Register before
         # the first transport await; explicit stop still reaches this child.
-        import asyncio
-        import uuid
-        from core.agent_task_registry import agent_task_registry
-        owned = asyncio.current_task()
-        task_id = 'task-admission:' + str(uuid.uuid4())
+        owned._atom_task_admission_identity = task_identity
         agent_task_registry.register_task(task_id, prepared['agent_id'],
             prepared['execution_id'], owned, prepared['actor_id'])
         def completed(task):
@@ -413,6 +436,12 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             if not task.cancelled():
                 task.exception()
         owned.add_done_callback(completed)
+        if ownership_signal is not None:
+            ready, ownership = ownership_signal
+            ownership.update(handled=True, resumed=False, status='scheduled',
+                kind='agent_job', job_id=prepared['job_id'],
+                execution_id=prepared['execution_id'], do_not_repeat=True)
+            ready.set()
         trusted=dict(prepared['trusted'],_task_admission_input=prepared['full_input'])
         # The successful claim bound the entire preflight summary. Its exact
         # deadline is already known; another fallible read here cannot add
@@ -455,3 +484,48 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             result.update(job_id=identity['job_id'],execution_id=identity['execution_id'],
                 do_not_repeat=True,requires_reconciliation=True,next_action='reconcile_operation')
         return result
+
+
+def settle_cancelled_task_admissions(db, tasks):
+    """Join confirmed local task cancellation to the existing stop transaction.
+
+    Only registry entries created by this typed consumer have this identity.
+    No independent commit is allowed while the stop writer owns authority and
+    target claims; its audit and these terminal writes commit together.
+    """
+    from api import agent_routes as routes
+    from core.goal_run_decision_service import canonical_scope_id
+    for registered in tasks:
+        task = getattr(registered, 'task', None)
+        identity = getattr(task, '_atom_task_admission_identity', None)
+        if not isinstance(identity, dict):
+            continue
+        if not task.done() or not task.cancelled():
+            # A completed peer is authoritative. A still-running task cannot
+            # be certified physically stopped from a cancellation request.
+            if task.done():
+                continue
+            _refuse('task_cancellation_unconfirmed')
+        binding = _bound_task_job(db, db.get(HITLAction, identity['action_id']))
+        if binding is None:
+            _refuse('cancelled_task_binding_unavailable')
+        for key in ('job_id', 'execution_id', 'agent_id', 'actor_id'):
+            if binding[key] != identity[key]:
+                _refuse('cancelled_task_binding_changed')
+        for key in ('workspace_id', 'tenant_id'):
+            if canonical_scope_id(binding[key]) != canonical_scope_id(identity[key]):
+                _refuse('cancelled_task_scope_changed')
+        claim = binding['payload'].get('resume_claim') or {}
+        if (claim.get('action_id') != identity['action_id']
+                or claim.get('execution_id') != identity['execution_id']
+                or claim.get('claim_owner') != identity['claim_owner']):
+            _refuse('cancelled_task_claim_changed')
+        outcome = routes._execution_outcome({'status': 'cancelled'})
+        outcome.update(job_status='cancelled', outcome='uncertain',
+            reason='execution_cancelled', requires_reconciliation=True,
+            next_action='reconcile_operation')
+        status = routes._finish_job(identity['job_id'], outcome, db.get_bind(),
+            execution_id=identity['execution_id'], agent_id=identity['agent_id'],
+            db_session=db)
+        if status is None:
+            _refuse('cancelled_task_settlement_unverified')

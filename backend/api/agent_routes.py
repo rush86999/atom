@@ -3043,6 +3043,7 @@ def _finish_job(
     *,
     execution_id: Optional[str] = None,
     agent_id: Optional[str] = None,
+    db_session: Optional[Session] = None,
 ) -> Optional[str]:
     """Conditionally finish an active job and return the durable status.
 
@@ -3051,7 +3052,8 @@ def _finish_job(
     or a changed material snapshot can never be overwritten by a late
     success.
     """
-    session = Session(bind=bind)
+    owns_session = db_session is None
+    session = db_session or Session(bind=bind)
     try:
         job = session.get(AgentJob, job_id)
         if job is None:
@@ -3152,7 +3154,8 @@ def _finish_job(
                         AgentExecution.workspace_id == row.workspace_id,
                         AgentExecution.tenant_id == row.tenant_id,
                         AgentExecution.metadata_json == row.metadata_json,
-                    ).values(status="failed", completed_at=now, metadata_json=metadata,
+                    ).values(status=("cancelled" if outcome["job_status"] == "cancelled" else "failed"),
+                        completed_at=now, metadata_json=metadata,
                         error_message="The run outcome is unverified; reconcile the original operation before retrying."))
                     if changed_execution.rowcount != 1:
                         session.rollback()
@@ -3185,13 +3188,15 @@ def _finish_job(
                             "passed while it was finishing a wait."),
                         completed_at=now,
                     ))
-        session.commit()
+        if owns_session:
+            session.commit()
         if finished.rowcount == 1:
             return outcome["job_status"]
         current = session.get(AgentJob, job_id)
         return None if current is None else str(current.status or "")
     finally:
-        session.close()
+        if owns_session:
+            session.close()
 
 
 def _restore_agent_status(
@@ -3420,6 +3425,7 @@ def _claim_waiting_job_for_resume(
     reviewer_id: Optional[str] = None,
     reviewer_authority: Optional[Dict[str, Any]] = None,
     resume_guard=None,
+    resume_owner=None,
 ) -> bool:
     """CAS the SAME waiting job into a resumed run slot.
 
@@ -3475,7 +3481,7 @@ def _claim_waiting_job_for_resume(
             "claimed_at": datetime.datetime.now(timezone.utc).isoformat(),
             # A concurrent startup must be able to tell an actively resuming
             # process from a claim left behind by a crash.
-            "claim_owner": current_owner(),
+            "claim_owner": copy.deepcopy(resume_owner) if resume_owner is not None else current_owner(),
         }
         new_summary = json.dumps(payload, sort_keys=True)
         conditions = [

@@ -1072,9 +1072,10 @@ class InterventionService:
             return _read(session)
 
     async def _decide_and_wake_task(self, action_id, approver_id, *, approved,
-            modified_params=None, reason=None):
+            modified_params=None, reason=None, wait_for_completion=True):
         # Other intervention families retain their existing consumer semantics.
         bind = None
+        replay = None
         with get_db_session() as db:
             action = db.query(HITLAction).filter(HITLAction.id == action_id).first()
             snapshot = action.context_snapshot if action is not None else None
@@ -1087,13 +1088,19 @@ class InterventionService:
                         modified_params=modified_params)
                     if not check.get('ok'):
                         return check
+                    desired = 'approved' if approved else 'rejected'
+                    if action.status == desired and str(action.reviewed_by or '') == str(approver_id):
+                        replay = {'success': True, 'message': 'Action already decided',
+                            'action_id': action.id, 'already_applied': True}
                     bind = db.get_bind()
                     from core.agent_task_admission_resume import expire_task_admission_if_due
                     expiry = expire_task_admission_if_due(action, bind=bind, db_session=db)
                     if expiry.get('expired'):
                         return _refusal('The task approval deadline passed.',
                             'TASK_ADMISSION_EXPIRED', 409, action_id)
-        if approved:
+        if replay is not None:
+            result = replay
+        elif approved:
             result = await self._approve_intervention_decision(action_id, approver_id,
                 modified_params=modified_params, reason=reason)
         else:
@@ -1102,13 +1109,15 @@ class InterventionService:
         if bind is not None and result.get('success'):
             from core.agent_task_admission_resume import resume_task_admission
             result['resume'] = await resume_task_admission(action_id, approved=approved,
-                reviewer_id=approver_id, bind=bind)
+                reviewer_id=approver_id, bind=bind,
+                wait_for_completion=wait_for_completion)
         return result
 
     async def approve_intervention(self, action_id, approver_id,
-            modified_params=None, reason=None):
+            modified_params=None, reason=None, *, wait_for_completion=True):
         return await self._decide_and_wake_task(action_id, approver_id, approved=True,
-            modified_params=modified_params, reason=reason)
+            modified_params=modified_params, reason=reason,
+            wait_for_completion=wait_for_completion)
 
     async def reject_intervention(self, action_id, approver_id, reason):
         return await self._decide_and_wake_task(action_id, approver_id,

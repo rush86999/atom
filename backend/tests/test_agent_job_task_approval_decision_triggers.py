@@ -30,9 +30,19 @@ def test_decided_task_reaches_original_job_from_existing_callers(approval_world,
             assert result['success'] is True, result
         else:
             from core.messaging_action_dispatcher import MessagingActionDispatcher
-            with state.SessionLocal() as db:
-                result = asyncio.run(MessagingActionDispatcher(db).dispatch_action(
-                    'controlled', 't1', 'member-1', 'intervention_approve:' + action_id, {}))
+            async def decide_and_observe():
+                with state.SessionLocal() as db:
+                    result = await MessagingActionDispatcher(db).dispatch_action(
+                        'controlled', 't1', 'member-1', 'intervention_approve:' + action_id, {})
+                # A webhook acknowledges admission; its server event loop
+                # remains alive while the registered job completes.
+                for _ in range(100):
+                    with state.SessionLocal() as db:
+                        if db.get(AgentJob, job_id).status == 'success':
+                            break
+                    await asyncio.sleep(.01)
+                return result
+            result = asyncio.run(decide_and_observe())
             assert result['success'] is True, result
         with state.SessionLocal() as db:
             assert db.get(HITLAction, action_id).status == decision

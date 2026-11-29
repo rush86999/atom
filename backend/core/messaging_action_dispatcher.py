@@ -140,7 +140,8 @@ class MessagingActionDispatcher:
         if not user or not user_meets_role(user, UserRole.TEAM_LEAD):
             return {"success": False, "message": "Approval failed"}
 
-        result = await intervention_service.approve_intervention(intervention_id, user_id)
+        result = await intervention_service.approve_intervention(
+            intervention_id, user_id, wait_for_completion=False)
         success = bool(result.get("success"))
         return {"success": success, "message": "Intervention approved" if success else "Approval failed"}
 
