@@ -162,3 +162,50 @@ def test_verification_request_rejects_coercion_and_caller_ownership_material(own
     assert response.status_code==422,response.text
     assert provider['calls']==calls
     with factory() as db:assert before==(db.query(TaskOperationRecord).count(),db.query(AuditLog).count())
+
+
+@pytest.mark.parametrize('missing_proof',[False,True])
+def test_unbound_catchup_requires_ownership_and_preserves_original_cutoff(upgraded_unbound,missing_proof):
+    import json
+    from datetime import timezone
+    from urllib.parse import unquote
+    from core.models import WorkflowExecution
+    from core.workflow_event_source_catchup import catchup_source_once,_state
+    from tests.test_workflow_event_source_http import save_rule
+    client,factory,provider,adapter,old,current,frozen=upgraded_unbound
+    save_rule(client)
+    if missing_proof:
+        with factory() as db:
+            db.delete(db.query(AuditLog).filter_by(event_type='workflow_event_source_ownership_verified').one());db.commit()
+        before=list(provider['calls'])
+        with pytest.raises(registry.SourceRegistrationError):
+            asyncio.run(catchup_source_once('connection',old['operation_id'],adapter,db_factory=factory))
+        assert provider['calls']==before
+        with factory() as db:assert db.query(WorkflowExecution).count()==0
+        return
+    fresh=datetime.now(timezone.utc).isoformat();previous=adapter.service._make_graph_request.side_effect
+    async def delta(method,url,token,data=None,**options):
+        if '/messages/delta' in url:
+            assert options.get('prefer_immutable_id') is True
+            return {'status':'success','data':{'value':[
+                {'id':'immutable-old','createdDateTime':'2000-01-01T00:00:00Z'},
+                {'id':'immutable-fresh','createdDateTime':fresh}],
+                '@odata.deltaLink':'https://graph.microsoft.com/v1.0/users/mailbox-one/mailFolders/inbox-one/messages/delta?$deltatoken=owned-upgrade'}}
+        if '/messages/immutable-' in url:
+            assert options.get('prefer_immutable_id') is True
+            identifier=unquote(urlsplit(url).path.rsplit('/',1)[-1])
+            return {'status':'success','data':{'id':identifier,'subject':'invoice',
+                'body':{'contentType':'text','content':'Synthetic source text'},
+                'receivedDateTime':'2000-01-01T00:00:00Z' if identifier=='immutable-old' else fresh}}
+        return await previous(method,url,token,data,**options)
+    adapter.service._make_graph_request.side_effect=delta
+    result=asyncio.run(catchup_source_once('connection',old['operation_id'],adapter,db_factory=factory))
+    assert result['status']=='caught_up',result
+    after=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    assert _state(after)['complete'] is True
+    assert after['current_contract']==current['current_contract']
+    with factory() as db:
+        assert db.query(WorkflowExecution).count()==1
+        assert 'immutable-fresh' in json.loads(db.query(WorkflowExecution).one().input_data)['event']['provider_event_id']
+    assert sum(c[0]=='DELETE' for c in provider['calls'])==1
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==2
