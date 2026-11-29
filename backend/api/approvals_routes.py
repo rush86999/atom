@@ -265,8 +265,13 @@ async def decide_approval(
         is_information_wait_action,
     )
 
-    if is_information_wait_action(action.action_type):
-        expiry = expire_information_wait_if_due(action, db_session=db)
+    from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+    from core.agent_task_admission_resume import expire_task_admission_if_due
+
+    if is_information_wait_action(action.action_type) or action.action_type == NEVER_TASK_ADMISSION_ACTION:
+        expiry = (expire_information_wait_if_due(action, db_session=db)
+            if is_information_wait_action(action.action_type)
+            else expire_task_admission_if_due(action, db_session=db))
         if (
             expiry.get("expired")
             or str(action.status or "") == "expired"

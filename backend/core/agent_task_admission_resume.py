@@ -7,7 +7,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 from sqlalchemy import update
 from sqlalchemy.orm import Session
-from core.models import AgentRegistry,AgentJob,HITLAction,ActionAutonomyRule
+from core.models import AgentRegistry,AgentJob,AgentExecution,HITLAction,ActionAutonomyRule
 from core import autonomy_policy as policy
 from core.review_decision_authority import (
     task_admission_binding_denial,task_admission_binding_conditions,
@@ -26,6 +26,180 @@ def _refuse(reason):
 def _exact(column,value):
     return column.is_(None) if value is None else column==value
 
+
+
+def _bound_task_job(db, action):
+    """Resolve immutable permission/job identity without treating it as a fact.
+
+    This binding also permits non-executing terminal cleanup. Current actor,
+    reviewer and policy authority is checked again by _prepared before work.
+    """
+    import json
+    from api import agent_routes as routes
+    from core.goal_run_decision_service import canonical_scope_id
+
+    if action is None or action.action_type != policy.NEVER_TASK_ADMISSION_ACTION:
+        _refuse('review_unavailable')
+    snapshot = action.context_snapshot
+    if not isinstance(snapshot, dict) or not snapshot.get('job_id'):
+        return None  # Workflow task permissions retain their existing consumer.
+    if task_admission_binding_denial(action):
+        _refuse('review_binding_invalid')
+    job_id = str(snapshot['job_id'])
+    execution_id = str(snapshot.get('execution_id') or snapshot.get('run_id') or '')
+    actor_id = str(action.user_id or '')
+    agent_id = str(action.agent_id or '')
+    workspace_id = snapshot.get('workspace_id')
+    tenant_id = snapshot.get('tenant_id')
+    if not all((execution_id, actor_id, agent_id, workspace_id)):
+        _refuse('review_binding_incomplete')
+    if str(snapshot.get('actor_id') or snapshot.get('user_id') or '') != actor_id:
+        _refuse('review_owner_changed')
+    job = db.get(AgentJob, job_id)
+    execution = db.get(AgentExecution, execution_id)
+    if job is None or execution is None:
+        _refuse('job_or_execution_unavailable')
+    if job.agent_id != agent_id or execution.agent_id != agent_id:
+        _refuse('execution_agent_changed')
+    for row in (action, execution):
+        if canonical_scope_id(row.workspace_id) != canonical_scope_id(workspace_id):
+            _refuse('review_scope_changed')
+    if any(row.tenant_id != tenant_id for row in (action, job, execution)):
+        _refuse('review_scope_changed')
+    try:
+        payload = json.loads(job.result_summary or '{}')
+    except (TypeError, ValueError):
+        _refuse('job_material_invalid')
+    if not isinstance(payload, dict) or str(payload.get('execution_id') or '') != execution_id:
+        _refuse('execution_changed')
+    if routes._wait_receipt_action_id(payload) != str(action.id):
+        _refuse('review_not_current')
+    return dict(action=action, job=job, execution=execution, payload=payload,
+        job_id=job_id, execution_id=execution_id, agent_id=agent_id,
+        actor_id=actor_id, workspace_id=workspace_id, tenant_id=tenant_id,
+        action_id=str(action.id), reviewer_id=action.reviewed_by)
+
+
+def _claim_terminal_binding(db, binding):
+    """Fence the exact receipt and waiting execution in the settlement TX."""
+    action = binding['action']
+    conditions = task_admission_binding_conditions(action) + [
+        _exact(HITLAction.status, action.status),
+        _exact(HITLAction.required_role, action.required_role),
+        _exact(HITLAction.reviewed_by, action.reviewed_by),
+        _exact(HITLAction.reviewed_at, action.reviewed_at),
+    ]
+    if db.execute(update(HITLAction).where(*conditions).values(
+            status=HITLAction.status)).rowcount != 1:
+        _refuse('review_changed')
+    execution = binding['execution']
+    if execution.status != 'waiting':
+        _refuse('execution_not_waiting')
+    conditions = [
+        AgentExecution.id == binding['execution_id'],
+        AgentExecution.agent_id == binding['agent_id'],
+        _exact(AgentExecution.workspace_id, execution.workspace_id),
+        _exact(AgentExecution.tenant_id, execution.tenant_id),
+        AgentExecution.status == 'waiting',
+        _exact(AgentExecution.metadata_json, execution.metadata_json),
+    ]
+    if db.execute(update(AgentExecution).where(*conditions).values(
+            status=AgentExecution.status)).rowcount != 1:
+        _refuse('execution_changed')
+
+
+def expire_task_admission_if_due(action, *, bind=None, db_session=None, now=None):
+    """Use the existing atomic deadline settlement for a bound task review."""
+    from core.information_wait import deadline_passed, expire_waiting_job
+    if action.action_type != policy.NEVER_TASK_ADMISSION_ACTION:
+        return {'expired': False, 'reason': 'not_task_admission'}
+    owns_session = db_session is None
+    db = db_session or Session(bind=bind)
+    try:
+        binding = _bound_task_job(db, action)
+        if binding is None or not deadline_passed(binding['payload'], now=now):
+            return {'expired': False, 'reason': 'deadline_not_passed'}
+        if binding['job'].status not in ('waiting', 'paused'):
+            return {'expired': False, 'reason': 'job_not_waiting'}
+        _claim_terminal_binding(db, binding)
+        return expire_waiting_job(binding['job_id'], bind=bind, now=now,
+            action_id=str(action.id), db_session=db)
+    except AdmissionResumeRefused as exc:
+        db.rollback()
+        return {'expired': False, 'reason': str(exc)}
+    finally:
+        if owns_session:
+            db.close()
+
+
+def _settle_rejected_task(action_id, bind, reviewer_id):
+    from datetime import datetime, timezone
+    from api import agent_routes as routes
+    with Session(bind=bind) as db:
+        binding = _bound_task_job(db, db.get(HITLAction, str(action_id)))
+        if binding is None:
+            return dict(handled=False, reason='not_an_agent_job_review')
+        action = binding['action']
+        if action.status != 'rejected':
+            _refuse('review_not_rejected')
+        if reviewer_id is not None and str(action.reviewed_by or '') != str(reviewer_id):
+            _refuse('reviewer_changed')
+        expected_summary = binding['job'].result_summary
+    outcome = routes._execution_outcome({'status': 'failed'})
+    outcome.update(reason='task_admission_rejected', next_action='review_failure',
+        requires_reconciliation=False)
+    def settle(db, job, payload):
+        fresh = _bound_task_job(db, db.get(HITLAction, str(action_id)))
+        if fresh is None or job.result_summary != expected_summary:
+            _refuse('job_changed')
+        if fresh['action'].status != 'rejected':
+            _refuse('review_changed')
+        _claim_terminal_binding(db, fresh)
+        execution = fresh['execution']
+        changed = db.execute(update(AgentExecution).where(
+            AgentExecution.id == binding['execution_id'],
+            AgentExecution.status == 'waiting',
+            _exact(AgentExecution.metadata_json, execution.metadata_json),
+        ).values(status='failed', completed_at=datetime.now(timezone.utc),
+            error_message='The owner or authorized reviewer rejected this task before work resumed.'))
+        if changed.rowcount != 1:
+            _refuse('execution_changed')
+        return True
+    status = routes._finish_waiting_job(binding['job_id'], outcome, bind,
+        execution_id=binding['execution_id'], action_id=str(action_id),
+        settlement_guard=settle)
+    return dict(handled=True, resumed=False, status='rejected' if status else 'already_claimed_or_settled',
+        job_id=binding['job_id'], execution_id=binding['execution_id'], job_status=status,
+        outcome=outcome, do_not_repeat=True)
+
+
+async def recover_task_admission(action_id, *, bind):
+    """Typed consumer on the existing finite startup/maintenance drain."""
+    from api import agent_routes as routes
+    from core.information_wait import _reconcile_interrupted_resume_claim
+    try:
+        with Session(bind=bind) as db:
+            binding = _bound_task_job(db, db.get(HITLAction, str(action_id)))
+            if binding is None:
+                return {'status': 'skipped', 'reason': 'not_an_agent_job_review'}
+            status = binding['action'].status
+            job_status = binding['job'].status
+            claim = binding['payload'].get('resume_claim') or {}
+        if status not in ('approved', 'rejected'):
+            return {'status': 'skipped', 'reason': 'not_decided'}
+        if job_status in routes._JOB_WAITING_STATUSES:
+            result = await resume_task_admission(str(action_id), approved=status == 'approved',
+                reviewer_id=binding['reviewer_id'], bind=bind)
+            return dict(result, status='resumed' if result.get('resumed') else
+                'refused' if result.get('status') in ('refused', 'resume_unverified') else 'skipped')
+        if job_status in routes._JOB_ACTIVE_STATUSES and isinstance(claim, dict) and (
+            str(claim.get('action_id') or '') == str(action_id)
+            and str(claim.get('execution_id') or '') == binding['execution_id']
+        ):
+            return await _reconcile_interrupted_resume_claim(binding, bind=bind)
+        return {'status': 'skipped', 'reason': 'job_not_waiting'}
+    except AdmissionResumeRefused as exc:
+        return {'status': 'refused', 'reason': str(exc)}
 
 def _prepared(db,action_id,reviewer_id,bind):
     import json
@@ -120,7 +294,15 @@ async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None)
     claimed=False
     prepared=None
     try:
-        with Session(bind=bind) as db:prepared=_prepared(db,action_id,reviewer_id,bind)
+        with Session(bind=bind) as db:
+            action=db.get(HITLAction,str(action_id))
+            if action is not None and action.status=='rejected':
+                return _settle_rejected_task(action_id,bind,reviewer_id)
+            if action is not None:
+                expiry=expire_task_admission_if_due(action,bind=bind,db_session=db)
+                if expiry.get('expired'):
+                    return dict(handled=True,resumed=False,status='expired',**expiry)
+            prepared=_prepared(db,action_id,reviewer_id,bind)
         if prepared is None:return dict(handled=False,reason='not_an_agent_job_review')
         if not approved:return dict(handled=True,resumed=False,status='refused',reason='review_not_approved')
         if not routes._claim_waiting_job_for_resume(prepared['job_id'],bind,agent_id=prepared['agent_id'],

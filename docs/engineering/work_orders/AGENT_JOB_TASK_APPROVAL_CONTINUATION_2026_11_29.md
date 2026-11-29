@@ -1,6 +1,6 @@
 # Durable task-admission approval continuation
 
-Status: reproduced on main `e9f5b90ec`; implementation/qualification open. Advance Goal10 and never-autonomous exceptions without broadening graduation authority or weakening existing receipt guards.
+Status: implemented on an isolated successor of main `e9f5b90ec`; lifecycle and shared-consumer qualification in progress. Advance Goal10 and never-autonomous exceptions without broadening graduation authority or weakening existing receipt guards.
 
 ## Observed boundary
 
@@ -44,3 +44,11 @@ Controlled development only: TESTING=1, owned scratch DB, doubled model/provider
 ## Remaining lifecycle baseline
 
 At runtime64be031e6, four controlled public-route probes fail: boot drain omits approved task permissions, rejection leaves the original job/execution waiting, elapsed task approval is written instead of expired before decision, and a verified-dead task continuation claim is omitted from reconciliation. All four negatives are retained privately; no model/provider transport is live. The warm continuation's19-control gate passes separately. This checkpoint freezes remaining work, not family acceptance.
+
+## Lifecycle repair checkpoint
+
+The unchanged four lifecycle negatives now pass alongside19 warm continuation controls (23 passed on Python3.11). A task permission uses the existing keyset startup/maintenance drain by exact action kind; it never invents an information answer. Rejection and elapsed deadlines settle the same waiting job/execution with exact binding guards. Both mounted decision aliases pass; nine surface/current-authority/write-failure controls pass. The existing information/workflow/goal/job consumers pass118 neighboring controls.
+
+The real pre-work task gate previously returned before the canonical execution recorder, leaving no AgentExecution row. The existing SQL recorder is now callable without memory, episode or graduation work and records the original admitted execution as waiting. Later completion updates that row. Nullable tenant is retained as supplied rather than invented as a default. No schema or runner was added.
+
+Two actual-OS-process cases pass: an approval committed before a crash-before-claim resumes the original job/execution once through bounded startup, while a crash-after-claim becomes uncertain after verified owner death and is never resent. A second restart is inert. Actual GenericAgent/structured-response consumers and public routes run; authentication/model transport and elapsed interactive wait are controlled. This is not full-app boot, live provider, PostgreSQL/multi-worker or day-scale qualification. Cross-version, additional race/fault controls, CI registration and exact-head hosted acceptance remain open.

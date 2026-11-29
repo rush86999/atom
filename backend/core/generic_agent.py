@@ -498,6 +498,14 @@ class GenericAgent:
         _never_admission = await self._admit_never_autonomous_task(
             task_input, context, step_callback)
         if _never_admission is not None:
+            if context.get("job_id") and _never_admission.get("status") == "awaiting_approval":
+                waiting_result = dict(_never_admission, status="waiting")
+                if not await self._persist_execution_record(
+                        task_input, waiting_result, context, force=True):
+                    return self._carry_unresolved_effects(dict(
+                        _never_admission, status="failed",
+                        requires_reconciliation=True,
+                        reason="execution_wait_persistence_unavailable"), context)
             return self._carry_unresolved_effects(_never_admission, context)
 
         # Governance maturity is NOT the same as the transient execution-state
@@ -4154,62 +4162,24 @@ What is your next step?"""
             
             return f"Tool Execution Failed: {error_msg}. You can try to correct parameters or move to next step."
 
-    async def _record_execution(self, input_text: str, result: Dict, context: Dict = None):
-        """Save result to World Model and update Governance maturity"""
-        # 1. Save to World Model
+    async def _persist_execution_record(self, input_text: str, result: Dict,
+                                        context: Dict = None, *, force=False):
+        """Use the canonical execution writer without memory or graduation.
+
+        Pre-work review waits need a durable execution even though no model,
+        experience or graduation outcome has happened. Resumed work updates
+        this same row through the existing writer.
+        """
         success = result["status"] in _SUCCESS_STATUSES
-        persisted_status = (
-            "completed" if result["status"] == "objective_satisfied"
-            else result["status"])
-
-        # Calculate robust confidence score
-        # 1.0 = Perfect success
-        # 0.5 = Timeout or max steps
-        # 0.0 = Error/Failure
-        confidence = 1.0 if success else 0.5
-        if result["status"] == "failed":
-            confidence = 0.0
-
-        experience = AgentExperience(
-            id=str(uuid.uuid4()),
-            agent_id=self.id,
-            task_type="custom_task_react",
-            input_summary=input_text[:200],
-            outcome=result["status"],
-            learnings=result.get("output", "")[:500],
-            confidence_score=confidence,
-            step_efficiency=result.get("step_efficiency", 1.0),
-            # F1 (feedback-loop trace): the join key for the feedback loop —
-            # equals the AgentExecution row id and what POST /api/feedback
-            # submits as agent_execution_id. Without it the stored experience
-            # can never be matched to its run's user feedback.
-            agent_execution_id=(context or {}).get("execution_id"),
-            metadata_trace={
-                "complexity": result.get("complexity"),
-                "step_count": len(result.get("steps", [])),
-                "plan_adherence": result.get("plan_adherence"),
-                "audit_report": result.get("audit_report"),
-                # BPE workspace state (plan Phase 2): Progress + Experience
-                # ride the experience trace for observability/replay. Restore-
-                # on-restart from this trace is a Phase-3+ item; within a
-                # process the in-memory registry keeps state live.
-                "bpe_workspace": (result.get("bpe") or {}).get("state"),
-                "bpe_consults": (result.get("bpe") or {}).get("consults", 0),
-                "duration_seconds": (datetime.now(timezone.utc) - datetime.fromisoformat(result["timestamp"])).total_seconds() if "timestamp" in result else 0
-            },
-            agent_role=self.config.get("role", "specialty_agent"),
-            specialty=self.config.get("specialty", "general"),
-            timestamp=datetime.now(timezone.utc)
-        )
-        await self.world_model.record_experience(experience)
-
+        persisted_status = ("completed" if result["status"] == "objective_satisfied"
+                            else result["status"])
         # 2b. Persist the execution + episode for NON-session runs (R81g).
         # Scheduler / direct-execute runs previously left no AgentExecution
         # row and no episode — only chat-linked runs were remembered. Exactly
         # once: proposal-owned runs record their own execution+episode, and
         # session-linked runs use trigger_episode_creation above.
         _proposal_owned = bool((context or {}).get("proposal_id"))
-        if not _proposal_owned and not (context or {}).get("session_id"):
+        if force or (not _proposal_owned and not (context or {}).get("session_id")):
             try:
                 with get_db_session() as db:
                     _execution_id = str(
@@ -4283,8 +4253,9 @@ What is your next step?"""
                             agent_id=self.id,
                             workspace_id=getattr(
                                 self, "workspace_id", "default"),
-                            tenant_id=(
-                                getattr(self, "tenant_id", None) or "default"),
+                            tenant_id=((context or {}).get("tenant_id")
+                                if "tenant_id" in (context or {})
+                                else getattr(self, "tenant_id", None)),
                             status=persisted_status,
                             input_summary=input_text[:200],
                             output_summary=str(
@@ -4321,7 +4292,61 @@ What is your next step?"""
                             success=success,
                         )
             except Exception as exec_err:
-                logger.debug(f"execution persistence skipped: {exec_err}")
+                logger.debug("execution persistence unavailable: %s", type(exec_err).__name__)
+                return False
+
+        return True
+
+    async def _record_execution(self, input_text: str, result: Dict, context: Dict = None):
+        """Save result to World Model and update Governance maturity"""
+        # 1. Save to World Model
+        success = result["status"] in _SUCCESS_STATUSES
+        persisted_status = (
+            "completed" if result["status"] == "objective_satisfied"
+            else result["status"])
+
+        # Calculate robust confidence score
+        # 1.0 = Perfect success
+        # 0.5 = Timeout or max steps
+        # 0.0 = Error/Failure
+        confidence = 1.0 if success else 0.5
+        if result["status"] == "failed":
+            confidence = 0.0
+
+        experience = AgentExperience(
+            id=str(uuid.uuid4()),
+            agent_id=self.id,
+            task_type="custom_task_react",
+            input_summary=input_text[:200],
+            outcome=result["status"],
+            learnings=result.get("output", "")[:500],
+            confidence_score=confidence,
+            step_efficiency=result.get("step_efficiency", 1.0),
+            # F1 (feedback-loop trace): the join key for the feedback loop —
+            # equals the AgentExecution row id and what POST /api/feedback
+            # submits as agent_execution_id. Without it the stored experience
+            # can never be matched to its run's user feedback.
+            agent_execution_id=(context or {}).get("execution_id"),
+            metadata_trace={
+                "complexity": result.get("complexity"),
+                "step_count": len(result.get("steps", [])),
+                "plan_adherence": result.get("plan_adherence"),
+                "audit_report": result.get("audit_report"),
+                # BPE workspace state (plan Phase 2): Progress + Experience
+                # ride the experience trace for observability/replay. Restore-
+                # on-restart from this trace is a Phase-3+ item; within a
+                # process the in-memory registry keeps state live.
+                "bpe_workspace": (result.get("bpe") or {}).get("state"),
+                "bpe_consults": (result.get("bpe") or {}).get("consults", 0),
+                "duration_seconds": (datetime.now(timezone.utc) - datetime.fromisoformat(result["timestamp"])).total_seconds() if "timestamp" in result else 0
+            },
+            agent_role=self.config.get("role", "specialty_agent"),
+            specialty=self.config.get("specialty", "general"),
+            timestamp=datetime.now(timezone.utc)
+        )
+        await self.world_model.record_experience(experience)
+
+        await self._persist_execution_record(input_text, result, context)
 
         # A durable pause has no evaluated business outcome yet. Keep its
         # experience/execution above, but award neither maturity success nor

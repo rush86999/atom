@@ -1160,8 +1160,13 @@ async def decide_hitl_action(
         is_information_wait_action,
     )
 
-    if is_information_wait_action(action.action_type):
-        expiry = expire_information_wait_if_due(action, db_session=db)
+    from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+    from core.agent_task_admission_resume import expire_task_admission_if_due
+
+    if is_information_wait_action(action.action_type) or action.action_type == NEVER_TASK_ADMISSION_ACTION:
+        expiry = (expire_information_wait_if_due(action, db_session=db)
+            if is_information_wait_action(action.action_type)
+            else expire_task_admission_if_due(action, db_session=db))
         if (
             expiry.get("expired")
             or str(action.status or "") == HITLActionStatus.EXPIRED.value
@@ -3531,6 +3536,7 @@ def _finish_waiting_job(
     *,
     execution_id: str,
     action_id: str,
+    settlement_guard=None,
 ) -> Optional[str]:
     """Terminally refuse one waiting job (e.g. rejected/cancelled answer)."""
     session = Session(bind=bind)
@@ -3550,6 +3556,9 @@ def _finish_waiting_job(
         if claimed_execution != str(execution_id):
             return None
         if _wait_receipt_action_id(payload) != str(action_id):
+            return None
+        if settlement_guard is not None and not settlement_guard(session, job, payload):
+            session.rollback()
             return None
         payload.update({
             "finished": True,
@@ -3578,8 +3587,11 @@ def _finish_waiting_job(
                 result_summary=json.dumps(payload, sort_keys=True),
                 end_time=datetime.datetime.now(timezone.utc),
             ))
+        if finished.rowcount != 1:
+            session.rollback()
+            return None
         session.commit()
-        return outcome["job_status"] if finished.rowcount == 1 else None
+        return outcome["job_status"]
     finally:
         session.close()
 

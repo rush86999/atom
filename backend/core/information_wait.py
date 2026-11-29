@@ -553,7 +553,7 @@ def _validate_recovery_target(session, action, binding) -> tuple:
     return job, execution, ""
 
 
-async def _reconcile_interrupted_resume_claim(binding) -> Dict[str, Any]:
+async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str, Any]:
     """Truthfully retire a claimed-but-unconfirmed continuation without replay.
 
     A dead process can die after the job CAS claim but before/while the resumed
@@ -566,7 +566,8 @@ async def _reconcile_interrupted_resume_claim(binding) -> Dict[str, Any]:
     from core.execution_ownership import owner_liveness
     from core.models import AgentExecution, AgentJob
 
-    session = SessionLocal()
+    from sqlalchemy.orm import Session
+    session = Session(bind=bind) if bind is not None else SessionLocal()
     try:
         execution = session.get(AgentExecution, binding["execution_id"])
         if execution is None:
@@ -690,6 +691,12 @@ async def _recover_one_accepted_wait(action_id: str) -> Dict[str, Any]:
         action = session.get(HITLAction, str(action_id))
         if action is None:
             return {"status": "skipped", "reason": "wait_not_found"}
+        from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+        if action.action_type == NEVER_TASK_ADMISSION_ACTION:
+            bind = session.get_bind()
+            session.close()  # No caller transaction across resumed work.
+            from core.agent_task_admission_resume import recover_task_admission
+            return await recover_task_admission(str(action_id), bind=bind)
         if not is_information_wait_action(getattr(action, "action_type", None)):
             return {"status": "skipped", "reason": "not_information_wait"}
         if str(action.status or "") != HITLActionStatus.APPROVED.value:
@@ -1104,6 +1111,8 @@ def _eligible_accepted_page(
     budget: the scan advances by one page and continues.
     """
     from core.models import AgentJob
+    from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+    from sqlalchemy import and_, or_
 
     page_size = max(1, min(int(batch), 100))
     active_states = tuple(sorted(_WAITING_JOB_STATUSES | _ACTIVE_JOB_STATUSES))
@@ -1131,9 +1140,14 @@ def _eligible_accepted_page(
         session.query(HITLAction)
         .filter(
             HITLAction.id.in_(action_ids),
-            HITLAction.action_type.in_(
-                tuple(sorted(INFORMATION_WAIT_ACTION_TYPES))),
-            HITLAction.status == HITLActionStatus.APPROVED.value,
+            # Facts still require an approved answer. Task permissions have
+            # a separate typed consumer; rejected decisions settle work only.
+            or_(
+                and_(HITLAction.action_type.in_(tuple(sorted(INFORMATION_WAIT_ACTION_TYPES))),
+                    HITLAction.status == HITLActionStatus.APPROVED.value),
+                and_(HITLAction.action_type == NEVER_TASK_ADMISSION_ACTION,
+                    HITLAction.status.in_(("approved", "rejected"))),
+            ),
         )
         .all()
     )

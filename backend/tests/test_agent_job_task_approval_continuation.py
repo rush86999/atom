@@ -117,7 +117,7 @@ def test_decided_review_cannot_resume_changed_authority_or_material(approval_wor
         assert decision.status_code==200,decision.text
         assert not calls
         job,payload=_job_payload(state,job_id)
-        assert job.status==('cancelled' if change=='cancelled' else 'waiting')
+        assert job.status==('cancelled' if change=='cancelled' else 'failed' if change=='deadline' else 'waiting')
         if change=='task':assert payload['task_input_material'].endswith(' peer change')
         if change=='parameters':assert payload['resume_parameters']['task_input'].endswith(' peer change')
 
