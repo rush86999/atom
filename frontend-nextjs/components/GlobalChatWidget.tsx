@@ -540,8 +540,12 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
             const { apiClient } = await import('../lib/api-client');
             const response = await apiClient.post(`/api/agents/approvals/${actionId}`, {
                 decision,
-            }) as any;
-            const data = response.data || response;
+            }, { retry: false }) as any;
+            const envelope = response.data || response;
+            // Axios wraps the body once; the legacy route also wraps its
+            // payload in data, while the alias returns the payload directly.
+            const data = envelope?.data && typeof envelope.data === 'object'
+                ? { ...envelope, ...envelope.data } : envelope;
             if (data.success) {
                 const resume = data.resume;
                 const continuing = resume?.kind === 'agent_job' && resume?.status === 'scheduled';

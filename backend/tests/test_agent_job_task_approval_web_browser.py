@@ -128,6 +128,7 @@ def test_actual_widget_acknowledges_before_agent_transport_finishes(
                 assert responses[0].status == 200
                 assert running == 'running' and not calls
                 assert not capture['approval_banner_before_release'], capture
+                page.get_by_text('Permission recorded. Your original task is continuing; completion is not yet confirmed.', exact=True).wait_for(timeout=3000)
                 release.set()
                 for _ in range(200):
                     with state.SessionLocal() as db:
