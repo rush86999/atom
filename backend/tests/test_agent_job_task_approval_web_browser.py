@@ -24,7 +24,7 @@ pytestmark = pytest.mark.skipif(os.getenv('ATOM_TASK_APPROVAL_BROWSER') != '1',
     reason='explicit owned isolated browser world required')
 
 
-@pytest.mark.parametrize("confirmation", ["normal", "lost"])
+@pytest.mark.parametrize("confirmation", ["normal", "lost", "notice"])
 def test_actual_widget_acknowledges_before_agent_transport_finishes(
         approval_world, monkeypatch, tmp_path, confirmation):
     import uvicorn
@@ -59,6 +59,11 @@ def test_actual_widget_acknowledges_before_agent_transport_finishes(
         return await step(*args, **kwargs)
 
     monkeypatch.setattr(generic.GenericAgent, '_react_step', blocked)
+    if confirmation == 'notice':
+        from api import agent_routes
+        async def failed_notice(*args, **kwargs):
+            raise ConnectionError('Controlled post-commit notice failure')
+        monkeypatch.setattr(agent_routes, '_broadcast_agent_outcome', failed_notice)
     root = Path(__file__).resolve().parents[2]
     frontend = root / 'frontend-nextjs'
     assert not (frontend / '.next').is_symlink()
@@ -170,6 +175,12 @@ def test_actual_widget_acknowledges_before_agent_transport_finishes(
                 page.get_by_text('Reviewed task complete', exact=True).wait_for(timeout=10000)
                 assert page.get_by_test_id('agent-job-status').inner_text() == 'Completed'
                 assert len(calls) == 1
+                (tmp_path / 'completion.json').write_text(json.dumps({
+                    'source':capture['source'], 'case':confirmation,
+                    'job_id':job_id, 'execution_id':execution_id,
+                    'model_completions':len(calls), 'completed_result_visible_after_reload':True,
+                    'late_notice_fault':confirmation == 'notice',
+                }, indent=2) + '\n')
             finally:
                 release.set()
                 browser.close()
