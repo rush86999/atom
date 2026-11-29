@@ -109,3 +109,26 @@ def test_real_model_step_failure_has_private_safe_diagnostics_and_output(approva
         resume = response.json()['data']['resume']
         assert resume['job_id'] == job_id and resume['execution_id'] == execution
         assert resume['do_not_repeat'] is True
+
+
+def test_optional_governance_sql_failure_keeps_business_result_and_private_diagnostics(approval_world, monkeypatch, caplog):
+    import logging
+    from sqlalchemy.exc import OperationalError
+    import core.generic_agent as generic
+    state, calls = approval_world
+    marker = 'synthetic-private-governance-marker'
+    fault = OperationalError('UPDATE controlled_task SET business_value=:value',
+        {'business_value': marker}, RuntimeError(marker))
+    monkeypatch.setattr(generic.AgentGovernanceService, 'record_outcome',
+        AsyncMock(side_effect=fault))
+    caplog.set_level(logging.DEBUG, logger='core.generic_agent')
+    with _client(state) as client:
+        job_id, execution, action_id = start_wait(client, state, calls)
+        caplog.clear()
+        response = client.post('/api/agents/approvals/' + action_id, json={'decision': 'approved'})
+        assert response.status_code == 200 and len(calls) == 1, response.text
+        with state.SessionLocal() as db:
+            assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution).status == 'success'
+        assert marker not in response.text
+        assert marker not in caplog.text
+        assert 'OperationalError' in caplog.text
