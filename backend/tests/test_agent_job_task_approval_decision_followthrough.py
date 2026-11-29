@@ -230,7 +230,7 @@ def test_losing_cancel_settlement_preserves_peer_material_and_stays_unverified(a
                         continuation.settle_cancelled_task_admissions(db, tasks)
                 finally:
                     db.rollback()
-            assert observed == (['running'] if peer_change == 'material' else [None])
+            assert observed == (['running'] if peer_change in ('material', 'execution') else [None])
             with state.SessionLocal() as db:
                 row = db.get(AgentJob, job_id)
                 assert row.status == 'running'

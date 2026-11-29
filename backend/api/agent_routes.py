@@ -1479,7 +1479,8 @@ async def execute_agent_task(
                         return {'status': 'blocked', 'reason': 'task_material_unavailable'}
 
                 # 4. Execute ReAct Loop with step streaming
-                logger.info(f"Executing Agent {agent.name} with ReAct Loop. Input: {task_input}")
+                logger.info("Executing ReAct loop: agent=%s input_characters=%s",
+                    agent_id, len(task_input))
 
                 async def streaming_callback(step_record):
                     await _broadcast_agent_step(
@@ -3070,9 +3071,9 @@ def _finish_job(
             claimed_execution = str(
                 payload.get("dispatch_execution_id") or "")
             if claimed_execution != str(execution_id):
-                # Another dispatcher owns this run slot (or the claim was
-                # replaced). Do not certify its work as this execution.
-                return None
+                # Preserve the existing live-peer projection contract, but
+                # never certify another execution's terminal result as ours.
+                return str(job.status) if job.status in _JOB_ACTIVE_STATUSES else None
         now = datetime.datetime.now(timezone.utc)
         outcome = dict(outcome)
         expired_wait_action = ""
@@ -3209,8 +3210,10 @@ def _finish_job(
                 current_payload = json.loads(current.result_summary or "{}")
             except (TypeError, ValueError):
                 return None
-            if not isinstance(current_payload, dict) or str(current_payload.get("dispatch_execution_id") or "") != str(execution_id):
+            if not isinstance(current_payload, dict):
                 return None
+            if str(current_payload.get("dispatch_execution_id") or "") != str(execution_id):
+                return str(current.status) if current.status in _JOB_ACTIVE_STATUSES else None
         return str(current.status or "") or None
     finally:
         if owns_session:

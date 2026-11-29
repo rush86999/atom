@@ -360,7 +360,7 @@ class GenericAgent:
                     user_id=(context or {}).get("actor_id"),
                 )
             except Exception as _bpe_bind_err:  # noqa: BLE001
-                logger.debug(f"bpe scope bind skipped: {_bpe_bind_err}")
+                logger.debug(f"bpe scope bind skipped: {type(_bpe_bind_err).__name__}")
 
             _audit_tokens = set_chat_context(
                 (context or {}).get("session_id"), self.id
@@ -412,7 +412,7 @@ class GenericAgent:
                 )
             _task_profile_token = bind_task_profile(context, _profile)
         except Exception as _profile_err:  # noqa: BLE001 — policy handles missing
-            logger.debug("task profile bind skipped: %s", _profile_err)
+            logger.debug("task profile bind skipped: %s", type(_profile_err).__name__)
         try:
             return await self._execute_impl(task_input, context, step_callback)
         finally:
@@ -566,11 +566,11 @@ class GenericAgent:
                 # dispatch gates still refuse anything unauthorized.
                 logger.debug(
                     "dispatch tool-surface filter unavailable: %s",
-                    _surface_err)
+                    type(_surface_err).__name__)
                 self._dispatch_tool_allowed = None
 
         start_time = datetime.now(timezone.utc)
-        logger.info(f"Agent {self.name} ({self.id}) starting task: {task_input[:50]}")
+        logger.info("Starting agent task: agent=%s input_characters=%s", self.id, len(task_input))
 
         # R84c: bind the run to the per-decision audit trail. All log_agent_action /
         # log_llm_call calls on this context (tool invocations below, LLM ledgering
@@ -592,7 +592,7 @@ class GenericAgent:
             )
         except Exception as audit_bind_err:  # noqa: BLE001
             _audit_token = None
-            logger.debug(f"audit context bind skipped: {audit_bind_err}")
+            logger.debug(f"audit context bind skipped: {type(audit_bind_err).__name__}")
 
         # 1. Recall Memory
         memory_context = await self.world_model.recall_experiences(
@@ -613,7 +613,7 @@ class GenericAgent:
                     getattr(f, "fact_text", None) or str(f) for f in _facts[:5]
                 ]
         except Exception as _facts_err:  # noqa: BLE001
-            logger.debug(f"turn-fact recall skipped: {_facts_err}")
+            logger.debug(f"turn-fact recall skipped: {type(_facts_err).__name__}")
 
         # Work-time lesson application (permanent training): lessons taught
         # via /teach and observed human corrections previously only moved a
@@ -641,7 +641,7 @@ class GenericAgent:
             if _lessons:
                 memory_context["lessons"] = _lessons
         except Exception as _lessons_err:  # noqa: BLE001
-            logger.debug(f"taught-lesson recall skipped: {_lessons_err}")
+            logger.debug(f"taught-lesson recall skipped: {type(_lessons_err).__name__}")
         
         # Emit initial 'starting' event for UI responsiveness
         if step_callback:
@@ -688,7 +688,7 @@ class GenericAgent:
                 if _bpe_scope[0]:
                     _get_ws(*_bpe_scope).reset_episode_counters()
         except Exception as _bpe_err:
-            logger.debug(f"bpe episode reset skipped: {_bpe_err}")
+            logger.debug(f"bpe episode reset skipped: {type(_bpe_err).__name__}")
 
         try:
             async def run_loop():
@@ -895,7 +895,7 @@ class GenericAgent:
                         except Exception as _wait_err:  # noqa: BLE001
                             logger.warning(
                                 "Information wait could not be persisted: %s",
-                                _wait_err)
+                                type(_wait_err).__name__)
                             _receipt = None
                         if _receipt:
                             self._information_wait_receipt = _receipt
@@ -1117,7 +1117,7 @@ class GenericAgent:
                                             self.last_screenshot = base64.b64encode(f.read()).decode("utf-8")
                                         logger.info(f"Captured screenshot from {path} for next ReAct step.")
                                 except Exception as se:
-                                    logger.warning(f"Failed to capture screenshot for vision: {se}")
+                                    logger.warning(f"Failed to capture screenshot for vision: {type(se).__name__}")
                         
                         step_record["output"] = observation
                         # Typed dispatch/verification metadata retained on the
@@ -1220,7 +1220,7 @@ class GenericAgent:
                                 if _obs_metrics.get("savings_tokens", 0) > 0:
                                     execution_history = _new_hist
                         except Exception as _of_err:
-                            logger.debug("observation filter skipped: %s", _of_err)
+                            logger.debug("observation filter skipped: %s", type(_of_err).__name__)
 
                         # Special handling for Tool Search
                         if tool_name == "mcp_tool_search" and "Found" in str(observation):
@@ -1310,8 +1310,8 @@ class GenericAgent:
             status = "timeout"
                 
         except Exception as e:
-            logger.error(f"Agent execution failed: {e}")
-            final_answer = f"Error during execution: {str(e)}"
+            logger.error("Agent execution failed: agent=%s error_class=%s", self.id, type(e).__name__)
+            final_answer = "Error during execution. Review this run before retrying."
             status = "failed"
         finally:
             # W5 (P5c): reset the per-run maturity cache (custom-action
@@ -1333,7 +1333,7 @@ class GenericAgent:
                 )
                 logger.info(f"Self-Evolution: Generated critique for Agent {self.name} failure.")
             except Exception as ref_err:
-                logger.warning(f"Failed to generate self-critique: {ref_err}")
+                logger.warning(f"Failed to generate self-critique: {type(ref_err).__name__}")
             
         # 3. TRACE Framework Metrics (Phase 6.6)
         # The handler may be unavailable (no LLM provider configured); the
@@ -1342,7 +1342,7 @@ class GenericAgent:
         try:
             complexity = self.llm._get_handler().analyze_query_complexity(task_input)
         except Exception as e:
-            logger.warning(f"Complexity analysis failed, using fallback: {e}")
+            logger.warning(f"Complexity analysis failed, using fallback: {type(e).__name__}")
             complexity = QueryComplexity.MODERATE
         
         # Heuristic for expected steps based on complexity
@@ -1377,7 +1377,7 @@ class GenericAgent:
                 })
                 logger.info(f"Audit completed for Agent {self.name}: Score {audit_report.get('score', 'N/A')}")
             except Exception as audit_err:
-                logger.warning(f"Audit failed: {audit_err}")
+                logger.warning(f"Audit failed: {type(audit_err).__name__}")
 
         # 5. Record Experience
         # Finalization join: a run whose declared mutation ended uncertain is
@@ -1472,7 +1472,7 @@ class GenericAgent:
 
                         apply_best(str(self.id))
                     except Exception as _evo_err:
-                        logger.debug(f"bpe evolution apply skipped: {_evo_err}")
+                        logger.debug(f"bpe evolution apply skipped: {type(_evo_err).__name__}")
                     execution_result["bpe"] = {
                         "consults": _ws.episode_consults,
                         "consolidated": _bpe_consolidated,
@@ -1484,10 +1484,10 @@ class GenericAgent:
 
                         BPEWorkspaceStore().save(execution_result["bpe"]["state"])
                     except Exception as _persist_err:
-                        logger.debug(f"bpe persist skipped: {_persist_err}")
+                        logger.debug(f"bpe persist skipped: {type(_persist_err).__name__}")
                     _ws.reset_episode_counters()
         except Exception as _bpe_err:
-            logger.debug(f"bpe episode close-out skipped: {_bpe_err}")
+            logger.debug(f"bpe episode close-out skipped: {type(_bpe_err).__name__}")
 
         # Provenance is part of the runtime result so the durable recorder
         # (and any caller) sees the identity that actually served this run.
@@ -1521,7 +1521,7 @@ class GenericAgent:
                     workspace_id=getattr(self, "workspace_id", None),
                 )
             except Exception as ep_err:
-                logger.debug(f"episode trigger skipped: {ep_err}")
+                logger.debug(f"episode trigger skipped: {type(ep_err).__name__}")
 
         # R81b (G7 parity): per-run durable-fact extraction (sync_turn hook) —
         # mirrors the meta-agent's session-end digest pass so specialty agents
@@ -1563,7 +1563,7 @@ class GenericAgent:
                         lambda t: _pending_extraction_tasks.discard(t)
                     )
             except Exception as tf_err:
-                logger.debug(f"turn-fact extraction dispatch failed: {tf_err}")
+                logger.debug(f"turn-fact extraction dispatch failed: {type(tf_err).__name__}")
 
             # Decision-plane turn judgments (shadow telemetry, record-only) —
             # own digest (independent of the extraction flag above), own task,
@@ -1577,7 +1577,7 @@ class GenericAgent:
                     session_id=(context or {}).get("session_id"),
                 )
             except Exception as _dsh_err:
-                logger.debug(f"decision turn-shadow dispatch failed: {_dsh_err}")
+                logger.debug(f"decision turn-shadow dispatch failed: {type(_dsh_err).__name__}")
 
         # R84c: close out the audit trail for this run — execution_complete
         # bracket + completeness gate (expected = tool steps + one LLM call
@@ -1612,7 +1612,7 @@ class GenericAgent:
                     )
                 unbind_audit_context(_audit_token)
             except Exception as audit_close_err:  # noqa: BLE001
-                logger.debug(f"audit close-out skipped: {audit_close_err}")
+                logger.debug(f"audit close-out skipped: {type(audit_close_err).__name__}")
                 try:
                     from core.agent_action_audit import unbind_audit_context
                     unbind_audit_context(_audit_token)
@@ -1643,7 +1643,7 @@ class GenericAgent:
                     limit=3,
                 )
         except Exception as e:
-            logger.debug(f"skill injection skipped: {e}")
+            logger.debug(f"skill injection skipped: {type(e).__name__}")
             return ""
 
     @staticmethod
@@ -1681,7 +1681,7 @@ class GenericAgent:
                     ) or []
             return _facts[:5]
         except Exception as e:  # noqa: BLE001
-            logger.debug(f"turn-fact recall skipped: {e}")
+            logger.debug(f"turn-fact recall skipped: {type(e).__name__}")
             return []
 
     def _workspace_context_block(self) -> str:
@@ -1741,7 +1741,7 @@ class GenericAgent:
                 except Exception as exec_err:  # noqa: BLE001 - prompt only
                     logger.debug(
                         "workspace executable skill lookup skipped: %s",
-                        exec_err)
+                        type(exec_err).__name__)
 
                 parts: List[str] = []
                 if blobs:
@@ -1764,7 +1764,7 @@ class GenericAgent:
                     return ""
                 return "\n\n".join(parts)
         except Exception as e:
-            logger.debug(f"workspace context block unavailable: {e}")
+            logger.debug(f"workspace context block unavailable: {type(e).__name__}")
             return ""
 
     async def _check_budget_before_react(self) -> Dict[str, Any]:
@@ -1790,7 +1790,7 @@ class GenericAgent:
                     action="llm_react_step",
                 )
         except Exception as e:
-            logger.warning(f"Budget pre-check failed (fail-open): {e}")
+            logger.warning(f"Budget pre-check failed (fail-open): {type(e).__name__}")
             return {"allowed": True, "reason": "budget-check-error", "enforcement_mode": "unknown"}
 
     def register_action(
@@ -1846,7 +1846,7 @@ class GenericAgent:
                 )
                 return float(metrics.get("success_rate", 0.0))
         except Exception as e:
-            logger.debug(f"success-rate measurement skipped: {e}")
+            logger.debug(f"success-rate measurement skipped: {type(e).__name__}")
             return None
 
     @staticmethod
@@ -2108,7 +2108,7 @@ class GenericAgent:
                 if _stage_applied and stage_decision and stage_decision.handoff_note:
                     stage_handoff_note = f"\n{stage_decision.handoff_note}\n"
         except Exception as _stage_err:
-            logger.debug(f"Stage router unavailable, keeping model selection: {_stage_err}")
+            logger.debug(f"Stage router unavailable, keeping model selection: {type(_stage_err).__name__}")
 
         mentorship_focus = ""
         if mentorship_mode:
@@ -2163,7 +2163,7 @@ class GenericAgent:
                         if bpe_block:
                             bpe_block += "\n"
         except Exception as e:
-            logger.debug(f"bpe workspace render failed: {e}")
+            logger.debug(f"bpe workspace render failed: {type(e).__name__}")
 
         # Marketplace managed-agent guidance (read-only publisher playbook;
         # empty for non-managed agents). Strictly additive.
@@ -2232,7 +2232,7 @@ Only provide EITHER action OR actions OR final_answer OR information_wait, not m
                 if lessons_block:
                     memory_sections.append(lessons_block)
             except Exception as _render_err:  # noqa: BLE001
-                logger.debug(f"lesson block render skipped: {_render_err}")
+                logger.debug(f"lesson block render skipped: {type(_render_err).__name__}")
         if knowledge_graph:
             graph_ctx = str(knowledge_graph).strip()
             if len(graph_ctx) > 3200:
@@ -2289,7 +2289,7 @@ Only provide EITHER action OR actions OR final_answer OR information_wait, not m
             if _guide:
                 memory_sections.append(_guide)
         except Exception as e:
-            logger.debug(f"field guide recall failed: {e}")
+            logger.debug(f"field guide recall failed: {type(e).__name__}")
 
         memory_display = "\n\n".join(memory_sections) if memory_sections else "(No prior context)"
         
@@ -2330,7 +2330,7 @@ Only provide EITHER action OR actions OR final_answer OR information_wait, not m
                         )
                         logger.info(f"Generated semantic UI summary for {self.name} (Canvas: {canvas_id})")
             except Exception as e:
-                logger.warning(f"Failed to generate semantic summary: {e}")
+                logger.warning(f"Failed to generate semantic summary: {type(e).__name__}")
 
         # Retrieve past critiques for context
         critiques = await self.reflection_service.get_relevant_critiques(
@@ -3408,12 +3408,12 @@ What is your next step?"""
                     status="ok" if oracle_result.verified else "unverified",
                 )
             except Exception as _obs_exc:
-                logger.debug(f"oracle span recording skipped for {tool_name}: {_obs_exc}")
+                logger.debug(f"oracle span recording skipped for {tool_name}: {type(_obs_exc).__name__}")
             return self._stamp_oracle_verdict(
                 result, bool(oracle_result.verified),
                 str(oracle_result.evidence or ""))
         except Exception as e:
-            logger.debug(f"oracle stamp skipped for {tool_name}: {e}")
+            logger.debug(f"oracle stamp skipped for {tool_name}: {type(e).__name__}")
             if mutating:
                 return self._stamp_oracle_verdict(
                     result, False,
@@ -3574,7 +3574,7 @@ What is your next step?"""
                     result = await result
                 return result
             except Exception as e:
-                logger.debug(f"Custom action {tool_name} raised: {e}")
+                logger.debug(f"Custom action {tool_name} raised: {type(e).__name__}")
                 return f"Error: Custom action '{tool_name}' failed: {e}"
         # Freeze the reviewed request BEFORE governance/handler: the tool
         # receives a deep copy, so an in-place mutation can neither rewrite the
@@ -3640,7 +3640,7 @@ What is your next step?"""
                                 decision_ref=action_id,
                             )
                         except Exception as _tc_err:
-                            logger.debug(f"trust calibration skipped: {_tc_err}")
+                            logger.debug(f"trust calibration skipped: {type(_tc_err).__name__}")
 
                         logger.info(f"Action {tool_name} requires approval. Pausing agent...")
 
@@ -4068,7 +4068,7 @@ What is your next step?"""
                         postcondition_met = await verify_before_retry(
                             tool_name, retry_context)
                 except Exception as oracle_err:
-                    logger.debug(f"verify_before_retry skipped: {oracle_err}")
+                    logger.debug(f"verify_before_retry skipped: {type(oracle_err).__name__}")
                 if postcondition_met:
                     if mutating:
                         from core import outbound_operation_claim as claims
@@ -4386,9 +4386,9 @@ What is your next step?"""
                              if promotion_result.get("promoted"):
                                  logger.info(f"Agent {self.name} skill {skill_id} promoted to AUTONOMOUS!")
                     except Exception as ge:
-                        logger.warning(f"Graduation check failed: {ge}")
+                        logger.warning(f"Graduation check failed: {type(ge).__name__}")
             except Exception as e:
-                logger.error(f"Failed to record governance outcome: {e}", exc_info=True)
+                logger.error(f"Failed to record governance outcome: {type(e).__name__}", exc_info=False)
 
     async def _admit_never_autonomous_task(
         self,
@@ -4621,7 +4621,7 @@ What is your next step?"""
         except Exception as exc:  # noqa: BLE001 — configured policy fails CLOSED
             logger.warning(
                 "never-autonomous task admission unavailable for %s: %s",
-                self.id, exc)
+                self.id, type(exc).__name__)
             return {
                 "output": (
                     "Governance Error: never-autonomous task policy could "
@@ -4826,7 +4826,7 @@ What is your next step?"""
         except Exception as exc:  # noqa: BLE001 - refusal stays authoritative
             logger.debug(
                 "refused mutation claim not recorded for %s: %s",
-                tool_name, exc)
+                tool_name, type(exc).__name__)
 
     @staticmethod
     def _approved_material_refusal(

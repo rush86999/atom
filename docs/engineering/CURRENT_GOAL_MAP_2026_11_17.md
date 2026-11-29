@@ -29,6 +29,8 @@ The [task-admission work order](work_orders/AGENT_JOB_TASK_APPROVAL_CONTINUATION
 
 The later `292fab69194d` checkpoint fixes stale ORM certification after a losing finalizer CAS and fences durable agent/execution/physical tenant readback. Four committed-peer twins plus the supported-version JSONB compile guard pass on both interpreters; its expanded source-monitored gates are running. The [prepared prompt-acknowledgement web journey](work_orders/AGENT_TASK_APPROVAL_ASYNC_WEB_JOURNEY_2026_11_29.md) is source-diagnosed only and still needs a real user-boundary baseline. Messaging readiness and caller-loss backend tests do not certify browser responsiveness.
 
+A later real-agent diagnostic audit found private input/error log echoes beyond the earlier facade test double. The source-bound negative controls and cross-caller class-only diagnostic repair are recorded in the [work order](work_orders/AGENT_JOB_TASK_APPROVAL_CONTINUATION_2026_11_29.md). Its17 targeted controls pass on each interpreter while preserving full model instructions and approved business output; wider qualification remains pending. This does not certify arbitrary integration/tool errors or full-app privacy.
+
 ## November 21 evidence checkpoint
 
 This checkpoint is based on main `9d544273b2ee0125aca7e6db12b9ed07db508eab`.
