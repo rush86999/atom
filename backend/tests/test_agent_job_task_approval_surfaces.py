@@ -117,3 +117,25 @@ def test_task_deadline_refusal_has_the_task_type_on_both_surfaces(approval_world
         with state.SessionLocal() as db:
             assert db.get(HITLAction, action_id).status == 'expired'
             assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution).status == 'failed'
+
+
+@pytest.mark.parametrize('decision', ['approved', 'rejected'])
+def test_durable_task_alias_reconciles_same_decision_without_rewriting_receipt(approval_world, decision):
+    state, calls = approval_world
+    _alias(state)
+    with _client(state) as client:
+        job_id, execution_id, action_id = start_wait(client, state, calls)
+        first = client.post('/api/agents/approvals/' + action_id, json={'decision':decision})
+        assert first.status_code == 200, first.text
+        with state.SessionLocal() as db:
+            action = db.get(HITLAction, action_id)
+            original = (action.status, action.reviewed_at, action.reviewed_by)
+        replay = client.post('/api/agents/approvals/' + action_id, json={'decision':decision})
+        assert replay.status_code == 200, replay.text
+        assert replay.json()['resume']['job_id'] == job_id
+        with state.SessionLocal() as db:
+            action = db.get(HITLAction, action_id)
+            assert (action.status, action.reviewed_at, action.reviewed_by) == original
+            assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 1
+            assert db.get(AgentExecution, execution_id).status in ('success', 'failed')
+        assert len(calls) == (1 if decision == 'approved' else 0)
