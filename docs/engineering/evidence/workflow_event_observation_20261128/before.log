@@ -1,0 +1,123 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-28 14:29:28 [ WARNING] Initializing DEPRECATED TokenStorage. Please migrate to ConnectionService.
+2026-11-28 14:29:28 [    INFO] No token storage file found, starting empty
+2026-11-28 14:29:28 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:29:28 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:29:28 [    INFO] EscalationManager initialized
+2026-11-28 14:29:28 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 14:29:28 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:29:28 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:29:28 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:29:28 [    INFO] EscalationManager initialized
+2026-11-28 14:29:28 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 14:29:28 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 14:29:28 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-28 14:29:28 [    INFO] MCP Service initialized
+2026-11-28 14:29:28 [ WARNING] WorkflowNotifier: Slack initialization deferred: 'list' object has no attribute 'get'
+
+backend/tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[unchanged] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 14:29:29 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-28 14:29:30 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 14:29:30 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+2026-11-28 14:29:30 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=2e4b8419-51f2-4b9f-8b0e-7201654d36e9 "HTTP/1.1 200 OK"
+2026-11-28 14:29:30 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=2e4b8419-51f2-4b9f-8b0e-7201654d36e9 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 33%]
+backend/tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[changed] 
+-------------------------------- live log call ---------------------------------
+2026-11-28 14:29:31 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 14:29:31 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+2026-11-28 14:29:31 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=f3d0faa6-e082-4cef-8461-2cb5332ef55b "HTTP/1.1 200 OK"
+2026-11-28 14:29:31 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=f3d0faa6-e082-4cef-8461-2cb5332ef55b "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 66%]
+backend/tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[unavailable] 
+-------------------------------- live log call ---------------------------------
+2026-11-28 14:29:32 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 14:29:32 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+2026-11-28 14:29:32 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=615210be-9949-4f58-8c76-c1b3c455ced4 "HTTP/1.1 200 OK"
+2026-11-28 14:29:32 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=615210be-9949-4f58-8c76-c1b3c455ced4 "HTTP/1.1 503 Service Unavailable"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+______ test_original_event_replay_uses_durable_first_observation[changed] ______
+backend/tests/test_workflow_event_observation_callback.py:19: in test_original_event_replay_uses_durable_first_observation
+    assert retry.status_code == 200 and retry.json()['duplicates'] == 1, retry.text
+E   AssertionError: {"detail":{"code":"SOURCE_EVENT_REFUTED","do_not_repeat":true}}
+E   assert (409 == 200)
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=f3d0faa6-e082-4cef-8461-2cb5332ef55b "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=f3d0faa6-e082-4cef-8461-2cb5332ef55b "HTTP/1.1 409 Conflict"
+____ test_original_event_replay_uses_durable_first_observation[unavailable] ____
+backend/tests/test_workflow_event_observation_callback.py:19: in test_original_event_replay_uses_durable_first_observation
+    assert retry.status_code == 200 and retry.json()['duplicates'] == 1, retry.text
+E   AssertionError: {"detail":{"code":"SOURCE_EVENT_UNAVAILABLE"}}
+E   assert (503 == 200)
+E    +  where 503 = <Response [503 Service Unavailable]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=615210be-9949-4f58-8c76-c1b3c455ced4 "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=615210be-9949-4f58-8c76-c1b3c455ced4 "HTTP/1.1 503 Service Unavailable"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+backend/core/token_storage.py:17
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[unchanged]
+tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[changed]
+tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[unavailable]
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/workflow_endpoints.py:1479: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    _validate_workflow_dag(workflow.dict())
+
+tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[unchanged]
+tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[changed]
+tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[unavailable]
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/workflow_endpoints.py:1488: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    workflow_dict = workflow.dict()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[changed]
+FAILED backend/tests/test_workflow_event_observation_callback.py::test_original_event_replay_uses_durable_first_observation[unavailable]
+=================== 2 failed, 1 passed, 8 warnings in 5.20s ====================

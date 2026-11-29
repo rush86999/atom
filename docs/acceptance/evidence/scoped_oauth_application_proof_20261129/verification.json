@@ -1,0 +1,34 @@
+{
+  "source": "8f158fd2151b661ba3428c3a9ec92706f8572222",
+  "provenance_refresh_gate": {
+    "passed": 32,
+    "seconds": 36.61,
+    "warnings": 2
+  },
+  "source_consumer_gate": {
+    "passed": 91,
+    "seconds": 131.02,
+    "warnings": 40
+  },
+  "ci_preservation_gate": {
+    "passed": 67,
+    "deselected": 625,
+    "seconds": 7.33
+  },
+  "baseline": {
+    "source": "ed7ea6365",
+    "failed": 1,
+    "passed": 1,
+    "seconds": 3.93
+  },
+  "alias_negative": {
+    "source": "d048322d6",
+    "failed": 1,
+    "deselected": 14,
+    "seconds": 2.88
+  },
+  "native_ownership_qualified": false,
+  "live_provider": false,
+  "app_complete": false,
+  "hash_check": "Git-verified at packaging; no continuous source monitor claimed"
+}

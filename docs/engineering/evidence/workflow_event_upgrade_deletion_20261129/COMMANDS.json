@@ -1,0 +1,43 @@
+{
+  "native_compatibility": [
+    "/usr/local/bin/python3.11",
+    "-m",
+    "pytest",
+    "-p",
+    "no:randomly",
+    "tests/test_covpush_mail_office.py::TestMs365Coverage::test_subscriptions",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_create_subscription_appends_deleted",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_create_subscription_existing_deleted",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_create_subscription_error",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_renew_subscription",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_renew_subscription_error",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_delete_subscription",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_delete_subscription_error",
+    "tests/test_covpush_emailcrm.py::test_m365_create_subscription",
+    "tests/test_covpush_emailcrm.py::test_m365_subscriptions_exception",
+    "tests/test_covpush_emailcrm.py::test_m365_renew_delete_subscription",
+    "tests/test_covpush_w85_slack_m365.py::test_subscriptions",
+    "-q",
+    "--tb=short",
+    "--timeout=120",
+    "--timeout-method=thread",
+    "tests/test_workflow_event_source_immutable_ids.py",
+    "tests/test_workflow_event_source_lifecycle_adapter.py"
+  ],
+  "deletion_gate": [
+    "python3.11",
+    "-m",
+    "pytest",
+    "-p",
+    "no:randomly",
+    "tests/test_workflow_event_upgrade_deletion_contract.py",
+    "tests/test_workflow_event_source_upgrade_preparation.py",
+    "tests/test_microsoft365_subscription_target_contract.py",
+    "tests/test_microsoft365_subscription_create_error_contract.py",
+    "tests/test_microsoft365_subscription_wire_contract.py",
+    "tests/test_microsoft365_subscription_error_result_contract.py",
+    "tests/test_workflow_event_source_enrollment.py",
+    "-q"
+  ],
+  "environment": "TESTING=1, owned scratch SQLite, synthetic test secret; raw logs private"
+}

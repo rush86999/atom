@@ -1,0 +1,133 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-28 16:03:19 [ WARNING] Initializing DEPRECATED TokenStorage. Please migrate to ConnectionService.
+2026-11-28 16:03:19 [    INFO] No token storage file found, starting empty
+2026-11-28 16:03:19 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 16:03:19 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 16:03:19 [    INFO] EscalationManager initialized
+2026-11-28 16:03:19 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 16:03:19 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 16:03:19 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 16:03:19 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 16:03:19 [    INFO] EscalationManager initialized
+2026-11-28 16:03:19 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 16:03:19 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 16:03:19 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-28 16:03:19 [    INFO] MCP Service initialized
+2026-11-28 16:03:19 [ WARNING] WorkflowNotifier: Slack initialization deferred: 'list' object has no attribute 'get'
+
+backend/tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[execution] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 16:03:20 [    INFO] AgentTaskRegistry initialized
+2026-11-28 16:03:21 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 16:03:21 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 16:03:21 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=0cbeac3e-56e0-42a4-91f0-4f05918b7e6e "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 12%]
+backend/tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 16:03:22 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 16:03:22 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 16:03:23 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=98404782-e57d-4ba9-a99e-5cb9e8f1f043 "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 25%]
+backend/tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit_scope] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 16:03:24 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 16:03:24 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 16:03:24 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=357849b1-b541-49da-abe7-cb72289f0e1c "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 37%]
+backend/tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit_material] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 16:03:26 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 16:03:26 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-28 16:03:26 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/notifications?registration=7fbdb8a2-c826-4b58-aa39-c8d1437d7b11 "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 50%]
+backend/tests/test_workflow_event_source_catchup.py::test_bounded_ticks_checkpoint_item_progress_without_replaying_first_rows 
+-------------------------------- live log setup --------------------------------
+2026-11-28 16:03:27 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 16:03:27 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 62%]
+backend/tests/test_workflow_event_source_catchup.py::test_cancellation_after_item_commit_resumes_from_that_checkpoint 
+-------------------------------- live log setup --------------------------------
+2026-11-28 16:03:29 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 16:03:29 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 75%]
+backend/tests/test_workflow_event_source_catchup.py::test_stored_cursor_scope_is_independently_validated_even_with_matching_storage_digest[False] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 16:03:30 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 16:03:30 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [ 87%]
+backend/tests/test_workflow_event_source_catchup.py::test_stored_cursor_scope_is_independently_validated_even_with_matching_storage_digest[True] 
+-------------------------------- live log setup --------------------------------
+2026-11-28 16:03:32 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/event-sources/connection/enroll "HTTP/1.1 200 OK"
+2026-11-28 16:03:32 [    INFO] HTTP Request: POST http://testserver/api/v1/workflows/workflows "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+backend/core/token_storage.py:17
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[execution]
+tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit]
+tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit_scope]
+tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit_material]
+tests/test_workflow_event_source_catchup.py::test_bounded_ticks_checkpoint_item_progress_without_replaying_first_rows
+tests/test_workflow_event_source_catchup.py::test_cancellation_after_item_commit_resumes_from_that_checkpoint
+tests/test_workflow_event_source_catchup.py::test_stored_cursor_scope_is_independently_validated_even_with_matching_storage_digest[False]
+tests/test_workflow_event_source_catchup.py::test_stored_cursor_scope_is_independently_validated_even_with_matching_storage_digest[True]
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/workflow_endpoints.py:1479: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    _validate_workflow_dag(workflow.dict())
+
+tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[execution]
+tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit]
+tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit_scope]
+tests/test_workflow_event_source_catchup.py::test_missing_original_reservation_proof_never_advances_or_recreates[audit_material]
+tests/test_workflow_event_source_catchup.py::test_bounded_ticks_checkpoint_item_progress_without_replaying_first_rows
+tests/test_workflow_event_source_catchup.py::test_cancellation_after_item_commit_resumes_from_that_checkpoint
+tests/test_workflow_event_source_catchup.py::test_stored_cursor_scope_is_independently_validated_even_with_matching_storage_digest[False]
+tests/test_workflow_event_source_catchup.py::test_stored_cursor_scope_is_independently_validated_even_with_matching_storage_digest[True]
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/workflow_endpoints.py:1488: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    workflow_dict = workflow.dict()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================ 8 passed, 20 deselected, 18 warnings in 13.71s ================

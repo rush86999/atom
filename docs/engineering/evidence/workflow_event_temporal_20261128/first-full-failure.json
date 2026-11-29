@@ -1,0 +1,13 @@
+{
+  "source_ref": "2f2b3e04d30a4db37d4ce5f118bc683fa97cb30d",
+  "failed": 6,
+  "passed": 707,
+  "subtests_passed": 18,
+  "deselected": 625,
+  "diagnosis": "Test-only decoder copied all dataclass fields as mandatory; optional occurred_at was genuinely absent on legacy input. All six fail with KeyError before governance assertions. Corrected fixture reuses real strict _receipt_from_state; unchanged approval pause and zero action assertions.",
+  "fixture_sha256": "4865035b095a71a16189f983b50f406d59e8d77126832d61d8027f876fc148ea",
+  "failure_log_sha256": "323513df3be74ed6f7287cf49c5e043044a0f3e45ac12e1c47d169faff481e46",
+  "correction_ref": "b27038c24ac7535dc282b46be9152ff4bf27c862",
+  "corrected_focused_result": "40 passed",
+  "focused_log_sha256": "edf99305aae5a1505728cb4e30d7e0b228050aca566abe23e5bd7c33b7fc4da7"
+}

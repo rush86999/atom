@@ -1,0 +1,698 @@
+{
+  "sources": [
+    {
+      "path": "backend/tests/test_workflow_event_transport_resumption.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "8f6e99ff3e21b5120ff4eab87f7cacc9b57a6abf11674027a0337d468033c01a",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_transport_replan.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "e6f005614aa3bbb1addf4b1e5a1d4af44e7b1c53e6c2e8cce7d3dbd515982e73",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_transport_lineage.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "da122043fdc9057dfd496d30a81ffcf1e13fea4d0a4bd82a926690538faf43bd",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_transport.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "6c996e91e543f9e8e19635518c824630488cad2e74835cbf35ae6b8593f7a688",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_replacement.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "3672499b1ea6fca201c0fd40914f39f8588f626add25823b1934592a08e44a84",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_checkpoint_transition.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "0bd23bca7874950c17c8a566f11fa578c3f330943d03956989ccd10ec6fafcd0",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_recovery.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "ab3bf9863063b3b7d0de6fdd537902c641c9b0019866c51e8573de815874dc9e",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_recovery.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "ef9e01363d089a6b3ea395f49b5a3585eb79e439139c6339a0139b5b087c1e34",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_status.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "ce3a3b00a63f6d4a4de7585e1b9f027f19fb47ce8e5169d5355493319630e668",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_status.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "58d104091578f62991963bcca0c853eddda430609dd1b3f54e0416df6b11ded9",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_lost_document.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "38309d3a1425e6e4000c39e839a34df583f12d1bfccad369ade40c9e2345d821",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "frontend-nextjs/components/Automations/EventSourcePicker.tsx",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "13211ba456c75804eeaf4cb7aeebff1c45073698017cce95c444be919da7cfee",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "frontend-nextjs/components/Automations/__tests__/EventSourcePicker.test.tsx",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "446d37d7de44c53b450b0a5d0a49f56028c7f408aea93df51d7f7f9897a5c1c9",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_catchup.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "35bf0341a5540256911dccdbefe0cecc28529318fd3483d4c6aed630ba6bb6c7",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_reservation_audit.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "7e902d92fe1f94abdfc0413760191f6649daf0d19f2f2152216e186240f2b897",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_catchup.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "a4aaa1f64e52b6cc1cce540baf0f35423de77ae3d539fa858269b45d4f4a3b53",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_policy_owner.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "d257db4b2749f07a252f11650fc9b3b9c4e558f94f14d8a35fde8c4ae9349c8a",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_temporal.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "45f74250a8323866fa230286c4c8b70e1f00f132a073a87506efbd1db637e3dd",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_temporal_policy.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "a4a8144d3542c33c3ebef659da43e18eb0479f127a486bf02cdbccdf226a2631",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_observation_restart.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "d0a2c94f92723505d5d87aa6e415433785bcdf06637037879ee81e8c5c267f7a",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_observation.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "d70f1babb31b94f82614a7d576043074286fb3b2a1982709f5a7f890079e2a98",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_observation.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "db83f5e2cf7569e38d0965cf951dd22767aca0a92c2284a6b0afb857702beeed",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_observation_callback.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "4b2927bf0b07fc4f2d7b1c3c71643bcae619865e2e6377150c9ff59b625cfd59",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_admission.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "f654e8c001b918dbef02699f196b3660233793ab6a9ca8f1b029e0c4c6ecd640",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_admission.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "ec1ab3a91ce7dbd9ed093eae35c6c51c42e5c57364b0f964ceef5579d50bea4b",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_lost_claim.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "64e25d6c8195fe0bc5118c7c6c6b7784edd340738989d45b9a23734499cc75e5",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_claim_allocation.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "c0e287a53e121aadab516d9169f0a0cee8ea4fc3ce5c95c29c349f781f4b596b",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_generic_approved_material_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "e108b490447e8b42e0820e7e60f7efe2cbe12e248e01ac831ea62880e2f2d345",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_generic_request_expectations.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "995d4aafbebb50a3e0bcd15c7e637a04a8135aeea1382c278ade95a762084f43",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_oracle_shopify_product_replay.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "e7cb65dffbee31f6e876e0c523340ad69ec400014347f981743c5f0e8e9b94ff",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_renewal_receipt_guard.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "3660877873bdd19789bfb1791c9a974c5e06ccbda9a3bdb4d1a66768aefc5d7d",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_receipt_admission.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "7e1c5cfba76f09eaeb1d504780eb1f1b6630ed60fe9f7022b14575dd16a194c9",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_intake.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "1fd7fdab8c50cdf5102efbdc942c093ef6c0d245f761318f8f971e49116af604",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/execution_state_manager.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "a32707391b78b0cd4eaa1b9b0022a7be552d7dd173522a402fc79ee8111f23e2",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_receipt_persistence.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "72a5e55e7b9d5d99033ec3291e2dc5bae59539deb671fd2ef65f2740a39289c1",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_receipt.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "5a1f21f0c7ab6bf5bb40f6727d6c37365b216c4fc6c9fdad6983a7e8c259122c",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_receipt_proof.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "bcb27631fbec776c7cba61fc04f14b2e98a97220e58c4ec2d0adca6437817531",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_receipt_claim.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "db9deb1c3b3a9a92014c5d8bd0871a16093be20cf1bfb7e7dad694eca03a9a30",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_immutable_ids.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "5f9eeff21115b9afbbb22b06d2981f1ef6d63f6ac743796e0999b4c3bea300ae",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_microsoft365_immutable_id_transport.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "95680983e4176fa8939a67c80de393c6a8390f4d2dcb9188cac10980bc6e898f",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_http.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "c94bb7b6622508f64068490850c7a94e79d5642620adad5f2c5925dbd918e966",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding_readback.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "9671db08d5177b370864a83f389e2803a709cca999662046a85fd1b314bba93c",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_binding.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "c73de32c734b8a52958da94b1bcd929a118fc08b5189e56b25cdebba08ba6a43",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "49e25d39d25d19b029c44a321060ad5ff803cff00e7f0894fc0efeb297961083",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding_authority.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "4f1a028d1c3710934ef1f3de121b7897376a25429e3f2995a2c13177092e6602",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_activation.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "c6203aebc6e4b5eaca390091308e820eaae64e34682994bc42c5b931244a9682",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_endpoints.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "e15a0c4cca43708d84b8ba185b091bf049936643e31a633ab34a355591794767",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_activation.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "64c21b7c835ecb9f3aaf489330afda5aaca8096c75a30c073bf5f648f6efa19a",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_delta_adapter.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "d89dfdfbfca80573d2a32ac59f1d3e05c4a9d277d9743696b9c6078e362c7039",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_resumption.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "2cb76f1c46022f294ee6d1f4a4b99f6a0953d4211f5ef4fcd1538a2d34819b5a",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_lifecycle.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "994300feccc2ffb322934fa51bcba10fbc1a18222a54036ddee69f864d9b7cb1",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/integrations/microsoft365_service.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "4bf4237d348a98745ce416fdf2a49a7602cb923bb74effda4576edd5336cea9b",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_lifecycle.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "6ae00680800515c4a587af696510fbd0aed6542b43b640d10742ad13934d663e",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_lifecycle_adapter.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "0fca1a28ec8462f9ff4a6c46db5f522e293e8d0dc2d0c8f5dda3eb0f8293c41c",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_worker.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "33a008654230565aba469a599b24eee3d14763d05df492b9f7d54ddc7c3797a0",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_worker.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "0361871fa52a0c9d1a49e38c4258c160ddec8e7813d5815f4b76a597fe39099a",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_maintenance.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "3c3afcf5531900e73fbe2a3b121d5d7cf95fe4b21923b4cfb8d2ff2dca3449f7",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_renewal.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "8247d17309f35411205fa28f0f639b234441a30ef1b161b3c563a86b2cd23f1e",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_registration.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "64ca0fcd9c11c5d09a12e08aecb37e7231340aeb8a5231b9aa4936b1c13d73ea",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_enrollment.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "519fe9f021419513ba27b41cdd30e0a7c63d353f815afc8a19c3c3559a1bdabc",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_routes.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "487968d2088ad5b89696079a7c1c666f7367b04bcb0a10589c6fb683586258b8",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_adapters.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "25615b99948a647782e5d4265f9f92ac02eafb42d556851b52695d4b92caecda",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/connection_service.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "9637d736ef8bd66ef2a10fd7cbc8d67d1a296a7c89e9e02c9be6fb5c8aec07db",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/outbound_operation_claim.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "a594f22739a456229d958712a26a4285430ea411ed5f308e6fd56835f329a585",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_renewal.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "a8cc7afe06c3d650396a0002c46a88bde640ab2816612784a58b7deba4ebb61a",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_renewal_adapter.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "719bde97aa22e63ef2b6d635ecacc755752ad8a1c93d6af84aeaefe5eff82b5f",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_enrollment.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "787d4f072e1c72c6fbc73e2a8af92c2c419498f92c13dfcd408d973251ba6e2f",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "ddd40da99c8093843b08d2a58dc7a400996c9d8f95f3effcecee33c045f399d7",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "bc7cdac94bb30772b46985a21531d76243141eb39d77c2e0866e22743baf05ff",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/notification_service.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "1989d1d39acf8b8b68dadd08ea3c3d940d8379f49d01d06692e84234d23c5cc8",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_source_upgrade.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "2e8b4099d5ec6af4bac846d74c5f4c20f4277e8643c36dde97ba5ff0b8aa8791",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_upgrade_attempts.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "f8e3c9de7df727803111ce967fe9126080f31b3d24b166756531d2cad1807a57",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "1ff35de71ff210cdb0fbb7011ae262987be9941133228cacde4be59d61c755ed",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_microsoft365_subscription_create_error_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "bead4d85a1dbfb82fed8edf85f9db420a991db289cf097b9ebf814b3d5e0ad55",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_microsoft365_subscription_error_result_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "22c0524d98b481025f6fd439b124fe4898ab2100ed80da50ac60ec0ed2948af9",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_microsoft365_subscription_target_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "9b641f5b7e0fb73400669499625892efaf7850a82deadecc9b75f5c251ca54fa",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_microsoft365_subscription_wire_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "5e729a86788a2fc81713fed8104af62b5de7f85224a9d1eba053908f9dfd58c9",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_browser.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "6834e86e4d9cf382fa563028fe82f0c1419455bf3f852a2abe20e3735b79a94e",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_upgrade.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "bec0116be2f392e1730f73722a774571597565365814a14dc4138454acf27302",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_upgrade_preparation.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "425e5507cef5f0124be766c116db541a8e6e28f0464d37859f46cceca030a352",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_browser.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "e8d65922a797d8f785947dab083a3110ea2e97b847f278ac8c049a3a61ac5ace",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_creation_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "28ab4d7a6e77e3e5f010c698b925072bd29ea6078330457e982d8fbadca06199",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_deletion_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "1febe2299bfd245de8268c5d887789346a006aabb80913ec8f9e433f4b8fc7a7",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_display_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "11ae755cd85fea46c4ca4bdf667961470d0b0dc735b3766cd2b732bc46464ebd",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_failure_matrix.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "388d1fa8c15847dc3fd34520269ce8d61d54e27fda0384029e22b1df9c0baab0",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_replan.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "4f6b79818474e098a0613b3b8a7c2ddea493a6d7fd2620b0ffc4343c746794ba",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_request_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "bc28d573b9f1e5cdbbcf62ffb7cee3abae3034db0d45fbf0f877856db6ee9e74",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_restart_contract.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "d9d5278b9fa5bb35147422383f3b869d3799d5a5a4935d438f802c27737d9590",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/tests/test_workflow_notification_async_boundary.py",
+      "ref": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+      "sha256": "0c91c84839ba40b7be235d118e3e281384d19c23243268e6fbcb256df7e219a0",
+      "gate": "recovery_broad"
+    },
+    {
+      "path": "backend/core/workflow_event_intake.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "5bb9424f7c7ba3a5b02a1e682b69c2b31d31e7e4ac03c33e612e518e2ce3350b",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/core/workflow_event_source_upgrade.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "2a8e25b60ae354b20b5bc8e723fd62bb63c0a79c2bf72c098af916da4280d8f8",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/core/workflow_event_source_status.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "bd16369937532587e723ebf0b55e8e62ac4f3c596e861c1127ab8da10e8bcf80",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/core/workflow_event_source_catchup.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "35bf0341a5540256911dccdbefe0cecc28529318fd3483d4c6aed630ba6bb6c7",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/core/workflow_event_source_transport.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "6c996e91e543f9e8e19635518c824630488cad2e74835cbf35ae6b8593f7a688",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "660e5b5518d4a558d4d33c00900100817d18bea6d2cf98c6f963835bfc43c568",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "af2161941b2d87bd3eb554c04b9ee81605ce8325282a1864021fce2ca8920910",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "1ff35de71ff210cdb0fbb7011ae262987be9941133228cacde4be59d61c755ed",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_upgrade.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "bec0116be2f392e1730f73722a774571597565365814a14dc4138454acf27302",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_display_contract.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "11ae755cd85fea46c4ca4bdf667961470d0b0dc735b3766cd2b732bc46464ebd",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_request_contract.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "bc28d573b9f1e5cdbbcf62ffb7cee3abae3034db0d45fbf0f877856db6ee9e74",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_replan.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "4f6b79818474e098a0613b3b8a7c2ddea493a6d7fd2620b0ffc4343c746794ba",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_cutoff_lineage.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "7b3ad9f1d412fe745f631b38b1dccdba5442a78a5f451ae7fac20ea87bfb8326",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_browser.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "e8d65922a797d8f785947dab083a3110ea2e97b847f278ac8c049a3a61ac5ace",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_creation_contract.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "28ab4d7a6e77e3e5f010c698b925072bd29ea6078330457e982d8fbadca06199",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_restart_contract.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "d9d5278b9fa5bb35147422383f3b869d3799d5a5a4935d438f802c27737d9590",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_failure_matrix.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "388d1fa8c15847dc3fd34520269ce8d61d54e27fda0384029e22b1df9c0baab0",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_deletion_contract.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "1febe2299bfd245de8268c5d887789346a006aabb80913ec8f9e433f4b8fc7a7",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_upgrade_preparation.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "425e5507cef5f0124be766c116db541a8e6e28f0464d37859f46cceca030a352",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_commit_boundary.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "f3a2f116ef61b76de1224d201f8a529b11d4c8ae72507e4479ac9144743f24e5",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_admission.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "ec1ab3a91ce7dbd9ed093eae35c6c51c42e5c57364b0f964ceef5579d50bea4b",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_observation_callback.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "4b2927bf0b07fc4f2d7b1c3c71643bcae619865e2e6377150c9ff59b625cfd59",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_catchup.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "a4aaa1f64e52b6cc1cce540baf0f35423de77ae3d539fa858269b45d4f4a3b53",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_transport_lineage.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "da122043fdc9057dfd496d30a81ffcf1e13fea4d0a4bd82a926690538faf43bd",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_status.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "58d104091578f62991963bcca0c853eddda430609dd1b3f54e0416df6b11ded9",
+      "gate": "cutoff_related"
+    },
+    {
+      "path": "backend/tests/test_ci_backend_lane_contract.py",
+      "ref": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+      "sha256": "aac9d04c641d629693ee209bc87a9cd98813d3935e11549342a8939b24ccb05e",
+      "gate": "cutoff_related"
+    }
+  ],
+  "artifacts": {
+    "README.md": "a364195262a194d9a2f2184e61d76a244e15772750bb98d11dbec741f50cfe5d",
+    "verification.json": "3e61f9284acace74ebe8b05bd18ae8cdda8c9fc17fb0cbdd8a1f101d104e9eab"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "source_ref": "fb6d1e541",
+  "result": "2 failed, 1 passed",
+  "exit_code": 1,
+  "command": "TESTING=1 DATABASE_URL=sqlite:////private/tmp/atom-canonical-observation-baseline.db SECRET_KEY=synthetic-renewal-test-key PYTHONPATH=\"$PWD/backend\" /usr/local/bin/python3.11 -m pytest -p no:randomly backend/tests/test_workflow_event_observation_callback.py -q --tb=short --timeout=120 --timeout-method=thread",
+  "log_sha256": "5705dfdfd9a228bd9aa43cec77fad2ab76495fa2c070ca44d198d9e4b7487882",
+  "sources": {
+    "backend/core/workflow_event_source_adapters.py": "4473958ab283b20ca4d6390496ac12fa91790d93d33d072f01b9d5795dbe54cd",
+    "backend/core/workflow_event_source_enrollment.py": "f42dfda878324827e9dd0336d0a314045bb4355a163c562f88e54bcc023e188e",
+    "backend/core/workflow_event_source_registration.py": "7a32b0e41e89978d934852683c8dfdb6935b6c9cb2a95219ad37042fe8d8b2b4",
+    "backend/core/workflow_event_source_routes.py": "657b806831f1e93fd5b20bf6d662e0e8a57488fc0e115531094456329eb0db6a",
+    "backend/core/workflow_event_intake.py": "888440e5590bc4c6d43c9bb8019e3fea50ada385307ef63b8c80dc51b8b73c3b",
+    "backend/core/workflow_event_admission.py": "0a60b701cd54f6fa371a811f68b782c766e29835c381a8862436d817dbd1c50a",
+    "backend/tests/test_workflow_event_observation_callback.py": "ffc344fc06f87cc9d634f6dd7f1fa3c2a22c2d527759aacd8725b5da7dea9f37",
+    "backend/tests/test_workflow_event_source_http.py": "ea2bbc2ed5c0bd764b453eef27787cac6a585071ba6fce99d01bfe97fa6ffaf2"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "provenance": "supplemental actual mounted callback in fresh OS process, controlled provider transport and explicitly shared scratch DB; full-main/auth/live provider not claimed",
+  "result": "1 passed",
+  "exit_code": 0,
+  "probe_sha256": "b24609cd4921ccf2b427a66402d7b1c931f754d44f3825b071f56bf5d4acbd17",
+  "log_sha256": "a85f20b9082410e28a29370960b68d839039f6643b5c83296b44d6123c7e2cd7",
+  "command": "TESTING=1 DATABASE_URL=sqlite:////private/tmp/atom-canonical-observation-fresh-process-portable.db SECRET_KEY=synthetic-renewal-test-key PYTHONPATH=\"$PWD/backend\" /usr/local/bin/python3.11 -m pytest -p no:randomly /Users/rushiparikh/projects/atom/.worktrees/agent-control/canonical-observation-20261128/test_fresh_process_probe.py -q --tb=short --timeout=120 --timeout-method=thread",
+  "source_files_changed_for_probe": false,
+  "separate_from_frozen_ci_selection": true,
+  "portable_reproduce_command": "TESTING=1 DATABASE_URL=sqlite:////private/tmp/atom-observation-reproduce.db SECRET_KEY=synthetic-renewal-test-key PYTHONPATH=\"$PWD/backend\" python3.11 -m pytest -p no:randomly docs/engineering/evidence/workflow_event_observation_20261128/test_fresh_process_probe.py -q --tb=short --timeout=120 --timeout-method=thread",
+  "source_ref": "4c93c4b5c"
+}

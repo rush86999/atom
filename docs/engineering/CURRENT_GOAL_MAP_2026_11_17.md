@@ -17,6 +17,12 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## November29 workflow-source checkpoint (draft)
+
+[PR1082](https://github.com/rush86999/atom/pull/1082) remains a draft. Controlled source delivery now covers separate delegated legacy ownership verification, explicit from-now cutover, preserved original/pending work, canonical proof through renewal/transport/catch-up and no-repeat recovery after scoped grant refresh. The real editor exercised proof-only verification, separate consent, upgrade and reload with synthetic session/Graph transport. The [downstream evidence](../acceptance/evidence/workflow_legacy_ownership_downstream_20261129/README.md) records cross-version gates and the [editor packet](../acceptance/evidence/workflow_legacy_ownership_editor_20261129/README.md) preserves the actual served source.
+
+Exact-head hosted checks/final review and live connector qualification remain open. Core release scope is unchanged. This adds bounded evidence only: all143 original claim identities,18 canonical goals and app_complete:false remain preserved, without re-scoring the app.
+
 ## November 21 evidence checkpoint
 
 This checkpoint is based on main `9d544273b2ee0125aca7e6db12b9ed07db508eab`.

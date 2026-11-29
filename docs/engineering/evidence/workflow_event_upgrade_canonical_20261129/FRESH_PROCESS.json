@@ -1,0 +1,13 @@
+{
+  "verified": true,
+  "separate_os_process": true,
+  "canonical_bridge_verified": true,
+  "original_legacy_enrollment_verified": true,
+  "separate_delete_create_receipts_verified": true,
+  "executions": 2,
+  "notifications": 2,
+  "provider_io": false,
+  "scope": "Proof on an owned writable copy of a readonly backup from the stopped controlled HTTP world; not an app boot, OAuth or live-provider qualification.",
+  "executed_source": "93d5044bb319d203e939721b4c55a328f3c7834d",
+  "retained_original_backup_unchanged": true
+}

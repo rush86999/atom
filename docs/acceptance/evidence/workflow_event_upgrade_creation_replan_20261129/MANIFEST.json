@@ -1,0 +1,103 @@
+{
+  "sources": [
+    {
+      "path": "backend/core/workflow_event_upgrade_attempts.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "f8e3c9de7df727803111ce967fe9126080f31b3d24b166756531d2cad1807a57"
+    },
+    {
+      "path": "backend/core/workflow_event_source_upgrade.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "2e8b4099d5ec6af4bac846d74c5f4c20f4277e8643c36dde97ba5ff0b8aa8791"
+    },
+    {
+      "path": "backend/core/workflow_event_source_routes.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "487968d2088ad5b89696079a7c1c666f7367b04bcb0a10589c6fb683586258b8"
+    },
+    {
+      "path": "backend/core/workflow_event_source_registration.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "64ca0fcd9c11c5d09a12e08aecb37e7231340aeb8a5231b9aa4936b1c13d73ea"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "dbc9a343aab671d387e5a8f8a2f6913ff4e8458e7982c4660f6af4a15bd87e52"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_upgrade.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "bec0116be2f392e1730f73722a774571597565365814a14dc4138454acf27302"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_display_contract.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "11ae755cd85fea46c4ca4bdf667961470d0b0dc735b3766cd2b732bc46464ebd"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_request_contract.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "bc28d573b9f1e5cdbbcf62ffb7cee3abae3034db0d45fbf0f877856db6ee9e74"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_replan.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "4f6b79818474e098a0613b3b8a7c2ddea493a6d7fd2620b0ffc4343c746794ba"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_browser.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "e8d65922a797d8f785947dab083a3110ea2e97b847f278ac8c049a3a61ac5ace"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_creation_contract.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "28ab4d7a6e77e3e5f010c698b925072bd29ea6078330457e982d8fbadca06199"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_failure_matrix.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "388d1fa8c15847dc3fd34520269ce8d61d54e27fda0384029e22b1df9c0baab0"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_deletion_contract.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "1febe2299bfd245de8268c5d887789346a006aabb80913ec8f9e433f4b8fc7a7"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_upgrade_preparation.py",
+      "ref": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+      "sha256": "425e5507cef5f0124be766c116db541a8e6e28f0464d37859f46cceca030a352"
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_restart_contract.py",
+      "ref": "c77b2e26439364db1f536e8259e1aff347dadd19",
+      "sha256": "d9d5278b9fa5bb35147422383f3b869d3799d5a5a4935d438f802c27737d9590"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "ref": "c77b2e26439364db1f536e8259e1aff347dadd19",
+      "sha256": "19d8ddbe3926ee2804211d9340fd400d4ad9713cec6d1e5c84ba710014ccb529"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "ref": "ce5d8dfa0bb365b55dab889474f36fa1e138bd2a",
+      "sha256": "ddd40da99c8093843b08d2a58dc7a400996c9d8f95f3effcecee33c045f399d7"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "ref": "ce5d8dfa0bb365b55dab889474f36fa1e138bd2a",
+      "sha256": "bc7cdac94bb30772b46985a21531d76243141eb39d77c2e0866e22743baf05ff"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+      "ref": "ce5d8dfa0bb365b55dab889474f36fa1e138bd2a",
+      "sha256": "1ff35de71ff210cdb0fbb7011ae262987be9941133228cacde4be59d61c755ed"
+    }
+  ],
+  "artifacts": {
+    "README.md": "cf8eb88cfe3ec822cd0bb842c1cbfac3f3c9801cd7eba39eba33e2e64ba2d833",
+    "verification.json": "3d680641525bdfd5b177b754d352836664e2d2beaadc314d0297f8993b64bb3d"
+  }
+}

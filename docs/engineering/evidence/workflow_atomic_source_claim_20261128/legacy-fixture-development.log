@@ -1,0 +1,142 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-28 13:59:00 [ WARNING] Initializing DEPRECATED TokenStorage. Please migrate to ConnectionService.
+2026-11-28 13:59:00 [    INFO] No token storage file found, starting empty
+2026-11-28 13:59:00 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 13:59:00 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 13:59:00 [    INFO] EscalationManager initialized
+2026-11-28 13:59:00 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 13:59:00 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 13:59:00 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 13:59:00 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 13:59:00 [    INFO] EscalationManager initialized
+2026-11-28 13:59:00 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-28 13:59:00 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-28 13:59:00 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-28 13:59:00 [    INFO] MCP Service initialized
+2026-11-28 13:59:00 [ WARNING] WorkflowNotifier: Slack initialization deferred: 'list' object has no attribute 'get'
+
+backend/tests/test_workflow_event_source_claim_allocation.py::test_prepare_commits_exact_claim_pointer_without_provider_call 
+-------------------------------- live log setup --------------------------------
+2026-11-28 13:59:00 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [  3%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_audit_failure_rolls_back_new_source_and_original_claim PASSED [  6%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_staging_never_commits_or_rolls_back_caller_edits PASSED [  9%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_enrollment_never_adopts_lost_or_replaced_claim[missing] PASSED [ 12%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_enrollment_never_adopts_lost_or_replaced_claim[moved_all] PASSED [ 15%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_enrollment_never_adopts_lost_or_replaced_claim[replaced] PASSED [ 18%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_renewal_never_adopts_lost_or_replaced_claim[missing] 
+-------------------------------- live log call ---------------------------------
+2026-11-28 13:59:07 [   ERROR] generic operation claim failed: SOURCE_RENEWAL_UNVERIFIED
+PASSED                                                                   [ 21%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_renewal_never_adopts_lost_or_replaced_claim[moved_all] 
+-------------------------------- live log call ---------------------------------
+2026-11-28 13:59:08 [   ERROR] generic operation claim failed: SOURCE_RENEWAL_UNVERIFIED
+PASSED                                                                   [ 25%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_renewal_never_adopts_lost_or_replaced_claim[replaced] 
+-------------------------------- live log call ---------------------------------
+2026-11-28 13:59:10 [   ERROR] generic operation claim failed: SOURCE_RENEWAL_UNVERIFIED
+PASSED                                                                   [ 28%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_renewal_audit_failure_rolls_back_new_claim_and_intent PASSED [ 31%]
+backend/tests/test_workflow_event_source_claim_allocation.py::test_current_lease_rejects_replaced_physical_claim PASSED [ 34%]
+backend/tests/test_workflow_event_source_binding.py::test_native_enrollment_pins_mailbox_and_folder_before_create PASSED [ 37%]
+backend/tests/test_workflow_event_source_binding.py::test_reconnect_during_binding_cannot_create_for_old_snapshot PASSED [ 40%]
+backend/tests/test_workflow_event_source_binding.py::test_different_mailbox_replay_does_not_adopt_original_subscription 
+-------------------------------- live log call ---------------------------------
+2026-11-28 13:59:15 [ WARNING] Source credential read unavailable (ValueError)
+2026-11-28 13:59:15 [ WARNING] Source credential read unavailable (ValueError)
+PASSED                                                                   [ 43%]
+backend/tests/test_workflow_event_source_binding.py::test_bad_provider_binding_refuses_without_durable_intent[None] PASSED [ 46%]
+backend/tests/test_workflow_event_source_binding.py::test_bad_provider_binding_refuses_without_durable_intent[] PASSED [ 50%]
+backend/tests/test_workflow_event_source_binding.py::test_bad_provider_binding_refuses_without_durable_intent[../foreign] PASSED [ 53%]
+backend/tests/test_workflow_event_source_binding.py::test_bad_provider_binding_refuses_without_durable_intent[123] PASSED [ 56%]
+backend/tests/test_workflow_event_source_binding.py::test_legacy_prepared_material_is_not_silently_upgraded FAILED [ 59%]
+backend/tests/test_workflow_event_source_binding.py::test_authority_change_during_native_binding_preserves_peer PASSED [ 62%]
+backend/tests/test_workflow_event_source_binding.py::test_reconnect_after_preparation_cannot_dispatch_unchecked_new_grant PASSED [ 65%]
+backend/tests/test_workflow_event_source_binding.py::test_bound_resource_rejects_forged_binding_shape PASSED [ 68%]
+backend/tests/test_workflow_event_source_binding.py::test_missing_credentials_does_not_create_unbound_native_intent PASSED [ 71%]
+backend/tests/test_workflow_event_source_binding.py::test_legacy_unknown_intent_is_never_replanned_for_new_mailbox FAILED [ 75%]
+backend/tests/test_operation_transition_effect.py::test_losing_transition_rolls_back_factory_writes PASSED [ 78%]
+backend/tests/test_operation_transition_effect.py::test_winner_commits_effect_and_receipt_together PASSED [ 81%]
+backend/tests/test_operation_transition_effect.py::test_peer_winner_does_not_run_effect PASSED [ 84%]
+backend/tests/test_operation_transition_effect.py::test_effect_refusal_rolls_back_receipt_and_target 
+-------------------------------- live log call ---------------------------------
+2026-11-28 13:59:30 [   ERROR] outbound claim status update failed (succeeded): ValueError
+PASSED                                                                   [ 87%]
+backend/tests/test_operation_transition_effect.py::test_async_effect_cannot_certify_unexecuted_write[coroutine] 
+-------------------------------- live log call ---------------------------------
+2026-11-28 13:59:31 [   ERROR] outbound claim status update failed (succeeded): TypeError
+PASSED                                                                   [ 90%]
+backend/tests/test_operation_transition_effect.py::test_async_effect_cannot_certify_unexecuted_write[async_generator] 
+-------------------------------- live log call ---------------------------------
+2026-11-28 13:59:32 [   ERROR] outbound claim status update failed (succeeded): TypeError
+PASSED                                                                   [ 93%]
+backend/tests/test_operation_transition_effect.py::test_unconditional_transition_cannot_attach_effect PASSED [ 96%]
+backend/tests/test_operation_transition_effect.py::test_orm_effect_is_flushed_before_receipt_commit PASSED [100%]
+
+=================================== FAILURES ===================================
+____________ test_legacy_prepared_material_is_not_silently_upgraded ____________
+backend/tests/test_workflow_event_source_binding.py:95: in test_legacy_prepared_material_is_not_silently_upgraded
+    assert result['status'] == 'registered'
+E   AssertionError: assert 'effect_unknown' == 'registered'
+E     
+E     - registered
+E     + effect_unknown
+________ test_legacy_unknown_intent_is_never_replanned_for_new_mailbox _________
+backend/tests/test_workflow_event_source_binding.py:168: in test_legacy_unknown_intent_is_never_replanned_for_new_mailbox
+    operation = db.query(TaskOperationRecord).one()
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/query.py:2798: in one
+    return self._iter().one()  # type: ignore
+           ^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/result.py:1827: in one
+    return self._only_one_row(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/result.py:760: in _only_one_row
+    raise exc.NoResultFound(
+E   sqlalchemy.exc.NoResultFound: No row was found when one was required
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+backend/core/token_storage.py:17
+  /Users/rushiparikh/projects/atom/.worktrees/workflow-source-renewal-20261128/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_workflow_event_source_binding.py::test_legacy_prepared_material_is_not_silently_upgraded
+FAILED backend/tests/test_workflow_event_source_binding.py::test_legacy_unknown_intent_is_never_replanned_for_new_mailbox
+================== 2 failed, 30 passed, 2 warnings in 36.16s ===================

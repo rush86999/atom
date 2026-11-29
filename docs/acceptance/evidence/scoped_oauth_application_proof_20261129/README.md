@@ -1,0 +1,13 @@
+# Scoped OAuth application context prerequisite
+
+Runtime8f158fd21 passes32 provenance/refresh controls,91 affected source-consumer controls and67 CI-preservation controls (625 real-shell status cases remain hosted). These are separate gates, not one combined run. All15 recorded source entries match the declared Git commit. Hashes were checked at packaging; this packet does not claim a continuous source monitor.
+
+The existing successful scoped refresh now records the server-selected provider, client identifier, token endpoint and original operation identity inside the encrypted grant. Its existing keyed ciphertext receipt and scoped audit commit atomically. Read-only retrieval verifies the exact current ciphertext, active principal/raw scope/expiry, one unambiguous successful logical operation and one matching audit. It performs no provider/config lookup, refresh, repair or write. Client/provider metadata and later configuration cannot relabel an issued grant. Legacy and missing/corrupt evidence remain unavailable.
+
+The frozen absent-accessor baseline has1 failed/1 passed: existing refresh still worked. A second frozen alias-row negative reproduced ambiguous logical operation acceptance. The correction requires one scoped row with the original physical id and exact run/key/payload/status/receipt. Tests also cover provider metadata injection, configuration changes during refresh, expired/wrong-version grants, changed token/scope, inactive actor, missing receipt/audit, unknown operation and duplicate/foreign audits. Original refresh/replay, peer, refusal and uncertainty controls remain intact.
+
+Original negatives and final raw logs stay private in the owned control directory. No raw tokens, client secret, SQL parameters or provider error text is published. The descriptor stays in the existing encrypted credential store; receipts/audits/logs do not expose it. No table, credential engine or extra provider call was added.
+
+This prerequisite is not native subscription ownership proof. Its read-only view alone authorizes no native effect. The ownership stage still must claim authority/grant and issuance evidence in its transaction, verify Graph creator/application/target, and preserve a separately authenticated metadata proof across later credential versions. Optional missing native evidence cannot become a fabricated default. No live OAuth/provider, PostgreSQL or multi-worker qualification is claimed.
+
+Primary protocol basis: [RFC6749 section6](https://www.rfc-editor.org/rfc/rfc6749#section-6) binds refresh tokens to their authenticated client. The retained descriptor records this server-request context; it does not decode an opaque access token or replace resource-server validation.

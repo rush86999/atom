@@ -1,0 +1,25 @@
+{
+  "at": "2026-11-28T19:04:26.502760+00:00",
+  "worker_status": {
+    "phase": "completed",
+    "exit_code": 0,
+    "model": "opencode-go/deepseek-v4.1-flash",
+    "paid_fallback": false,
+    "attempts": 1,
+    "at": "2026-11-28T18:58:40.405472+00:00"
+  },
+  "public_source_proof": {
+    "repository": "https://github.com/rush86999/atom",
+    "visibility": "PUBLIC",
+    "public_ref": "3ae0ed5de85939f9c82f5d7b74b55d61b8ab8d4a",
+    "path": "backend/core/outbound_operation_claim.py",
+    "sha256": "e5ae9ba5b9830b6fee4f8614e63ac1ce5401f6b10e4ded2a33cd32cfe73b5893",
+    "matched_remote_github_content": true,
+    "packet_contains_unpublished_source": false
+  },
+  "packet_sha256": "8ad0b9f0e790e2cd54606fb2375ac233821e50ffbd847d329cae535535a0ca35",
+  "output_sha256": "ae199e51dc9afb8a40f9514cc61ccec32d64b4a4416f69b94c0dd869be36c35d",
+  "root_review": "No worker patch. Applicable uniqueness/loser-pointer/caller rollback/commit failure assertions incorporated in real fixtures. Reviewer overstated helper-level no-flush as a Session-wide guarantee: later caller queries may autoflush inside the same transaction. Existing legacy exact rows without a new pointer remain valid; only missing original proof refuses. Deferred uniqueness does not break an atomic TX when caller rollback removes all co-staged rows.",
+  "tools_executed": false,
+  "paid_fallback": false
+}

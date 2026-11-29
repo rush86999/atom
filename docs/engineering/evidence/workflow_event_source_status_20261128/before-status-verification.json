@@ -1,0 +1,14 @@
+{
+  "source_ref": "6c9dd572402e75806441f9c737a8d733316b8528",
+  "result": "1 failed",
+  "exit_code": 1,
+  "diagnosis": "Actual signed missed report receives202; GETevent-sources performs no provider I/O but returns registered/enabled without recovery_status. Frontend source trace only checks registered/enabled and has no refresh control.",
+  "sources": {
+    "backend/core/workflow_event_source_routes.py": "82fec528540f48ba13347ea3b7a302318832e9fc746cf2d9dfa314eed9c167bd",
+    "backend/core/workflow_event_source_registration.py": "0ceb23a47fc53d9ae1d7a82419a300584c357c2fe2de85db272fd7d7e6a483c7",
+    "frontend-nextjs/components/Automations/EventSourcePicker.tsx": "40896ebc6218888e92bde5c6b8e0cf399bccce47eb8e1cc9e5c2847f08de73c7"
+  },
+  "probe_sha256": "20a2f5afb7788177e9341823296ab0fcd05b532b974d3498923f5f71bf440017",
+  "log_sha256": "ae9076217ee41e13dcd72ba7310a051e7e7e9866afd346246eed23434f01dae5",
+  "command": "TESTING=1 DATABASE_URL=sqlite:////private/tmp/atom-source-status-negative.db SECRET_KEY=synthetic-renewal-test-key PYTHONPATH=\"$PWD/backend\" /usr/local/bin/python3.11 -m pytest -p no:randomly ../agent-control/cursor-review-native-20261128/test_source_recovery_status.py -q --tb=short --timeout=120 --timeout-method=thread"
+}

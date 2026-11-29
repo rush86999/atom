@@ -1,0 +1,15 @@
+{
+  "source_ref": "705099cf3",
+  "exit_code": 1,
+  "result": "5 failed",
+  "sources": {
+    "backend/core/outbound_operation_claim.py": "e5ae9ba5b9830b6fee4f8614e63ac1ce5401f6b10e4ded2a33cd32cfe73b5893",
+    "backend/core/workflow_event_source_registration.py": "4c2b33e49708108853e7af4e6592ef8bdec35191a75bf392dae57df4d8b95ad6",
+    "backend/core/workflow_event_source_receipt.py": "d2fe415fcd249673d40d79d9af5bdea6c73d86fd9de08b23f9dab288154bd2f0",
+    "backend/core/workflow_event_source_enrollment.py": "c84db59c4283aea6714779caf20f13518720ed5d35d54d382b83237a97b71656",
+    "backend/core/workflow_event_source_renewal.py": "59b603f9929b301ff5bb249bef0ada20112a015d77f03c0ab72a56f819fa6fd7",
+    "backend/tests/test_workflow_event_source_lost_claim.py": "64e25d6c8195fe0bc5118c7c6c6b7784edd340738989d45b9a23734499cc75e5"
+  },
+  "log_sha256": "ab25c66be83c2d9c812dbf1b574c6ea802a1db73c5b72900b13305b809a48acf",
+  "command": "TESTING=1 DATABASE_URL=sqlite:////private/tmp/atom-lost-source-claim-baseline.db SECRET_KEY=synthetic-renewal-test-key PYTHONPATH=\"$PWD/backend\" /usr/local/bin/python3.11 -m pytest -p no:randomly backend/tests/test_workflow_event_source_lost_claim.py -q --tb=short --timeout=120 --timeout-method=thread"
+}

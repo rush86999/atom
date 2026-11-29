@@ -268,14 +268,19 @@ class Microsoft365Service(IntegrationService):
             logger.error(f"Microsoft 365 service status failed: {e}")
             return {"status": "error", "message": f"Failed to get service status"}
 
-    async def _make_graph_request(self, method: str, url: str, token: str, json_data: Any = None) -> Dict[str, Any]:
+    async def _make_graph_request(self, method: str, url: str, token: str,
+                                  json_data: Any = None, *, prefer_immutable_id: bool = False) -> Dict[str, Any]:
         """Make an authenticated request to Microsoft Graph API."""
+        if type(prefer_immutable_id) is not bool:
+            raise ValueError("prefer_immutable_id must be a bool")
         import aiohttp
         headers = {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json"
         }
-        
+        if prefer_immutable_id:
+            headers["Prefer"] = 'IdType="ImmutableId"'
+
         # Bypass for testing validation (ONLY in development)
         import os
         if token == "fake_token" and os.getenv("ATOM_ENV") == "development":
@@ -918,8 +923,32 @@ class Microsoft365Service(IntegrationService):
             logger.error(f"Delete item failed: {e}")
             return {"status": "error", "message": "Delete item failed"}
 
-    async def create_subscription(self, token: str, resource: str, change_type: str, notification_url: str, expiration_datetime: str) -> Dict[str, Any]:
-        """Create a webhook subscription."""
+    async def create_subscription(self, token: str, resource: str, change_type: str, notification_url: str, expiration_datetime: str, *, client_state: Optional[str] = None, lifecycle_notification_url: Optional[str] = None, immutable_ids: bool = False) -> Dict[str, Any]:
+        """Create a webhook subscription with an optional receiver-owned state.
+
+        Callers that own notification verification must supply the same state
+        they persist. The legacy public subscription caller retains its shape.
+        """
+        if client_state is not None and (not isinstance(client_state, str)
+                or not client_state.strip() or len(client_state) > 128):
+            return {"status": "error", "message": "Invalid subscription client state"}
+        if lifecycle_notification_url is not None:
+            from urllib.parse import urlsplit
+            if (not isinstance(lifecycle_notification_url, str) or not lifecycle_notification_url
+                    or any(c.isspace() for c in lifecycle_notification_url)):
+                return {"status": "error", "message": "Invalid subscription lifecycle URL"}
+            try:
+                parsed = urlsplit(lifecycle_notification_url)
+                _ = parsed.port  # Validate malformed or out-of-range ports.
+                valid = (parsed.scheme == 'https' and parsed.netloc and parsed.hostname
+                         and parsed.username is None and parsed.password is None
+                         and '#' not in lifecycle_notification_url)
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                return {"status": "error", "message": "Invalid subscription lifecycle URL"}
+        if type(immutable_ids) is not bool:
+            return {"status": "error", "message": "Invalid subscription immutable IDs flag"}
         try:
             # Automatically append ',deleted' to guarantee we sync deletion events
             if "created" in change_type and "deleted" not in change_type:
@@ -931,8 +960,13 @@ class Microsoft365Service(IntegrationService):
                 "notificationUrl": notification_url,
                 "resource": resource,
                 "expirationDateTime": expiration_datetime,
-                "clientState": "secretClientState" # verifying incoming notifications
+                "clientState": client_state if client_state is not None else "secretClientState"
             }
+            if lifecycle_notification_url is not None:
+                payload["lifecycleNotificationUrl"] = lifecycle_notification_url
+            if immutable_ids:
+                return self._subscription_result(await self._make_graph_request("POST", url, token, payload,
+                                                      prefer_immutable_id=True), "Create subscription failed")
             return self._subscription_result(await self._make_graph_request("POST", url, token, payload), "Create subscription failed")
         except Exception as e:
             logger.error("Create subscription failed: error_class=%s", type(e).__name__)
@@ -947,7 +981,6 @@ class Microsoft365Service(IntegrationService):
             raise ValueError('Invalid subscription target')
         return self.base_url + '/subscriptions/' + quote(subscription_id, safe='')
 
-
     def _subscription_result(self, response: Any, failure_message: str) -> Dict[str, Any]:
         if isinstance(response, dict) and response.get('status') == 'success':
             return response
@@ -960,7 +993,7 @@ class Microsoft365Service(IntegrationService):
         return result
 
     async def renew_subscription(self, token: str, subscription_id: str, expiration_datetime: str) -> Dict[str, Any]:
-        """Renew the exact subscription with safe exception diagnostics."""
+        """Renew the exact subscription without exposing provider errors."""
         try:
             url = self._subscription_url(subscription_id)
             payload = {'expirationDateTime': expiration_datetime}
@@ -969,15 +1002,13 @@ class Microsoft365Service(IntegrationService):
             logger.error('Renew subscription failed: error_class=%s', type(exc).__name__)
             return {'status': 'error', 'message': 'Renew subscription failed'}
 
-
     async def delete_subscription(self, token: str, subscription_id: str) -> Dict[str, Any]:
-        """Delete the exact subscription with safe exception diagnostics."""
+        """Delete the exact subscription without exposing provider errors."""
         try:
             return self._subscription_result(await self._make_graph_request('DELETE', self._subscription_url(subscription_id), token), 'Delete subscription failed')
         except Exception as exc:
             logger.error('Delete subscription failed: error_class=%s', type(exc).__name__)
             return {'status': 'error', 'message': 'Delete subscription failed'}
-
 
     async def _send_message(self, team_id: str, channel_id: str, content: str) -> Dict[str, Any]:
         """Send message to Microsoft Teams channel."""
