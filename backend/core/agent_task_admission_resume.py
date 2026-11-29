@@ -305,11 +305,18 @@ def _guard(prepared,action_id,reviewer_id,bind):
 async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None):
     from api import agent_routes as routes
     if bind is None:return dict(handled=False,reason='review_store_unavailable')
-    claimed=False
     prepared=None
+    known_binding=None
     try:
         with Session(bind=bind) as db:
             action=db.get(HITLAction,str(action_id))
+            if action is not None:
+                try:
+                    known_binding=_bound_task_job(db,action)
+                except AdmissionResumeRefused:
+                    # A failed identity read cannot grant execution. The
+                    # normal preparation below still owns typed refusal.
+                    known_binding=None
             if action is not None and action.status=='rejected':
                 return _settle_rejected_task(action_id,bind,reviewer_id)
             if action is not None:
@@ -324,7 +331,6 @@ async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None)
             workspace_id=prepared['trusted']['workspace_id'],tenant_id=prepared['trusted'].get('tenant_id'),
             resume_guard=_guard(prepared,action_id,reviewer_id,bind)):
             return dict(handled=True,resumed=False,status='already_claimed_or_settled')
-        claimed=True
         trusted=dict(prepared['trusted'],_task_admission_input=prepared['full_input'])
         # The successful claim bound the entire preflight summary. Its exact
         # deadline is already known; another fallible read here cannot add
@@ -357,8 +363,13 @@ async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None)
     except AdmissionResumeRefused as exc:
         return dict(handled=True,resumed=False,status='refused',reason=str(exc))
     except Exception as exc:
-        result=dict(handled=True,resumed=False,status='resume_unverified',error_class=type(exc).__name__)
-        if claimed and prepared is not None:
-            result.update(job_id=prepared['job_id'],execution_id=prepared['execution_id'],
+        result=dict(handled=True,resumed=False,status='resume_unverified',
+            action_id=str(action_id),error_class=type(exc).__name__)
+        identity=prepared or known_binding
+        if identity is not None:
+            # A real commit may have landed even if its helper never returned.
+            # Retain the independently validated original identities; never
+            # turn a missing local confirmation into permission to repeat.
+            result.update(job_id=identity['job_id'],execution_id=identity['execution_id'],
                 do_not_repeat=True,requires_reconciliation=True,next_action='reconcile_operation')
         return result

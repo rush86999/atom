@@ -601,7 +601,13 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
             # The execution stamp names the original waiting process, not
             # necessarily the successor that claimed this continuation. Its
             # death cannot prove an unowned successor claim is safe to retire.
-            return {"status": "skipped", "reason": "resume_claim_owner_unverified"}
+            state, info = owner_liveness(execution.metadata_json)
+            owner_source = "execution"
+            # Keeping a live/unknown original owner untouched is conservative
+            # and preserves the established diagnostic contract. Only death
+            # is insufficient: it cannot retire an unowned successor claim.
+            if state not in ("live", "self", "unknown"):
+                return {"status": "skipped", "reason": "resume_claim_owner_unverified"}
         if state in ("live", "self"):
             return {
                 "status": "skipped", "reason": "live_owner",
