@@ -1,10 +1,10 @@
 """Authenticated setup and provider callbacks for registered workflow sources."""
 import os
-from typing import Optional
+from typing import Optional, Literal
 from urllib.parse import quote, urlsplit
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictInt, field_validator
 from core.models import User, UserConnection, TenantSetting
 from core.rbac_service import Permission, RBACService
 from core.security_dependencies import require_permission
@@ -133,6 +133,36 @@ async def enroll_event_source(connection_id: str, body: Optional[EnrollmentReque
     code = 200 if result['status'] in ('registered', 'already_applied') else (
         409 if result['status'] in ('not_applied', 'refused', 'operation_conflict') else 503)
     return JSONResponse(result, status_code=code)
+
+
+class ContractUpgradeRequest(BaseModel):
+    """Explicit from-now consent; the server alone chooses the cutoff."""
+    model_config = ConfigDict(extra='forbid', strict=True)
+    registration_id: str
+    expected_contract_version: StrictInt
+    acknowledge_history_gap: bool
+    history_mode: Literal['from_now']
+
+    @field_validator('registration_id')
+    @classmethod
+    def nonempty_identity(cls, value):
+        if not value.strip() or any(ord(char) < 32 for char in value):
+            raise ValueError('A registration identity is required')
+        return value
+
+    @field_validator('expected_contract_version')
+    @classmethod
+    def legacy_only(cls, value):
+        if value != 0:
+            raise ValueError('Only the legacy contract can be upgraded')
+        return value
+
+    @field_validator('acknowledge_history_gap')
+    @classmethod
+    def explicit_consent(cls, value):
+        if value is not True:
+            raise ValueError('Explicit history-gap acknowledgement is required')
+        return value
 
 
 class RecoveryRequest(BaseModel):
