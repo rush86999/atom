@@ -1,0 +1,47 @@
+{
+  "base": "b28ea5c7edbc8e09663a160c2b859e43e26fb7f1",
+  "runtime_source": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+  "baseline": {
+    "source": "b28ea5c7e",
+    "initial_safety": {
+      "failed": 17,
+      "passed": 2,
+      "seconds": 16.64
+    },
+    "actual_http": {
+      "failed": 4,
+      "seconds": 15.66
+    },
+    "additional_result_privacy": {
+      "source": "9357c866a",
+      "failed": 4,
+      "seconds": 15.59
+    }
+  },
+  "final": {
+    "native_checks": 27,
+    "ci_preservation_checks": 67,
+    "total_passed": 94,
+    "deselected_real_shell_variants": 625,
+    "warnings": 5,
+    "seconds": 25.22,
+    "existing_subscription_callers": {
+      "passed": 12,
+      "seconds": 18.21
+    }
+  },
+  "intermediate": {
+    "initial_ci_order_registration": "two preservation assertions failed; missing order_reference row added,67 passed after correction",
+    "raw_logs_retained_privately": true
+  },
+  "boundary": "Mocks plus real owned loopback HTTP; no live Graph/provider/model/account operation.",
+  "behavior": [
+    "Opaque subscription IDs stay in one URL segment; invalid targets fail before native call.",
+    "Caught errors expose exception class only in logs.",
+    "Graph HTTP diagnostic bodies and development mock query values stay out of logs.",
+    "Subscription error results retain safe numeric HTTP codes and existing constant messages; private nested provider fields are dropped.",
+    "Ordinary success and204 data=None response shapes are preserved."
+  ],
+  "scope": "Native target and failure-result/log boundaries; unfinished workflow event family is excluded.",
+  "hosted_checks": "pending exact-head observation; no merge claim"
+}
