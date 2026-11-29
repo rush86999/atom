@@ -3515,8 +3515,11 @@ def _claim_waiting_job_for_resume(
                 status=AgentJobStatus.RUNNING.value,
                 result_summary=new_summary,
             ))
+        if claimed.rowcount != 1:
+            session.rollback()
+            return False
         session.commit()
-        return claimed.rowcount == 1
+        return True
     finally:
         session.close()
 

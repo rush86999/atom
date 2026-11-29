@@ -144,3 +144,41 @@ def test_original_decision_replay_recovers_a_lost_wake_without_new_approval(appr
         assert payload['execution_id']==execution and len(calls)==1
         with state.SessionLocal() as db:
             assert db.query(AgentJob).count()==1 and db.query(HITLAction).count()==1
+
+
+@pytest.mark.parametrize('change', ['actor', 'agent', 'policy', 'task'])
+def test_peer_change_between_preflight_and_transaction_claim_refuses(approval_world, monkeypatch, change):
+    import core.agent_task_admission_resume as continuation
+    state, calls = approval_world
+    original_guard = continuation._guard
+    with _client(state) as client:
+        job_id, execution, action_id = start_wait(client, state, calls)
+        def raced_guard(*args, **kwargs):
+            guard = original_guard(*args, **kwargs)
+            with state.SessionLocal() as db:
+                if change == 'actor':
+                    db.get(User, 'member-1').is_active = False
+                elif change == 'agent':
+                    db.get(AgentRegistry, 'a1').enabled = False
+                elif change == 'policy':
+                    db.query(ActionAutonomyRule).update({'revision': 2})
+                else:
+                    job = db.get(AgentJob, job_id)
+                    payload = json.loads(job.result_summary)
+                    payload['task_input_material'] += ' peer claim race'
+                    job.result_summary = json.dumps(payload)
+                db.commit()
+            return guard
+        monkeypatch.setattr(continuation, '_guard', raced_guard)
+        result = client.post('/api/agents/approvals/' + action_id, json={'decision': 'approved'})
+        assert result.status_code == 200, result.text
+        assert not calls
+        job, payload = _job_payload(state, job_id)
+        assert job.status == 'waiting'
+        assert payload['execution_id'] == execution
+        with state.SessionLocal() as db:
+            assert db.get(HITLAction, action_id).status == 'approved'
+            if change == 'actor': assert db.get(User, 'member-1').is_active is False
+            elif change == 'agent': assert db.get(AgentRegistry, 'a1').enabled is False
+            elif change == 'policy': assert db.query(ActionAutonomyRule).one().revision == 2
+            else: assert payload['task_input_material'].endswith(' peer claim race')
