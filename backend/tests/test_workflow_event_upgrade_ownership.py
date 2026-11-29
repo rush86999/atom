@@ -339,3 +339,28 @@ def test_consented_unbound_delete_rechecks_ownership_before_dispatch(ownership_w
         assert db.query(TaskOperationRecord).filter_by(operation_type='generic:agent:delete_legacy_workflow_event_source').one().status=='claimed'
         original=db.query(TaskOperationRecord).filter_by(operation_id=old['operation_id']).one()
         assert {c.name:getattr(original,c.name) for c in original.__table__.columns}==frozen
+
+
+def test_public_status_requires_current_sealed_ownership_before_upgrade(ownership_world):
+    from tests.test_workflow_event_source_status import public
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    calls=list(provider['calls'])
+    before=public(client)
+    assert before['ownership_verification_allowed'] is True
+    assert before['ownership_verified'] is False
+    assert before['contract_upgrade_allowed'] is False
+    assert provider['calls']==calls
+    result=verify(ownership_world).json()
+    calls=list(provider['calls'])
+    after=public(client)
+    assert after['ownership_verified'] is True
+    assert after['ownership_operation_id']==result['operation_id']
+    assert after['ownership_verification_allowed'] is False
+    assert after['contract_upgrade_allowed'] is True
+    assert provider['calls']==calls
+    with factory() as db:
+        db.delete(db.query(AuditLog).filter_by(event_type='workflow_event_source_ownership_verified').one());db.commit()
+    refused=public(client)
+    assert refused.get('ownership_verified') is not True
+    assert refused.get('contract_upgrade_allowed') is not True
+    assert provider['calls']==calls
