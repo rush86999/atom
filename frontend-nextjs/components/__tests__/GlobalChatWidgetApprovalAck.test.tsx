@@ -69,6 +69,8 @@ it('keeps the review and gives reconciliation guidance after lost confirmation',
     description: 'Refresh approvals and inspect the original task before trying again.',
   })));
   expect(screen.getByText('Approval Required')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled();
   expect(mockPost).toHaveBeenCalledTimes(1);
 });
 

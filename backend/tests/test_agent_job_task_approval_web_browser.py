@@ -24,8 +24,9 @@ pytestmark = pytest.mark.skipif(os.getenv('ATOM_TASK_APPROVAL_BROWSER') != '1',
     reason='explicit owned isolated browser world required')
 
 
+@pytest.mark.parametrize("confirmation", ["normal", "lost"])
 def test_actual_widget_acknowledges_before_agent_transport_finishes(
-        approval_world, monkeypatch, tmp_path):
+        approval_world, monkeypatch, tmp_path, confirmation):
     import uvicorn
     import core.generic_agent as generic
     from core.auth import get_current_user
@@ -112,6 +113,13 @@ def test_actual_widget_acknowledges_before_agent_transport_finishes(
                 page.get_by_role('button', name='Messages — review needed', exact=True).click(timeout=60000)
                 approve = page.get_by_role('button', name='Approve', exact=True)
                 approve.wait_for(timeout=30000)
+                lost = {}
+                if confirmation == 'lost':
+                    def lose_confirmation(route):
+                        response = route.fetch()
+                        lost['server_status'] = response.status
+                        route.abort('failed')
+                    page.route('**/api/agents/approvals/' + action_id, lose_confirmation)
                 approve.click()
                 assert entered.wait(10), 'actual decision did not dispatch controlled transport'
                 page.wait_for_timeout(1500)
@@ -124,13 +132,27 @@ def test_actual_widget_acknowledges_before_agent_transport_finishes(
                     'approval_banner_before_release':page.get_by_text('Approval Required', exact=True).count() > 0}
                 page.screenshot(path=str(tmp_path / 'decision-before-release.png'))
                 (tmp_path / 'acknowledgement.json').write_text(json.dumps(capture, indent=2) + '\n')
-                assert responses, capture
-                assert responses[0].status == 200
+                if confirmation == 'lost':
+                    assert lost.get('server_status') == 200, lost
+                    assert not responses, capture
+                    page.get_by_text('Decision confirmation unavailable', exact=True).wait_for(timeout=5000)
+                    assert page.get_by_role('button', name='Approve', exact=True).is_disabled()
+                    assert page.get_by_role('button', name='Reject', exact=True).is_disabled()
+                else:
+                    assert responses, capture
+                    assert responses[0].status == 200
+                    assert not capture['approval_banner_before_release'], capture
+                    page.get_by_text('Permission recorded. Your original task is continuing; completion is not yet confirmed.', exact=True).wait_for(timeout=3000)
                 assert running == 'running' and not calls
-                assert not capture['approval_banner_before_release'], capture
                 page.get_by_test_id('agent-job-wait-panel').wait_for(timeout=3000)
                 assert page.get_by_test_id('agent-job-status').inner_text() == 'Working'
-                page.get_by_text('Permission recorded. Your original task is continuing; completion is not yet confirmed.', exact=True).wait_for(timeout=3000)
+                # Reload while transport is still blocked. Only a GET may
+                # recover the original job; no decision/start is re-sent.
+                page.reload(wait_until='domcontentloaded')
+                page.get_by_role('button', name='Open ATOM Assistant', exact=True).click(timeout=30000)
+                page.get_by_test_id('agent-job-wait-panel').wait_for(timeout=10000)
+                page.wait_for_function("document.querySelector('[data-testid=agent-job-status]')?.textContent === 'Working'", timeout=10000)
+                assert not calls
                 release.set()
                 for _ in range(200):
                     with state.SessionLocal() as db:

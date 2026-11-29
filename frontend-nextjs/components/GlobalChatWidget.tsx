@@ -56,6 +56,8 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     const [pendingApproval, setPendingApproval] = useState<{ action_id: string; tool: string; reason: string; task_job?: { agent_id: string; job_id: string; execution_id: string } } | null>(null);
     const [reviewJob, setReviewJob] = useState<(AgentJobRef & { principalId: string }) | null>(null);
     const [decisionSubmitting, setDecisionSubmitting] = useState(false);
+    const [jobReadRevision, setJobReadRevision] = useState(0);
+    const [unconfirmedDecision, setUnconfirmedDecision] = useState<string | null>(null);
     const decisionInFlightRef = useRef(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     // WS reasoning steps that arrive before this turn's assistant message
@@ -544,7 +546,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     };
 
     const handleHITLDecision = async (actionId: string, decision: 'approved' | 'rejected') => {
-        if (decisionInFlightRef.current) return;
+        if (decisionInFlightRef.current || unconfirmedDecision === actionId) return;
         decisionInFlightRef.current = true;
         setDecisionSubmitting(true);
         // Save the original owner's locator BEFORE the decision request. A
@@ -580,11 +582,16 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                 throw new Error(data.error || "Failed to submit decision");
             }
         } catch {
+            setUnconfirmedDecision(actionId);
             toast({ title: "Decision confirmation unavailable",
                 description: 'Refresh approvals and inspect the original task before trying again.', variant: "error" });
         } finally {
             decisionInFlightRef.current = false;
             setDecisionSubmitting(false);
+            // A GET begun before the decision may honestly show waiting.
+            // Re-read after ACK/unknown through the same authorized panel;
+            // this remount never re-sends a decision or starts an execution.
+            setJobReadRevision(revision => revision + 1);
         }
     };
 
@@ -737,7 +744,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                             )}
                             {reviewJob && reviewJob.principalId === principalId && (
                                 <AgentJobWaitPanel
-                                    key={`${principalId}:${reviewJob.agentId}:${reviewJob.jobId}`}
+                                    key={`${principalId}:${reviewJob.agentId}:${reviewJob.jobId}:${jobReadRevision}`}
                                     agentId={reviewJob.agentId}
                                     jobId={reviewJob.jobId}
                                     onMessage={turn.socket.onMessage}
@@ -761,11 +768,16 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                                     <strong>Action:</strong> {pendingApproval.tool}<br />
                                     <strong>Reason:</strong> {pendingApproval.reason}
                                 </p>
+                                {unconfirmedDecision === pendingApproval.action_id && (
+                                    <p className="text-xs text-yellow-800 mb-2" role="status">
+                                        Decision confirmation is unavailable. Inspect the original task and reload approvals before deciding again.
+                                    </p>
+                                )}
                                 <div className="flex gap-2">
-                                    <Button size="sm" disabled={decisionSubmitting} onClick={() => handleHITLDecision(pendingApproval.action_id, 'approved')}>
+                                    <Button size="sm" disabled={decisionSubmitting || unconfirmedDecision === pendingApproval.action_id} onClick={() => handleHITLDecision(pendingApproval.action_id, 'approved')}>
                                         Approve
                                     </Button>
-                                    <Button size="sm" variant="destructive" disabled={decisionSubmitting} onClick={() => handleHITLDecision(pendingApproval.action_id, 'rejected')}>
+                                    <Button size="sm" variant="destructive" disabled={decisionSubmitting || unconfirmedDecision === pendingApproval.action_id} onClick={() => handleHITLDecision(pendingApproval.action_id, 'rejected')}>
                                         Reject
                                     </Button>
                                 </div>
