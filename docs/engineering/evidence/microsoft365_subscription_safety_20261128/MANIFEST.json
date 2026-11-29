@@ -1,0 +1,69 @@
+{
+  "sources": {
+    "backend/integrations/microsoft365_service.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "6597443cdb4b4520f0d75632f64ffcfc11e05cb7fedc045410a7257a2dd6d918"
+    },
+    "backend/tests/test_microsoft365_subscription_target_contract.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "9b641f5b7e0fb73400669499625892efaf7850a82deadecc9b75f5c251ca54fa"
+    },
+    "backend/tests/test_microsoft365_subscription_create_error_contract.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "bead4d85a1dbfb82fed8edf85f9db420a991db289cf097b9ebf814b3d5e0ad55"
+    },
+    "backend/tests/test_microsoft365_subscription_wire_contract.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "5e729a86788a2fc81713fed8104af62b5de7f85224a9d1eba053908f9dfd58c9"
+    },
+    "backend/tests/test_microsoft365_subscription_error_result_contract.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "22c0524d98b481025f6fd439b124fe4898ab2100ed80da50ac60ec0ed2948af9"
+    },
+    "backend/tests/test_ci_backend_lane_contract.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "aac9d04c641d629693ee209bc87a9cd98813d3935e11549342a8939b24ccb05e"
+    },
+    ".github/workflows/ci.yml": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "6abd3907f66e57fe7aa36a009099f5a68a1d4a712498852f47cc0f7044ed3d12"
+    },
+    "backend/tests/fixtures/ci_backend_additions.json": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "274ef6795cbaaa713a007f719101dabbad838567c342c5d9dd56ad6b5adb9557"
+    },
+    "backend/tests/fixtures/ci_backend_core_extra.json": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "4bfcc80a4c300a9c4e35b6ab25e5d88f683206da3ed2396e5de6b32efcb67ce4"
+    },
+    "backend/tests/fixtures/ci_backend_layout_v2.json": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "d123a4a3fa02273157f3457f6091f723a3bd40192ec5ca3ae71ac6c128de7ccd"
+    },
+    "backend/tests/fixtures/ci_backend_before_parallel.json": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "179d54dc5118368e1b34946e4681552dead10ec9574bbfe9ba52407520cb2dff"
+    },
+    "backend/tests/test_covpush_emailcrm.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "7a732d4c180c0293435cc0e57ba6ee9c201cfd2e5aa3e642c146d233a9e42c3b"
+    },
+    "backend/tests/test_covpush_mail_office.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "54e6249e9bacf57206663b483fea659ba588953feb813d0309beacdc37f5fb22"
+    },
+    "backend/tests/test_covpush_w85_slack_m365.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "39b74142f6ddefc886c3b7e61ff7d5173c855c2d925530e6341347b015bf95be"
+    },
+    "backend/tests/test_covpush_w92_m365.py": {
+      "ref": "3f6debc5fb5456a4825446fd69831ee3a16c3cdf",
+      "sha256": "42c722a76728f262d71996f1856ea0bb4b31b3569fa3ca433b58166d3d5a1f28"
+    }
+  },
+  "artifacts": {
+    "COMMANDS.json": "3f92943e407a55a9fb32af3ba69fb948dcaefa482b4733717236c4142599c46b",
+    "README.md": "5b4f53cc02478e849e3bfc191facd5ab4fd394be0e748ed6e7cf29cca6ef6085",
+    "verification.json": "501ea154cc36408f12a9b4e83eee5cfc73739c735ed81590659801f2bf0b1ca0"
+  }
+}
