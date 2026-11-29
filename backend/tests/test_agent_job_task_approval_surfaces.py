@@ -139,3 +139,29 @@ def test_durable_task_alias_reconciles_same_decision_without_rewriting_receipt(a
             assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 1
             assert db.get(AgentExecution, execution_id).status in ('success', 'failed')
         assert len(calls) == (1 if decision == 'approved' else 0)
+
+
+@pytest.mark.parametrize('change', ['disabled', 'demoted', 'tenant', 'opposite'])
+def test_durable_task_alias_replay_cannot_borrow_old_authority_or_change_decision(approval_world, change):
+    state, calls = approval_world
+    _alias(state)
+    with _client(state) as client:
+        job_id, execution_id, action_id = start_wait(client, state, calls)
+        assert client.post('/api/agents/approvals/' + action_id, json={'decision':'approved'}).status_code == 200
+        with state.SessionLocal() as db:
+            action = db.get(HITLAction, action_id)
+            original = (action.status, action.reviewed_at, action.reviewed_by)
+            actor = db.get(User, 'member-1')
+            if change == 'disabled': actor.is_active = False
+            elif change == 'demoted': actor.role = 'member'
+            elif change == 'tenant': actor.tenant_id = 't2'
+            db.commit()
+        replay = client.post('/api/agents/approvals/' + action_id,
+            json={'decision':'rejected' if change == 'opposite' else 'approved'})
+        assert replay.status_code in (400, 403, 404, 409), replay.text
+        with state.SessionLocal() as db:
+            action = db.get(HITLAction, action_id)
+            assert (action.status, action.reviewed_at, action.reviewed_by) == original
+            assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 1
+            assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution_id).status == 'success'
+        assert len(calls) == 1

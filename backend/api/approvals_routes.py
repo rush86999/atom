@@ -352,19 +352,21 @@ async def decide_approval(
             "resume": outcome,
         }
 
-    # Established public-surface duplicate semantics. This alias route (the
-    # one the Approvals page and the guided-create review flow call) has
-    # always answered a decision repeated for an ALREADY-TERMINAL request
-    # with a plain 400 "Action is <status>, cannot approve/reject.": the
-    # pre-packet shared writer returned that message without a conflict code.
-    # The shared decision writer now answers strict ``DECISION_CONFLICT`` 409
-    # for every decision conflict (service/governance callers, task
-    # admissions, and a decision that LOSES the atomic claim). Keep that
-    # strict contract at the writer and restore the established 400 for the
-    # repeat only, at the HTTP boundary: the row was loaded above, nothing
-    # has been written, and a genuine race is still decided by the
-    # pending-state/authority claim below (409).
-    if str(action.status or "") != HITLActionStatus.PENDING.value:
+    # Ordinary already-terminal actions keep the established HTTP400 repeat
+    # contract. Genuine competing decisions still use the shared atomic
+    # claim's conflict response; nothing here may overwrite a peer decision.
+    # Durable AgentJob decisions are reconciled under current authority by
+    # the existing shared task consumer. Do not manufacture a new decision
+    # or receipt after a lost response. Ordinary terminal actions keep 400.
+    snapshot = action.context_snapshot
+    same_durable_task_decision = (
+        action.action_type == NEVER_TASK_ADMISSION_ACTION
+        and str(action.status or "") == decision
+        and isinstance(snapshot, dict)
+        and bool(snapshot.get("job_id"))
+    )
+    if (str(action.status or "") != HITLActionStatus.PENDING.value
+            and not same_durable_task_decision):
         raise HTTPException(
             status_code=400,
             detail=(
