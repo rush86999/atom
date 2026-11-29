@@ -40,3 +40,7 @@ The real GenericAgent entry and mounted run route create one durable pending tas
 Atom already has persisted job/review and conditional-claim mechanisms. Reuse them instead of adding either framework. The acknowledgement, continuation claim and eventual outcome remain distinct and tied to original identity/current authority.
 
 Controlled development only: TESTING=1, owned scratch DB, doubled model/provider transport. No live account/credential/spend/send/download/deployment authority. Retain original negatives privately; publish safe source-bound summaries.
+
+## Remaining lifecycle baseline
+
+At runtime64be031e6, four controlled public-route probes fail: boot drain omits approved task permissions, rejection leaves the original job/execution waiting, elapsed task approval is written instead of expired before decision, and a verified-dead task continuation claim is omitted from reconciliation. All four negatives are retained privately; no model/provider transport is live. The warm continuation's19-control gate passes separately. This checkpoint freezes remaining work, not family acceptance.
