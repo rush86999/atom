@@ -157,3 +157,27 @@ def test_catchup_uses_same_cutoff_and_covers_old_observation_without_business_re
     with factory() as db:
         assert db.query(WorkflowExecution).count()==1
         assert 'immutable-fresh' in json.loads(db.query(WorkflowExecution).one().input_data)['event']['provider_event_id']
+
+
+def test_ordinary_enrollment_replays_current_contract_without_rehashing_legacy_operation(http_world):
+    client,factory,provider,adapter,old,body,before=deleted(http_world)
+    assert create(factory,adapter,old)['status']=='registered'
+    calls=list(provider['calls'])
+    replay=client.post('/api/v1/workflows/event-sources/connection/enroll',json={})
+    assert replay.status_code==200,replay.text
+    assert replay.json()['status']=='already_applied',replay.text
+    assert sum(c[0] in ('POST','DELETE') for c in provider['calls'])==sum(c[0] in ('POST','DELETE') for c in calls)
+    with factory() as db:
+        original=db.query(TaskOperationRecord).filter_by(operation_id=old['operation_id']).one()
+        assert {c.name:getattr(original,c.name) for c in original.__table__.columns}==before
+
+
+def test_ordinary_enrollment_cannot_certify_another_native_account(http_world):
+    client,factory,provider,adapter,old,body,before=deleted(http_world)
+    assert create(factory,adapter,old)['status']=='registered'
+    provider['mailbox']='foreign-mailbox'
+    calls=list(provider['calls'])
+    replay=client.post('/api/v1/workflows/event-sources/connection/enroll',json={})
+    assert replay.status_code==503,replay.text
+    assert replay.json()['status']=='credentials_unavailable'
+    assert sum(c[0] in ('POST','DELETE') for c in provider['calls'])==sum(c[0] in ('POST','DELETE') for c in calls)

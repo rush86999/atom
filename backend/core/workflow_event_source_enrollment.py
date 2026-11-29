@@ -92,7 +92,7 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
     else:
         document = registrations.prepare_source_registration(**params)
     identity = document['identity']
-    if 'current_transport' in document:
+    if 'current_transport' in document or 'current_contract' in document:
         # The original enrollment operation remains immutable; a successor is
         # proved on its own ledger row, never by rehashing the old operation.
         private = await source_credentials(document,adapter,db_factory)
