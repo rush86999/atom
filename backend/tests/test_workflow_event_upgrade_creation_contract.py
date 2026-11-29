@@ -181,3 +181,42 @@ def test_ordinary_enrollment_cannot_certify_another_native_account(http_world):
     assert replay.status_code==503,replay.text
     assert replay.json()['status']=='credentials_unavailable'
     assert sum(c[0] in ('POST','DELETE') for c in provider['calls'])==sum(c[0] in ('POST','DELETE') for c in calls)
+
+
+@pytest.mark.parametrize('foreign_account',[False,True])
+def test_restored_grant_can_only_confirm_original_unknown_create_in_same_native_account(http_world,foreign_account):
+    client,factory,provider,adapter,old,body,before=deleted(http_world)
+    from core.models import UserConnection
+    from urllib.parse import urlsplit
+    provider['creation_timeout']=True
+    assert create(factory,adapter,old)['status']=='effect_unknown'
+    created=[c[2] for c in provider['calls'] if c[0]=='POST' and c[1].endswith('/subscriptions')][-1]
+    with factory() as db:
+        db.get(UserConnection,'connection').credentials=ConnectionService()._encrypt({'access_token':'returned-synthetic'})
+        db.commit()
+    provider['expected_token']='returned-synthetic'
+    if foreign_account: provider['mailbox']='foreign-mailbox'
+    callback=urlsplit(created['notificationUrl'])
+    item={'subscriptionId':'canonical-subscription','clientState':created['clientState'],
+          'changeType':'created','resourceData':{'id':'message-one'}}
+    response=client.post(callback.path+'?'+callback.query,json={'value':[item]})
+    assert response.status_code==(503 if foreign_account else 200),response.text
+    current=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    assert current['enabled'] is (not foreign_account)
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==2
+
+
+def test_changed_grant_cannot_dispatch_a_still_claimed_creation(http_world):
+    client,factory,provider,adapter,old,body,before=deleted(http_world)
+    from core.models import UserConnection
+    with factory() as db:
+        db.get(UserConnection,'connection').credentials=ConnectionService()._encrypt({'access_token':'returned-synthetic'})
+        db.commit()
+    provider['expected_token']='returned-synthetic'
+    calls=list(provider['calls'])
+    with pytest.raises(registry.SourceRegistrationError,match='SOURCE_AUTHORITY_CHANGED'):
+        create(factory,adapter,old)
+    assert provider['calls']==calls
+    with factory() as db:
+        from core import outbound_operation_claim as operations
+        assert db.query(TaskOperationRecord).filter_by(operation_id=_id(old,'create')).one().status==operations.CLAIMED

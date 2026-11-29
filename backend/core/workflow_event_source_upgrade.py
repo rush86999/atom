@@ -37,6 +37,15 @@ def _id(document, stage):
         'atom:source-contract-upgrade:' + document['operation_id'] + ':' + stage))
 
 
+def _stage_authority_matches(grant,intent,status):
+    # Dispatch binds the exact original grant. Confirmation performs no new
+    # native mutation and may use a restored token for the same frozen actor
+    # and raw connection scope; native account/folder is independently read.
+    authority=intent['authority']
+    return (all(grant[key]==authority[key] for key in ('actor','connection'))
+        and (status!=operations.CLAIMED or grant['credential_commitment']==authority['credential_commitment']))
+
+
 def _hash(document, intent, stage):
     identity = document['identity']
     return operations.operation_payload_sha256(workspace_id=identity['workspace_id'],
@@ -240,9 +249,9 @@ async def reconcile_legacy_deletion(*,actor_id,connection_id,registration_id,ada
         grant=snapshot(db,str(actor_id),connection_id,document['source'])
         claim(db,grant);registry.claim_delivery_registration(db,document)
         intent=verify_pending_upgrade(db,document)
-        if {k:grant[k] for k in ('actor','connection','credential_commitment')}!=intent['authority']:
-            _fail('SOURCE_AUTHORITY_CHANGED')
-        record_id,status=_inspect_stage(db,document,intent,'delete');db.commit()
+        record_id,status=_inspect_stage(db,document,intent,'delete')
+        if not _stage_authority_matches(grant,intent,status): _fail('SOURCE_AUTHORITY_CHANGED')
+        db.commit()
     private=grant['credentials']
     try:
         actual=adapter.provider_binding(await adapter.resolve_delta_binding(private))
@@ -392,11 +401,13 @@ async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,
             replay=True
         else:
             intent=verify_pending_upgrade(db,document)
-            if {k:grant[k] for k in ('actor','connection','credential_commitment')}!=intent['authority']:
-                _fail('SOURCE_AUTHORITY_CHANGED')
             if _inspect_stage(db,document,intent,'delete')[1]!=operations.SUCCEEDED:
                 _fail('SOURCE_UPGRADE_DELETION_UNVERIFIED')
-            record_id,status=_inspect_stage(db,document,intent,'create');db.commit();replay=False
+            record_id,status=_inspect_stage(db,document,intent,'create')
+            if not _stage_authority_matches(grant,intent,status): _fail('SOURCE_AUTHORITY_CHANGED')
+            db.commit();replay=False
+    if not replay and status==operations.FAILED_BEFORE_EFFECT:
+        return _creation_outcome(document,'not_applied','none')
     private=grant['credentials']
     try:
         binding=adapter.provider_binding(await adapter.resolve_delta_binding(private))
@@ -411,8 +422,6 @@ async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,
             claim(db,grant);registry.claim_delivery_registration(db,document);verify_current_contract(db,document);db.commit()
         return _creation_outcome(document,'already_applied','committed')
     subscription_id=observed_subscription_id
-    if status==operations.FAILED_BEFORE_EFFECT:
-        return _creation_outcome(document,'not_applied','none')
     if status==operations.CLAIMED:
         if observed_subscription_id is not None: return _creation_outcome(document,'effect_unknown','unknown')
         # Re-prove absence immediately before new native creation. Outages,
