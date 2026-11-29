@@ -1,0 +1,17 @@
+{
+  "source": "0381d50d574d",
+  "core_refused": true,
+  "editor_profile": "full",
+  "ownership_required": true,
+  "ownership_only_native_effect": "none",
+  "explicit_consent": true,
+  "original_enrollment_preserved": true,
+  "original_binding_after_reload": true,
+  "old_event_ignored": true,
+  "executions": 2,
+  "notifications": 2,
+  "native_creates": 2,
+  "native_deletes": 1,
+  "principal_transport": "seeded scratch session",
+  "provider_transport": "controlled Graph wire"
+}

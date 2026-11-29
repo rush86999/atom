@@ -1,0 +1,397 @@
+{
+  "executed_source": "0381d50d574d",
+  "source_unchanged_through_browser_run": true,
+  "browser": {
+    "passed": 1,
+    "deselected": 1,
+    "seconds": 30.63,
+    "exit_code": 0,
+    "selection": "unbound-proof only; historical bound case not repeated"
+  },
+  "other_local_checks": {
+    "picker_tests": 39,
+    "existing_backend_status_display": 30,
+    "new_current_proof_status": 2,
+    "typescript_no_emit": "passed"
+  },
+  "sources": [
+    {
+      "path": "backend/core/workflow_event_source_ownership.py",
+      "git_blob_prefix": "c468f6b080ab",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/connection_service.py",
+      "git_blob_prefix": "78526b448a1d",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_upgrade_attempts.py",
+      "git_blob_prefix": "5cd9f7f8b6b9",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_ownership.py",
+      "git_blob_prefix": "52ecad4d777c",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_transport_resumption.py",
+      "git_blob_prefix": "60bc71558c9a",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_transport_replan.py",
+      "git_blob_prefix": "257cd3bb3c51",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_transport_lineage.py",
+      "git_blob_prefix": "53a4b49e311f",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_transport.py",
+      "git_blob_prefix": "55efa2986a97",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_replacement.py",
+      "git_blob_prefix": "3f3aca80bc79",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_checkpoint_transition.py",
+      "git_blob_prefix": "c594b4deb4a0",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_recovery.py",
+      "git_blob_prefix": "2ae14cf0eb0c",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_recovery.py",
+      "git_blob_prefix": "0f6993d95937",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_status.py",
+      "git_blob_prefix": "beba3cef0691",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_status.py",
+      "git_blob_prefix": "cd842bab912e",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_lost_document.py",
+      "git_blob_prefix": "6ee88ae4d912",
+      "matched_executed_source": true
+    },
+    {
+      "path": "frontend-nextjs/components/Automations/EventSourcePicker.tsx",
+      "git_blob_prefix": "8495b48d80d3",
+      "matched_executed_source": true
+    },
+    {
+      "path": "frontend-nextjs/components/Automations/__tests__/EventSourcePicker.test.tsx",
+      "git_blob_prefix": "46861f84c7dc",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_catchup.py",
+      "git_blob_prefix": "b27a2f454566",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_reservation_audit.py",
+      "git_blob_prefix": "d807c1211987",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_catchup.py",
+      "git_blob_prefix": "4fd9455d2c95",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_policy_owner.py",
+      "git_blob_prefix": "2cc670d56c10",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_temporal.py",
+      "git_blob_prefix": "cb4b10cb8491",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_temporal_policy.py",
+      "git_blob_prefix": "fc3bd7deddd3",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_observation_restart.py",
+      "git_blob_prefix": "dde8e9e6b31a",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_observation.py",
+      "git_blob_prefix": "6b84216b39cc",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_observation.py",
+      "git_blob_prefix": "4e1bac0c0431",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_observation_callback.py",
+      "git_blob_prefix": "2a3a7bafe576",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_admission.py",
+      "git_blob_prefix": "fc18ed8e0b9f",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_admission.py",
+      "git_blob_prefix": "d3a59a568364",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_lost_claim.py",
+      "git_blob_prefix": "c1b841212be2",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_claim_allocation.py",
+      "git_blob_prefix": "07ed8c6272b6",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_generic_approved_material_contract.py",
+      "git_blob_prefix": "646563ea837c",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_generic_request_expectations.py",
+      "git_blob_prefix": "29662ffc4d6c",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_oracle_shopify_product_replay.py",
+      "git_blob_prefix": "63e477172f85",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_renewal_receipt_guard.py",
+      "git_blob_prefix": "068375e69e73",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_receipt_admission.py",
+      "git_blob_prefix": "65cb5369be07",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_intake.py",
+      "git_blob_prefix": "ed891b1bf3dc",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/execution_state_manager.py",
+      "git_blob_prefix": "79f98c6a6b53",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_receipt_persistence.py",
+      "git_blob_prefix": "50293f416ee1",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_receipt.py",
+      "git_blob_prefix": "3ebd65cd71ad",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_receipt_proof.py",
+      "git_blob_prefix": "a08d2ddaeb0f",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_receipt_claim.py",
+      "git_blob_prefix": "9a43c2c2939f",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_immutable_ids.py",
+      "git_blob_prefix": "c1171449479e",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_microsoft365_immutable_id_transport.py",
+      "git_blob_prefix": "cda8b1c19892",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_http.py",
+      "git_blob_prefix": "30e265325124",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding_readback.py",
+      "git_blob_prefix": "572c16485e24",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_binding.py",
+      "git_blob_prefix": "0cdb52d10685",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding.py",
+      "git_blob_prefix": "8ec82e047ed0",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_binding_authority.py",
+      "git_blob_prefix": "8be618225770",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_activation.py",
+      "git_blob_prefix": "1593011a3b13",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_endpoints.py",
+      "git_blob_prefix": "51d7be7a722c",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_activation.py",
+      "git_blob_prefix": "34e8cc6d6478",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_delta_adapter.py",
+      "git_blob_prefix": "c97fecaba7ea",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_resumption.py",
+      "git_blob_prefix": "c5e93ecd45e5",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_lifecycle.py",
+      "git_blob_prefix": "db8c0c5a12f1",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/integrations/microsoft365_service.py",
+      "git_blob_prefix": "55d9b11f218b",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_lifecycle.py",
+      "git_blob_prefix": "49113ed3885d",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_lifecycle_adapter.py",
+      "git_blob_prefix": "906dd332b1c5",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_worker.py",
+      "git_blob_prefix": "4d0d74ef2de5",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_worker.py",
+      "git_blob_prefix": "4af91c9e1a42",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_maintenance.py",
+      "git_blob_prefix": "df1c09586350",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_renewal.py",
+      "git_blob_prefix": "54457e15e1ad",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_registration.py",
+      "git_blob_prefix": "707a8fa4be30",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_enrollment.py",
+      "git_blob_prefix": "718cb647eb4c",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_routes.py",
+      "git_blob_prefix": "9fc6f3489069",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_adapters.py",
+      "git_blob_prefix": "5153f217e51f",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/outbound_operation_claim.py",
+      "git_blob_prefix": "f8ca85059e1b",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_renewal.py",
+      "git_blob_prefix": "9b42a85cd462",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_renewal_adapter.py",
+      "git_blob_prefix": "25bab50f0aa7",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_source_enrollment.py",
+      "git_blob_prefix": "ca55d46d2ceb",
+      "matched_executed_source": true
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "git_blob_prefix": "3456262ae9ce",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "git_blob_prefix": "c633c8c175a0",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/tests/test_workflow_event_upgrade_browser.py",
+      "git_blob_prefix": "ce5d4d6ea282",
+      "matched_executed_source": true
+    },
+    {
+      "path": "backend/core/workflow_event_source_upgrade.py",
+      "git_blob_prefix": "a7d42e660dbd",
+      "matched_executed_source": true
+    }
+  ],
+  "screenshots": "Three synthetic-only screenshots visually inspected before publication",
+  "limits": [
+    "Seeded scratch session, not live authentication",
+    "Controlled Graph, not live OAuth/provider qualification",
+    "Unrelated unavailable skills visible honestly",
+    "No deployment or complete-app acceptance",
+    "Python 3.14 and wider family/hosted qualification outstanding"
+  ]
+}

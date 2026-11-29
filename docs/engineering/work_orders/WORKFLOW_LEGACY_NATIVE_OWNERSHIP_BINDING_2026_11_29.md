@@ -53,3 +53,9 @@ The existing deletion, creation and creation-only replan consumers now derive th
 The broader failure matrix additionally removes the issuer audit after the final native read, before the dispatch claim. The existing arbiter rolls back the transition and returns a conservative pending outcome; zero native deletion and a still-claimed operation are the decisive assertions. This is a refusal, not verified absence or successful cutover. A first test draft incorrectly expected an exception from that existing arbiter and is retained privately.
 
 Public status/Full-profile verification UI, broader downstream consumers and final hosted qualification are still open. No live OAuth/provider qualification follows from the controlled positive.
+
+### Owner-facing checkpoint
+
+Runtime `eb596555c` adds provider-I/O-free local eligibility, current proof identity and a separate Full+automations verification action. Existing status/display controls: 30 passed; two new current-proof controls passed; picker:39 passed; TypeScript clean. The new unbound-proof real-editor case at `0381d50d5` passed once in30.63s with all monitored sources unchanged; the historical bound browser case was not repeated. Evidence: [editor checkpoint](../../acceptance/evidence/workflow_legacy_ownership_editor_20261129/README.md).
+
+This is controlled user-boundary evidence, not live provider or complete-family acceptance. The remaining broader downstream/corruption/restart cases, Python3.14 and exact-head hosted qualification still apply.
