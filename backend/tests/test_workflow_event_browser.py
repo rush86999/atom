@@ -261,9 +261,15 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             page.get_by_text('Event delivery restoration is ready to continue. Review and acknowledge the history gap.',exact=True).wait_for()
             restore=page.get_by_role('button',name='Restore event delivery',exact=True)
             assert not restore.is_enabled()
-            page.get_by_role('checkbox',name='I understand that unavailable event history may be missing.',exact=True).check()
-            restore.click()
-            page.get_by_text('Event delivery restored. Available events will be checked; unavailable history may be missing.',exact=True).wait_for()
+            # The original owner acknowledgement is durable. Returning relevant
+            # credentials trigger the real existing maintenance callable, without
+            # a second owner POST or a counter callback standing in for work.
+            from core.workflow_event_worker import maintain_source_leases_once
+            visit=client.portal.call(partial(maintain_source_leases_once,db_factory=factory,
+                adapter_factory=lambda source:adapter))
+            assert visit=={'scanned':1,'attempted':1,'after_id':None}
+            page.get_by_role('button',name='Refresh source status',exact=True).click()
+            page.get_by_text('Event delivery registered',exact=True).wait_for()
             restored=read_delivery_registration('connection',current['operation_id'],db_factory=factory)
             assert restored['current_transport']['intent']['supersedes']['operation_id']==abandoned
             with factory() as db:
@@ -304,7 +310,7 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             assert db.query(WorkflowExecution).one().status == 'COMPLETED'
         assert sum(call[0] == 'POST' for call in provider['calls']) == 2
         (tmp_path / 'browser-result.json').write_text(json.dumps({'source': subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),
-            'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'transport_restored': True, 'never_dispatched_replanned': True, 'reconnection': 'scratch credential update for same native account', 'provider_creates': 2, 'notifications': 1,
+            'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'transport_restored': True, 'never_dispatched_replanned': True, 'maintenance_resumed_without_second_owner_post': True, 'reconnection': 'scratch credential update for same native account', 'provider_creates': 2, 'notifications': 1,
             'settled_panel_bounds': panel, 'viewport_width': 1440, 'core_refused': True, 'editor_profile': 'full',
             'principal_transport': 'seeded scratch session', 'provider_transport': 'controlled Graph wire'}))
     finally:
