@@ -104,3 +104,28 @@ it('reloads an opaque cached locator through the existing job GET without anothe
   expect(screen.getByText('Verified original output')).toBeInTheDocument();
   expect(mockPost).not.toHaveBeenCalled();
 });
+
+it('refreshes an earlier waiting read after the decision is acknowledged', async () => {
+  let reads = 0;
+  let acknowledge!: (value: any) => void;
+  server.use(
+    rest.get('/api/agents/approvals/pending', (_req, res, ctx) => res(ctx.json([
+      { id: 'review-one', action_type: 'never_autonomous_task', reason: 'Review the saved task',
+        task_job: { agent_id: 'a1', job_id: 'original-job', execution_id: 'original-execution' } },
+    ]))),
+    rest.get('*/api/agents/a1/jobs/original-job', (_req, res, ctx) => {
+      reads += 1;
+      return res(ctx.json({ data: { agent_id: 'a1', job_id: 'original-job',
+        execution_id: 'original-execution', job_status: reads === 1 ? 'waiting' : 'running',
+        wait_unavailable: reads === 1 } }));
+    }),
+  );
+  mockPost.mockImplementation(() => new Promise(resolve => { acknowledge = resolve; }));
+  fireEvent.click(await openApproval());
+  await waitFor(() => expect(screen.getByTestId('agent-job-status')).toHaveTextContent('Waiting'));
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  acknowledge({ data: { success: true, resume: { kind: 'agent_job', status: 'scheduled', resumed: false } } });
+  await waitFor(() => expect(screen.getByTestId('agent-job-status')).toHaveTextContent('Working'));
+  expect(reads).toBeGreaterThanOrEqual(2);
+  expect(mockPost).toHaveBeenCalledTimes(1);
+});
