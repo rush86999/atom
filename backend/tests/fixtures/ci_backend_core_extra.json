@@ -44,6 +44,7 @@
     "Run M3 canonical chat delivery contract controls",
     "Run chat transcript actor-scope controls",
     "Run generic approved-material consumption controls",
-    "Run owner-scoped audit evidence and correction controls"
+    "Run owner-scoped audit evidence and correction controls",
+    "Run owned async workflow notification controls"
   ]
 }
