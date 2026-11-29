@@ -120,7 +120,28 @@ def source_status(document, adapter, *, db_factory, now=None):
                 and 'event_observation_version' not in document and 'source_options' not in document
                 and document.get('pending_lease') is None and document.get('pending_transport') is None
                 and callable(getattr(adapter,'provider_binding',None)))
-            if upgrade_allowed:
+            if upgrade_allowed and document.get('provider_binding') is None:
+                # This is a local eligibility view, never a new native proof.
+                # Verification is explicit; destructive consent remains separate.
+                from core import workflow_event_source_ownership as ownership
+                result.update(ownership_verified=False,ownership_verification_allowed=False)
+                try:
+                    issuer=ownership._current_issuer(db,document,grant,adapter)
+                    if ownership._SLOT not in document:
+                        result['ownership_verification_allowed']=True
+                    else:
+                        proof=ownership.verify_ownership_proof(db,document)
+                        same=(proof['authority']=={key:grant[key] for key in ('actor','connection','credential_commitment')}
+                            and proof['issuer']['application']==issuer['application'])
+                        result['ownership_verified']=bool(same)
+                        result['ownership_verification_allowed']=not same
+                        if same:result['ownership_operation_id']=proof['operation_id']
+                except Exception:
+                    # Missing/corrupt evidence is unavailable, not a reason to
+                    # refresh credentials or repair the proof on a GET request.
+                    result.update(ownership_verified=False,ownership_verification_allowed=False)
+                upgrade_allowed=result['ownership_verified']
+            elif upgrade_allowed:
                 try: adapter.provider_binding(document.get('provider_binding'))
                 except Exception: upgrade_allowed = False
             result['contract_upgrade_allowed'] = bool(upgrade_allowed)

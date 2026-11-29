@@ -388,3 +388,23 @@ it.each(['core','full-without-server-allowance'])('does not offer ownership veri
     await screen.findByText('Event delivery registered');
     expect(screen.queryByRole('button',{name:'Verify connection ownership'})).not.toBeInTheDocument();
 });
+
+it.each(['unknown','wrong-operation-readback','foreign-registration-result','native-effect-result'])(
+    'does not certify or repeat ownership verification after %s', async mode=>{
+    fullProfile();wire.mockResolvedValue(reply({callback_configured:true,sources:[ownershipRow]}));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    const button=await screen.findByRole('button',{name:'Verify connection ownership'});
+    const result={status:'ownership_verified',registration_id:mode==='foreign-registration-result'?'foreign-source':'original-enrollment',
+        operation_id:'ownership-one',verification:{effect:'committed',status:'verified',native_effect:mode==='native-effect-result'?'committed':'none'}};
+    if(mode==='unknown')wire.mockResolvedValueOnce(reply({status:'effect_unknown',do_not_repeat:true},false));
+    else wire.mockResolvedValueOnce(reply(result));
+    if(mode==='wrong-operation-readback')wire.mockResolvedValue(reply({callback_configured:true,sources:[{...ownershipRow,
+        registration:{...ownershipRow.registration,ownership_verified:true,ownership_operation_id:'other-proof',contract_upgrade_allowed:true}}]}));
+    fireEvent.click(button);
+    await screen.findByText(/Connection ownership could not be confirmed/);
+    expect(screen.queryByText('Connection ownership verified. Review the separate upgrade consent before continuing.')).not.toBeInTheDocument();
+    const upgrade=screen.queryByRole('button',{name:'Upgrade event delivery'});
+    if(upgrade)expect(upgrade).toBeDisabled();
+    fireEvent.click(button);
+    expect(wire.mock.calls.filter(call=>call[1]?.method==='POST')).toHaveLength(1);
+});

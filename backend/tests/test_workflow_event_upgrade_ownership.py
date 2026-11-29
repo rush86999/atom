@@ -364,3 +364,18 @@ def test_public_status_requires_current_sealed_ownership_before_upgrade(ownershi
     assert refused.get('ownership_verified') is not True
     assert refused.get('contract_upgrade_allowed') is not True
     assert provider['calls']==calls
+
+
+def test_public_ownership_status_cannot_adopt_a_later_unproven_grant(ownership_world):
+    from tests.test_workflow_event_source_status import public
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    assert verify(ownership_world).status_code==200
+    with factory() as db:
+        db.get(UserConnection,'connection').credentials=ConnectionService()._encrypt({'access_token':'synthetic-unproven-peer-grant'})
+        db.commit()
+    calls=list(provider['calls'])
+    view=public(client)
+    assert view.get('ownership_verified') is not True
+    assert view.get('ownership_verification_allowed') is not True
+    assert view.get('contract_upgrade_allowed') is not True
+    assert provider['calls']==calls

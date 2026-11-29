@@ -18,7 +18,8 @@ interface Source {
         operation_id?: string; recovery_status?: string; setup_repeat_allowed?: boolean;
         recovery_revision?: number; recovery_restart_allowed?: boolean; history_gap_acknowledged?: boolean;
         delivery_generation?: number; replacement_allowed?: boolean; replacement_continue_allowed?: boolean;
-        event_contract_version?: number; contract_upgrade_allowed?: boolean; contract_upgrade_completed?: boolean } | null;
+        event_contract_version?: number; contract_upgrade_allowed?: boolean; contract_upgrade_completed?: boolean;
+        ownership_verification_allowed?: boolean; ownership_verified?: boolean; ownership_operation_id?: string } | null;
 }
 const endpoint = '/api/v1/workflows/event-sources';
 const deliveryLabels: Record<string, string> = {
@@ -173,6 +174,43 @@ export default function EventSourcePicker({ binding, onChange }: {
         recovery.recovery_status === 'legacy_limited' && typeof recovery.operation_id === 'string' &&
         recovery.operation_id.trim().length > 0;
 
+    const canVerifyOwnership = profile.profile === 'full' && isCapabilityEnabled('automations') && registered &&
+        recovery?.ownership_verification_allowed === true && recovery.ownership_verified !== true &&
+        recovery.event_contract_version === 0 && recovery.recovery_status === 'legacy_limited' &&
+        typeof recovery.operation_id === 'string' && recovery.operation_id.trim().length > 0;
+
+    async function verifyOwnership() {
+        const id = connection; const registrationId = recovery?.operation_id;
+        if (!canVerifyOwnership || busy || refreshing || statusUnavailable || uncertain[id] ||
+            typeof registrationId !== 'string') return;
+        setBusy(true); setMessage('');
+        setUncertain(previous => ({ ...previous, [id]: true }));
+        try {
+            const response = await authFetch(`${endpoint}/${encodeURIComponent(id)}/verify-upgrade-ownership`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ registration_id: registrationId, expected_contract_version: 0 }),
+            });
+            const result = await response.json();
+            if (!mounted.current) return;
+            if (!response.ok || !['ownership_verified', 'already_verified'].includes(result.status) ||
+                result.registration_id !== registrationId || typeof result.operation_id !== 'string' ||
+                !result.operation_id.trim() || result.verification?.status !== 'verified' ||
+                result.verification?.effect !== 'committed' || result.verification?.native_effect !== 'none') throw new Error();
+            const fresh = (await load())?.find(row => row.connection_id === id);
+            if (!mounted.current) return;
+            if (fresh?.registration?.operation_id !== registrationId || fresh.registration.phase !== 'registered' ||
+                fresh.registration.enabled !== true || fresh.registration.event_contract_version !== 0 ||
+                fresh.registration.ownership_verified !== true || fresh.registration.ownership_operation_id !== result.operation_id ||
+                fresh.registration.contract_upgrade_allowed !== true) throw new Error();
+            setMessage('Connection ownership verified. Review the separate upgrade consent before continuing.');
+        } catch {
+            if (mounted.current) {
+                setStatusUnavailable(true); setUncertain(previous => ({ ...previous, [id]: true }));
+                setMessage('Connection ownership could not be confirmed. Refresh source status before continuing. Do not repeat setup.');
+            }
+        } finally { if (mounted.current) setBusy(false); }
+    }
+
     async function upgrade() {
         const id = connection; const registrationId = recovery?.operation_id;
         if (!canUpgrade || !acknowledgeUpgrade || !configured || busy || refreshing ||
@@ -298,6 +336,11 @@ export default function EventSourcePicker({ binding, onChange }: {
                 {source.registration?.recovery_status && <p role="status">{statusUnavailable ? recoveryLabels.unverified : recoveryLabels[source.registration.recovery_status] || recoveryLabels.unverified}</p>}
                 {source.registration?.contract_upgrade_completed === true && <p role="status">Only events from this upgrade onward start new work. Existing pending work is retained.</p>}
                 {source.registration?.history_gap_acknowledged === true && <p role="status">Recovery checks available events only. Unavailable history may be missing.</p>}
+                {canVerifyOwnership && <div className="space-y-2">
+                    <p>Check this connection's ownership without changing event delivery. Upgrading requires separate consent.</p>
+                    <Button type="button" disabled={busy || refreshing || statusUnavailable || uncertain[connection]}
+                        onClick={verifyOwnership}>{busy ? 'Verifying ownership…' : 'Verify connection ownership'}</Button>
+                </div>}
                 {canUpgrade && <div className="space-y-2">
                     <p>This upgrade keeps existing pending work. Only events from now on will start new work. Delivery can pause, and earlier history may be missing.</p>
                     <label className="block text-xs">
