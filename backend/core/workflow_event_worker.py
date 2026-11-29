@@ -272,6 +272,8 @@ async def maintain_source_leases_once(after_id=None, limit=SOURCE_LEASE_BATCH_LI
             adapter = adapter_factory(source)
             attempted += 1
             async def maintain():
+                from core.workflow_event_source_transport import resume_source_transport_once
+                await resume_source_transport_once(connection_id, operation_id, adapter, db_factory=db_factory)
                 await renew_source(connection_id, operation_id, adapter, db_factory=db_factory)
                 from core.workflow_event_source_catchup import catchup_source_once
                 await catchup_source_once(connection_id, operation_id, adapter, db_factory=db_factory)

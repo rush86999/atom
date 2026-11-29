@@ -479,3 +479,56 @@ async def replace_source_transport(**kwargs):
         except Exception:
             pass
         _fail('SOURCE_TRANSPORT_UNAVAILABLE')
+
+
+async def resume_source_transport_once(connection_id,registration_id,adapter,*,db_factory):
+    """Resume persisted owner consent on the existing bounded maintenance lane.
+
+    An uncertain create has no retryable transport authority. It remains a
+    SQL-only wait for exact callback/readback evidence, including after a token
+    returns. Known-none work may continue after the same scoped grant returns;
+    the public operation implementation still owns every claim and native check.
+    """
+    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    if 'pending_transport' not in document:return {'status':'transport_not_pending'}
+    with db_factory() as db:
+        registry.claim_delivery_registration(db,document)
+        _,status,_=_inspect_pending(db,document);db.commit()
+    if status not in (operations.CLAIMED,operations.FAILED_BEFORE_EFFECT):
+        return {'status':'transport_waiting_confirmation'}
+    intent=document['pending_transport']['intent']
+    expired=renewal._time(adapter.material(intent['plan_document'])['expires_at'])<=datetime.now(timezone.utc)
+    with db_factory() as db:
+        actor,identity,connection=registry._authority(db,document['identity']['user_id'],connection_id,document['source'])
+        if not renewal._same_source_scope(document,intent,identity,actor,connection):
+            return {'status':'transport_waiting_authority'}
+        registry._claim(db,actor,connection);registry.claim_delivery_registration(db,document)
+        _,live_status,_=_inspect_pending(db,document)
+        if live_status!=status:return {'status':'transport_waiting_confirmation'}
+        try:available=snapshot(db,document['identity']['user_id'],connection_id,document['source'])
+        except registry.SourceRegistrationError:available=None
+        if (status==operations.FAILED_BEFORE_EFFECT and available is not None
+                and _authority(available)==intent['authority'] and not expired):
+            return {'status':'transport_not_applied'}
+        db.commit()
+    # _inspect_pending validates the persisted explicit acknowledgement and
+    # exact original preparation. Refresh only known-none work, never unknowns.
+    # Current management authority is bound before any credential/provider I/O.
+    private=await source_credentials(document,adapter,db_factory)
+    if not private:return {'status':'transport_waiting_credentials'}
+    with db_factory() as db:
+        grant=snapshot(db,document['identity']['user_id'],connection_id,document['source'],expected_credentials=private)
+        claim(db,grant);registry.claim_delivery_registration(db,document)
+        _,live_status,_=_inspect_pending(db,document)
+        if live_status!=status:return {'status':'transport_waiting_confirmation'}
+        db.commit()
+    if not renewal._same_source_scope(document,intent,grant['identity'],grant['actor'],grant['connection']):
+        return {'status':'transport_waiting_authority'}
+    expired=renewal._time(adapter.material(intent['plan_document'])['expires_at'])<=datetime.now(timezone.utc)
+    if status==operations.FAILED_BEFORE_EFFECT and _authority(grant)==intent['authority'] and not expired:
+        return {'status':'transport_not_applied'}
+    # At most one owner-authorized attempt per existing maintenance visit.
+    # Re-read inside the canonical callable: a peer/later action must win.
+    return await replace_source_transport(actor_id=document['identity']['user_id'],connection_id=connection_id,
+        registration_id=registration_id,expected_generation=generation(document),acknowledge_history_gap=True,
+        adapter=adapter,db_factory=db_factory)
