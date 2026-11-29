@@ -128,6 +128,8 @@ def test_actual_widget_acknowledges_before_agent_transport_finishes(
                 assert responses[0].status == 200
                 assert running == 'running' and not calls
                 assert not capture['approval_banner_before_release'], capture
+                page.get_by_test_id('agent-job-wait-panel').wait_for(timeout=3000)
+                assert page.get_by_test_id('agent-job-status').inner_text() == 'Running'
                 page.get_by_text('Permission recorded. Your original task is continuing; completion is not yet confirmed.', exact=True).wait_for(timeout=3000)
                 release.set()
                 for _ in range(200):
@@ -139,6 +141,12 @@ def test_actual_widget_acknowledges_before_agent_transport_finishes(
                     assert db.get(AgentJob, job_id).status == 'success'
                     assert db.get(AgentExecution, execution_id).status == 'success'
                     assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 1
+                assert len(calls) == 1
+                page.reload(wait_until='domcontentloaded')
+                page.get_by_role('button', name='Open ATOM Assistant', exact=True).click(timeout=30000)
+                page.get_by_test_id('agent-job-wait-panel').wait_for(timeout=10000)
+                page.get_by_text('Reviewed task complete', exact=True).wait_for(timeout=10000)
+                assert page.get_by_test_id('agent-job-status').inner_text() == 'Completed'
                 assert len(calls) == 1
             finally:
                 release.set()
