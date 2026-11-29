@@ -7,6 +7,7 @@ transport are controlled; no live account/provider or full-app boot is claimed.
 """
 import json
 import time
+import sqlite3
 
 import pytest
 
@@ -19,8 +20,8 @@ TASK = ('Analyse the January finance invoice expense and accounting records '
 MODE = {'GENERIC_WAIT_TASK_ADMISSION': '1'}
 
 
-@pytest.mark.parametrize('crash,recoverers', [('before_claim', 1), ('after_claim', 1), ('before_claim', 2)])
-def test_actual_process_task_permission_recovery_preserves_original_identity(tmp_path, crash, recoverers):
+@pytest.mark.parametrize('crash,recoverers,legacy', [('before_claim', 1, False), ('after_claim', 1, False), ('before_claim', 2, False), ('before_claim', 1, True)])
+def test_actual_process_task_permission_recovery_preserves_original_identity(tmp_path, crash, recoverers, legacy):
     _require_python()
     scratch = tmp_path / ('task-permission-' + crash)
     first, port, log, _ = _start(scratch, 'task-wait.log', MODE)
@@ -37,6 +38,15 @@ def test_actual_process_task_permission_recovery_preserves_original_identity(tmp
         assert not (scratch / 'phase.json').exists()  # Permission precedes model work.
     finally:
         _stop(first, log, kill=True)
+
+    if legacy:
+        # Retain the old real producer shape across OS processes: only the
+        # empty pre-work execution row was missing; its reserved id/receipts
+        # and full original job material remain durable.
+        with sqlite3.connect(scratch / 'probe.db') as db:
+            removed = db.execute('DELETE FROM agent_executions WHERE id=? AND status=?',
+                (execution, 'waiting'))
+            assert removed.rowcount == 1
 
     crashing, port, log, _ = _start(scratch, 'task-decision-crash.log',
         dict(MODE, GENERIC_WAIT_CRASH=crash))
@@ -78,6 +88,8 @@ def test_actual_process_task_permission_recovery_preserves_original_identity(tmp
         final = _state(scratch)
         assert len(final['jobs']) == len(final['executions']) == len(final['waits']) == 1
         assert final['jobs'][0]['id'] == job_id and final['executions'][0]['id'] == execution
+        if legacy:
+            assert final['executions'][0]['metadata_json']['reconstructed_prework_wait'] is True
         if crash == 'before_claim':
             assert sum(report['result']['resumed'] for report in reports) == 1, reports
             assert sum(report['result']['uncertain'] for report in reports) == 0, reports

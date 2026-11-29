@@ -26,7 +26,7 @@ from core.agent_decision_write_service import (
     update_agent as _update_agent_decision,
 )
 from core.auth import get_current_user, User
-from core.agent_world_model import AgentExperience, WorldModelService
+from core.agent_world_model import WorldModelService  # compatibility injection surface
 from core.base_routes import BaseAPIRouter
 from core.database import SessionLocal, get_db, get_db_session
 from core.enterprise_security import AuditEvent, EventType, SecurityLevel, enterprise_security
@@ -1389,35 +1389,9 @@ async def execute_agent_task(
             scoped_params = _scoped_agent_context(params, trusted, agent)
             workspace_id = namespace["workspace_id"]
 
-            # 1. World Model Retrieval — scope to the agent's own workspace
-            # (AgentRegistry carries workspace_id; the bare constructor
-            # silently read the "default" workspace's memory).
-            wm_service = WorldModelService(workspace_id)
-
-            # Build a context string from params to query memory
-            task_context = f"Execute {agent.name} with params: {str(scoped_params)}"
-            relevant_memories = await wm_service.recall_experiences(agent, task_context)
-
-            if isinstance(relevant_memories, dict):
-                 # Extract the actual experiences list from the dictionary response
-                 experiences = relevant_memories.get("experiences", [])
-
-                 if experiences:
-                    logger.info(f"Agents {agent.name} found {len(experiences)} relevant past experiences.")
-                    for mem in experiences:
-                        # Defensive check if mem is object or dict (mock vs real)
-                        if hasattr(mem, "input_summary"):
-                             logger.info(f"  [Memory] {mem.input_summary} -> {mem.learnings} ({mem.outcome})")
-                        else:
-                             logger.info(f"  [Memory] {str(mem)}")
-            elif isinstance(relevant_memories, list):
-                 # Legacy/Fallback support if it returns a list directly
-                 logger.info(f"Agents {agent.name} found {len(relevant_memories)} relevant past experiences.")
-                 for mem in relevant_memories:
-                     if hasattr(mem, "input_summary"):
-                        logger.info(f"  [Memory] {mem.input_summary} -> {mem.learnings} ({mem.outcome})")
-                     else:
-                        logger.info(f"  [Memory] {str(mem)}")
+            # GenericAgent owns scoped memory/learning after task admission.
+            # An unused preflight recall here bypassed that gate and doubled
+            # retrieval; do not query or write experiences in this wrapper.
 
             # Dynamic Import
             # Unified Execution Logic using GenericAgent ReAct Loop
@@ -1581,31 +1555,16 @@ async def execute_agent_task(
                         agent_id, outcome, namespace, result)
 
             except Exception as e:
-                logger.error(f"Agent {agent_id} logic failed: {e}")
-
-                # Record Failure
-                await wm_service.record_experience(AgentExperience(
-                    id=str(uuid.uuid4()),
-                    agent_id=agent.id,
-                    task_type=agent.class_name,
-                    input_summary=str(scoped_params),
-                    outcome="Failure",
-                    learnings=f"Failed with error: {str(e)}",
-                    agent_role=agent.category,
-                    specialty=None,
-                    timestamp=datetime.datetime.now(timezone.utc)
-                ))
-                raise e
+                logger.error("Agent logic failed: agent=%s error_class=%s",
+                    agent_id, type(e).__name__)
+                raise
 
         except Exception as e:
-            import sys
-            import traceback
-            error_msg = f"Agent execution FAILED: {str(e)}\n{traceback.format_exc()}"
-            logger.critical(f"!!! CRITICAL AGENT ERROR !!!\n{error_msg}")
-            logger.error(f"Agent {agent_id} execution wrapper failed: {e}")
+            logger.error("Agent execution wrapper failed: agent=%s error_class=%s",
+                agent_id, type(e).__name__)
 
-            # Urgent Notification (Phase 34 requirement) — safe code only;
-            # exception text stays in server logs.
+            # Safe stage/type diagnostics retain observability without raw
+            # provider text, private task material or SQL parameters.
             await notification_manager.send_urgent_notification(
                 message="An agent execution failed. Review the agent run before retrying.",
                 workspace_id=(
@@ -1614,6 +1573,12 @@ async def execute_agent_task(
                 channel="slack"
             )
 
+            if admitted:
+                # The unexpected failure may have happened after a transport
+                # or effect. Absence of a returned result is not proof of none.
+                return {"status": "uncertain", "requires_reconciliation": True,
+                    "execution_id": trusted.get("execution_id"),
+                    "error_class": type(e).__name__}
             if not admitted:
                 await _broadcast_agent_outcome(
                     agent_id,
@@ -3165,6 +3130,29 @@ def _finish_job(
             update(AgentJob)
             .where(*conditions)
             .values(**values))
+        if finished.rowcount == 1 and outcome.get("requires_reconciliation") and execution_id:
+            row = session.get(AgentExecution, str(execution_id))
+            if row is not None:
+                if row.agent_id != (agent_id or job.agent_id):
+                    session.rollback()
+                    return None
+                if row.status in ("waiting", "running"):
+                    metadata = dict(row.metadata_json or {})
+                    metadata["outcome_uncertainty"] = {
+                        "job_id": str(job_id), "execution_id": str(execution_id),
+                        "reason": "execution_uncertain", "do_not_repeat": True}
+                    changed_execution = session.execute(update(AgentExecution).where(
+                        AgentExecution.id == str(execution_id),
+                        AgentExecution.agent_id == row.agent_id,
+                        AgentExecution.status == row.status,
+                        AgentExecution.workspace_id == row.workspace_id,
+                        AgentExecution.tenant_id == row.tenant_id,
+                        AgentExecution.metadata_json == row.metadata_json,
+                    ).values(status="failed", completed_at=now, metadata_json=metadata,
+                        error_message="The run outcome is unverified; reconcile the original operation before retrying."))
+                    if changed_execution.rowcount != 1:
+                        session.rollback()
+                        return None
         if finished.rowcount == 1 and expired_wait_action:
             # Same transaction: a wait that became due while the run was
             # finishing must not leave a live pending question or a durable

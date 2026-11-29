@@ -28,6 +28,44 @@ def _exact(column,value):
 
 
 
+
+_AUDIT_FIELDS = ('id', 'event_type', 'security_level', 'threat_level', 'user_id',
+    'tenant_id', 'workspace_id', 'resource', 'action', 'metadata_json', 'success')
+
+
+def _claim_admission_audit(db, audit):
+    if db.execute(update(AuditLog).where(*[
+        _exact(getattr(AuditLog, key), value) for key, value in audit.items()
+    ]).values(action=AuditLog.action)).rowcount != 1:
+        _refuse('admission_receipt_changed')
+
+
+def _legacy_admission_audit(db, action, job, payload, snapshot):
+    """Prove the original reservation before restoring its missing row."""
+    from api import agent_routes as routes
+    from core.agent_decision_write_service import _verify_audit, _fingerprint, REVIEW_SCHEMA
+    from core.goal_run_decision_service import canonical_scope_id
+    operation_id = str(payload.get('operation_id') or '')
+    metadata = routes._admission_receipt_metadata(db.get_bind(), job_id=job.id,
+        agent_id=job.agent_id, actor_id=action.user_id, operation_id=operation_id, db=db)
+    if not metadata or metadata.get('schema') != REVIEW_SCHEMA:
+        _refuse('legacy_admission_unavailable')
+    digest = payload.get('parameters_digest')
+    extra = metadata.get('extra') or {}
+    if not digest or extra.get('parameters_digest') != digest:
+        _refuse('legacy_material_unavailable')
+    if metadata.get('result_digest') != _fingerprint(
+            'agent-run', job.agent_id, metadata.get('prior_digest'), job.id, digest):
+        _refuse('legacy_admission_refuted')
+    for key in ('workspace_id', 'tenant_id'):
+        if canonical_scope_id(metadata.get('target_' + key)) != canonical_scope_id(snapshot.get(key)):
+            _refuse('legacy_admission_scope_changed')
+    expected = dict(metadata, resource='agent:' + str(job.agent_id))
+    if _verify_audit(db, expected).get('status') != 'verified':
+        _refuse('legacy_admission_unavailable')
+    row = db.get(AuditLog, operation_id)
+    return {key: deepcopy(getattr(row, key)) for key in _AUDIT_FIELDS}
+
 def _bound_task_job(db, action):
     """Resolve immutable permission/job identity without treating it as a fact.
 
@@ -57,15 +95,16 @@ def _bound_task_job(db, action):
         _refuse('review_owner_changed')
     job = db.get(AgentJob, job_id)
     execution = db.get(AgentExecution, execution_id)
-    if job is None or execution is None:
-        _refuse('job_or_execution_unavailable')
-    if job.agent_id != agent_id or execution.agent_id != agent_id:
+    if job is None:
+        _refuse('job_unavailable')
+    if job.agent_id != agent_id or (execution is not None and execution.agent_id != agent_id):
         _refuse('execution_agent_changed')
-    for row in (action, execution):
+    scope_rows = (action, job) if execution is None else (action, job, execution)
+    for row in (action,) if execution is None else (action, execution):
         if canonical_scope_id(row.workspace_id) != canonical_scope_id(workspace_id):
             _refuse('review_scope_changed')
     if any(canonical_scope_id(row.tenant_id) != canonical_scope_id(tenant_id)
-            for row in (action, job, execution)):
+            for row in scope_rows):
         _refuse('review_scope_changed')
     try:
         payload = json.loads(job.result_summary or '{}')
@@ -75,14 +114,22 @@ def _bound_task_job(db, action):
         _refuse('execution_changed')
     if routes._wait_receipt_action_id(payload) != str(action.id):
         _refuse('review_not_current')
+    receipt = payload.get('wait_receipt')
+    if not isinstance(receipt, dict) or receipt.get('verified') is not True:
+        _refuse('review_receipt_unverified')
+    legacy_audit = None
+    if execution is None:
+        if payload.get('resume_claim') or job.status not in routes._JOB_WAITING_STATUSES:
+            _refuse('execution_missing_after_claim')
+        legacy_audit = _legacy_admission_audit(db, action, job, payload, snapshot)
     return dict(action=action, job=job, execution=execution, payload=payload,
         job_id=job_id, execution_id=execution_id, agent_id=agent_id,
         actor_id=actor_id, workspace_id=workspace_id, tenant_id=tenant_id,
-        action_id=str(action.id), reviewer_id=action.reviewed_by)
+        action_id=str(action.id), reviewer_id=action.reviewed_by, legacy_audit=legacy_audit)
 
 
-def _claim_terminal_binding(db, binding):
-    """Fence the exact receipt and waiting execution in the settlement TX."""
+def _claim_review_execution(db, binding):
+    """Fence the review and original execution in the existing job TX."""
     action = binding['action']
     conditions = task_admission_binding_conditions(action) + [
         _exact(HITLAction.status, action.status),
@@ -94,6 +141,22 @@ def _claim_terminal_binding(db, binding):
             status=HITLAction.status)).rowcount != 1:
         _refuse('review_changed')
     execution = binding['execution']
+    if execution is None:
+        # This is the original reserved id, not another run. Only an untouched
+        # pre-work wait with its independently verified admission may restore
+        # the omitted row; a unique-id race or losing job CAS rolls it back.
+        _claim_admission_audit(db, binding['legacy_audit'])
+        metadata = {'reconstructed_prework_wait': True,
+            'wait_receipt': deepcopy(binding['payload']['wait_receipt'])}
+        if 'governance_tier' in binding['payload']:
+            metadata['governance_tier'] = binding['payload']['governance_tier']
+        execution = AgentExecution(id=binding['execution_id'], agent_id=binding['agent_id'],
+            workspace_id=binding['workspace_id'], tenant_id=binding['tenant_id'],
+            status='waiting', started_at=binding['job'].start_time,
+            triggered_by='approval_recovery', metadata_json=metadata)
+        db.add(execution)
+        db.flush()  # The existing primary key arbitrates a peer insertion.
+        binding['execution'] = execution
     if execution.status != 'waiting':
         _refuse('execution_not_waiting')
     conditions = [
@@ -122,7 +185,7 @@ def expire_task_admission_if_due(action, *, bind=None, db_session=None, now=None
             return {'expired': False, 'reason': 'deadline_not_passed'}
         if binding['job'].status not in ('waiting', 'paused'):
             return {'expired': False, 'reason': 'job_not_waiting'}
-        _claim_terminal_binding(db, binding)
+        _claim_review_execution(db, binding)
         return expire_waiting_job(binding['job_id'], bind=bind, now=now,
             action_id=str(action.id), db_session=db)
     except AdmissionResumeRefused as exc:
@@ -157,8 +220,8 @@ def _settle_rejected_task(action_id, bind, reviewer_id):
             _refuse('review_changed')
         # The preflight reviewed this exact receipt/execution, not whatever
         # coherent replacement a peer wrote before the settlement callback.
-        _claim_terminal_binding(db, binding)
-        execution = fresh['execution']
+        _claim_review_execution(db, binding)
+        execution = binding['execution']
         changed = db.execute(update(AgentExecution).where(
             AgentExecution.id == binding['execution_id'],
             AgentExecution.status == 'waiting',
@@ -223,7 +286,10 @@ def _prepared(db,action_id,reviewer_id,bind):
     if not all((execution_id,actor_id,agent_id)):_refuse('review_binding_incomplete')
     if str(snapshot.get('user_id') or snapshot.get('actor_id') or '')!=actor_id:_refuse('review_owner_changed')
     if reviewer_id is not None and str(action.reviewed_by or '')!=str(reviewer_id):_refuse('reviewer_changed')
-    job=db.get(AgentJob,job_id)
+    binding=_bound_task_job(db,action)
+    if binding is None:return None
+    execution=binding['execution']
+    job=binding['job']
     if job is None or job.agent_id!=agent_id:_refuse('job_unavailable')
     try:payload=json.loads(job.result_summary or '{}')
     except (TypeError,ValueError):_refuse('job_material_invalid')
@@ -256,14 +322,12 @@ def _prepared(db,action_id,reviewer_id,bind):
     if agent is None or agent.enabled is not True:_refuse('agent_unavailable')
     audit=db.get(AuditLog,str(payload.get('operation_id') or ''))
     if audit is None:_refuse('admission_receipt_unavailable')
-    audit_fields=('id','event_type','security_level','threat_level','user_id','tenant_id',
-        'workspace_id','resource','action','metadata_json','success')
-    admission_audit={key:deepcopy(getattr(audit,key)) for key in audit_fields}
+    admission_audit={key:deepcopy(getattr(audit,key)) for key in _AUDIT_FIELDS}
     fields=('id','action_type','agent_id','workspace_id','tenant_id','user_id','params','context_snapshot',
         'required_role','reviewed_by','reviewed_at','status')
     frozen=SimpleNamespace(**{k:deepcopy(getattr(action,k)) for k in fields})
     rules=policy._load_enabled_never_rows(db,actor_id,tenant_id=trusted.get('tenant_id'),workspace_id=trusted['workspace_id'])
-    return dict(action=frozen,job_id=job_id,execution_id=execution_id,agent_id=agent_id,actor_id=actor_id,
+    return dict(action=frozen,binding=binding,job_id=job_id,execution_id=execution_id,agent_id=agent_id,actor_id=actor_id,
         summary=job.result_summary,deadline=routes.canonical_deadline(payload.get('deadline')),
         parameters=deepcopy(parameters),trusted=trusted,full_input=full_input,
         reviewer=reviewer,actor_authority=actor_authority,admission_audit=admission_audit,agent=agent,raw_config=raw_config,raw_schedule=raw_schedule,
@@ -279,15 +343,8 @@ def _guard(prepared,action_id,reviewer_id,bind):
         if not claim_task_admission_reviewer(db,prepared['actor_authority']):_refuse('actor_changed')
         # The original admission ledger is part of execution authority, not
         # a read-only hint. Fence the exact same row as the job claim.
-        audit=prepared['admission_audit']
-        if db.execute(update(AuditLog).where(*[
-            _exact(getattr(AuditLog,key),value) for key,value in audit.items()
-        ]).values(action=AuditLog.action)).rowcount!=1:_refuse('admission_receipt_changed')
-        action=prepared['action']
-        conditions=task_admission_binding_conditions(action)+[
-            HITLAction.status=='approved',_exact(HITLAction.required_role,action.required_role),
-            HITLAction.reviewed_by==action.reviewed_by,HITLAction.reviewed_at==action.reviewed_at]
-        if db.execute(update(HITLAction).where(*conditions).values(status=HITLAction.status)).rowcount!=1:_refuse('review_changed')
+        _claim_admission_audit(db,prepared['admission_audit'])
+        _claim_review_execution(db,prepared['binding'])
         predicates,params=_replace_agent_predicates(prepared['agent'],prepared['raw_config'],prepared['raw_schedule'])
         agent=prepared['agent']
         predicates+=_agent_predicates(agent,agent.status)+[
@@ -330,7 +387,10 @@ async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None)
             execution_id=prepared['execution_id'],action_id=action_id,actor_id=prepared['actor_id'],
             workspace_id=prepared['trusted']['workspace_id'],tenant_id=prepared['trusted'].get('tenant_id'),
             resume_guard=_guard(prepared,action_id,reviewer_id,bind)):
-            return dict(handled=True,resumed=False,status='already_claimed_or_settled')
+            current=routes._job_outcome_projection(prepared['job_id'],bind) or {}
+            return dict(handled=True,resumed=False,status='already_claimed_or_settled',
+                job_id=prepared['job_id'],execution_id=prepared['execution_id'],
+                job_status=current.get('job_status'),do_not_repeat=True)
         trusted=dict(prepared['trusted'],_task_admission_input=prepared['full_input'])
         # The successful claim bound the entire preflight summary. Its exact
         # deadline is already known; another fallible read here cannot add

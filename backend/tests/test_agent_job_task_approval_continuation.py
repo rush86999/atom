@@ -68,6 +68,9 @@ def test_late_task_admission_approval_wakes_original_waiting_job(approval_world)
             assert db.get(AgentExecution,execution).status in ('success','completed')
         duplicate=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved'})
         assert duplicate.status_code==200,duplicate.text
+        replay=duplicate.json()['data']['resume']
+        assert replay['job_id']==job_id and replay['execution_id']==execution
+        assert replay['job_status']=='success' and replay['do_not_repeat'] is True
         assert len(calls)==1
 
 

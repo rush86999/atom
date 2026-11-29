@@ -9,15 +9,18 @@ from tests.test_agent_run_outcome_join_contract import real_env, _client
 def memory_calls(monkeypatch):
     from api import agent_routes
     import core.generic_agent as generic
-    calls = []
+    class MemoryCalls(list):
+        records = None
+    calls = MemoryCalls()
+    calls.records = []
     class TrackedMemory:
         def __init__(self, workspace_id='default'):
             self.workspace_id = workspace_id
         async def recall_experiences(self, *args, **kwargs):
             calls.append(self.workspace_id)
             return {'experiences': []}
-        async def record_experience(self, *args, **kwargs):
-            return None
+        async def record_experience(self, experience, **kwargs):
+            calls.records.append(experience.outcome)
     monkeypatch.setattr(agent_routes, 'WorldModelService', TrackedMemory)
     monkeypatch.setattr(generic, 'WorldModelService', TrackedMemory)
     return calls
@@ -28,6 +31,7 @@ def test_public_task_permission_pauses_before_memory_recall(approval_world, memo
     with _client(state) as client:
         start_wait(client, state, calls)
         assert memory_calls == [], 'a pending permission must precede memory/model work'
+        assert memory_calls.records == []
 
 
 def test_approved_task_uses_the_existing_scoped_runtime_recall_once(approval_world, memory_calls):
@@ -37,3 +41,4 @@ def test_approved_task_uses_the_existing_scoped_runtime_recall_once(approval_wor
         result = client.post('/api/agents/approvals/' + action_id, json={'decision': 'approved'})
         assert result.status_code == 200 and len(calls) == 1, result.text
         assert memory_calls == ['ws1'], 'the preflight wrapper must not duplicate runtime recall'
+        assert memory_calls.records == ['success']
