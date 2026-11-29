@@ -6,11 +6,12 @@ job/execution stores and bounded startup drain run. Authentication and model
 transport are controlled; no live account/provider or full-app boot is claimed.
 """
 import json
+import time
 
 import pytest
 
 from tests.test_agent_generic_information_wait_process import (
-    _require_python, _start, _stop, _call, _call_disconnect, _state,
+    _require_python, _start, _spawn, _await_health, _stop, _call, _call_disconnect, _state,
 )
 
 TASK = ('Analyse the January finance invoice expense and accounting records '
@@ -18,8 +19,8 @@ TASK = ('Analyse the January finance invoice expense and accounting records '
 MODE = {'GENERIC_WAIT_TASK_ADMISSION': '1'}
 
 
-@pytest.mark.parametrize('crash', ['before_claim', 'after_claim'])
-def test_actual_process_task_permission_recovery_preserves_original_identity(tmp_path, crash):
+@pytest.mark.parametrize('crash,recoverers', [('before_claim', 1), ('after_claim', 1), ('before_claim', 2)])
+def test_actual_process_task_permission_recovery_preserves_original_identity(tmp_path, crash, recoverers):
     _require_python()
     scratch = tmp_path / ('task-permission-' + crash)
     first, port, log, _ = _start(scratch, 'task-wait.log', MODE)
@@ -50,25 +51,46 @@ def test_actual_process_task_permission_recovery_preserves_original_identity(tmp
     assert not decided['waits'][0]['user_feedback']
     assert not (scratch / 'phase.json').exists()
 
-    successor, _, log, _ = _start(scratch, 'task-startup-recovery.log',
-        dict(MODE, GENERIC_WAIT_RECOVER_ACCEPTED='1'))
+    workers = []
     try:
-        report = json.loads((scratch / f'accepted-recovery-{successor.pid}.json').read_text())
-        assert report['ran'] is True, report
+        if recoverers == 1:
+            workers.append(_start(scratch, 'task-startup-recovery.log',
+                dict(MODE, GENERIC_WAIT_RECOVER_ACCEPTED='1')))
+        else:
+            gate = scratch / 'release-recovery'
+            for index in range(recoverers):
+                workers.append(_spawn(scratch, f'task-competing-{index}.log',
+                    dict(MODE, GENERIC_WAIT_RECOVER_ACCEPTED='1',
+                        GENERIC_WAIT_RECOVERY_GATE=str(gate))))
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                assert all(worker[0].poll() is None for worker in workers)
+                if all((scratch / f'recovery-ready-{worker[0].pid}.json').exists() for worker in workers):
+                    break
+                time.sleep(0.05)
+            assert all((scratch / f'recovery-ready-{worker[0].pid}.json').exists() for worker in workers)
+            gate.write_text('release')
+            for worker in workers:
+                _await_health(*worker)
+        reports = [json.loads((scratch / f'accepted-recovery-{worker[0].pid}.json').read_text())
+            for worker in workers]
+        assert all(report['ran'] is True for report in reports), reports
         final = _state(scratch)
         assert len(final['jobs']) == len(final['executions']) == len(final['waits']) == 1
         assert final['jobs'][0]['id'] == job_id and final['executions'][0]['id'] == execution
         if crash == 'before_claim':
-            assert report['result']['resumed'] == 1, report
+            assert sum(report['result']['resumed'] for report in reports) == 1, reports
+            assert sum(report['result']['uncertain'] for report in reports) == 0, reports
             assert final['jobs'][0]['status'] == final['executions'][0]['status'] == 'success', final
             assert json.loads((scratch / 'phase.json').read_text())['step'] == 1
         else:
-            assert report['result']['uncertain'] == 1, report
+            assert sum(report['result']['uncertain'] for report in reports) == 1, reports
             assert final['jobs'][0]['status'] == final['executions'][0]['status'] == 'failed', final
             assert final['jobs'][0]['result_summary']['requires_reconciliation'] is True
             assert not (scratch / 'phase.json').exists()
     finally:
-        _stop(successor, log, kill=False)
+        for worker in workers:
+            _stop(worker[0], worker[2], kill=False)
 
     again, _, log, _ = _start(scratch, 'task-second-restart.log',
         dict(MODE, GENERIC_WAIT_RECOVER_ACCEPTED='1'))
