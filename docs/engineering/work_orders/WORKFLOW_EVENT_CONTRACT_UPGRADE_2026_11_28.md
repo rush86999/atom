@@ -2,6 +2,12 @@
 
 Continue the [whole-app goal map](../CURRENT_GOAL_MAP_2026_11_17.md), not a smaller source-only finish line. PR1082 remains draft. Runtime48743547f has a separately verified873-control/18-subtest gate; that does not implement legacy migration.
 
+## Current progress — 2026-11-29
+
+Runtime `ddd7dc550` now passes the unchanged full public cutover positive: original receipt preserved, old event ignored, retained and new work complete into two scoped notifications, and replay adds no native mutation. Existing bounded maintenance and callback recovery are implemented; uncertain create waits SQL-only. Separate-process receipt proof is retained at `93d5044bb`; replay/enrollment/replacement selection62 passes at the current runtime. [Source-bound evidence](../evidence/workflow_event_upgrade_canonical_20261129/README.md) records exact versions and limits.
+
+This work order remains open: editor/browser, full expanded/hosted gate, complete failure matrix, expired-plan/returning-grant recovery and unbound legacy ownership are not qualified. Preserve the original product contract below.
+
 ## Product contract
 
 Keep ordinary enrollment/readback of existing legacy sources unchanged. Add an explicit **Upgrade event delivery** action under the existing Full-profile surface and current workflow-management authority. Do not enable deferred Core functionality.
@@ -12,7 +18,7 @@ The typed owner request binds `registration_id`, strict integer `expected_contra
 
 ## Reproduced boundary
 
-`test_workflow_event_source_upgrade.py` arranges a real registered, native-bound legacy plan and one admitted original event. The public upgrade request currently returns404. Its required continuation checks the original enrollment receipt unchanged, ignores the old event after cutover, admits a genuinely new event, and drains both the retained old task and new task to two scoped notifications. This is an unimplemented-capability contract; the post-upgrade assertions have not yet executed successfully.
+`test_workflow_event_source_upgrade.py` arranges a real registered, native-bound legacy plan and one admitted original event. At the frozen failure-first checkpoint the public upgrade request returned404. Its required continuation checks the original enrollment receipt unchanged, ignores the old event after cutover, admits a genuinely new event, and drains both the retained old task and new task to two scoped notifications. This is an unimplemented-capability contract; the post-upgrade assertions have not yet executed successfully.
 
 The initial uncommitted draft demanded a native ID-translation duplicate response. Before freezing the contract, product semantics were clarified to require explicit from-now activation with retained original work. The original draft/log is privately retained; no supplied or previously accepted regression was weakened. Historical reprocessing/translation must never be silently inferred from a history-gap checkbox.
 
