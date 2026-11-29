@@ -184,6 +184,7 @@ export default function EventSourcePicker({ binding, onChange }: {
         if (!canVerifyOwnership || busy || refreshing || statusUnavailable || uncertain[id] ||
             typeof registrationId !== 'string') return;
         setBusy(true); setMessage('');
+        let refusalMessage = '';
         setUncertain(previous => ({ ...previous, [id]: true }));
         try {
             const response = await authFetch(`${endpoint}/${encodeURIComponent(id)}/verify-upgrade-ownership`, {
@@ -192,6 +193,13 @@ export default function EventSourcePicker({ binding, onChange }: {
             });
             const result = await response.json();
             if (!mounted.current) return;
+            if (!response.ok) {
+                // Render fixed product copy only; provider/SQL detail stays private.
+                if (result.detail?.code === 'SOURCE_OWNERSHIP_UNAVAILABLE')
+                    refusalMessage = 'Required provider ownership evidence is unavailable. Event delivery was not changed.';
+                else if (result.detail?.code === 'SOURCE_OWNERSHIP_REFUTED')
+                    refusalMessage = 'This connection could not be matched to the original event delivery. Event delivery was not changed.';
+            }
             if (!response.ok || !['ownership_verified', 'already_verified'].includes(result.status) ||
                 result.registration_id !== registrationId || typeof result.operation_id !== 'string' ||
                 !result.operation_id.trim() || result.verification?.status !== 'verified' ||
@@ -206,7 +214,7 @@ export default function EventSourcePicker({ binding, onChange }: {
         } catch {
             if (mounted.current) {
                 setStatusUnavailable(true); setUncertain(previous => ({ ...previous, [id]: true }));
-                setMessage('Connection ownership could not be confirmed. Refresh source status before continuing. Do not repeat setup.');
+                setMessage(refusalMessage || 'Connection ownership could not be confirmed. Refresh source status before continuing. Do not repeat setup.');
             }
         } finally { if (mounted.current) setBusy(false); }
     }
@@ -336,6 +344,10 @@ export default function EventSourcePicker({ binding, onChange }: {
                 {source.registration?.recovery_status && <p role="status">{statusUnavailable ? recoveryLabels.unverified : recoveryLabels[source.registration.recovery_status] || recoveryLabels.unverified}</p>}
                 {source.registration?.contract_upgrade_completed === true && <p role="status">Only events from this upgrade onward start new work. Existing pending work is retained.</p>}
                 {source.registration?.history_gap_acknowledged === true && <p role="status">Recovery checks available events only. Unavailable history may be missing.</p>}
+                {profile.profile === 'full' && isCapabilityEnabled('automations') && registered &&
+                    recovery?.event_contract_version === 0 && recovery.recovery_status === 'legacy_limited' &&
+                    recovery.ownership_verified === false && recovery.ownership_verification_allowed === false &&
+                    <p>Ownership evidence is not available for this connection, so event delivery cannot be upgraded yet.</p>}
                 {canVerifyOwnership && <div className="space-y-2">
                     <p>Check this connection's ownership without changing event delivery. Upgrading requires separate consent.</p>
                     <Button type="button" disabled={busy || refreshing || statusUnavailable || uncertain[connection]}
