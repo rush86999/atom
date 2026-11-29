@@ -238,8 +238,36 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             restore=page.get_by_role('button',name='Restore event delivery',exact=True)
             restore.wait_for();assert not restore.is_enabled()
             page.get_by_role('checkbox',name='I understand that unavailable event history may be missing.',exact=True).check()
+            from core import outbound_operation_claim as operations
+            from core.connection_service import ConnectionService
+            from core.models import UserConnection,TaskOperationRecord
+            mark=operations.mark_status
+            def lose_dispatch(record_id,status,**kwargs):
+                return False if status==operations.DISPATCHING else mark(record_id,status,**kwargs)
+            with monkeypatch.context() as dispatch_patch:
+                dispatch_patch.setattr(operations,'mark_status',lose_dispatch)
+                restore.click()
+                page.get_by_text('Delivery restoration could not be confirmed. Refresh source status before continuing. Do not repeat setup.',exact=True).wait_for()
+            from core.workflow_event_source_registration import read_delivery_registration
+            pending=read_delivery_registration('connection',current['operation_id'],db_factory=factory)
+            abandoned=pending['pending_transport']['intent']['operation_id']
+            with factory() as db:
+                assert db.query(TaskOperationRecord).filter(TaskOperationRecord.operation_id==abandoned).one().status==operations.CLAIMED
+                db.get(UserConnection,'connection').credentials=ConnectionService()._encrypt({'access_token':'synthetic-browser-reconnected'})
+                db.commit()
+            provider['expected_token']='synthetic-browser-reconnected'
+            assert sum(call[0]=='POST' for call in provider['calls'])==1
+            page.get_by_role('button',name='Refresh source status',exact=True).click()
+            page.get_by_text('Event delivery restoration is ready to continue. Review and acknowledge the history gap.',exact=True).wait_for()
+            restore=page.get_by_role('button',name='Restore event delivery',exact=True)
+            assert not restore.is_enabled()
+            page.get_by_role('checkbox',name='I understand that unavailable event history may be missing.',exact=True).check()
             restore.click()
             page.get_by_text('Event delivery restored. Available events will be checked; unavailable history may be missing.',exact=True).wait_for()
+            restored=read_delivery_registration('connection',current['operation_id'],db_factory=factory)
+            assert restored['current_transport']['intent']['supersedes']['operation_id']==abandoned
+            with factory() as db:
+                assert db.query(TaskOperationRecord).filter(TaskOperationRecord.operation_id==abandoned).one().status==operations.FAILED_BEFORE_EFFECT
             assert page.get_by_role('button',name='Restore event delivery',exact=True).count()==0
             assert sum(call[0]=='POST' for call in provider['calls'])==2
             assert client.portal.call(partial(catchup_source_once,'connection',current['operation_id'],adapter,
@@ -276,7 +304,7 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             assert db.query(WorkflowExecution).one().status == 'COMPLETED'
         assert sum(call[0] == 'POST' for call in provider['calls']) == 2
         (tmp_path / 'browser-result.json').write_text(json.dumps({'source': subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),
-            'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'transport_restored': True, 'provider_creates': 2, 'notifications': 1,
+            'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'transport_restored': True, 'never_dispatched_replanned': True, 'reconnection': 'scratch credential update for same native account', 'provider_creates': 2, 'notifications': 1,
             'settled_panel_bounds': panel, 'viewport_width': 1440, 'core_refused': True, 'editor_profile': 'full',
             'principal_transport': 'seeded scratch session', 'provider_transport': 'controlled Graph wire'}))
     finally:
