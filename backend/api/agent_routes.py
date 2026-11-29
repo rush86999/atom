@@ -3426,6 +3426,7 @@ def _claim_waiting_job_for_resume(
     reviewer_authority: Optional[Dict[str, Any]] = None,
     resume_guard=None,
     resume_owner=None,
+    registry_task_id=None,
 ) -> bool:
     """CAS the SAME waiting job into a resumed run slot.
 
@@ -3483,6 +3484,8 @@ def _claim_waiting_job_for_resume(
             # process from a claim left behind by a crash.
             "claim_owner": copy.deepcopy(resume_owner) if resume_owner is not None else current_owner(),
         }
+        if registry_task_id is not None:
+            payload["resume_claim"]["registry_task_id"] = str(registry_task_id)
         new_summary = json.dumps(payload, sort_keys=True)
         conditions = [
             AgentJob.id == job_id,

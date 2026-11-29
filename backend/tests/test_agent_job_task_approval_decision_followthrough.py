@@ -121,3 +121,50 @@ def test_explicit_stop_settles_original_registered_task(approval_world, monkeypa
                 assert payload['execution_id'] == execution_id
             assert not calls
         asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('registry_material', ['unchanged', 'foreign'])
+def test_recovery_does_not_retire_a_live_or_foreign_registry_task(approval_world, monkeypatch, registry_material):
+    import core.agent_task_admission_resume as continuation
+    import core.generic_agent as generic
+    from core.agent_task_registry import agent_task_registry
+    state, calls = approval_world
+    resume = continuation.resume_task_admission
+    async def lost_wake(*args, **kwargs):
+        return {'handled': True, 'resumed': False}
+    with _client(state) as client:
+        job_id, execution_id, action_id = start_wait(client, state, calls)
+        monkeypatch.setattr(continuation, 'resume_task_admission', lost_wake)
+        assert client.post('/api/agents/approvals/' + action_id, json={'decision':'approved'}).status_code == 200
+        monkeypatch.setattr(continuation, 'resume_task_admission', resume)
+        step = generic.GenericAgent._react_step
+        async def scenario():
+            entered, release = asyncio.Event(), asyncio.Event()
+            async def blocked(*args, **kwargs):
+                entered.set()
+                await release.wait()
+                return await step(*args, **kwargs)
+            monkeypatch.setattr(generic.GenericAgent, '_react_step', blocked)
+            caller = asyncio.create_task(resume(action_id, approved=True,
+                reviewer_id='member-1', bind=state.engine))
+            await asyncio.wait_for(entered.wait(), 5)
+            task_id = agent_task_registry.get_task_id_by_run(execution_id)
+            registered = agent_task_registry.get_task(task_id)
+            original = registered.agent_run_id
+            if registry_material == 'foreign':
+                registered.agent_run_id = 'foreign-execution'
+            try:
+                recovered = await continuation.recover_task_admission(action_id, bind=state.engine)
+                expected = 'live_owner' if registry_material == 'unchanged' else 'registry_owner_unverified'
+                assert recovered['status'] == 'skipped' and recovered['reason'] == expected, recovered
+                with state.SessionLocal() as db:
+                    assert db.get(AgentJob, job_id).status == 'running'
+                assert not calls
+            finally:
+                registered.agent_run_id = original
+                release.set()
+                await caller
+            with state.SessionLocal() as db:
+                assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution_id).status == 'success'
+            assert len(calls) == 1
+        asyncio.run(scenario())

@@ -417,25 +417,33 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             'job_id', 'execution_id', 'agent_id', 'actor_id',
             'workspace_id', 'tenant_id')}
         task_identity.update(action_id=str(action_id), claim_owner=current_owner())
-        if not routes._claim_waiting_job_for_resume(prepared['job_id'],bind,agent_id=prepared['agent_id'],
-            execution_id=prepared['execution_id'],action_id=action_id,actor_id=prepared['actor_id'],
-            workspace_id=prepared['trusted']['workspace_id'],tenant_id=prepared['trusted'].get('tenant_id'),
-            resume_guard=_guard(prepared,action_id,reviewer_id,bind),
-            resume_owner=task_identity['claim_owner']):
-            current=routes._job_outcome_projection(prepared['job_id'],bind) or {}
-            return dict(handled=True,resumed=False,status='already_claimed_or_settled',
-                job_id=prepared['job_id'],execution_id=prepared['execution_id'],
-                job_status=current.get('job_status'),do_not_repeat=True)
-        # Only the winning durable claim owns a registry task. Register before
-        # the first transport await; explicit stop still reaches this child.
-        owned._atom_task_admission_identity = task_identity
-        agent_task_registry.register_task(task_id, prepared['agent_id'],
-            prepared['execution_id'], owned, prepared['actor_id'])
+        guarded = _guard(prepared, action_id, reviewer_id, bind)
         def completed(task):
             agent_task_registry.unregister_task(task_id)
             if not task.cancelled():
                 task.exception()
-        owned.add_done_callback(completed)
+        def register_guarded_claim(db, job, payload):
+            if not guarded(db, job, payload):
+                return False
+            # Register synchronously before the DB claim commits. A local
+            # maintenance observer cannot see a committed claim whose owned
+            # child has not yet been registered. Losing/unknown commits are
+            # removed when this child returns; they never authorize dispatch.
+            owned._atom_task_admission_identity = task_identity
+            agent_task_registry.register_task(task_id, prepared['agent_id'],
+                prepared['execution_id'], owned, prepared['actor_id'])
+            owned.add_done_callback(completed)
+            return True
+        if not routes._claim_waiting_job_for_resume(prepared['job_id'],bind,agent_id=prepared['agent_id'],
+            execution_id=prepared['execution_id'],action_id=action_id,actor_id=prepared['actor_id'],
+            workspace_id=prepared['trusted']['workspace_id'],tenant_id=prepared['trusted'].get('tenant_id'),
+            resume_guard=register_guarded_claim,
+            resume_owner=task_identity['claim_owner'], registry_task_id=task_id):
+            agent_task_registry.unregister_task(task_id)
+            current=routes._job_outcome_projection(prepared['job_id'],bind) or {}
+            return dict(handled=True,resumed=False,status='already_claimed_or_settled',
+                job_id=prepared['job_id'],execution_id=prepared['execution_id'],
+                job_status=current.get('job_status'),do_not_repeat=True)
         if ownership_signal is not None:
             ready, ownership = ownership_signal
             ownership.update(handled=True, resumed=False, status='scheduled',

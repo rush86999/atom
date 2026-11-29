@@ -608,6 +608,33 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
             # is insufficient: it cannot retire an unowned successor claim.
             if state not in ("live", "self", "unknown"):
                 return {"status": "skipped", "reason": "resume_claim_owner_unverified"}
+        if state == "self" and str(getattr(binding.get("action"), "action_type", "")) == "never_autonomous_task":
+            task_id = claim.get("registry_task_id")
+            if isinstance(task_id, str) and task_id.startswith("task-admission:"):
+                from core.agent_task_registry import agent_task_registry
+                registered = agent_task_registry.get_task(task_id)
+                if registered is None:
+                    # This typed claimant registers synchronously before its
+                    # claim commits. A verified SELF owner with a missing
+                    # local registry task is interrupted, not a live worker.
+                    # Other hosts/processes and legacy claims cannot borrow
+                    # this evidence and remain governed by OS liveness.
+                    state, owner_source = "local_task_missing", "registered_task"
+                else:
+                    identity = getattr(registered.task, "_atom_task_admission_identity", {})
+                    from core.goal_run_decision_service import canonical_scope_id
+                    if (not isinstance(identity, dict)
+                            or registered.agent_id != binding["agent_id"]
+                            or registered.agent_run_id != binding["execution_id"]
+                            or registered.user_id != binding["actor_id"]
+                            or identity.get("action_id") != binding["action_id"]
+                            or identity.get("job_id") != binding["job_id"]
+                            or any(canonical_scope_id(identity.get(key)) != canonical_scope_id(binding.get(key))
+                                for key in ("workspace_id", "tenant_id"))
+                            or identity.get("claim_owner") != claim_owner):
+                        return {"status": "skipped", "reason": "registry_owner_unverified"}
+                    if registered.task.done():
+                        state, owner_source = "local_task_ended", "registered_task"
         if state in ("live", "self"):
             return {
                 "status": "skipped", "reason": "live_owner",
@@ -652,7 +679,7 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
             return {"status": "skipped", "reason": "job_changed_concurrently"}
         metadata = dict(execution.metadata_json or {})
         metadata["recovery"] = {
-            "crashed": True,
+            "crashed": state == "dead",
             "recovered_at": now.isoformat(),
             "reason": "resume_claim_interrupted_uncertain",
             "owner_state": state,
@@ -666,8 +693,8 @@ async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str
             execution_values.update(
                 status="failed",
                 error_message=(
-                    "Process restarted after the decision was accepted and the "
-                    "same job was claimed, but before a durable result. The "
+                    "The owned continuation ended after the decision was accepted "
+                    "and the same job was claimed, but before a durable result. The "
                     "effect is uncertain; reconcile before retrying."),
                 completed_at=now,
             )

@@ -17,11 +17,15 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
-## November29 workflow-source checkpoint (draft)
+## November29 workflow-source checkpoint (merged)
 
-[PR1082](https://github.com/rush86999/atom/pull/1082) remains a draft. Controlled source delivery now covers separate delegated legacy ownership verification, explicit from-now cutover, preserved original/pending work, canonical proof through renewal/transport/catch-up and no-repeat recovery after scoped grant refresh. The real editor exercised proof-only verification, separate consent, upgrade and reload with synthetic session/Graph transport. The [downstream evidence](../acceptance/evidence/workflow_legacy_ownership_downstream_20261129/README.md) records cross-version gates and the [editor packet](../acceptance/evidence/workflow_legacy_ownership_editor_20261129/README.md) preserves the actual served source.
+[PR1082](https://github.com/rush86999/atom/pull/1082) merged as `4904f170c119` after all17 PR-head checks passed and independent review. The merged tree is byte-identical to the verified head `a95453f72fcf`. Controlled source delivery now covers separate delegated legacy ownership verification, explicit from-now cutover, preserved original/pending work, canonical proof through renewal/transport/catch-up and no-repeat recovery after scoped grant refresh. The real editor exercised proof-only verification, separate consent, upgrade and reload with synthetic session/Graph transport. The [downstream evidence](../acceptance/evidence/workflow_legacy_ownership_downstream_20261129/README.md) records cross-version gates and the [editor packet](../acceptance/evidence/workflow_legacy_ownership_editor_20261129/README.md) preserves the actual served source.
 
-Exact-head hosted checks/final review and live connector qualification remain open. Core release scope is unchanged. This adds bounded evidence only: all143 original claim identities,18 canonical goals and app_complete:false remain preserved, without re-scoring the app.
+PR-head hosted checks and final source review are complete. At the 2026-11-29T07:29Z readback, post-merge Docker passed and main CI still had backend-core running; no main-CI completion is claimed by this checkpoint. Live connector qualification remains open. Core release scope is unchanged. This adds bounded evidence only: all143 original claim identities,18 canonical goals and app_complete:false remain preserved, without re-scoring the app.
+
+## November29 durable task-decision continuation (in progress)
+
+The [task-admission work order](work_orders/AGENT_JOB_TASK_APPROVAL_CONTINUATION_2026_11_29.md) addresses permission decisions that persisted but left their original agent job waiting. The shared-decision checkpoint `41846ed6d` passed313 controls on Python3.11 and3.14 with monitored sources unchanged. Subsequent retained negatives cover shared-service replay, messaging acknowledgement, caller loss, cancellation and receipt-loss recovery. Their current draft uses existing jobs, task registry and conditional finalization; no second runner/table is introduced. Twenty-two task/stop controls and a later49-control local ownership/recovery gate pass on3.11; broader cross-version qualification of the latest changes is pending. This is bounded progress, not acceptance of Goal10 or whole-app readiness. Day-scale operation, broader action approvals and live connected work remain unqualified.
 
 ## November 21 evidence checkpoint
 
