@@ -489,3 +489,30 @@ async def upgrade_source_contract(**kwargs):
     deleted=await reconcile_legacy_deletion(**common)
     if deleted['status']!='legacy_absence_verified': return deleted
     return await reconcile_canonical_creation(**common)
+
+
+async def resume_source_upgrade_once(connection_id,registration_id,adapter,*,db_factory):
+    """Resume persisted consent on the existing bounded maintenance lane.
+
+    An uncertain create without a native identity stays SQL-only until a
+    signed callback supplies its identity; it never consumes another POST.
+    """
+    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    if 'pending_contract_upgrade' not in document: return {'pending':False,'status':'not_pending'}
+    actor_id=document['identity']['user_id']
+    with db_factory() as db:
+        actor,identity,connection=registry._authority(db,actor_id,connection_id,document['source'])
+        registry._claim(db,actor,connection);registry.claim_delivery_registration(db,document)
+        intent=verify_pending_upgrade(db,document)
+        if identity!=document['identity'] or actor!=intent['authority']['actor'] or connection!=intent['authority']['connection']:
+            _fail('SOURCE_AUTHORITY_CHANGED')
+        create_status=_inspect_stage(db,document,intent,'create')[1];db.commit()
+    if create_status in (operations.DISPATCHING,operations.UNCERTAIN_EFFECT):
+        return {'pending':True,'status':'confirmation_pending'}
+    if create_status==operations.FAILED_BEFORE_EFFECT:
+        return {'pending':True,'status':'not_applied'}
+    common=dict(actor_id=actor_id,connection_id=connection_id,registration_id=registration_id,adapter=adapter,db_factory=db_factory)
+    deleted=await reconcile_legacy_deletion(**common)
+    if deleted['status']!='legacy_absence_verified': return {'pending':True,'status':deleted['status']}
+    created=await reconcile_canonical_creation(**common)
+    return {'pending':created['status'] not in ('registered','already_applied'),'status':created['status']}

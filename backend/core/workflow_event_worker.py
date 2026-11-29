@@ -228,7 +228,8 @@ def _source_reference(row):
     try:
         document = json.loads(row.setting_value)
         if (not isinstance(document, dict) or document.get('schema') != 'workflow.event_source.v1'
-                or document.get('phase') != 'registered' or document.get('enabled') is not True
+                or document.get('phase') != 'registered' or (document.get('enabled') is not True
+                    and not (document.get('enabled') is False and isinstance(document.get('pending_contract_upgrade'),dict)))
                 or not isinstance(document.get('identity'), dict)
                 or document['identity'].get('tenant_id') != row.tenant_id
                 or any(not isinstance(document.get(k), str) or not document[k].strip()
@@ -272,6 +273,9 @@ async def maintain_source_leases_once(after_id=None, limit=SOURCE_LEASE_BATCH_LI
             adapter = adapter_factory(source)
             attempted += 1
             async def maintain():
+                from core.workflow_event_source_upgrade import resume_source_upgrade_once
+                upgrade=await resume_source_upgrade_once(connection_id,operation_id,adapter,db_factory=db_factory)
+                if upgrade['pending']: return
                 from core.workflow_event_source_transport import resume_source_transport_once
                 await resume_source_transport_once(connection_id, operation_id, adapter, db_factory=db_factory)
                 await renew_source(connection_id, operation_id, adapter, db_factory=db_factory)

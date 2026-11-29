@@ -1,6 +1,7 @@
 """Canonical native creation joins a new receipt without changing legacy proof."""
 import asyncio
 import copy
+import json
 import pytest
 from core import workflow_event_source_registration as registry
 from core.models import TaskOperationRecord,AuditLog
@@ -103,3 +104,56 @@ def test_real_callback_recovers_unknown_create_without_second_post(http_world):
     assert response.json()['admitted']==1,response.text
     assert registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)['enabled'] is True
     assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==2
+
+
+def test_existing_maintenance_resumes_confirmed_absence_without_another_owner_post(http_world):
+    client,factory,provider,adapter,old,body,before=deleted(http_world)
+    from core.workflow_event_worker import maintain_source_leases_once
+    asyncio.run(maintain_source_leases_once(db_factory=factory,adapter_factory=lambda source:adapter))
+    current=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    assert current['enabled'] is True and current['provider_subscription_id']=='canonical-subscription'
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==2
+
+
+def test_existing_maintenance_unknown_create_is_sql_only(http_world):
+    client,factory,provider,adapter,old,body,before=deleted(http_world)
+    from core.workflow_event_worker import maintain_source_leases_once
+    provider['creation_timeout']=True
+    assert create(factory,adapter,old)['status']=='effect_unknown'
+    calls=list(provider['calls'])
+    asyncio.run(maintain_source_leases_once(db_factory=factory,adapter_factory=lambda source:adapter))
+    assert provider['calls']==calls
+
+
+def test_catchup_uses_same_cutoff_and_covers_old_observation_without_business_replay(http_world):
+    client,factory,provider,adapter,old,body,before=deleted(http_world)
+    from tests.test_workflow_event_source_http import save_rule
+    from core.workflow_event_source_catchup import catchup_source_once,_state
+    from core.models import WorkflowExecution
+    from datetime import datetime,timezone
+    from urllib.parse import urlsplit,unquote
+    save_rule(client)
+    assert create(factory,adapter,old)['status']=='registered'
+    fresh=datetime.now(timezone.utc).isoformat();previous=adapter.service._make_graph_request.side_effect
+    async def delta(method,url,token,data=None,**options):
+        if '/messages/delta' in url:
+            assert options.get('prefer_immutable_id') is True
+            return {'status':'success','data':{'value':[
+                {'id':'immutable-old','createdDateTime':'2000-01-01T00:00:00Z'},
+                {'id':'immutable-fresh','createdDateTime':fresh}],
+                '@odata.deltaLink':'https://graph.microsoft.com/v1.0/users/mailbox-one/mailFolders/inbox-one/messages/delta?$deltatoken=upgrade-test'}}
+        if '/messages/immutable-' in url:
+            assert options.get('prefer_immutable_id') is True
+            identifier=unquote(urlsplit(url).path.rsplit('/',1)[-1])
+            return {'status':'success','data':{'id':identifier,'subject':'invoice',
+                'body':{'contentType':'text','content':'Synthetic source text'},
+                'receivedDateTime':'2000-01-01T00:00:00Z' if identifier=='immutable-old' else fresh}}
+        return await previous(method,url,token,data,**options)
+    adapter.service._make_graph_request.side_effect=delta
+    result=asyncio.run(catchup_source_once('connection',old['operation_id'],adapter,db_factory=factory))
+    assert result['status']=='caught_up',result
+    current=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    assert _state(current)['complete'] is True
+    with factory() as db:
+        assert db.query(WorkflowExecution).count()==1
+        assert 'immutable-fresh' in json.loads(db.query(WorkflowExecution).one().input_data)['event']['provider_event_id']
