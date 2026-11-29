@@ -42,10 +42,10 @@
     "finding": "existing maintenance does not resume consented pending transport after relevant grant returns",
     "safety_twin": "unknown native create remains unchanged with no provider I/O",
     "successor_repair_source": "48743547ff57b3ac52f2947c44699208e35fe4c7",
-    "successor_frozen_gate": "running; no result inherited"
+    "successor_frozen_gate": "passed873+18 on48743547f; separately verified"
   },
   "limitations": [
-    "867-test result certifies runtime da09c34f2; automatic-resumption successor is independently qualifying.",
+    "867-test result certifies da09c34f2; automatic-resumption successor48743547f has its own verified873-test gate.",
     "Legacy migration, automatic resumption repair, fresh-process/day-scale and full-main qualification remain open.",
     "No live provider, PostgreSQL/multi-worker or whole-app acceptance.",
     "Raw original logs and worlds retained privately; no raw log upload."

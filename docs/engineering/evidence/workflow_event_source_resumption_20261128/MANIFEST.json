@@ -282,8 +282,10 @@
     }
   },
   "artifacts": {
-    "README.md": "c8b09a9540a5c4b634d5c3c9ee376cd2e347319e1430884d70b844ce2ccdba88",
+    "LOCAL_GATE_COMMAND.json": "8b3597cfe68d1503d3d3fcf014b4ce4c9a3ce1e7db8a0c55ff6963cd2499900e",
+    "README.md": "609c12c032eef7c85ead60702f1bfcf70c2972e306b38029ffb774a8db4f41ea",
     "restored-reopened.png": "8f34fee042ad713a6b1ef4e9ffa29dbf59d2ddb857f4573ca87893505be7db64",
-    "verification.json": "5d5330911f3df00adc6f46170dc391feaf00c5ac5a1883303fa7b49148159a18"
+    "GATE_SUMMARY.md": "c6630aaf620eadb1b3bc2a1503045ad8cdd095696a56c4c383a819c452deda4f",
+    "verification.json": "156fe82ab37b785fa74d97a69f427575f66fe0c57397128e8e073d41b5da2f07"
   }
 }

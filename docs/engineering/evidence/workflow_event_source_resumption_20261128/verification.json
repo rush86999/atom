@@ -27,9 +27,15 @@
     "provider": "controlled Graph"
   },
   "frozen_gate": {
-    "status": "running",
+    "status": "passed",
+    "python": "3.11",
     "source_files": 69,
-    "results_not_claimed": true
+    "all_match_git": true,
+    "passed": 873,
+    "subtests_passed": 18,
+    "deselected": 625,
+    "warnings": 450,
+    "seconds": 860.49
   },
   "limits": [
     "No live OAuth/provider or full-main authentication qualification.",
