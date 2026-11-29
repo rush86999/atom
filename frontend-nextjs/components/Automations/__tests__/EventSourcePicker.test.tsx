@@ -408,3 +408,28 @@ it.each(['unknown','wrong-operation-readback','foreign-registration-result','nat
     fireEvent.click(button);
     expect(wire.mock.calls.filter(call=>call[1]?.method==='POST')).toHaveLength(1);
 });
+
+it.each([
+    ['SOURCE_OWNERSHIP_UNAVAILABLE','Required provider ownership evidence is unavailable. Event delivery was not changed.'],
+    ['SOURCE_OWNERSHIP_REFUTED','This connection could not be matched to the original event delivery. Event delivery was not changed.'],
+])('explains %s without rendering provider detail or suggesting upgrade success',async(code,message)=>{
+    fullProfile();wire.mockResolvedValue(reply({callback_configured:true,sources:[ownershipRow]}));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    const button=await screen.findByRole('button',{name:'Verify connection ownership'});
+    wire.mockResolvedValueOnce(reply({detail:{code,provider_detail:'private diagnostic must not render'}},false));
+    fireEvent.click(button);
+    await screen.findByText(message);
+    expect(screen.queryByText('private diagnostic must not render')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Upgrade event delivery'})).not.toBeInTheDocument();
+    expect(button).toBeDisabled();
+});
+it.each(['full','core'])('explains unavailable local proof only within the enabled Full surface: %s',async mode=>{
+    if(mode==='full')fullProfile();
+    wire.mockResolvedValue(reply({callback_configured:true,sources:[{...ownershipRow,registration:{...ownershipRow.registration,
+        ownership_verification_allowed:false}}]}));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    await screen.findByText('Event delivery registered');
+    const message='Ownership evidence is not available for this connection, so event delivery cannot be upgraded yet.';
+    if(mode==='full')expect(screen.getByText(message)).toBeInTheDocument();
+    else expect(screen.queryByText(message)).not.toBeInTheDocument();
+});
