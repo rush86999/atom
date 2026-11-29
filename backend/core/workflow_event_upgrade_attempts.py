@@ -98,8 +98,10 @@ async def replan_if_needed(*,actor_id,connection_id,registration_id,adapter,db_f
         expired=renewal._time(adapter.material(active['plan_document'])['expires_at'])<=upgrade.datetime.now(timezone.utc)
         if not changed and not expired:db.commit();return document
         if upgrade._inspect_stage(db,document,intent,'delete')[1]!=operations.SUCCEEDED:upgrade._fail('SOURCE_UPGRADE_DELETION_UNVERIFIED')
+        expected_binding=adapter.provider_binding(active['plan_document']['provider_binding'])
+        upgrade._claim_legacy_issuer(db,document,grant,adapter)
         db.commit()
-    if adapter.provider_binding(await adapter.resolve_delta_binding(grant['credentials']))!=adapter.provider_binding(document['provider_binding']):upgrade._fail('SOURCE_PROVIDER_BINDING_REFUTED')
+    if adapter.provider_binding(await adapter.resolve_delta_binding(grant['credentials']))!=expected_binding:upgrade._fail('SOURCE_PROVIDER_BINDING_REFUTED')
     if await adapter.inspect_subscription(document['provider_subscription_id'],grant['credentials'])!='missing':upgrade._fail('SOURCE_UPGRADE_DELETION_UNVERIFIED')
     after=copy.deepcopy(document);pending=after['pending_contract_upgrade'];number=len(attempts(document))+1
     next_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'atom:source-upgrade-create-attempt:'+intent['operation_id']+':'+str(number)))
@@ -114,6 +116,7 @@ async def replan_if_needed(*,actor_id,connection_id,registration_id,adapter,db_f
         with db_factory() as db:
             claim(db,grant);registry.claim_delivery_registration(db,document)
             upgrade.verify_pending_upgrade(db,document)
+            upgrade._claim_legacy_issuer(db,document,grant,adapter)
             if upgrade._inspect_stage(db,document,intent,'create')[1]!=status:upgrade._fail('SOURCE_UPGRADE_STAGE_CHANGED')
             row=operations.allocate_generic_operation_record(db,workspace_id=document['identity']['workspace_id'],tenant_id=document['identity']['tenant_id'],operation_id=next_id,action=upgrade._STAGES['create'],payload_hash=payload,execution_id=next_id)
             entry['claim']=source_claim(row)

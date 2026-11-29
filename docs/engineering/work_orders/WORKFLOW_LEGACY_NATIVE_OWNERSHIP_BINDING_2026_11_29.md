@@ -45,3 +45,11 @@ Do not infer live OAuth/provider qualification from these doubles. Original nega
 - The successor derives the new plan binding from the sealed proof while retaining the original unbound enrollment. Preparation alone is not a successful cutover. Current-native creator/application, later deletion/creation/activation consumers, missing/corrupt bridge negatives, process restart and Full/Core UI qualification remain required before release.
 
 Private baseline and gate logs stay retained in scratch; these counts are bounded local results, not hosted or live-provider qualification.
+
+### Controller continuation in qualification
+
+The existing deletion, creation and creation-only replan consumers now derive their expected binding from the proved successor plan. Unbound legacy deletion checks fresh native creator/application and reclaims current issuance evidence inside the existing operation transition transaction. The full controlled positive executes one legacy deletion and one canonical creation, independently verifies activation and replays without another mutation. The original enrollment row remains byte-for-byte unchanged.
+
+The broader failure matrix additionally removes the issuer audit after the final native read, before the dispatch claim. The existing arbiter rolls back the transition and returns a conservative pending outcome; zero native deletion and a still-claimed operation are the decisive assertions. This is a refusal, not verified absence or successful cutover. A first test draft incorrectly expected an exception from that existing arbiter and is retained privately.
+
+Public status/Full-profile verification UI, broader downstream consumers and final hosted qualification are still open. No live OAuth/provider qualification follows from the controlled positive.

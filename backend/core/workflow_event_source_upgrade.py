@@ -273,6 +273,8 @@ def _stage_factory(document,grant,stage,expected,db_factory):
         intent=verify_pending_upgrade(db,document)
         registry.claim_delivery_registration(db,document)
         if _inspect_stage(db,document,intent,stage)[1]!=expected: _fail('SOURCE_UPGRADE_STAGE_CHANGED')
+        from core.workflow_event_source_adapters import source_adapter
+        _claim_legacy_issuer(db,document,grant,source_adapter(document['source']))
         yield db
 
 
@@ -298,11 +300,13 @@ async def reconcile_legacy_deletion(*,actor_id,connection_id,registration_id,ada
         intent=verify_pending_upgrade(db,document)
         record_id,status=_inspect_stage(db,document,intent,'delete')
         if not _stage_authority_matches(grant,intent,status): _fail('SOURCE_AUTHORITY_CHANGED')
+        expected_binding=adapter.provider_binding(intent['plan_document']['provider_binding'])
+        issuer=_claim_legacy_issuer(db,document,grant,adapter)
         db.commit()
     private=grant['credentials']
     try:
         actual=adapter.provider_binding(await adapter.resolve_delta_binding(private))
-        if actual!=adapter.provider_binding(document['provider_binding']): _fail('SOURCE_PROVIDER_BINDING_REFUTED')
+        if actual!=expected_binding: _fail('SOURCE_PROVIDER_BINDING_REFUTED')
         native_state=await adapter.inspect_subscription(document['provider_subscription_id'],private)
     except registry.SourceRegistrationError: raise
     except Exception:
@@ -313,6 +317,7 @@ async def reconcile_legacy_deletion(*,actor_id,connection_id,registration_id,ada
         # Presence alone is insufficient: bind resource, callback and the full
         # native lease before the one allowed destructive transport call.
         observed=await adapter.read(document['provider_subscription_id'],private)
+        _verify_legacy_native_owner(document,expected_binding,observed,issuer)
         if verify_source_subscription(adapter,document,{'subscription_id':document['provider_subscription_id']},observed,db_factory) is not True:
             _fail('SOURCE_UPGRADE_NATIVE_UNVERIFIED')
         if not operations.mark_status(record_id,operations.DISPATCHING,expected_status=status,
@@ -450,8 +455,9 @@ async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,
         grant=snapshot(db,str(actor_id),connection_id,document['source'])
         claim(db,grant);registry.claim_delivery_registration(db,document)
         if 'current_contract' in document:
-            verify_current_contract(db,document);db.commit()
-            replay=True
+            verify_current_contract(db,document)
+            expected_binding=adapter.provider_binding(document['provider_binding'])
+            db.commit();replay=True
         else:
             intent=verify_pending_upgrade(db,document)
             if _inspect_stage(db,document,intent,'delete')[1]!=operations.SUCCEEDED:
@@ -460,13 +466,15 @@ async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,
             from core.workflow_event_upgrade_attempts import effective
             intent=effective(document,intent)
             if not _stage_authority_matches(grant,intent,status): _fail('SOURCE_AUTHORITY_CHANGED')
+            expected_binding=adapter.provider_binding(intent['plan_document']['provider_binding'])
+            _claim_legacy_issuer(db,document,grant,adapter)
             db.commit();replay=False
     if not replay and status==operations.FAILED_BEFORE_EFFECT:
         return _creation_outcome(document,'not_applied','none')
     private=grant['credentials']
     try:
         binding=adapter.provider_binding(await adapter.resolve_delta_binding(private))
-        if binding!=adapter.provider_binding(document['provider_binding']): _fail('SOURCE_PROVIDER_BINDING_REFUTED')
+        if binding!=expected_binding: _fail('SOURCE_PROVIDER_BINDING_REFUTED')
     except registry.SourceRegistrationError: raise
     except Exception: return _creation_outcome(document,'effect_unknown','unknown')
     if replay:

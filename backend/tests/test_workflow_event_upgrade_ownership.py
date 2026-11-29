@@ -299,3 +299,43 @@ def test_verified_unbound_cutover_creates_once_and_replays(ownership_world):
     assert replay['status']=='already_applied',replay
     assert sum(c[0]=='DELETE' for c in provider['calls'])==1
     assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==2
+
+
+@pytest.mark.parametrize('change',['creator','application','proof_audit','issuer_audit','issuer_after_read'])
+def test_consented_unbound_delete_rechecks_ownership_before_dispatch(ownership_world,change):
+    from core import workflow_event_source_upgrade as upgrade
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    assert verify(ownership_world).status_code==200
+    common=dict(actor_id='owner',connection_id='connection',registration_id=old['operation_id'],adapter=adapter,db_factory=factory)
+    asyncio.run(upgrade.prepare_contract_upgrade(**common,expected_contract_version=0,
+        acknowledge_history_gap=True,history_mode='from_now'))
+    before=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    if change=='creator':provider['record']['creatorId']='other-owner'
+    elif change=='application':provider['record']['applicationId']='other-application'
+    elif change in ('proof_audit','issuer_audit'):
+        event='workflow_event_source_ownership_verified' if change=='proof_audit' else 'connection_credential_refreshed'
+        with factory() as db:
+            db.delete(db.query(AuditLog).filter_by(event_type=event).one());db.commit()
+    else:
+        read=adapter.read
+        async def changed(*values,**options):
+            observed=await read(*values,**options)
+            with factory() as db:
+                db.delete(db.query(AuditLog).filter_by(event_type='connection_credential_refreshed').one());db.commit()
+            return observed
+        adapter.read=changed
+    if change=='issuer_after_read':
+        # Existing operation arbiter rolls back its failed transition and returns
+        # False; the controller conservatively reports pending confirmation.
+        result=asyncio.run(upgrade.reconcile_legacy_deletion(**common))
+        assert result['status']=='delete_confirmation_pending'
+        assert result['do_not_repeat'] is True
+    else:
+        with pytest.raises(registry.SourceRegistrationError):
+            asyncio.run(upgrade.reconcile_legacy_deletion(**common))
+    assert not any(c[0]=='DELETE' for c in provider['calls'])
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
+    with factory() as db:
+        assert db.query(TaskOperationRecord).filter_by(operation_type='generic:agent:delete_legacy_workflow_event_source').one().status=='claimed'
+        original=db.query(TaskOperationRecord).filter_by(operation_id=old['operation_id']).one()
+        assert {c.name:getattr(original,c.name) for c in original.__table__.columns}==frozen
