@@ -252,3 +252,21 @@ def test_losing_cancel_settlement_preserves_peer_material_and_stays_unverified(a
                 assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 1
             assert not calls
         asyncio.run(scenario())
+
+
+def test_stale_dispatcher_cannot_certify_a_foreign_completed_execution(real_env):
+    from api import agent_routes as routes
+    state = real_env
+    payload = {'dispatch_execution_id': 'peer-execution', 'operation_id': 'peer-operation'}
+    with state.SessionLocal() as db:
+        db.add(AgentJob(id='peer-completed-job', agent_id='a1', tenant_id='t1',
+            status='success', result_summary=json.dumps(payload, sort_keys=True)))
+        db.commit()
+    result = routes._finish_job('peer-completed-job',
+        routes._execution_outcome({'status': 'success', 'output': 'stale output'}),
+        state.engine, execution_id='stale-execution', agent_id='a1')
+    assert result is None
+    with state.SessionLocal() as db:
+        row = db.get(AgentJob, 'peer-completed-job')
+        assert row.status == 'success'
+        assert json.loads(row.result_summary) == payload
