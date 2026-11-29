@@ -1076,7 +1076,9 @@ async def decide_hitl_action(
             _INFORMATION_WAIT_ACTIONS)
         _is_qualification = (
             str(action.action_type or "") == "agent_qualification_review")
-        if _is_info_wait or _is_qualification:
+        from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+        _is_task_admission = action.action_type == NEVER_TASK_ADMISSION_ACTION
+        if _is_info_wait or _is_qualification or _is_task_admission:
             if _is_info_wait and (
                 action.status == HITLActionStatus.APPROVED.value
                 and action.user_feedback is not None
@@ -1480,6 +1482,22 @@ async def execute_agent_task(
                     else:
                          task_input = f"Execute task with params: {scoped_params}"
 
+                # GenericAgent's instruction protocol is text. Preserve JSON
+                # business input as JSON text instead of passing an object to
+                # string-only execution/logging code. Original request types
+                # remain bound by the admitted parameters digest.
+                if not isinstance(task_input, str):
+                    task_input = json.dumps(task_input, ensure_ascii=False,
+                                            sort_keys=True, allow_nan=False)
+
+                if admitted:
+                    frozen_input = trusted.get('_task_admission_input')
+                    if '_task_admission_input' in trusted:
+                        task_input = frozen_input
+                    if not _remember_admitted_task_input(
+                        db.get_bind(), trusted.get('job_id'), trusted.get('execution_id'), task_input):
+                        return {'status': 'blocked', 'reason': 'task_material_unavailable'}
+
                 # 4. Execute ReAct Loop with step streaming
                 logger.info(f"Executing Agent {agent.name} with ReAct Loop. Input: {task_input}")
 
@@ -1729,6 +1747,7 @@ _TRUSTED_CONTEXT_KEYS = (
     # payload for each dispatch; a request body can neither supply nor
     # override it.
     "_trusted_job_deadline",
+    "_task_admission_input",
 )
 
 
@@ -2280,6 +2299,34 @@ def _admission_receipt_metadata(
     if actor_id is not None and receipt_actor != str(actor_id):
         return None
     return metadata
+
+
+def _remember_admitted_task_input(bind, job_id, execution_id, task_input):
+    """Keep the exact server-computed input, including legacy fallback text.
+
+    Review previews and execution summaries are truncated; neither may become
+    the input of a cold continuation. Preserve the first value only, under the
+    existing owned job/execution claim, without changing business parameters.
+    """
+    with Session(bind=bind) as session:
+        job = session.get(AgentJob, str(job_id))
+        if job is None or str(job.status) != AgentJobStatus.RUNNING.value:
+            return False
+        try:
+            payload = json.loads(job.result_summary or '{}')
+        except (TypeError, ValueError):
+            return False
+        if not isinstance(payload, dict) or str(payload.get('dispatch_execution_id') or '') != str(execution_id):
+            return False
+        if 'task_input_material' in payload:
+            return True
+        summary = job.result_summary
+        payload['task_input_material'] = json.loads(json.dumps(task_input))
+        changed = session.execute(update(AgentJob).where(
+            AgentJob.id == str(job_id), AgentJob.status == AgentJobStatus.RUNNING.value,
+            AgentJob.result_summary == summary).values(result_summary=json.dumps(payload, sort_keys=True)))
+        session.commit()
+        return changed.rowcount == 1
 
 
 def _admitted_parameters_match(
@@ -3364,6 +3411,7 @@ def _claim_waiting_job_for_resume(
     tenant_id: Optional[str],
     reviewer_id: Optional[str] = None,
     reviewer_authority: Optional[Dict[str, Any]] = None,
+    resume_guard=None,
 ) -> bool:
     """CAS the SAME waiting job into a resumed run slot.
 
@@ -3403,6 +3451,9 @@ def _claim_waiting_job_for_resume(
         if not claimed_execution or claimed_execution != str(execution_id):
             return False
         if _wait_receipt_action_id(payload) != str(action_id):
+            return False
+        if resume_guard is not None and not resume_guard(session, job, payload):
+            session.rollback()
             return False
         current_summary = job.result_summary
         payload["waiting"] = False
