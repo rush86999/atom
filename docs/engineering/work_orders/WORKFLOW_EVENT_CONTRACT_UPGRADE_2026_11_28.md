@@ -8,7 +8,9 @@ Runtime `ddd7dc550` now passes the unchanged full public cutover positive: origi
 
 Restored-grant confirmation successor `36467b3d7` now reconciles an original uncertain creation with a new token only for the same frozen actor/raw scope and independently verified native account/folder/target. Original-credential dispatch remains strict; creation/public/scope gate36 passes plus the changed-still-claimed dispatch negative. This does not implement known-none/expired-plan re-planning.
 
-This work order remains open: editor/browser, full expanded/hosted gate, complete failure matrix, expired-plan/returning-grant recovery and unbound legacy ownership are not qualified. Preserve the original product contract below.
+Editor runtime `dfacbfdee` now passes the actual Full-profile editor consent/upgrade/reload chain while refusing the action in Core. The source-bound browser checkpoint also retains pending work and completes two scoped notifications; 32 picker and four display controls pass, with TypeScript clean. Evidence is retained in [the editor bundle](../evidence/workflow_event_upgrade_editor_20261129/README.md).
+
+This work order remains open: full expanded/hosted gate, complete failure matrix, expired-plan/known-none re-planning and unbound legacy ownership are not qualified. Preserve the original product contract below.
 
 ## Product contract
 
@@ -20,7 +22,7 @@ The typed owner request binds `registration_id`, strict integer `expected_contra
 
 ## Reproduced boundary
 
-`test_workflow_event_source_upgrade.py` arranges a real registered, native-bound legacy plan and one admitted original event. At the frozen failure-first checkpoint the public upgrade request returned404. Its required continuation checks the original enrollment receipt unchanged, ignores the old event after cutover, admits a genuinely new event, and drains both the retained old task and new task to two scoped notifications. This is an unimplemented-capability contract; the post-upgrade assertions have not yet executed successfully.
+`test_workflow_event_source_upgrade.py` arranges a real registered, native-bound legacy plan and one admitted original event. At the frozen failure-first checkpoint the public upgrade request returned404. Its required continuation checks the original enrollment receipt unchanged, ignores the old event after cutover, admits a genuinely new event, and drains both the retained old task and new task to two scoped notifications. That frozen negative remains historical evidence. The unchanged full positive subsequently passed at the source-bound canonical and editor checkpoints above; this does not close the remaining failure matrix.
 
 The initial uncommitted draft demanded a native ID-translation duplicate response. Before freezing the contract, product semantics were clarified to require explicit from-now activation with retained original work. The original draft/log is privately retained; no supplied or previously accepted regression was weakened. Historical reprocessing/translation must never be silently inferred from a history-gap checkbox.
 
