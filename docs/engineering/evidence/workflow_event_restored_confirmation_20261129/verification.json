@@ -1,0 +1,26 @@
+{
+  "runtime_source": "36467b3d72befbe0ffb6164a0bb3226235d0aeb4",
+  "before": {
+    "failed": 1,
+    "passed": 1,
+    "deselected": 9,
+    "warnings": 6,
+    "seconds": 18.49
+  },
+  "after": {
+    "passed": 36,
+    "warnings": 14,
+    "seconds": 66.52
+  },
+  "claimed_dispatch_negative": {
+    "passed": 1,
+    "deselected": 11,
+    "warnings": 6,
+    "seconds": 17.22
+  },
+  "same_frozen_actor_raw_scope_required": true,
+  "frozen_credential_required_for_dispatch": true,
+  "native_account_folder_and_target_readback_required": true,
+  "repeated_native_creation": false,
+  "whole_family_qualified": false
+}

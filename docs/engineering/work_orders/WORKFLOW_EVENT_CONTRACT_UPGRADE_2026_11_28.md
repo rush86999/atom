@@ -6,6 +6,8 @@ Continue the [whole-app goal map](../CURRENT_GOAL_MAP_2026_11_17.md), not a smal
 
 Runtime `ddd7dc550` now passes the unchanged full public cutover positive: original receipt preserved, old event ignored, retained and new work complete into two scoped notifications, and replay adds no native mutation. Existing bounded maintenance and callback recovery are implemented; uncertain create waits SQL-only. Separate-process receipt proof is retained at `93d5044bb`; replay/enrollment/replacement selection62 passes at the current runtime. [Source-bound evidence](../evidence/workflow_event_upgrade_canonical_20261129/README.md) records exact versions and limits.
 
+Restored-grant confirmation successor `36467b3d7` now reconciles an original uncertain creation with a new token only for the same frozen actor/raw scope and independently verified native account/folder/target. Original-credential dispatch remains strict; creation/public/scope gate36 passes plus the changed-still-claimed dispatch negative. This does not implement known-none/expired-plan re-planning.
+
 This work order remains open: editor/browser, full expanded/hosted gate, complete failure matrix, expired-plan/returning-grant recovery and unbound legacy ownership are not qualified. Preserve the original product contract below.
 
 ## Product contract
