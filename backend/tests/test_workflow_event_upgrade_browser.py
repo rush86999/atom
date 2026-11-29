@@ -18,11 +18,13 @@ from tests.test_workflow_event_source_http import http_world, save_rule
 from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 from tests.test_workflow_event_reservation import event_db
+from tests.test_workflow_event_upgrade_ownership import ownership_world
 
 pytestmark = pytest.mark.skipif(os.getenv('ATOM_EVENT_BROWSER_ACCEPTANCE') != '1', reason='explicit isolated browser world required')
 
 
-def test_real_editor_explicit_legacy_upgrade_and_retained_work(http_world,tmp_path,monkeypatch):
+@pytest.mark.parametrize('ownership_required',[False,True],ids=['bound','unbound-proof'])
+def test_real_editor_explicit_legacy_upgrade_and_retained_work(http_world,tmp_path,monkeypatch,request,ownership_required):
     import uvicorn
     from playwright.sync_api import sync_playwright
     from core.world_storage_guard import assert_worlds_root_usable
@@ -32,7 +34,10 @@ def test_real_editor_explicit_legacy_upgrade_and_retained_work(http_world,tmp_pa
     assert_worlds_root_usable(where='workflow event browser acceptance')
     client, factory, provider, principal, adapter = http_world
     from tests.test_workflow_event_source_upgrade_preparation import legacy
-    _,_,_,_,legacy_document,_=legacy(http_world)
+    if ownership_required:
+        legacy_document=request.getfixturevalue('ownership_world')[4]
+    else:
+        _,_,_,_,legacy_document,_=legacy(http_world)
     save_rule(client)
     seeded = client.get('/api/v1/workflows/workflows/mail-rule').json()
     for index, node in enumerate(seeded['nodes']):
@@ -131,6 +136,7 @@ def test_real_editor_explicit_legacy_upgrade_and_retained_work(http_world,tmp_pa
             page.goto(origin+'/automations',wait_until='domcontentloaded',timeout=90000)
             page.get_by_role('heading',name='Automations is not part of this release',exact=True).wait_for(timeout=30000)
             assert page.get_by_role('button',name='Upgrade event delivery',exact=True).count()==0
+            assert page.get_by_role('button',name='Verify connection ownership',exact=True).count()==0
             monkeypatch.setenv('ATOM_PRODUCT_PROFILE','full');monkeypatch.setattr(product_profile,'_PROFILE_CACHE',None)
             page.reload(wait_until='domcontentloaded')
             page.get_by_role('button',name='My Workflows',exact=True).click()
@@ -138,6 +144,25 @@ def test_real_editor_explicit_legacy_upgrade_and_retained_work(http_world,tmp_pa
             page.get_by_role('button',name='Edit workflow',exact=True).first.click()
             page.locator('.react-flow__node[data-id="source-trigger"]').click()
             upgrade=page.get_by_role('button',name='Upgrade event delivery',exact=True)
+            if ownership_required:
+                verify=page.get_by_role('button',name='Verify connection ownership',exact=True)
+                verify.wait_for(timeout=30000)
+                assert upgrade.count()==0
+                assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
+                assert not any(c[0]=='DELETE' for c in provider['calls'])
+                with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/verify-upgrade-ownership')) as proof_response:
+                    verify.click()
+                assert proof_response.value.status==200,proof_response.value.text()
+                assert proof_response.value.request.post_data_json=={'registration_id':legacy_document['operation_id'],'expected_contract_version':0}
+                proof=proof_response.value.json()
+                assert proof['verification']=={'effect':'committed','status':'verified','native_effect':'none'}
+                page.get_by_text('Connection ownership verified. Review the separate upgrade consent before continuing.',exact=True).wait_for(timeout=30000)
+                assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
+                assert not any(c[0]=='DELETE' for c in provider['calls'])
+                with factory() as db:
+                    original=db.query(TaskOperationRecord).filter_by(operation_id=legacy_document['operation_id']).one()
+                    assert {c.name:getattr(original,c.name) for c in original.__table__.columns}==frozen
+                page.screenshot(path=str(tmp_path/'ownership-verified-before-consent.png'))
             upgrade.wait_for(timeout=30000)
             assert not upgrade.is_enabled()
             assert page.get_by_label('Event connection',exact=True).input_value()=='connection'
@@ -193,7 +218,7 @@ def test_real_editor_explicit_legacy_upgrade_and_retained_work(http_world,tmp_pa
         assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==2
         assert sum(c[0]=='DELETE' for c in provider['calls'])==1
         (tmp_path/'browser-result.json').write_text(json.dumps(dict(source=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),
-            core_refused=True,editor_profile='full',explicit_consent=True,original_enrollment_preserved=True,
+            core_refused=True,editor_profile='full',ownership_required=ownership_required,ownership_only_native_effect='none' if ownership_required else 'not_exercised',explicit_consent=True,original_enrollment_preserved=True,
             original_binding_after_reload=True,old_event_ignored=True,executions=2,notifications=2,native_creates=2,native_deletes=1,
             principal_transport='seeded scratch session',provider_transport='controlled Graph wire'),indent=2))
     finally:
