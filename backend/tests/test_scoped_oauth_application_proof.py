@@ -122,3 +122,15 @@ def test_duplicate_or_foreign_audit_is_not_unique_issuance_proof(refresh_world):
         db.query(AuditLog).update({'workspace_id':'foreign'});db.commit()
     assert application(service,args) is None
     assert wire['calls']==1
+
+
+def test_alias_operation_row_is_not_unambiguous_issuance_proof(refresh_world):
+    factory,service,args,wire,old=refresh_world
+    asyncio.run(service.ensure_scoped_connection_credentials(**args))
+    with factory() as db:
+        row=db.query(TaskOperationRecord).one()
+        values={column.name:getattr(row,column.name) for column in row.__table__.columns if column.name not in ('id','created_at','updated_at','run_id','idempotency_key')}
+        db.add(TaskOperationRecord(id='alias-issuance-operation',run_id='different-run',idempotency_key='different-key',**values))
+        db.commit()
+    assert application(service,args) is None
+    assert wire['calls']==1
