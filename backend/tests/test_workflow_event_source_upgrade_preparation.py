@@ -91,3 +91,42 @@ def test_preparation_audit_failure_rolls_back_pause_and_both_claims(http_world,m
     assert result.json()['detail']['code']=='SOURCE_UPGRADE_OUTCOME_UNVERIFIED'
     assert registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)==old
     with factory() as db: assert db.query(TaskOperationRecord).count()==1
+
+
+def test_authority_change_after_native_read_refuses_preparation(http_world):
+    client,factory,provider,adapter,old,body=legacy(http_world)
+    from core.models import User
+    from core import workflow_event_source_renewal as renewal
+    original_read=adapter.read
+    async def demoted_read(*args,**kwargs):
+        observed=await original_read(*args,**kwargs)
+        with factory() as db:
+            db.get(User,'owner').role='member';db.commit()
+        return observed
+    adapter.read=demoted_read
+    response=client.post('/api/v1/workflows/event-sources/connection/upgrade',json=body)
+    assert response.status_code==403,response.text
+    assert response.json()['detail']['code']=='SOURCE_OWNER_UNAVAILABLE'
+    with factory() as db:
+        assert db.get(User,'owner').role=='member'
+        assert registry._read_document(renewal._row(db,old))==old
+        assert db.query(TaskOperationRecord).count()==1
+
+
+def test_missing_original_stage_claim_never_allocates_replacement(http_world):
+    client,factory,provider,adapter,old,body=legacy(http_world)
+    from core import workflow_event_source_renewal as renewal
+    result=client.post('/api/v1/workflows/event-sources/connection/upgrade',json=body)
+    assert result.json()['status']=='upgrade_prepared'
+    document=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    claim_id=document['pending_contract_upgrade']['claims']['delete']['record_id']
+    with factory() as db:
+        db.delete(db.get(TaskOperationRecord,claim_id));db.commit()
+    calls=list(provider['calls'])
+    refused=client.post('/api/v1/workflows/event-sources/connection/upgrade',json=body)
+    assert refused.status_code==503,refused.text
+    assert provider['calls']==calls
+    with factory() as db:
+        assert registry._read_document(renewal._row(db,old))==document
+        assert db.get(TaskOperationRecord,claim_id) is None
+        assert db.query(TaskOperationRecord).count()==2
