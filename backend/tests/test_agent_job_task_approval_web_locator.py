@@ -32,7 +32,7 @@ def test_queue_never_offers_a_foreign_or_changed_task_locator(approval_world, ch
             action = db.get(HITLAction, action_id)
             if change == 'owner':
                 # The queue can review local peers; that does not grant job-read access.
-                db.add(User(id='peer-owner', email='peer-owner@example.test', role='member',
+                db.add(User(id='peer-owner', email='peer-owner@example.test', first_name='Peer', last_name='Owner', role='member',
                     status='active', is_active=True, tenant_id='t1', workspace_id='ws1'))
                 action.user_id = 'peer-owner'
             else:

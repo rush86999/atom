@@ -12,7 +12,7 @@ jest.mock('@/components/ui/use-toast', () => ({
   ToastProvider: ({ children }: any) => children,
 }));
 jest.mock('../../lib/api-client', () => ({ apiClient: { post: (...args: any[]) => mockPost(...args) } }));
-jest.mock('@/lib/user-role', () => ({ useUserRole: () => ({ isSupervisor: true, loading: false }) }));
+jest.mock('@/lib/user-role', () => ({ useUserRole: () => ({ isSupervisor: true, loading: false, userId: 'review-owner' }) }));
 jest.mock('next/router', () => ({ useRouter: () => ({ pathname: '/settings', query: {}, push: jest.fn() }) }));
 jest.mock('@/hooks/useWebSocket', () => ({
   useWebSocket: require('../../tests/helpers/wsMock').createWebSocketMock({ isConnectedOf: () => false }),
@@ -70,4 +70,37 @@ it('keeps the review and gives reconciliation guidance after lost confirmation',
   })));
   expect(screen.getByText('Approval Required')).toBeInTheDocument();
   expect(mockPost).toHaveBeenCalledTimes(1);
+});
+
+
+it('retains the original locator and authorized progress when decision confirmation is lost', async () => {
+  server.use(
+    rest.get('/api/agents/approvals/pending', (_req, res, ctx) => res(ctx.json([
+      { id: 'review-one', action_type: 'never_autonomous_task', reason: 'Review the saved task',
+        task_job: { agent_id: 'a1', job_id: 'original-job', execution_id: 'original-execution' } },
+    ]))),
+    rest.get('*/api/agents/a1/jobs/original-job', (_req, res, ctx) => res(ctx.json({
+      data: { agent_id: 'a1', job_id: 'original-job', execution_id: 'original-execution', job_status: 'running' },
+    }))),
+  );
+  mockPost.mockRejectedValue(new Error('controlled lost response'));
+  fireEvent.click(await openApproval());
+  await waitFor(() => expect(screen.getByTestId('agent-job-status')).toHaveTextContent('Working'));
+  expect(JSON.parse(localStorage.getItem('atom.agent-job.last.review-owner')!))
+    .toEqual({ agentId: 'a1', jobId: 'original-job' });
+  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision confirmation unavailable' }));
+  expect(mockPost).toHaveBeenCalledTimes(1);
+});
+
+it('reloads an opaque cached locator through the existing job GET without another decision', async () => {
+  localStorage.setItem('atom.agent-job.last.review-owner', JSON.stringify({ agentId: 'a1', jobId: 'original-job' }));
+  server.use(rest.get('*/api/agents/a1/jobs/original-job', (_req, res, ctx) => res(ctx.json({
+    data: { agent_id: 'a1', job_id: 'original-job', execution_id: 'original-execution',
+      job_status: 'success', result: { status: 'success', output: 'Verified original output' } },
+  }))));
+  render(<GlobalChatWidget />);
+  fireEvent.click(document.querySelector('button.rounded-full') as HTMLElement);
+  await waitFor(() => expect(screen.getByTestId('agent-job-status')).toHaveTextContent('Completed'));
+  expect(screen.getByText('Verified original output')).toBeInTheDocument();
+  expect(mockPost).not.toHaveBeenCalled();
 });

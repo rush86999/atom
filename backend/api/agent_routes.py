@@ -964,6 +964,7 @@ async def list_pending_approvals(
         "params": a["params"],
         "reason": a["reason"],
         "created_at": a.get("created_at"),
+        **({"task_job": a["task_job"]} if a.get("task_job") else {}),
     } for a in result.get("pending", [])]
 
 @router.post("/approvals/{action_id}")

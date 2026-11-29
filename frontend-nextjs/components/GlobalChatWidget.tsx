@@ -19,6 +19,8 @@ import { authHeaders } from "@/lib/auth-headers";
 import { fetchWithRetry } from "@/lib/retry";
 import { useActionProposals } from "@/hooks/useActionProposals";
 import { useUserRole } from "@/lib/user-role";
+import AgentJobWaitPanel from "@/components/Agents/AgentJobWaitPanel";
+import { loadLastAgentJob, rememberAgentJob, forgetAgentJobIfCurrent, type AgentJobRef } from "@/lib/agent-job-ref";
 
 interface GlobalChatWidgetProps {
     userId?: string;
@@ -51,7 +53,8 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     // must see THAT, not a welcome-only transcript that looks like an empty
     // account (2026-09-10: canvas chat looked wiped after a restart).
     const [historyError, setHistoryError] = useState(false);
-    const [pendingApproval, setPendingApproval] = useState<{ action_id: string; tool: string; reason: string } | null>(null);
+    const [pendingApproval, setPendingApproval] = useState<{ action_id: string; tool: string; reason: string; task_job?: { agent_id: string; job_id: string; execution_id: string } } | null>(null);
+    const [reviewJob, setReviewJob] = useState<(AgentJobRef & { principalId: string }) | null>(null);
     const [decisionSubmitting, setDecisionSubmitting] = useState(false);
     const decisionInFlightRef = useRef(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -68,7 +71,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     // The pending-approvals queue is TEAM_LEAD+ on the backend. Members were
     // polling it on every page and collecting a 403 (console noise, and the
     // widget treated "unknown" as an error). Only supervisors fetch it.
-    const { isSupervisor, loading: roleLoading } = useUserRole();
+    const { isSupervisor, loading: roleLoading, userId: principalId } = useUserRole();
     const actionProposalsQuery = useActionProposals({
         statusFilter: "pending_approval",
         limit: 10,
@@ -80,6 +83,13 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
             latest: actionProposalsQuery.pendingProposals?.[0]?.title ?? "",
         }
         : null;
+
+    // Persist only opaque locators, keyed by the current server-read user.
+    // AgentJobWaitPanel rechecks owner/scope against durable state on every GET.
+    useEffect(() => {
+        const ref = principalId ? loadLastAgentJob(principalId) : null;
+        setReviewJob(ref && principalId ? { ...ref, principalId } : null);
+    }, [principalId]);
 
     // Initialize session
     useEffect(() => {
@@ -103,7 +113,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
         if (isOpen) {
             messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
         }
-    }, [messages, isOpen]);
+    }, [messages, isOpen, reviewJob]);
 
     // Fetch existing pending approvals proactively (mount) and again whenever
     // the popover opens. The original bug was a cross-origin call to the
@@ -147,6 +157,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                         action_id: first.id,
                         tool: first.action_type,
                         reason: first.reason,
+                        task_job: first.task_job,
                     });
                 } else {
                     setPendingApproval(null);
@@ -536,6 +547,14 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
         if (decisionInFlightRef.current) return;
         decisionInFlightRef.current = true;
         setDecisionSubmitting(true);
+        // Save the original owner's locator BEFORE the decision request. A
+        // committed decision whose response is lost must remain inspectable.
+        const locator = pendingApproval?.action_id === actionId ? pendingApproval.task_job : null;
+        if (principalId && locator && typeof locator.agent_id === 'string'
+                && typeof locator.job_id === 'string' && locator.agent_id && locator.job_id) {
+            rememberAgentJob(principalId, locator.agent_id, locator.job_id);
+            setReviewJob({ principalId, agentId: locator.agent_id, jobId: locator.job_id });
+        }
         try {
             const { apiClient } = await import('../lib/api-client');
             const response = await apiClient.post(`/api/agents/approvals/${actionId}`, {
@@ -715,6 +734,18 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                                     <div className="h-2 w-2 bg-primary/50 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
                                     Thinking...
                                 </div>
+                            )}
+                            {reviewJob && reviewJob.principalId === principalId && (
+                                <AgentJobWaitPanel
+                                    key={`${principalId}:${reviewJob.agentId}:${reviewJob.jobId}`}
+                                    agentId={reviewJob.agentId}
+                                    jobId={reviewJob.jobId}
+                                    onMessage={turn.socket.onMessage}
+                                    onForget={() => {
+                                        forgetAgentJobIfCurrent(reviewJob.principalId, reviewJob.agentId, reviewJob.jobId);
+                                        setReviewJob(null);
+                                    }}
+                                />
                             )}
                             <div ref={messagesEndRef} />
                         </div>

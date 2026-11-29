@@ -907,7 +907,8 @@ async def resume_after_hitl_decision(
         logger.exception("HITL %s decided but resume failed: %s", action_id, exc)
         return {"handled": True, "resumed": False, "error": str(exc)[:500]}
 
-    if result.get("handled") and not result.get("resumed"):
+    if (result.get("handled") and not result.get("resumed")
+            and result.get("status") != "scheduled"):
         logger.warning(
             "HITL %s decided (%s) but work did not resume: %s",
             action_id, "approved" if approved else "rejected", result,
