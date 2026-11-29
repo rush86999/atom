@@ -229,3 +229,23 @@ def test_sealed_historical_issuer_context_survives_a_later_grant_version(ownersh
     calls=list(provider['calls'])
     assert verify(ownership_world).status_code==503
     assert provider['calls']==calls
+
+
+def test_verified_unbound_owner_can_prepare_separate_consented_cutover(ownership_world):
+    from core import workflow_event_source_upgrade as upgrade
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    assert verify(ownership_world).status_code==200
+    result=asyncio.run(upgrade.prepare_contract_upgrade(actor_id='owner',connection_id='connection',
+        registration_id=old['operation_id'],expected_contract_version=0,
+        acknowledge_history_gap=True,history_mode='from_now',adapter=adapter,db_factory=factory))
+    assert result['status']=='upgrade_prepared'
+    current=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    assert current['enabled'] is False
+    assert 'provider_binding' not in current
+    with factory() as db:
+        intent=upgrade.verify_pending_upgrade(db,current)
+        assert intent['plan_document']['provider_binding']['user_id']=='mailbox-one'
+        operation=db.query(TaskOperationRecord).filter_by(operation_id=old['operation_id']).one()
+        assert {c.name:getattr(operation,c.name) for c in operation.__table__.columns}==frozen
+    assert not any(c[0]=='DELETE' for c in provider['calls'])
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
