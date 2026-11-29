@@ -1,0 +1,23 @@
+{
+  "source": "2e39d74cd51d",
+  "git_blob_prefixes": {
+    "backend/api/agent_routes.py": "5d61e94fde79",
+    "backend/api/approvals_routes.py": "a127aecb679b",
+    "backend/core/hitl_resume.py": "7ce3686af34e",
+    "backend/core/agent_task_admission_resume.py": "a0503a2c23b6",
+    "backend/core/intervention_service.py": "550911d6b06a",
+    "backend/tests/test_agent_job_task_approval_continuation.py": "d473fb07d7e1",
+    "backend/tests/test_agent_job_task_approval_surfaces.py": "14123d9709d4",
+    "backend/tests/test_agent_job_task_approval_web_ack.py": "c466af635ae7",
+    "backend/tests/test_agent_job_task_approval_web_locator.py": "c3c680099f1b",
+    "backend/tests/test_agent_job_task_approval_web_disconnect.py": "c247d0f6be73",
+    "backend/tests/test_agent_job_task_approval_web_browser.py": "68b856bf9649",
+    "backend/tests/fixtures/ci_backend_additions.json": "ca97aca05b15",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "6c1e75ecea32",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "3056e87d61b9",
+    "frontend-nextjs/components/GlobalChatWidget.tsx": "ea7ee0d5a66b",
+    "frontend-nextjs/hooks/chat/useTurnStream.ts": "580c19108364",
+    "frontend-nextjs/components/__tests__/GlobalChatWidgetApprovalAck.test.tsx": "45b62bb395dd",
+    ".github/workflows/ci.yml": "e1143f63f5bb"
+  }
+}

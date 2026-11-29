@@ -37,6 +37,10 @@ The task-consumer local qualification is now **441 passed on each Python version
 
 The [web follow-up](work_orders/AGENT_TASK_APPROVAL_ASYNC_WEB_JOURNEY_2026_11_29.md) now has an actual retained widget negative and a pushed repair at `d61fda5f1554`. The response acknowledges a registered original task before controlled transport finishes, clears the approval banner and explicitly avoids claiming completion. The [bounded packet](../acceptance/evidence/agent_task_approval_web_ack_20261129/README.md) records92 affected backend passes,4 focused component passes and a source-monitored actual widget replay. Original-job progress/reload, caller-loss and broader fault UI remain open; this does not close the work order or a whole goal. PR1085's predecessor continuation delivery remains in exact-head hosted review.
 
+## November29 original-task web recovery (local qualification)
+
+The [current recovery packet](../acceptance/evidence/agent_task_approval_web_recovery_20261129/README.md) covers normal/lost decision confirmation, running/completed reloads on the original task, late-notice failure, mounted HTTP caller loss and current-authority replay refusal. Corrected CI registration plus mounted follow-up controls pass92 per interpreter; the frontend CI selection passes99. The packet retains445passes plus2CI registration failures from the earlier broad gates and their targeted fixes rather than calling that run green. The parent alias replay repair is pushed in PR1085; exact final-head hosted checks and final review remain pending. Live/day-scale/multi-worker and all broader goal requirements remain open.
+
 ## November 21 evidence checkpoint
 
 This checkpoint is based on main `9d544273b2ee0125aca7e6db12b9ed07db508eab`.
