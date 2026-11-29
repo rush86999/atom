@@ -105,7 +105,8 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
             AuditLog.event_type.in_(['workflow_event_source_prepared', 'workflow_event_source_activated',
                 'workflow_event_source_renewal_prepared', 'workflow_event_source_renewed',
                 'workflow_event_source_lifecycle_received', 'workflow_event_source_catchup_checkpoint',
-                'workflow_event_source_transport_prepared','workflow_event_source_transport_activated']),
+                'workflow_event_source_transport_prepared','workflow_event_source_transport_activated',
+                'workflow_event_source_upgrade_prepared']),
             AuditLog.user_id == identity['user_id'], AuditLog.tenant_id == identity['tenant_id'],
             AuditLog.workspace_id == identity['workspace_id'], AuditLog.resource == connection_id,
             AuditLog.success.is_(True)).all():
@@ -119,6 +120,7 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
                 'workflow_event_source_catchup_checkpoint': 'checkpoint_workflow_event_source_catchup',
                 'workflow_event_source_transport_prepared':'prepare_workflow_event_source_transport',
                 'workflow_event_source_transport_activated':'replace_workflow_event_source',
+                'workflow_event_source_upgrade_prepared':'prepare_workflow_event_source_upgrade',
             }[audit.event_type]
             if audit.action != expected_action:
                 continue
@@ -132,6 +134,9 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
             continue
     if matches != 1:
         raise SourceRegistrationError('SOURCE_REGISTRATION_UNVERIFIED')
+    if 'pending_contract_upgrade' in document:
+        from core.workflow_event_source_upgrade import verify_pending_upgrade
+        verify_pending_upgrade(db,document)
     if document.get('current_lease') is not None:
         from core.workflow_event_source_renewal import verify_current_lease
         verify_current_lease(db, document)

@@ -165,6 +165,32 @@ class ContractUpgradeRequest(BaseModel):
         return value
 
 
+@router.post('/{connection_id}/upgrade')
+async def upgrade_event_source(connection_id: str, body: ContractUpgradeRequest,
+        user: User = Depends(require_permission(Permission.WORKFLOW_MANAGE))):
+    from core.workflow_event_source_upgrade import prepare_contract_upgrade
+    factory=_database_factory()
+    with factory() as db:
+        actor=_managed_actor(db,user)
+        row=db.query(UserConnection.integration_id).filter(UserConnection.id==connection_id,
+            UserConnection.user_id==str(actor.id),UserConnection.tenant_id==actor.tenant_id,
+            UserConnection.workspace_id==actor.workspace_id,UserConnection.status=='active').first()
+        if row is None: raise HTTPException(404,detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
+        source=row.integration_id
+    try:
+        result=await prepare_contract_upgrade(actor_id=str(user.id),connection_id=connection_id,
+            adapter=source_adapter(source),db_factory=factory,**body.model_dump())
+    except registrations.SourceRegistrationError as exc:
+        raise _source_error(exc) from None
+    except Exception:
+        raise HTTPException(503,detail={'code':'SOURCE_UPGRADE_OUTCOME_UNVERIFIED',
+            'registration_id':body.registration_id,'do_not_repeat':True,
+            'verification':{'effect':'unknown','status':'unverified'}}) from None
+    # Preparation is durable, but native cutover has not yet been qualified.
+    # Never report registered/success from only a paused intent.
+    return JSONResponse(result,status_code=503)
+
+
 class RecoveryRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     registration_id: str
@@ -270,6 +296,8 @@ async def receive_source_notification(connection_id: str, request: Request,
                     document = registrations.read_delivery_registration(connection_id,registration,db_factory=factory)
                 except Exception:
                     raise HTTPException(503,detail={'code':'SOURCE_TRANSPORT_UNVERIFIED','do_not_repeat':True}) from None
+        if 'pending_contract_upgrade' in document:
+            raise HTTPException(503,detail={'code':'SOURCE_UPGRADE_PENDING','do_not_repeat':True})
         if not registrations.receiver_state_matches(document, state):
             raise HTTPException(401, detail={'code': 'SOURCE_NOTIFICATION_REFUTED'})
         subscription_id = item.get('subscriptionId')
