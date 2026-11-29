@@ -1,0 +1,105 @@
+"""Remaining durable task decision/cancellation consumer boundaries."""
+import asyncio
+import json
+import pytest
+from core.models import AgentJob, AgentExecution, HITLAction
+from tests.test_agent_job_task_approval_continuation import approval_world, start_wait
+from tests.test_agent_run_outcome_join_contract import real_env, _client
+
+
+def test_shared_task_service_replay_retains_original_receipt(approval_world):
+    from core.intervention_service import intervention_service
+    state, calls = approval_world
+    with _client(state) as client:
+        job_id, execution_id, action_id = start_wait(client, state, calls)
+        first = asyncio.run(intervention_service.approve_intervention(action_id, 'member-1'))
+        assert first['success'] is True
+        with state.SessionLocal() as db:
+            row = db.get(HITLAction, action_id)
+            original = (row.reviewed_by, row.reviewed_at, row.context_snapshot)
+        replay = asyncio.run(intervention_service.approve_intervention(action_id, 'member-1'))
+        assert replay['success'] is True, replay
+        assert replay['resume']['job_id'] == job_id
+        assert replay['resume']['execution_id'] == execution_id
+        assert replay['resume']['job_status'] == 'success'
+        with state.SessionLocal() as db:
+            row = db.get(HITLAction, action_id)
+            assert (row.reviewed_by, row.reviewed_at, row.context_snapshot) == original
+            assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 1
+        assert len(calls) == 1
+
+
+def test_messaging_task_decision_acknowledges_before_transport_finishes(approval_world, monkeypatch):
+    import core.generic_agent as generic
+    from core.messaging_action_dispatcher import MessagingActionDispatcher
+    state, calls = approval_world
+    with _client(state) as client:
+        job_id, execution_id, action_id = start_wait(client, state, calls)
+        step = generic.GenericAgent._react_step
+        async def scenario():
+            entered, release = asyncio.Event(), asyncio.Event()
+            async def blocked(*args, **kwargs):
+                entered.set()
+                await release.wait()
+                return await step(*args, **kwargs)
+            monkeypatch.setattr(generic.GenericAgent, '_react_step', blocked)
+            with state.SessionLocal() as db:
+                decision = asyncio.create_task(MessagingActionDispatcher(db).dispatch_action(
+                    'controlled', 't1', 'member-1', 'intervention_approve:' + action_id, {}))
+                await asyncio.wait_for(entered.wait(), 5)
+                try:
+                    result = await asyncio.wait_for(asyncio.shield(decision), .25)
+                    assert result['success'] is True
+                    assert not calls
+                    with state.SessionLocal() as read:
+                        assert read.get(AgentJob, job_id).status == 'running'
+                finally:
+                    release.set()
+                    await decision
+            for _ in range(100):
+                with state.SessionLocal() as read:
+                    if read.get(AgentJob, job_id).status == 'success':
+                        break
+                await asyncio.sleep(.01)
+            with state.SessionLocal() as read:
+                assert read.get(AgentJob, job_id).status == read.get(AgentExecution, execution_id).status == 'success'
+            assert len(calls) == 1
+        asyncio.run(scenario())
+
+
+def test_explicit_stop_settles_original_registered_task(approval_world, monkeypatch):
+    import core.agent_task_admission_resume as continuation
+    import core.generic_agent as generic
+    from core.agent_decision_write_service import stop_agent
+    from core.models import User
+    state, calls = approval_world
+    resume = continuation.resume_task_admission
+    async def lost_wake(*args, **kwargs):
+        return {'handled': True, 'resumed': False}
+    with _client(state) as client:
+        job_id, execution_id, action_id = start_wait(client, state, calls)
+        monkeypatch.setattr(continuation, 'resume_task_admission', lost_wake)
+        assert client.post('/api/agents/approvals/' + action_id, json={'decision':'approved'}).status_code == 200
+        monkeypatch.setattr(continuation, 'resume_task_admission', resume)
+        async def scenario():
+            entered = asyncio.Event()
+            async def blocked(*args, **kwargs):
+                entered.set()
+                await asyncio.Event().wait()
+            monkeypatch.setattr(generic.GenericAgent, '_react_step', blocked)
+            caller = asyncio.create_task(resume(action_id, approved=True,
+                reviewer_id='member-1', bind=state.engine))
+            await asyncio.wait_for(entered.wait(), 5)
+            with state.SessionLocal() as db:
+                result = await stop_agent(db, actor=db.get(User, 'member-1'),
+                    agent_id='a1', operation_id='stop-reviewed-task')
+            assert result['status'] == 'verified', result
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+            with state.SessionLocal() as db:
+                assert db.get(AgentJob, job_id).status == db.get(AgentExecution, execution_id).status == 'cancelled'
+                payload = json.loads(db.get(AgentJob, job_id).result_summary)
+                assert payload['requires_reconciliation'] is True
+                assert payload['execution_id'] == execution_id
+            assert not calls
+        asyncio.run(scenario())
