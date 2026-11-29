@@ -1,0 +1,41 @@
+{
+  "cwd": "backend",
+  "environment": [
+    "TESTING=1",
+    "DATABASE_URL=<owned scratch SQLite>",
+    "SECRET_KEY=<synthetic test value>",
+    "PYTHONPATH=<checkout>/backend"
+  ],
+  "focused": [
+    "python3.11",
+    "-m",
+    "pytest",
+    "-p",
+    "no:randomly",
+    "tests/test_microsoft365_subscription_target_contract.py",
+    "tests/test_microsoft365_subscription_create_error_contract.py",
+    "tests/test_microsoft365_subscription_wire_contract.py",
+    "tests/test_microsoft365_subscription_error_result_contract.py",
+    "tests/test_ci_backend_lane_contract.py",
+    "-k",
+    "not real_gate_shell",
+    "-q",
+    "--tb=short",
+    "--timeout=120",
+    "--timeout-method=thread"
+  ],
+  "existing_callers": [
+    "tests/test_covpush_mail_office.py::TestMs365Coverage::test_subscriptions",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_create_subscription_appends_deleted",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_create_subscription_existing_deleted",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_create_subscription_error",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_renew_subscription",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_renew_subscription_error",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_delete_subscription",
+    "tests/test_covpush_w92_m365.py::TestSubscriptions::test_delete_subscription_error",
+    "tests/test_covpush_emailcrm.py::test_m365_create_subscription",
+    "tests/test_covpush_emailcrm.py::test_m365_subscriptions_exception",
+    "tests/test_covpush_emailcrm.py::test_m365_renew_delete_subscription",
+    "tests/test_covpush_w85_slack_m365.py::test_subscriptions"
+  ]
+}

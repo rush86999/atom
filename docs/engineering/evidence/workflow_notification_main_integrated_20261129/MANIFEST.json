@@ -1,0 +1,23 @@
+{
+  "sources": {
+    "backend/core/notification_service.py": "1989d1d39acf8b8b68dadd08ea3c3d940d8379f49d01d06692e84234d23c5cc8",
+    "backend/tests/test_workflow_notification_async_boundary.py": "0c91c84839ba40b7be235d118e3e281384d19c23243268e6fbcb256df7e219a0",
+    "backend/tests/test_workflow_notification_boundary.py": "8afba49c6bc42a6d5128ba60221c20d6977833f3dc64f9d5c07888cf66ff451c",
+    "backend/tests/test_covpush_w21_workflow_engine.py": "4708baacee58f64d4eefd9822308281d3457b035a46bad304c192e4ec6e3b7f3",
+    "backend/tests/test_ci_backend_lane_contract.py": "aac9d04c641d629693ee209bc87a9cd98813d3935e11549342a8939b24ccb05e",
+    ".github/workflows/ci.yml": "9efa89bb04bd9afa9328602d2fe5dacd2e58a3f4c7417e392ce6145ec2a0eda5",
+    "backend/tests/fixtures/ci_backend_additions.json": "051a237e6d558f0475beed486475fde8debf8889fd43da09922ea0424d47fad8",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "9e78b485039c1aa18fcfca448aa6a60ab6e13c5705fd8ddb8b80bf164069a477",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "684f567f28811c5395f1d7c8cc36804447be88682ce4f20a349567123b14da28",
+    "backend/tests/fixtures/ci_backend_before_parallel.json": "179d54dc5118368e1b34946e4681552dead10ec9574bbfe9ba52407520cb2dff",
+    "backend/integrations/microsoft365_service.py": "6597443cdb4b4520f0d75632f64ffcfc11e05cb7fedc045410a7257a2dd6d918",
+    "backend/tests/test_microsoft365_subscription_target_contract.py": "9b641f5b7e0fb73400669499625892efaf7850a82deadecc9b75f5c251ca54fa",
+    "backend/tests/test_microsoft365_subscription_create_error_contract.py": "bead4d85a1dbfb82fed8edf85f9db420a991db289cf097b9ebf814b3d5e0ad55",
+    "backend/tests/test_microsoft365_subscription_wire_contract.py": "5e729a86788a2fc81713fed8104af62b5de7f85224a9d1eba053908f9dfd58c9",
+    "backend/tests/test_microsoft365_subscription_error_result_contract.py": "22c0524d98b481025f6fd439b124fe4898ab2100ed80da50ac60ec0ed2948af9"
+  },
+  "artifacts": {
+    "README.md": "058c5ebb241aa4a703afb02d2cf31596d5087a21a939571816379a06400aaead",
+    "verification.json": "aa8d16cf1a02af46d0bc4480ca93a8a88c8e8560303940ae02f21a6d583c184b"
+  }
+}

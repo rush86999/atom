@@ -1,0 +1,27 @@
+{
+  "runtime_source": "17871f4279e9377986b4c0c247606af747302be1",
+  "base": "b28ea5c7e",
+  "baseline_service_bytes_identical": true,
+  "before": {
+    "failed": 1,
+    "passed": 1,
+    "warnings": 5,
+    "seconds": 16.59
+  },
+  "isolated_main": {
+    "passed": 85,
+    "deselected": 625,
+    "warnings": 2,
+    "seconds": 8.71
+  },
+  "source_consumer": {
+    "source": "f5195597cac7f0c09872c1247760affb22090dbe",
+    "passed": 21,
+    "warnings": 12,
+    "seconds": 32.07,
+    "original_full_two_effect_contract_included": true
+  },
+  "live_provider": false,
+  "physical_stop_qualified": false,
+  "model_review_acceptance": false
+}
