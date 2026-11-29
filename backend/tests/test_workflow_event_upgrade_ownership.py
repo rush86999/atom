@@ -63,3 +63,98 @@ def test_native_ownership_verification_commits_only_its_proof_and_replays_withou
     assert current['enabled'] is True and 'provider_binding' not in current
     for value in ['synthetic-owned-access','synthetic-owned-refresh','synthetic-ownership-config']:
         assert value not in response.text
+
+
+def counts(factory):
+    with factory() as db:return db.query(TaskOperationRecord).count(),db.query(AuditLog).count()
+
+
+@pytest.mark.parametrize('key,value,expected',[
+    ('creatorId',None,503),('applicationId',None,503),
+    ('creatorId',False,409),('applicationId',7,409),
+    ('creatorId','',409),('applicationId','foreign-application',409),
+    ('creatorId','foreign-principal',409),('resource','/foreign/messages',409),
+    ('notificationUrl','https://foreign.invalid/callback',409)])
+def test_native_missing_or_refuted_evidence_never_writes_or_mutates(ownership_world,key,value,expected):
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    before=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory);before_counts=counts(factory)
+    provider['record'][key]=value
+    response=verify(ownership_world)
+    assert response.status_code==expected,response.text
+    assert registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)==before
+    assert counts(factory)==before_counts
+    assert not any(c[0]=='DELETE' for c in provider['calls'])
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
+    assert 'legacy_upgrade_ownership' not in before
+
+
+def test_unproven_issuer_never_relabels_from_current_configuration(ownership_world):
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    with factory() as db:
+        row=db.get(UserConnection,'connection');row.credentials=ConnectionService()._encrypt({'access_token':'synthetic-owned-access'});db.commit()
+    before=counts(factory);calls=list(provider['calls'])
+    response=verify(ownership_world)
+    assert response.status_code==503,response.text
+    assert response.json()['detail']['code']=='SOURCE_OWNERSHIP_ISSUER_UNAVAILABLE'
+    assert counts(factory)==before and provider['calls']==calls
+
+
+@pytest.mark.parametrize('change',['actor','grant','issuer_audit','issuer_operation'])
+def test_peer_changes_after_native_read_refuse_the_proof(ownership_world,change):
+    from core.models import User
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    previous=adapter.read;peer={}
+    async def changed(*values,**options):
+        observed=await previous(*values,**options)
+        with factory() as db:
+            if change=='actor':db.get(User,'owner').is_active=False
+            elif change=='grant':
+                row=db.get(UserConnection,'connection');row.credentials=ConnectionService()._encrypt({'access_token':'peer-owned-access'});peer['credentials']=row.credentials
+            elif change=='issuer_audit':db.delete(db.query(AuditLog).filter_by(event_type='connection_credential_refreshed').one())
+            else:db.query(TaskOperationRecord).filter_by(operation_type='generic:agent:refresh_connection_credentials').update({'status':'uncertain_effect'})
+            db.commit()
+        return observed
+    adapter.read=changed
+    response=verify(ownership_world)
+    assert response.status_code in (403,503),response.text
+    with factory() as db:
+        assert db.query(TaskOperationRecord).filter_by(operation_type='generic:agent:verify_legacy_workflow_event_source_ownership').count()==0
+        assert db.query(AuditLog).filter_by(event_type='workflow_event_source_ownership_verified').count()==0
+        if change=='actor':assert db.get(User,'owner').is_active is False
+        if change=='grant':assert db.get(UserConnection,'connection').credentials==peer['credentials']
+        original=db.query(TaskOperationRecord).filter_by(operation_id=old['operation_id']).one()
+        assert {c.name:getattr(original,c.name) for c in original.__table__.columns}==frozen
+    assert not any(c[0]=='DELETE' for c in provider['calls'])
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
+
+
+def test_target_peer_write_survives_losing_ownership_claim(ownership_world):
+    from core import workflow_event_source_renewal as renewal
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    document=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    previous=adapter.read;peer=dict(document,peer_note='preserved')
+    async def changed(*values,**options):
+        observed=await previous(*values,**options)
+        with factory() as db:
+            renewal._write(db,document,peer,'workflow_event_source_lifecycle_received','record_workflow_event_source_lifecycle');db.commit()
+        return observed
+    adapter.read=changed
+    assert verify(ownership_world).status_code==503
+    assert registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)==peer
+    with factory() as db:
+        assert db.query(TaskOperationRecord).filter_by(operation_type='generic:agent:verify_legacy_workflow_event_source_ownership').count()==0
+
+
+def test_proof_audit_failure_rolls_back_only_the_attempt(ownership_world,monkeypatch):
+    from core import workflow_event_source_renewal as renewal
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    before=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory);before_counts=counts(factory);write=renewal._write
+    def failed(db,prior,after,event,*values,**options):
+        result=write(db,prior,after,event,*values,**options)
+        if event=='workflow_event_source_ownership_verified':raise RuntimeError('synthetic ownership audit failure')
+        return result
+    monkeypatch.setattr(renewal,'_write',failed)
+    assert verify(ownership_world).status_code==503
+    assert registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)==before
+    assert counts(factory)==before_counts
+    assert not any(c[0]=='DELETE' for c in provider['calls'])

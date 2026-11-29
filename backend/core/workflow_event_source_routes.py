@@ -165,6 +165,50 @@ class ContractUpgradeRequest(BaseModel):
         return value
 
 
+class OwnershipVerificationRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    registration_id: str
+    expected_contract_version: StrictInt
+
+    @field_validator('registration_id')
+    @classmethod
+    def nonempty(cls,value):
+        if not value.strip() or any(ord(c)<32 for c in value):raise ValueError('A registration identity is required')
+        return value
+
+    @field_validator('expected_contract_version')
+    @classmethod
+    def legacy_only(cls,value):
+        if value!=0:raise ValueError('Only the legacy contract can be verified')
+        return value
+
+
+@router.post('/{connection_id}/verify-upgrade-ownership')
+async def verify_upgrade_ownership(connection_id:str,body:OwnershipVerificationRequest,
+        user:User=Depends(require_permission(Permission.WORKFLOW_MANAGE))):
+    from core.workflow_event_source_ownership import verify_legacy_ownership
+    factory=_database_factory()
+    with factory() as db:
+        actor=_managed_actor(db,user)
+        row=db.query(UserConnection.integration_id).filter(UserConnection.id==connection_id,
+            UserConnection.user_id==str(actor.id),UserConnection.tenant_id==actor.tenant_id,
+            UserConnection.workspace_id==actor.workspace_id,UserConnection.status=='active').first()
+        if row is None:raise HTTPException(404,detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
+        source=row.integration_id
+    try:
+        result=await verify_legacy_ownership(actor_id=str(user.id),connection_id=connection_id,
+            adapter=source_adapter(source),db_factory=factory,**body.model_dump())
+    except registrations.SourceRegistrationError as exc:
+        if exc.code=='SOURCE_OWNERSHIP_REFUTED':
+            raise HTTPException(409,detail={'code':exc.code,'verification':{'effect':'none','status':'refuted'}}) from None
+        raise _source_error(exc) from None
+    except Exception:
+        raise HTTPException(503,detail={'code':'SOURCE_OWNERSHIP_OUTCOME_UNVERIFIED',
+            'registration_id':body.registration_id,'do_not_repeat':True,
+            'verification':{'effect':'unknown','status':'unverified'}}) from None
+    return result
+
+
 @router.post('/{connection_id}/upgrade')
 async def upgrade_event_source(connection_id: str, body: ContractUpgradeRequest,
         user: User = Depends(require_permission(Permission.WORKFLOW_MANAGE))):
