@@ -1,6 +1,6 @@
 # Legacy native ownership: remaining upgrade work order
 
-Status: prepared; not implemented or qualified. Continue the whole-app goal map and original [cutover contract](WORKFLOW_EVENT_CONTRACT_UPGRADE_2026_11_28.md). Existing bound-source controls do not qualify unbound legacy ownership. PR1082 remains draft.
+Status: proof-only producer implemented at c472a88a3 with typed uncertainty at 0890bc8bd; full cutover bridge and user-facing qualification remain in progress. Continue the whole-app goal map and original [cutover contract](WORKFLOW_EVENT_CONTRACT_UPGRADE_2026_11_28.md). Existing bound-source controls do not qualify unbound legacy ownership. PR1082 remains draft.
 
 ## User outcome
 
@@ -37,3 +37,11 @@ Freeze the real mounted-route negative and valid twin before runtime edits. Use 
 - Fresh-process receipt proof, existing bound-source regressions, ordinary enrollment/readback compatibility, status/profile twins and actual editor verification once the implemented surface changes.
 
 Do not infer live OAuth/provider qualification from these doubles. Original negative logs remain private and retained; publish source-bound safe summaries. Do not merge or mark the family complete while the ownership bridge or its decisive negative cases remain unqualified.
+
+## Delivery checkpoints (partial; no full-family acceptance)
+
+- `0890bc8bd`: explicit managed-owner proof action, sealed historical issuer witness, exact source/authority/issuance claims, no native mutation. Ownership gate: 21 passed, including confirmed rollback, lost confirmation, fresh-readback failure and historical credential rotation.
+- `be9739d81`: frozen next-boundary failure after valid proof: consented unbound preparation still returned `SOURCE_UPGRADE_NOT_AVAILABLE`. CI registration preserves the existing reserved source step; 67 registration/layout controls pass.
+- The successor derives the new plan binding from the sealed proof while retaining the original unbound enrollment. Preparation alone is not a successful cutover. Current-native creator/application, later deletion/creation/activation consumers, missing/corrupt bridge negatives, process restart and Full/Core UI qualification remain required before release.
+
+Private baseline and gate logs stay retained in scratch; these counts are bounded local results, not hosted or live-provider qualification.

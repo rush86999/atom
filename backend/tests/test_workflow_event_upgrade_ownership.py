@@ -249,3 +249,18 @@ def test_verified_unbound_owner_can_prepare_separate_consented_cutover(ownership
         assert {c.name:getattr(operation,c.name) for c in operation.__table__.columns}==frozen
     assert not any(c[0]=='DELETE' for c in provider['calls'])
     assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
+
+
+@pytest.mark.parametrize('field,value',[('creatorId','other-owner'),('applicationId','other-application'),('creatorId',None),('applicationId',None)])
+def test_changed_native_owner_after_proof_cannot_prepare(ownership_world,field,value):
+    from core import workflow_event_source_upgrade as upgrade
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    assert verify(ownership_world).status_code==200
+    before=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    provider['record'][field]=value
+    with pytest.raises(registry.SourceRegistrationError,match='SOURCE_OWNERSHIP_REFUTED'):
+        asyncio.run(upgrade.prepare_contract_upgrade(actor_id='owner',connection_id='connection',
+            registration_id=old['operation_id'],expected_contract_version=0,
+            acknowledge_history_gap=True,history_mode='from_now',adapter=adapter,db_factory=factory))
+    assert registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)==before
+    assert not any(c[0]=='DELETE' for c in provider['calls'])

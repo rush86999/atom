@@ -62,6 +62,36 @@ def _hash(document, intent, stage):
         action=_STAGES[stage], frozen_args={'intent':intent,'stage':stage})
 
 
+def _legacy_binding(db, document):
+    """Derive successor scope without rewriting the original enrollment."""
+    from core.workflow_event_source_adapters import source_adapter
+    adapter=source_adapter(document['source'])
+    if document.get('provider_binding'):
+        return adapter.provider_binding(document['provider_binding'])
+    from core.workflow_event_source_ownership import verify_ownership_proof
+    return adapter.provider_binding(verify_ownership_proof(db,document)['binding'])
+
+
+def _verify_legacy_native_owner(document,binding,observed,issuer):
+    if document.get('provider_binding'):return
+    if (not isinstance(observed,dict)
+            or type(observed.get('creatorId')) is not str
+            or type(observed.get('applicationId')) is not str
+            or observed['creatorId']!=binding['user_id']
+            or observed['applicationId']!=issuer['application']['client_id']):
+        _fail('SOURCE_OWNERSHIP_REFUTED')
+
+
+def _claim_legacy_issuer(db,document,grant,adapter):
+    if document.get('provider_binding'):return
+    from core.workflow_event_source_ownership import verify_ownership_proof,_current_issuer
+    proof=verify_ownership_proof(db,document)
+    current=_current_issuer(db,document,grant,adapter)
+    if current['application']!=proof['issuer']['application']:
+        _fail('SOURCE_OWNERSHIP_ISSUER_REFUTED')
+    return current
+
+
 def verify_pending_upgrade(db, document):
     """Claim the frozen intent and both original operation rows, never allocate on replay."""
     try:
@@ -93,7 +123,8 @@ def verify_pending_upgrade(db, document):
                 or type(plan.get('event_observation_version')) is not int or plan['event_observation_version'] != 1
                 or type(plan.get('event_reservation_version')) is not int or plan['event_reservation_version'] != 1
                 or plan['prepared_at'] != intent['cutoff']): _fail()
-        for key in ('identity','operation_id','source','connection_id','request_digest','provider_binding','event_types','callback_base_url'):
+        if plan.get('provider_binding') != _legacy_binding(db,origin): _fail()
+        for key in ('identity','operation_id','source','connection_id','request_digest','event_types','callback_base_url'):
             if plan.get(key) != origin.get(key): _fail()
         _prove_preparation(db,document,intent)
         for stage in _STAGES:
@@ -126,16 +157,19 @@ async def prepare_contract_upgrade(*, actor_id, connection_id, registration_id,
             db.commit()
             return _outcome(document,'absent' if deletion_status==operations.SUCCEEDED else
                 'none' if deletion_status==operations.CLAIMED else 'unknown')
-        verify_enrollment_receipt(db,document,adapter=adapter);db.commit()
+        verify_enrollment_receipt(db,document,adapter=adapter)
+        binding=_legacy_binding(db,document)
+        issuer=_claim_legacy_issuer(db,document,grant,adapter)
+        db.commit()
     if (document.get('enabled') is not True or document.get('phase') != 'registered'
             or any(k in document for k in ('source_options','event_observation_version','event_reservation_version',
-                'current_transport','pending_transport','pending_lease','current_contract'))
-            or not document.get('provider_binding')): _fail('SOURCE_UPGRADE_NOT_AVAILABLE')
+                'current_transport','pending_transport','pending_lease','current_contract'))): _fail('SOURCE_UPGRADE_NOT_AVAILABLE')
     private=grant['credentials']
     try:
         actual=adapter.provider_binding(await adapter.resolve_delta_binding(private))
-        if actual != adapter.provider_binding(document['provider_binding']): _fail('SOURCE_PROVIDER_BINDING_REFUTED')
+        if actual != binding: _fail('SOURCE_PROVIDER_BINDING_REFUTED')
         observed=await adapter.read(document['provider_subscription_id'],private)
+        _verify_legacy_native_owner(document,binding,observed,issuer)
         if verify_source_subscription(adapter,document,{'subscription_id':document['provider_subscription_id']},observed,db_factory) is not True:
             _fail('SOURCE_UPGRADE_NATIVE_UNVERIFIED')
     except registry.SourceRegistrationError: raise
@@ -144,9 +178,11 @@ async def prepare_contract_upgrade(*, actor_id, connection_id, registration_id,
     # inside the transaction that serializes with callback reservation.
     with db_factory() as db:
         claim(db,grant);registry.claim_delivery_registration(db,document)
+        if _legacy_binding(db,document)!=binding: _fail('SOURCE_PROVIDER_BINDING_REFUTED')
+        _claim_legacy_issuer(db,document,grant,adapter)
         cutoff=datetime.now(timezone.utc).isoformat()
         service=ConnectionService();secret=secrets.token_urlsafe(32)
-        plan=dict(document,source_options={'message_id_type':'immutable'},event_observation_version=1,
+        plan=dict(document,provider_binding=binding,source_options={'message_id_type':'immutable'},event_observation_version=1,
                   event_reservation_version=1,prepared_at=cutoff,lifecycle_events=list(adapter.lifecycle_events))
         url=urlsplit(document['callback_base_url'])
         plan.update(receiver_state_ciphertext=service._encrypt({'client_state':secret}),
