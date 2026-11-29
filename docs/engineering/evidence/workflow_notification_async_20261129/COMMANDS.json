@@ -1,0 +1,23 @@
+{
+  "main": [
+    "python3.11",
+    "-m",
+    "pytest",
+    "-p",
+    "no:randomly",
+    "backend/tests/test_workflow_notification_async_boundary.py",
+    "backend/tests/test_workflow_notification_boundary.py",
+    "backend/tests/test_covpush_w21_workflow_engine.py::TestWorkflowNotification",
+    "backend/tests/test_ci_backend_lane_contract.py",
+    "-k",
+    "not real_gate_shell",
+    "-q"
+  ],
+  "environment": "TESTING=1, owned scratch SQLite, synthetic secret; PYTHONPATH=backend",
+  "source_consumer": [
+    "tests/test_workflow_notification_async_boundary.py",
+    "tests/test_workflow_notification_boundary.py",
+    "tests/test_workflow_event_upgrade_creation_contract.py",
+    "tests/test_workflow_event_source_upgrade.py"
+  ]
+}
