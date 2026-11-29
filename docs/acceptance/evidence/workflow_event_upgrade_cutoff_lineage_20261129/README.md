@@ -1,0 +1,13 @@
+# Canonical cutoff across transport lineage
+
+Recovery checkpoint7740b98af passed970 controls plus18 subtests (1243.22s); all89 frozen files remained unchanged. Cutoff successor1e803207b passed241 related controls (397.92s); all26 frozen files remained unchanged. Each declared source hash was independently checked against Git. The625 deselections are the generated real-shell CI status cases, which remain hosted; no runtime control was deleted or xfailed.
+
+These results are separate: the older broad gate does not qualify the newer cutoff runtime automatically. The cutoff selection includes all upgrade controls plus generic admission, observation callbacks, catch-up, transport lineage, status and CI preservation. Its original source command remains byte-identical to the existing ledger; new controls have their own dedicated temporary-database step.
+
+Ordinary transport replacement already preserved the copied contract: both old/new valid twins passed. The frozen negativee0a7c8791 instead models a coherent later projection writer removing or changing that current-source copy while genuine canonical origin and stage/transport receipts remain intact. Two old-event cases failed; two ordinary twins passed. The repair derives the epoch from the verified immutable transport origin. Callback and catch-up consult the same cutoff, and status uses that epoch for completion/disclosure. Original enrollment, cutoff and native operation identities are unchanged.
+
+The new catch-up fixture initially returned a message id containing the query string. A private diagnostic established the exact mismatch; the fixture now returns the URL path id. Final callback/catch-up/status controls pass. This fixture correction did not alter the frozen failing callback cases. The combined runner initially selected frozen JSON fixtures as test paths and exited before execution; its startup record remains private and the corrected selector includes Python test paths only.
+
+Original negative and final logs remain private in the owned control directory; no raw logs, token/receiver material or SQL parameters are published. These are scratch SQLite and controlled Graph results, not live OAuth/provider or PostgreSQL/multi-worker qualification. Earlier editor evidence remains bound to dfacbfdee; no duplicate browser campaign was run here. Unbound native ownership and final merged-main/hosted qualification remain open; PR1082 is draft and whole-app completion is not claimed.
+
+Separately, notification repair PR1084 merged at e9f5b90ec after17 exact-head checks passed. The merged tree is byte-identical to acceptedbade380c0. Post-merge CI is still pending and cannot inherit those greens.

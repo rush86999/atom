@@ -1,0 +1,41 @@
+{
+  "recovery_broad": {
+    "source": "7740b98affbecf94bd4b6c3c97ca81611357ee66",
+    "exit_code": 0,
+    "source_unchanged": true,
+    "frozen_files": 89,
+    "passed": 970,
+    "deselected": 625,
+    "subtests_passed": 18,
+    "seconds": 1243.22,
+    "warnings": 458
+  },
+  "cutoff_related": {
+    "source": "1e803207b3c93db1ddc155409728d4ff1ae53ddc",
+    "exit_code": 0,
+    "source_unchanged": true,
+    "frozen_files": 26,
+    "passed": 241,
+    "deselected": 625,
+    "seconds": 397.92,
+    "warnings": 154
+  },
+  "cutoff_baseline": {
+    "source": "e0a7c8791",
+    "failed": 2,
+    "passed": 2,
+    "seconds": 11.21,
+    "scope": "coherent current-source copy drift; ordinary replacement twins pass"
+  },
+  "main_notification": {
+    "pr": 1084,
+    "accepted_head": "bade380c06f3bab0734c7c0a9e1471c28e21de50",
+    "merge": "e9f5b90eccfc434a6fd5bd528d00605b81243070",
+    "required_checks": 17,
+    "all_passed": true,
+    "tree_identical": true,
+    "post_merge_ci": "pending"
+  },
+  "whole_family_accepted": false,
+  "live_provider": false
+}

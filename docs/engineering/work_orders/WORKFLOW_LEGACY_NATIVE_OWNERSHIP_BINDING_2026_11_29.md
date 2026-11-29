@@ -1,0 +1,39 @@
+# Legacy native ownership: remaining upgrade work order
+
+Status: prepared; not implemented or qualified. Continue the whole-app goal map and original [cutover contract](WORKFLOW_EVENT_CONTRACT_UPGRADE_2026_11_28.md). Existing bound-source controls do not qualify unbound legacy ownership. PR1082 remains draft.
+
+## User outcome
+
+An owner with an existing unbound legacy source can obtain a verified ownership/binding result before consenting to destructive cutover. Missing native evidence explains why upgrade is unavailable. Existing enrollment/readback keeps working; no silent re-enrollment or retrospective history replay. Core remains deferred; Full still requires current workflow-management authority.
+
+## Facts and constraints
+
+- Original legacy enrollment must remain byte-for-byte unchanged, including its absence of a provider binding. A new binding is separate durable evidence, not a flag added to an old receipt.
+- The existing adapter resolves the current mailbox and Inbox. That establishes current resource identity, not the creator of an old subscription.
+- [Graph subscription properties](https://learn.microsoft.com/en-us/graph/api/resources/subscription?view=graph-rest-1.0) mark `applicationId` and `creatorId` optional. For delegated permission, creator identifies the signed-in user; application permission identifies a service principal. Absence must remain unavailable; these modes cannot be interchanged.
+- [Graph GET subscription](https://learn.microsoft.com/en-us/graph/api/subscription-get?view=graph-rest-1.0) documents Outlook delegated subscriptions for the signed-in mailbox. Successful GET or Mail.Read alone must not be used as an undocumented ownership guarantee.
+- Repo OAuth uses `core/oauth_handler.py::MICROSOFT_OAUTH_CONFIG` and `MICROSOFT_CLIENT_ID`. The legacy `Microsoft365Service._authenticate` path uses a different variable and a mock default. No mock/default or client-supplied application identifier can certify ownership. Do not read or expose a real environment value while designing the controlled tests.
+
+The existing scoped credential refresher already freezes OAuth material under a keyed commitment and atomically stores the encrypted grant with its operation receipt. Reuse that mechanism. Its success receipt binds the resulting credentials but does not expose the original application descriptor for independent later reconstruction; a digest alone must not be treated as an application id. The generic callback also writes OAuthToken/IntegrationToken separately from source UserConnection rows. A provider-name alias or same-user token row is not permission to adopt credentials from another connection.
+
+## Required engineering proof
+
+1. Trace the actual credential acquisition/storage/refresh and adapter consumers. Identify a trusted server-side OAuth application identity associated with the current grant. Do not trust decoded-but-unverified access-token claims or assume a legacy service default matches the issuing application. If that association is unavailable, keep the path unavailable and define the separate proof-acquisition work explicitly.
+2. Freeze current actor/raw connection/credential commitment, original enrollment operation, exact old native target and legacy material before provider reads. Read current native principal/Inbox and exact old subscription using the same scoped grant.
+3. For the initially supported delegated case, independently compare returned creator to the verified principal and returned application to the trusted application identity. Compare complete original native resource, callback, change types and lease. Wrong types/values refute; missing optional evidence is unavailable. Application-only/shared-mailbox cases require their own proof and must not borrow the delegated rule.
+4. Store new binding/ownership evidence under a separate operation and audit on the existing ledgers, with exact source CAS and current authority/grant claims. Preserve original enrollment and native target. Reuse existing source write/receipt mechanisms; no table, queue, registry, credential engine or runner.
+5. Carry that proof into deletion, creation, canonical activation, replay, callback, catch-up, status, maintenance, renewal and subsequent transport replacement. Existing upgrade validation assumes plan binding equals original binding: extend through a separately verified bridge rather than weakening that comparison for every source.
+6. Current native ownership must be verified before DELETE. An ownership check must never dispatch DELETE/POST. The later existing explicit history-gap consent still freezes the original business cutoff and remains required for mutation.
+7. Public status stays provider-I/O-free. If a distinct owner-requested verification action is needed, define its strict input and durable result before exposing eligibility. Never offer a destructive upgrade merely because a connection is scoped or a mailbox lookup succeeded. Error/result material must exclude tokens, receiver capabilities, raw exceptions and SQL parameters.
+
+## Failure-first acceptance
+
+Freeze the real mounted-route negative and valid twin before runtime edits. Use the current scratch fixtures and controlled Graph wire only:
+
+- Complete delegated ownership, matching application/resource/callback, original receipt unchanged; read-only verification makes zero native mutations.
+- Missing/blank/wrong-type creator/application; foreign principal/application/folder; application-only creator; mock/default configuration; missing trusted grant-to-app association; all refuse without allocation of destructive claims or native effects.
+- Authority/grant/configuration/target changes during native reads; source peer winner; audit/commit/readback faults; exact replay and changed-material conflict.
+- Missing/corrupt ownership proof cannot authorize deletion or be reconstructed from current defaults. Unknown native delete/create never receives another mutation because binding evidence was restored.
+- Fresh-process receipt proof, existing bound-source regressions, ordinary enrollment/readback compatibility, status/profile twins and actual editor verification once the implemented surface changes.
+
+Do not infer live OAuth/provider qualification from these doubles. Original negative logs remain private and retained; publish source-bound safe summaries. Do not merge or mark the family complete while the ownership bridge or its decisive negative cases remain unqualified.
