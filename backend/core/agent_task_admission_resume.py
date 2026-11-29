@@ -82,7 +82,8 @@ def _prepared(db,action_id,reviewer_id,bind):
     frozen=SimpleNamespace(**{k:deepcopy(getattr(action,k)) for k in fields})
     rules=policy._load_enabled_never_rows(db,actor_id,tenant_id=trusted.get('tenant_id'),workspace_id=trusted['workspace_id'])
     return dict(action=frozen,job_id=job_id,execution_id=execution_id,agent_id=agent_id,actor_id=actor_id,
-        summary=job.result_summary,parameters=deepcopy(parameters),trusted=trusted,full_input=full_input,
+        summary=job.result_summary,deadline=routes.canonical_deadline(payload.get('deadline')),
+        parameters=deepcopy(parameters),trusted=trusted,full_input=full_input,
         reviewer=reviewer,actor_authority=actor_authority,agent=agent,raw_config=raw_config,raw_schedule=raw_schedule,
         rules=[{k:deepcopy(getattr(row,k)) for k in ('id','user_id','tenant_id','workspace_id','name','enabled','match_json','revision')} for row in rules])
 
@@ -116,6 +117,8 @@ def _guard(prepared,action_id,reviewer_id,bind):
 async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None):
     from api import agent_routes as routes
     if bind is None:return dict(handled=False,reason='review_store_unavailable')
+    claimed=False
+    prepared=None
     try:
         with Session(bind=bind) as db:prepared=_prepared(db,action_id,reviewer_id,bind)
         if prepared is None:return dict(handled=False,reason='not_an_agent_job_review')
@@ -125,11 +128,12 @@ async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None)
             workspace_id=prepared['trusted']['workspace_id'],tenant_id=prepared['trusted'].get('tenant_id'),
             resume_guard=_guard(prepared,action_id,reviewer_id,bind)):
             return dict(handled=True,resumed=False,status='already_claimed_or_settled')
+        claimed=True
         trusted=dict(prepared['trusted'],_task_admission_input=prepared['full_input'])
-        job=routes._safe_get(bind,AgentJob,prepared['job_id'])
-        import json
-        payload=json.loads(job.result_summary or '{}')
-        deadline=routes.canonical_deadline(payload.get('deadline'))
+        # The successful claim bound the entire preflight summary. Its exact
+        # deadline is already known; another fallible read here cannot add
+        # authority and must not strand the newly owned claim.
+        deadline=prepared['deadline']
         if deadline:trusted['_trusted_job_deadline']=deadline
         result=await routes.execute_agent_task(prepared['agent_id'],prepared['parameters'],execution_context=trusted)
         outcome=routes._execution_outcome(result,bind=bind,agent_id=prepared['agent_id'],namespace=trusted,actor_id=prepared['actor_id'])
@@ -142,12 +146,23 @@ async def resume_task_admission(action_id,*,approved,reviewer_id=None,bind=None)
             effective=routes._execution_outcome({'status':status})
         # A claimed attempt is not a verified completion. Broadcast the
         # persisted winner (or uncertainty), never the hoped-for result.
-        await routes._broadcast_agent_outcome(prepared['agent_id'],effective,routes._execution_namespace(None,trusted),result)
+        notification_status='sent'
+        try:
+            await routes._broadcast_agent_outcome(prepared['agent_id'],effective,routes._execution_namespace(None,trusted),result)
+        except Exception:
+            # Announcement is downstream of durable settlement. Failure is
+            # observable without rewriting a persisted completion as unknown.
+            notification_status='unavailable'
         return dict(handled=True,resumed=status is not None,kind='agent_job',
+            notification_status=notification_status,
             status='resumed' if status is not None else 'resume_unverified',
             job_id=prepared['job_id'],execution_id=prepared['execution_id'],job_status=status,
             do_not_repeat=True,outcome=effective)
     except AdmissionResumeRefused as exc:
         return dict(handled=True,resumed=False,status='refused',reason=str(exc))
     except Exception as exc:
-        return dict(handled=True,resumed=False,status='resume_unverified',error_class=type(exc).__name__)
+        result=dict(handled=True,resumed=False,status='resume_unverified',error_class=type(exc).__name__)
+        if claimed and prepared is not None:
+            result.update(job_id=prepared['job_id'],execution_id=prepared['execution_id'],
+                do_not_repeat=True,requires_reconciliation=True,next_action='reconcile_operation')
+        return result

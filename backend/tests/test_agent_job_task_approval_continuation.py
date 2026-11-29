@@ -182,3 +182,32 @@ def test_peer_change_between_preflight_and_transaction_claim_refuses(approval_wo
             elif change == 'agent': assert db.get(AgentRegistry, 'a1').enabled is False
             elif change == 'policy': assert db.query(ActionAutonomyRule).one().revision == 2
             else: assert payload['task_input_material'].endswith(' peer claim race')
+
+
+@pytest.mark.parametrize('fault', ['broadcast', 'finish_readback'])
+def test_settlement_and_notification_failures_do_not_repeat_work(approval_world, monkeypatch, fault):
+    from api import agent_routes as routes
+    state, calls = approval_world
+    with _client(state) as client:
+        job_id, execution, action_id = start_wait(client, state, calls)
+        if fault == 'broadcast':
+            async def unavailable(*args, **kwargs):
+                raise RuntimeError('Synthetic announcement unavailable')
+            monkeypatch.setattr(routes, '_broadcast_agent_outcome', unavailable)
+        else:
+            monkeypatch.setattr(routes, '_finish_job', lambda *args, **kwargs: None)
+        result = client.post('/api/agents/approvals/' + action_id, json={'decision': 'approved'})
+        assert result.status_code == 200, result.text
+        resume = result.json()['data']['resume']
+        assert resume['execution_id'] == execution and resume['job_id'] == job_id
+        assert len(calls) == 1
+        if fault == 'broadcast':
+            assert resume['status'] == 'resumed' and resume['job_status'] == 'success'
+            assert resume['notification_status'] == 'unavailable'
+        else:
+            assert resume['status'] == 'resume_unverified'
+            assert resume['outcome']['requires_reconciliation'] is True
+            assert resume['do_not_repeat'] is True
+        again = client.post('/api/agents/approvals/' + action_id, json={'decision': 'approved'})
+        assert again.status_code == 200, again.text
+        assert len(calls) == 1
