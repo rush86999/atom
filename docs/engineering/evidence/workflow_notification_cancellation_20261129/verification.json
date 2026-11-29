@@ -1,0 +1,26 @@
+{
+  "runtime_source": "e87f17d51d286f72d57e4fc937d024e0ab8c7c7a",
+  "base": "b28ea5c7e",
+  "before": {
+    "failed": 1,
+    "deselected": 2,
+    "warnings": 1,
+    "seconds": 1.4
+  },
+  "main_after": {
+    "passed": 86,
+    "deselected": 625,
+    "warnings": 2,
+    "seconds": 8.64
+  },
+  "source_consumer": {
+    "source": "93d5044bb319d203e939721b4c55a328f3c7834d",
+    "passed": 22,
+    "warnings": 12,
+    "seconds": 32.03
+  },
+  "model_finding_independently_reproduced": true,
+  "model_acceptance": false,
+  "caller_owned_original_thread_preserved": true,
+  "physical_stop_qualified": false
+}
