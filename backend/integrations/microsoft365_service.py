@@ -965,9 +965,9 @@ class Microsoft365Service(IntegrationService):
             if lifecycle_notification_url is not None:
                 payload["lifecycleNotificationUrl"] = lifecycle_notification_url
             if immutable_ids:
-                return await self._make_graph_request("POST", url, token, payload,
-                                                      prefer_immutable_id=True)
-            return await self._make_graph_request("POST", url, token, payload)
+                return self._subscription_result(await self._make_graph_request("POST", url, token, payload,
+                                                      prefer_immutable_id=True), "Create subscription failed")
+            return self._subscription_result(await self._make_graph_request("POST", url, token, payload), "Create subscription failed")
         except Exception as e:
             logger.error("Create subscription failed: error_class=%s", type(e).__name__)
             return {"status": "error", "message": "Create subscription failed"}
@@ -981,12 +981,23 @@ class Microsoft365Service(IntegrationService):
             raise ValueError('Invalid subscription target')
         return self.base_url + '/subscriptions/' + quote(subscription_id, safe='')
 
+    def _subscription_result(self, response: Any, failure_message: str) -> Dict[str, Any]:
+        if isinstance(response, dict) and response.get('status') == 'success':
+            return response
+        # Keep transport identity for refused/unknown classification without
+        # forwarding arbitrary provider diagnostics or nested private material.
+        result = {'status': 'error', 'message': failure_message}
+        code = response.get('code') if isinstance(response, dict) else None
+        if type(code) is int and 400 <= code <= 599:
+            result['code'] = code
+        return result
+
     async def renew_subscription(self, token: str, subscription_id: str, expiration_datetime: str) -> Dict[str, Any]:
         """Renew the exact subscription without exposing provider errors."""
         try:
             url = self._subscription_url(subscription_id)
             payload = {'expirationDateTime': expiration_datetime}
-            return await self._make_graph_request('PATCH', url, token, payload)
+            return self._subscription_result(await self._make_graph_request('PATCH', url, token, payload), 'Renew subscription failed')
         except Exception as exc:
             logger.error('Renew subscription failed: error_class=%s', type(exc).__name__)
             return {'status': 'error', 'message': 'Renew subscription failed'}
@@ -994,7 +1005,7 @@ class Microsoft365Service(IntegrationService):
     async def delete_subscription(self, token: str, subscription_id: str) -> Dict[str, Any]:
         """Delete the exact subscription without exposing provider errors."""
         try:
-            return await self._make_graph_request('DELETE', self._subscription_url(subscription_id), token)
+            return self._subscription_result(await self._make_graph_request('DELETE', self._subscription_url(subscription_id), token), 'Delete subscription failed')
         except Exception as exc:
             logger.error('Delete subscription failed: error_class=%s', type(exc).__name__)
             return {'status': 'error', 'message': 'Delete subscription failed'}
