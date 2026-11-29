@@ -1,0 +1,59 @@
+{
+  "runtime": "a20a1d135aa32036d44d51a4afcde0d7ae47b502",
+  "test_successor": "c77b2e26439364db1f536e8259e1aff347dadd19",
+  "upgrade_gate": {
+    "passed": 74,
+    "warnings": 10,
+    "seconds": 131.63,
+    "exit_code": 0,
+    "source_unchanged": true
+  },
+  "later_consumers": {
+    "passed": 5,
+    "warnings": 2,
+    "seconds": 15.17,
+    "exit_code": 0
+  },
+  "baseline": {
+    "source": "ca884dfd1",
+    "failed": 2,
+    "passed": 1,
+    "seconds": 7.08,
+    "failures": [
+      "restored_grant",
+      "expired_plan"
+    ],
+    "unknown_create_no_repeat": "passed"
+  },
+  "provider": "controlled Graph transport",
+  "principal": "scratch DB owner; mounted routes",
+  "live_provider": false,
+  "whole_family_accepted": false,
+  "parent_broad_gate": {
+    "source": "7a1bb3a1b",
+    "passed": 950,
+    "subtests_passed": 18,
+    "failed": 3,
+    "deselected": 625,
+    "seconds": 1000.16,
+    "failures": "three newly introduced immutable CI command/layout mismatches; no runtime test failed",
+    "successor_runtime_qualification": false
+  },
+  "ci_layout_repair": {
+    "source": "ce5d8dfa0bb365b55dab889474f36fa1e138bd2a",
+    "passed": 67,
+    "deselected": 625,
+    "seconds": 7.3,
+    "original_command_restored": true,
+    "additive_temp_db_step": true
+  },
+  "native_review": {
+    "model": "opencode-go/glm-5.3-flash",
+    "public_source_only": true,
+    "attempts": 1,
+    "timeout_seconds": 90,
+    "status": "timeout_no_retry",
+    "patch_applied": false,
+    "acceptance_evidence": false
+  }
+}
