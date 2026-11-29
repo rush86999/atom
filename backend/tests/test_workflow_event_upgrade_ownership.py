@@ -264,3 +264,38 @@ def test_changed_native_owner_after_proof_cannot_prepare(ownership_world,field,v
             acknowledge_history_gap=True,history_mode='from_now',adapter=adapter,db_factory=factory))
     assert registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)==before
     assert not any(c[0]=='DELETE' for c in provider['calls'])
+
+
+def test_verified_unbound_cutover_creates_once_and_replays(ownership_world):
+    from core import workflow_event_source_upgrade as upgrade
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    assert verify(ownership_world).status_code==200
+    previous=adapter.service._make_graph_request.side_effect
+    provider['legacy_removed']=False
+    async def wire(method,url,token,data=None,**options):
+        if url.endswith('/subscriptions/provider-subscription'):
+            if method=='DELETE':
+                provider['calls'].append((method,url,None));provider['legacy_removed']=True
+                return {'status':'success','data':None}
+            if method=='GET' and provider['legacy_removed']:
+                provider['calls'].append((method,url,None));return {'status':'error','code':404}
+        result=await previous(method,url,token,data,**options)
+        if method=='POST' and url.endswith('/subscriptions'):
+            assert options.get('prefer_immutable_id') is True
+            result['data']['id']='upgraded-subscription';provider['record']['id']='upgraded-subscription'
+        return result
+    adapter.service._make_graph_request.side_effect=wire
+    kwargs=dict(actor_id='owner',connection_id='connection',registration_id=old['operation_id'],
+        expected_contract_version=0,acknowledge_history_gap=True,history_mode='from_now',adapter=adapter,db_factory=factory)
+    result=asyncio.run(upgrade.upgrade_source_contract(**kwargs))
+    assert result['status']=='registered',result
+    current=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    with factory() as db:
+        upgrade.verify_current_contract(db,current)
+        original=db.query(TaskOperationRecord).filter_by(operation_id=old['operation_id']).one()
+        assert {c.name:getattr(original,c.name) for c in original.__table__.columns}==frozen
+    assert current['provider_binding']['user_id']=='mailbox-one'
+    replay=asyncio.run(upgrade.upgrade_source_contract(**kwargs))
+    assert replay['status']=='already_applied',replay
+    assert sum(c[0]=='DELETE' for c in provider['calls'])==1
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==2
