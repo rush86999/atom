@@ -170,7 +170,8 @@ def test_recovery_does_not_retire_a_live_or_foreign_registry_task(approval_world
         asyncio.run(scenario())
 
 
-def test_losing_cancel_settlement_preserves_peer_material_and_stays_unverified(approval_world, monkeypatch):
+@pytest.mark.parametrize('peer_change', ['material', 'execution', 'agent', 'tenant'])
+def test_losing_cancel_settlement_preserves_peer_material_and_stays_unverified(approval_world, monkeypatch, peer_change):
     import core.agent_task_admission_resume as continuation
     import core.generic_agent as generic
     from api import agent_routes as routes
@@ -200,14 +201,28 @@ def test_losing_cancel_settlement_preserves_peer_material_and_stays_unverified(a
             with pytest.raises(asyncio.CancelledError):
                 await caller
             finish = routes._finish_job
+            observed = []
             def peer_before_finish(*args, **kwargs):
                 with state.SessionLocal() as peer:
                     row = peer.get(AgentJob, job_id)
                     payload = json.loads(row.result_summary)
                     payload['peer_marker'] = 'material-winner'
+                    if peer_change == 'execution':
+                        payload['dispatch_execution_id'] = 'peer-execution'
+                    elif peer_change == 'agent':
+                        from core.models import AgentRegistry
+                        peer.add(AgentRegistry(id='peer-agent', name='Peer agent',
+                            tenant_id='t1', workspace_id='ws2', category='operations',
+                            module_path='controlled.peer', class_name='PeerAgent',
+                            status='student', configuration={}, schedule_config={}, enabled=True))
+                        row.agent_id = 'peer-agent'
+                    elif peer_change == 'tenant':
+                        row.tenant_id = 't2'
                     row.result_summary = json.dumps(payload, sort_keys=True)
                     peer.commit()
-                return finish(*args, **kwargs)
+                status = finish(*args, **kwargs)
+                observed.append(status)
+                return status
             monkeypatch.setattr(routes, '_finish_job', peer_before_finish)
             with state.SessionLocal() as db:
                 try:
@@ -215,16 +230,25 @@ def test_losing_cancel_settlement_preserves_peer_material_and_stays_unverified(a
                         continuation.settle_cancelled_task_admissions(db, tasks)
                 finally:
                     db.rollback()
+            assert observed == (['running'] if peer_change == 'material' else [None])
             with state.SessionLocal() as db:
                 row = db.get(AgentJob, job_id)
                 assert row.status == 'running'
                 assert json.loads(row.result_summary)['peer_marker'] == 'material-winner'
-            recovered = await continuation.recover_task_admission(action_id, bind=state.engine)
-            assert recovered['status'] == 'uncertain', recovered
+            if peer_change == 'material':
+                recovered = await continuation.recover_task_admission(action_id, bind=state.engine)
+                assert recovered['status'] == 'uncertain', recovered
             with state.SessionLocal() as db:
                 row = db.get(AgentJob, job_id)
-                assert row.status == 'failed'
-                assert json.loads(row.result_summary)['peer_marker'] == 'material-winner'
+                assert row.status == ('failed' if peer_change == 'material' else 'running')
+                payload = json.loads(row.result_summary)
+                assert payload['peer_marker'] == 'material-winner'
+                if peer_change == 'execution':
+                    assert payload['dispatch_execution_id'] == 'peer-execution'
+                if peer_change == 'agent':
+                    assert row.agent_id == 'peer-agent'
+                if peer_change == 'tenant':
+                    assert row.tenant_id == 't2'
                 assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 1
             assert not calls
         asyncio.run(scenario())

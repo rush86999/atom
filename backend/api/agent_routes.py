@@ -3059,7 +3059,7 @@ def _finish_job(
         if job is None:
             return None
         if agent_id is not None and str(job.agent_id or "") != str(agent_id):
-            return str(job.status or "") or None
+            return None
         try:
             payload = json.loads(job.result_summary or "{}")
         except (TypeError, ValueError):
@@ -3072,7 +3072,7 @@ def _finish_job(
             if claimed_execution != str(execution_id):
                 # Another dispatcher owns this run slot (or the claim was
                 # replaced). Do not certify its work as this execution.
-                return str(job.status or "") or None
+                return None
         now = datetime.datetime.now(timezone.utc)
         outcome = dict(outcome)
         expired_wait_action = ""
@@ -3121,6 +3121,8 @@ def _finish_job(
         ]
         if agent_id is not None:
             conditions.append(AgentJob.agent_id == agent_id)
+        conditions.append(AgentJob.tenant_id.is_(None) if job.tenant_id is None
+            else AgentJob.tenant_id == job.tenant_id)
         if job.result_summary is None:
             conditions.append(AgentJob.result_summary.is_(None))
         else:
@@ -3135,7 +3137,8 @@ def _finish_job(
         finished = session.execute(
             update(AgentJob)
             .where(*conditions)
-            .values(**values))
+            .values(**values)
+            .execution_options(synchronize_session=False))
         if finished.rowcount == 1 and outcome.get("requires_reconciliation") and execution_id:
             row = session.get(AgentExecution, str(execution_id))
             if row is not None:
@@ -3192,8 +3195,23 @@ def _finish_job(
             session.commit()
         if finished.rowcount == 1:
             return outcome["job_status"]
-        current = session.get(AgentJob, job_id)
-        return None if current is None else str(current.status or "")
+        # A losing CAS must read the durable peer winner. ORM evaluate-sync
+        # can otherwise make a stale identity object look like our requested
+        # terminal status even when the SQL statement changed zero rows.
+        current = session.execute(select(AgentJob.status, AgentJob.agent_id,
+            AgentJob.tenant_id, AgentJob.result_summary).where(AgentJob.id == job_id)).first()
+        if current is None or (agent_id is not None and str(current.agent_id or "") != str(agent_id)):
+            return None
+        if current.tenant_id != job.tenant_id:
+            return None
+        if execution_id:
+            try:
+                current_payload = json.loads(current.result_summary or "{}")
+            except (TypeError, ValueError):
+                return None
+            if not isinstance(current_payload, dict) or str(current_payload.get("dispatch_execution_id") or "") != str(execution_id):
+                return None
+        return str(current.status or "") or None
     finally:
         if owns_session:
             session.close()

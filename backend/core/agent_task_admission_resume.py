@@ -535,5 +535,5 @@ def settle_cancelled_task_admissions(db, tasks):
         status = routes._finish_job(identity['job_id'], outcome, db.get_bind(),
             execution_id=identity['execution_id'], agent_id=identity['agent_id'],
             db_session=db)
-        if status is None:
+        if status not in ('success', 'completed', 'failed', 'cancelled'):
             _refuse('cancelled_task_settlement_unverified')
