@@ -1,0 +1,45 @@
+{
+  "runtime_source": "da09c34f279198335ef8aebf0e1f7c29662fa12f",
+  "browser_harness_source": "8a86711aeb62923c60e46b5a6c3d7a7f9f82288c",
+  "development_matrix": {
+    "python": "3.11",
+    "passed": 61,
+    "warnings": 128,
+    "seconds": 111.96,
+    "scope": "replan + original lineage + replacement controls"
+  },
+  "frontend": {
+    "picker_tests_passed": 27,
+    "typecheck_exit": 0
+  },
+  "browser": {
+    "passed": 1,
+    "seconds": 29.06,
+    "all_69_sources_match_git": true,
+    "never_dispatched_replanned": true,
+    "native_creates_total": 2,
+    "durable_notifications": 1,
+    "reconnection": "scratch credential update; same native account, not real OAuth UI",
+    "authentication": "seeded scratch session",
+    "provider": "controlled Graph wire"
+  },
+  "frozen_gate": {
+    "status": "running",
+    "frozen_source_files": 68,
+    "results_not_claimed": true
+  },
+  "next_negative": {
+    "file": "backend/tests/test_workflow_event_transport_resumption.py",
+    "passed": 1,
+    "failed": 1,
+    "seconds": 21.31,
+    "finding": "existing maintenance does not resume consented pending transport after relevant grant returns",
+    "safety_twin": "unknown native create remains unchanged with no provider I/O"
+  },
+  "limitations": [
+    "Full frozen gate still pending; prior 850-test result applies only to predecessor.",
+    "Legacy migration, automatic resumption repair, fresh-process/day-scale and full-main qualification remain open.",
+    "No live provider, PostgreSQL/multi-worker or whole-app acceptance.",
+    "Raw original logs and worlds retained privately; no raw log upload."
+  ]
+}
