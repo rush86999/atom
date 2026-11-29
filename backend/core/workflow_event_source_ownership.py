@@ -13,6 +13,7 @@ from core import workflow_event_source_upgrade as upgrade
 from core import outbound_operation_claim as operations
 from core.connection_service import ConnectionService
 from core.models import TaskOperationRecord, AuditLog
+from sqlalchemy.exc import IntegrityError
 from core.workflow_event_source_binding import snapshot, claim
 from core.workflow_event_source_receipt import (verify_enrollment_receipt,
     claim_source_operation, source_claim, source_claim_record_id)
@@ -114,6 +115,7 @@ def verify_ownership_proof(db,document):
         from core.workflow_event_source_adapters import source_adapter
         binding=source_adapter(document['source']).provider_binding(intent['binding'])
         native=intent['native'];app=intent['issuer']['application']
+        if app['provider']!=source_adapter(document['source']).oauth_provider:_fail()
         if native['id']!=document['provider_subscription_id'] or native['creatorId']!=binding['user_id'] or native['applicationId']!=app['client_id']:_fail()
         renewal._time(intent['verified_at'])
         receipt=_receipt(intent)
@@ -133,6 +135,12 @@ def verify_ownership_proof(db,document):
 def _outcome(document,intent,status):
     return dict(status=status,registration_id=document['operation_id'],operation_id=intent['operation_id'],
         verification={'effect':'committed','status':'verified','native_effect':'none'})
+
+
+def _unverified(document,intent,status,effect):
+    return dict(status=status,registration_id=document['operation_id'],operation_id=intent['operation_id'],
+        do_not_repeat=effect!='none',verification={'effect':effect,
+            'status':'refused' if effect=='none' else 'unverified','native_effect':'none'})
 
 
 async def verify_legacy_ownership(*,actor_id,connection_id,registration_id,expected_contract_version,adapter,db_factory):
@@ -168,18 +176,33 @@ async def verify_legacy_ownership(*,actor_id,connection_id,registration_id,expec
         origin_ciphertext=service._encrypt(origin),origin_digest=origin_digest,authority=authority,issuer=issuer,binding=binding,
         native={k:observed[k] for k in ('id','creatorId','applicationId','resource','changeType','notificationUrl','expirationDateTime')},
         verified_at=datetime.now(timezone.utc).isoformat())
-    with db_factory() as db:
-        claim(db,grant);registry.claim_delivery_registration(db,document)
-        if _current_issuer(db,document,grant,adapter)!=issuer:_fail('SOURCE_AUTHORITY_CHANGED')
-        if db.query(TaskOperationRecord.id).filter_by(operation_id=intent['operation_id']).first() is not None:_fail()
-        row=operations.allocate_generic_operation_record(db,workspace_id=document['identity']['workspace_id'],tenant_id=document['identity']['tenant_id'],
-            operation_id=intent['operation_id'],action=_ACTION,payload_hash=_hash(document,intent),execution_id=intent['operation_id'])
-        receipt=_receipt(intent);row.status=operations.SUCCEEDED;row.result_json=receipt
-        holder=dict(schema=_SCHEMA,operation_id=intent['operation_id'],ciphertext=service._encrypt(intent),claim=source_claim(row),receipt_digest=registry._digest(receipt))
-        after=dict(document,**{_SLOT:holder})
-        renewal._write(db,document,after,_EVENT,_ACTION,audit_id=str(uuid.uuid5(uuid.NAMESPACE_URL,intent['operation_id']+':audit')))
-        db.flush();verify_ownership_proof(db,after);db.commit()
-    current=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
-    with db_factory() as db:
-        claim(db,grant);registry.claim_delivery_registration(db,current);verify_ownership_proof(db,current);db.commit()
+    commit_started=False
+    try:
+        with db_factory() as db:
+            claim(db,grant);registry.claim_delivery_registration(db,document)
+            if _current_issuer(db,document,grant,adapter)!=issuer:_fail('SOURCE_AUTHORITY_CHANGED')
+            if db.query(TaskOperationRecord.id).filter_by(operation_id=intent['operation_id']).first() is not None:_fail()
+            row=operations.allocate_generic_operation_record(db,workspace_id=document['identity']['workspace_id'],tenant_id=document['identity']['tenant_id'],
+                operation_id=intent['operation_id'],action=_ACTION,payload_hash=_hash(document,intent),execution_id=intent['operation_id'])
+            receipt=_receipt(intent);row.status=operations.SUCCEEDED;row.result_json=receipt
+            holder=dict(schema=_SCHEMA,operation_id=intent['operation_id'],ciphertext=service._encrypt(intent),claim=source_claim(row),receipt_digest=registry._digest(receipt))
+            after=dict(document,**{_SLOT:holder})
+            renewal._write(db,document,after,_EVENT,_ACTION,audit_id=str(uuid.uuid5(uuid.NAMESPACE_URL,intent['operation_id']+':audit')))
+            db.flush();verify_ownership_proof(db,after)
+            commit_started=True
+            db.commit()
+    except IntegrityError:
+        return _unverified(document,intent,'not_applied','none')
+    except registry.SourceRegistrationError:
+        if not commit_started:raise
+        return _unverified(document,intent,'effect_unknown','unknown')
+    except Exception:
+        return _unverified(document,intent,'effect_unknown' if commit_started else 'not_applied',
+            'unknown' if commit_started else 'none')
+    try:
+        current=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        with db_factory() as db:
+            claim(db,grant);registry.claim_delivery_registration(db,current);verify_ownership_proof(db,current);db.commit()
+    except Exception:
+        return _unverified(document,intent,'committed_unverified','committed')
     return _outcome(current,intent,'ownership_verified')

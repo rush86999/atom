@@ -154,7 +154,78 @@ def test_proof_audit_failure_rolls_back_only_the_attempt(ownership_world,monkeyp
         if event=='workflow_event_source_ownership_verified':raise RuntimeError('synthetic ownership audit failure')
         return result
     monkeypatch.setattr(renewal,'_write',failed)
-    assert verify(ownership_world).status_code==503
+    response=verify(ownership_world)
+    assert response.status_code==409,response.text
+    assert response.json()['verification']['effect']=='none'
+    assert response.json()['status']=='not_applied'
     assert registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)==before
     assert counts(factory)==before_counts
     assert not any(c[0]=='DELETE' for c in provider['calls'])
+
+
+@pytest.mark.parametrize('mode',['rollback','lost_confirmation'])
+def test_proof_commit_boundaries_report_the_original_identity(ownership_world,monkeypatch,mode):
+    from sqlalchemy.orm import Session
+    from sqlalchemy.exc import IntegrityError
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    commit=Session.commit;fired=[]
+    def uncertain(db):
+        row=db.query(TaskOperationRecord).filter_by(operation_type='generic:agent:verify_legacy_workflow_event_source_ownership').first()
+        if row is not None and row.status=='succeeded' and not fired:
+            fired.append(row.operation_id)
+            if mode=='rollback':
+                db.rollback();raise IntegrityError('synthetic constraint',{},Exception('synthetic rollback'))
+            commit(db);raise RuntimeError('synthetic lost confirmation')
+        return commit(db)
+    monkeypatch.setattr(Session,'commit',uncertain)
+    response=verify(ownership_world)
+    assert fired
+    assert response.status_code==(409 if mode=='rollback' else 503),response.text
+    assert response.json()['operation_id']==fired[0]
+    assert response.json()['verification']['effect']==('none' if mode=='rollback' else 'unknown')
+    with factory() as db:
+        proof_count=db.query(TaskOperationRecord).filter_by(operation_type='generic:agent:verify_legacy_workflow_event_source_ownership').count()
+        audit_count=db.query(AuditLog).filter_by(event_type='workflow_event_source_ownership_verified').count()
+        assert proof_count==audit_count==(0 if mode=='rollback' else 1)
+    retry=verify(ownership_world)
+    assert retry.status_code==200,retry.text
+    assert retry.json()['status']==('ownership_verified' if mode=='rollback' else 'already_verified')
+    assert retry.json()['operation_id']==fired[0]
+    assert sum(c[0]=='POST' and c[1].endswith('/subscriptions') for c in provider['calls'])==1
+    assert not any(c[0]=='DELETE' for c in provider['calls'])
+
+
+def test_readback_failure_is_committed_unverified_and_does_not_repeat_reads(ownership_world,monkeypatch):
+    from core import workflow_event_source_ownership as ownership
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    real=ownership.verify_ownership_proof;seen=[]
+    def fail_once(db,document):
+        seen.append(True)
+        if len(seen)==2:raise RuntimeError('synthetic readback failure')
+        return real(db,document)
+    monkeypatch.setattr(ownership,'verify_ownership_proof',fail_once)
+    response=verify(ownership_world)
+    assert response.status_code==503,response.text
+    assert response.json()['status']=='committed_unverified'
+    assert response.json()['verification']['effect']=='committed'
+    calls=list(provider['calls'])
+    retry=verify(ownership_world)
+    assert retry.status_code==200 and retry.json()['status']=='already_verified'
+    assert retry.json()['operation_id']==response.json()['operation_id']
+    assert provider['calls']==calls
+
+
+def test_sealed_historical_issuer_context_survives_a_later_grant_version(ownership_world):
+    from core import workflow_event_source_ownership as ownership
+    client,factory,provider,adapter,old,body,frozen,args=ownership_world
+    assert verify(ownership_world).status_code==200
+    with factory() as db:
+        db.get(UserConnection,'connection').credentials=ConnectionService()._encrypt({'access_token':'synthetic-later-token'})
+        db.commit()
+    document=registry.read_delivery_registration('connection',old['operation_id'],db_factory=factory)
+    with factory() as db:
+        intent=ownership.verify_ownership_proof(db,document)
+        assert intent['issuer']['application']['client_id']=='synthetic-ownership-config'
+    calls=list(provider['calls'])
+    assert verify(ownership_world).status_code==503
+    assert provider['calls']==calls

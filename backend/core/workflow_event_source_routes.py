@@ -206,7 +206,8 @@ async def verify_upgrade_ownership(connection_id:str,body:OwnershipVerificationR
         raise HTTPException(503,detail={'code':'SOURCE_OWNERSHIP_OUTCOME_UNVERIFIED',
             'registration_id':body.registration_id,'do_not_repeat':True,
             'verification':{'effect':'unknown','status':'unverified'}}) from None
-    return result
+    status=200 if result['status'] in ('ownership_verified','already_verified') else (409 if result['status']=='not_applied' else 503)
+    return JSONResponse(result,status_code=status)
 
 
 @router.post('/{connection_id}/upgrade')
