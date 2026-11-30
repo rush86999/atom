@@ -536,7 +536,7 @@ def _audit_expected(
 
 
 _SEALED_FEEDBACK_ACTIONS = frozenset({
-    "agent_feedback_submitted", "canvas_chat_feedback_cleared", "canvas_context_corrected", "canvas_agent_attached", "canvas_agent_detached",
+    "agent_feedback_submitted", "canvas_chat_feedback_cleared", "canvas_context_corrected", "canvas_agent_attached", "canvas_agent_detached", "canvas_correction_distilled", "canvas_correction_dispatch_admitted",
 })
 
 

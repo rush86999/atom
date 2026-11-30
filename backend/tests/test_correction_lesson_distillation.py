@@ -1,187 +1,95 @@
-"""Correction distillation: supervisor fixes the draft on the canvas → the
-hire learns a REAL rule immediately, no send required.
+"""Correction distillation keeps the lesson/fallback/skip contract.
 
-Regression context (Sep 4, 2026): canvas corrections journaled a raw JSON
-dump as the "lesson" ("Supervisor corrected my work — follow the corrected
-version's content and style: {\"type\": \"canvas_edit\", \"content\":
-{\"to\": …"). Nothing usable reached the work-time lesson list or the
-Training panel, so the hire only visibly advanced when an email was
-sent+approved — the supervisor's on-canvas teaching was write-only until
-they pushed the send button. These tests pin the distilled path, the
-no-LLM fallback, and the unteachable-diff skip.
+Fixtures now create a real current User, Canvas source, scoped hire and sealed
+original via the public route. Model output remains controlled; this is no live
+model-quality claim or execution/graduation evidence.
 """
 import asyncio
-from unittest.mock import AsyncMock, patch
-
+from unittest.mock import AsyncMock
 import pytest
+from sqlalchemy.orm import Session,sessionmaker
+from core.database import get_db
+from core.models import AgentRegistry
+from core.student_learning_service import CorrectionLesson,distill_and_journal_correction,raw_correction_gist
+from tests.test_canvas_attachment_receipt_contract import attach_world,request
+from tests.test_canvas_context_write_authority_contract import context_world
+from tests.test_skill_package_delete_truth import scratch
 
-from core.student_learning_service import (
-    CorrectionLesson,
-    distill_and_journal_correction,
-    raw_correction_gist,
-)
-
-
-def _fresh_engine(tmp_path, name):
-    from core.models import Base
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import sessionmaker
-
-    eng = create_engine(f"sqlite:///{tmp_path}/{name}.db")
-    Base.metadata.create_all(bind=eng)
-    return eng, sessionmaker(bind=eng, expire_on_commit=False)
+BEFORE={'to':'client@example.invalid','cc':'','subject':'Quote','body':'Hi'}
+AFTER={**BEFORE,'cc':'reviewer@example.invalid'}
+LESSON='Always CC the reviewer on customer quote emails.'
 
 
-def _seed_agent(session, agent_id):
-    from core.models import AgentRegistry
-
-    agent = AgentRegistry(id=agent_id, name="Hire", category="business",
-                          module_path="core.test", class_name="T",
-                          status="student", tenant_id="default")
-    session.add(agent)
-    session.commit()
-    return agent
+def _learning_log(engine):
+    with Session(engine) as db:
+        config=db.get(AgentRegistry,'attach-own').configuration or {}
+        return (config.get('learning') or {}).get('log') or []
 
 
-def _learning_log(session, agent_id):
-    from core.models import AgentRegistry
-
-    agent = session.query(AgentRegistry).filter(
-        AgentRegistry.id == agent_id).first()
-    config = agent.configuration if isinstance(agent.configuration, dict) else {}
-    learning = config.get("learning") or {}
-    return learning.get("log") or []
-
-
-BEFORE = {"to": "jschulz@blumetric.ca", "cc": "", "subject": "Re: quote", "body": "<p>Hi</p>"}
-AFTER = {"to": "jschulz@blumetric.ca", "cc": "vipul@brennan.ca", "subject": "Re: quote", "body": "<p>Hi</p>"}
-LESSON = "Always CC vipul@brennan.ca on customer quote emails."
-
-
-@pytest.mark.asyncio
-async def test_distilled_correction_journals_real_lesson(tmp_path):
-    """Happy path: the diff becomes ONE imperative rule in the learning
-    log — the lesson the editor planner and the Training panel consume."""
-    eng, Sess = _fresh_engine(tmp_path, "distill1")
-    llm = AsyncMock()
-    llm.generate_structured_response = AsyncMock(
-        return_value=CorrectionLesson(teachable=True, lesson=LESSON))
-
-    with patch("core.student_learning_service._correction_llm", return_value=llm), \
-         patch("core.database.SessionLocal", Sess):
-        with Sess() as s:
-            _seed_agent(s, "hire-1")
-        result = await distill_and_journal_correction(
-            "hire-1", BEFORE, AFTER, canvas_id="c-1", canvas_type="email")
-
-    assert result["status"] == "distilled"
-    with Sess() as s:
-        log = _learning_log(s, "hire-1")
-        assert len(log) == 1
-        entry = log[0]
-        assert entry["source"] == "observation"
-        assert entry["observation_type"] == "human_correction"
-        assert entry["summary"] == LESSON          # the rule, not JSON
-        assert entry["details"]["distilled"] is True
-        assert entry["details"]["canvas_id"] == "c-1"
-    eng.dispose()
-
-
-@pytest.mark.asyncio
-async def test_llm_unavailable_falls_back_to_raw_gist(tmp_path):
-    """No provider configured (or the call fails): the legacy raw-diff gist
-    is journaled — learning is never LOST, only less readable."""
-    eng, Sess = _fresh_engine(tmp_path, "distill2")
-
-    with patch("core.student_learning_service._correction_llm", return_value=None), \
-         patch("core.database.SessionLocal", Sess):
-        with Sess() as s:
-            _seed_agent(s, "hire-2")
-        result = await distill_and_journal_correction(
-            "hire-2", BEFORE, AFTER, canvas_id="c-2", canvas_type="email")
-
-    assert result["status"] == "fallback"
-    with Sess() as s:
-        log = _learning_log(s, "hire-2")
-        assert len(log) == 1
-        assert log[0]["summary"].startswith(
-            "Supervisor corrected my work — follow the corrected "
-            "version's content and style:")
-        assert log[0]["details"]["distilled"] is False
-    eng.dispose()
-
-
-@pytest.mark.asyncio
-async def test_unteachable_diff_skips_the_journal(tmp_path):
-    """Pure formatting / no-op diffs must not crowd the bounded work-time
-    lesson list with junk — the LLM judged them unteachable."""
-    eng, Sess = _fresh_engine(tmp_path, "distill3")
-    llm = AsyncMock()
-    llm.generate_structured_response = AsyncMock(
-        return_value=CorrectionLesson(teachable=False, lesson=""))
-
-    with patch("core.student_learning_service._correction_llm", return_value=llm), \
-         patch("core.database.SessionLocal", Sess):
-        with Sess() as s:
-            _seed_agent(s, "hire-3")
-        result = await distill_and_journal_correction(
-            "hire-3", BEFORE, BEFORE, canvas_id="c-3", canvas_type="email")
-
-    assert result["status"] == "not_teachable"
-    with Sess() as s:
-        assert _learning_log(s, "hire-3") == []
-    eng.dispose()
-
-
-@pytest.mark.asyncio
-async def test_record_correction_schedules_distillation_when_loop_running(tmp_path):
-    """Live wiring: inside a running loop (the API route), record_user_
-   _correction schedules the background distiller instead of journaling
-    the raw gist inline — an LLM call must never sit inside the PUT."""
-    import contextlib
-    from core.models import CanvasContext
+def _email_original(world,monkeypatch,after=AFTER):
     from services.canvas_context_service import CanvasContextService
+    client,engine,actor_id,_=world
+    assert request(client).status_code==200
+    monkeypatch.setattr(CanvasContextService,'_after_correction_commit',lambda *a,**k:True)
+    response=client.post('/api/canvas/own-canvas/context/correction',json={
+        'operation_id':'email-original','original_action':{'content':BEFORE},
+        'corrected_action':{'content':after},'context_info':'Use the review copy'})
+    assert response.status_code==200,response.text
+    return actor_id,response.json()['data']['operation_id'],sessionmaker(bind=engine,expire_on_commit=False),len(_learning_log(engine))
 
-    eng, Sess = _fresh_engine(tmp_path, "distill4")
-    distilled = AsyncMock(return_value={"status": "distilled"})
 
-    @contextlib.contextmanager
-    def db_session():
-        s = Sess()
-        try:
-            yield s
-        finally:
-            s.close()
+@pytest.mark.asyncio
+async def test_distilled_correction_journals_real_lesson(attach_world,monkeypatch):
+    actor,operation,factory,before=_email_original(attach_world,monkeypatch)
+    model=AsyncMock();model.generate_structured_response.return_value=CorrectionLesson(teachable=True,lesson=LESSON)
+    monkeypatch.setattr('core.student_learning_service._correction_llm',lambda **kwargs:model)
+    result=await distill_and_journal_correction('attach-own',BEFORE,AFTER,canvas_id='own-canvas',operation_id=operation,user_id=actor,db_factory=factory)
+    assert result['status']=='distilled',result
+    log=_learning_log(attach_world[1]);assert len(log)==before+1
+    entry=log[-1];assert entry['source']=='observation' and entry['observation_type']=='human_correction'
+    assert entry['summary']==LESSON and entry['details']['distilled'] is True
+    assert entry['details']['canvas_id']=='own-canvas'
 
-    with patch("core.database.get_db_session", side_effect=lambda: db_session()), \
-         patch("core.student_learning_service.distill_and_journal_correction", distilled):
-        with Sess() as s:
-            _seed_agent(s, "hire-4")
-            s.add(CanvasContext(canvas_id="c-4", tenant_id="default",
-                                canvas_type="email", user_id="u-1",
-                                agent_id="hire-4", current_state={}))
-            s.commit()
-        service = CanvasContextService(Sess(), tenant_id="default")
-        service.record_user_correction(
-            canvas_id="c-4", user_id="u-1",
-            original_action={"type": "canvas_edit", "content": BEFORE, "author": "agent"},
-            corrected_action={"type": "canvas_edit", "content": AFTER, "author": "supervisor"},
-            context_info="test",
-        )
-        await asyncio.sleep(0)  # let the scheduled task run
 
+@pytest.mark.asyncio
+async def test_llm_unavailable_falls_back_to_raw_gist(attach_world,monkeypatch):
+    actor,operation,factory,before=_email_original(attach_world,monkeypatch)
+    monkeypatch.setattr('core.student_learning_service._correction_llm',lambda **kwargs:None)
+    result=await distill_and_journal_correction('attach-own',BEFORE,AFTER,canvas_id='own-canvas',operation_id=operation,user_id=actor,db_factory=factory)
+    assert result['status']=='fallback',result
+    log=_learning_log(attach_world[1]);assert len(log)==before+1
+    assert log[-1]['summary']==raw_correction_gist(AFTER)
+    assert log[-1]['details']['distilled'] is False
+
+
+@pytest.mark.asyncio
+async def test_unteachable_diff_skips_the_journal(attach_world,monkeypatch):
+    actor,operation,factory,before=_email_original(attach_world,monkeypatch,after=BEFORE)
+    model=AsyncMock();model.generate_structured_response.return_value=CorrectionLesson(teachable=False,lesson='')
+    monkeypatch.setattr('core.student_learning_service._correction_llm',lambda **kwargs:model)
+    result=await distill_and_journal_correction('attach-own',BEFORE,BEFORE,canvas_id='own-canvas',operation_id=operation,user_id=actor,db_factory=factory)
+    assert result['status']=='not_teachable',result
+    assert len(_learning_log(attach_world[1]))==before
+
+
+@pytest.mark.asyncio
+async def test_record_correction_schedules_distillation_when_loop_running(attach_world,monkeypatch):
+    from services.canvas_context_service import CanvasContextService
+    client,_,actor_id,_=attach_world
+    assert request(client).status_code==200
+    distilled=AsyncMock(return_value={'status':'distilled'})
+    monkeypatch.setattr('core.student_learning_service.distill_and_journal_correction',distilled)
+    service=CanvasContextService(client.app.dependency_overrides[get_db](),tenant_id='t-a')
+    assert service.record_user_correction('own-canvas',actor_id,{'content':BEFORE},{'content':AFTER},'review copy')
+    await asyncio.sleep(0)
     distilled.assert_awaited_once()
-    args, kwargs = distilled.await_args
-    assert kwargs.get("canvas_id") == "c-4"
-    assert kwargs.get("canvas_type") == "email"
-    eng.dispose()
+    kwargs=distilled.await_args.kwargs
+    assert kwargs['canvas_id']=='own-canvas' and kwargs['canvas_type']=='document'
+    assert kwargs['operation_id'].startswith('agent:canvas-correction:')
+    assert kwargs['user_id']==actor_id and callable(kwargs['db_factory'])
 
 
 def test_raw_correction_gist_matches_legacy_text():
-    """The fallback path must stay byte-compatible with the pre-distillation
-    journal text (consumers/tests key on its prefix)."""
-    gist = raw_correction_gist({"fixed": True})
-    assert gist.startswith(
-        "Supervisor corrected my work — follow the corrected "
-        "version's content and style:")
-    assert '"fixed": true' in gist.lower() or "'fixed': true" in gist.lower() or "fixed" in gist
+    gist=raw_correction_gist({'fixed':True})
+    assert gist.startswith("Supervisor corrected my work — follow the corrected version's content and style:")
+    assert '"fixed": true' in gist.lower() or "'fixed': true" in gist.lower() or 'fixed' in gist

@@ -607,17 +607,20 @@ def _maybe_record_canvas_correction(
             rows = (
                 db.query(CanvasAudit)
                 .filter(CanvasAudit.canvas_id == canvas_id)
-                .order_by(desc(CanvasAudit.created_at))
+                .order_by(desc(CanvasAudit.created_at),desc(CanvasAudit.id))
                 .limit(5)
                 .all()
             )
             if not rows or rows[0].action_type == "delete":
                 return
+            if str(rows[0].user_id)!=str(user_id) or (rows[0].details_json or {}).get('content')!=corrected_content:
+                return  # Do not attach an older save callback to a newer source.
             # rows[0] is the save this PUT just appended; the draft being
             # corrected is the nearest AGENT-authored row beneath it (scan,
             # don't index — same-commit timestamps tie-order ambiguously).
             draft_row = next(
-                (r for r in rows[1:] if r.agent_id and r.action_type != "delete"),
+                (r for r in rows[1:] if r.agent_id and r.action_type != "delete"
+                 and isinstance(r.details_json,dict) and "content" in r.details_json),
                 None,
             )
             if draft_row is None:
@@ -652,6 +655,7 @@ def _maybe_record_canvas_correction(
                     "author": "supervisor",
                 },
                 context_info=f"canvas_id={canvas_id}; supervisor corrected the hire's draft",
+                operation_id='canvas-save:'+str(rows[0].id),expected_source_audit_id=str(rows[0].id),
             )
             logger.info(
                 f"canvas correction recorded for agent {draft_row.agent_id} "
@@ -2167,6 +2171,37 @@ async def recover_canvas_correction(canvas_id: str, operation_id: str,
 # ============================================================================
 # Canvas Submission
 # ============================================================================
+
+@router.post("/{canvas_id}/context/corrections/operations/{operation_id}/continue")
+async def continue_canvas_correction(canvas_id: str, operation_id: str,
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Continue only an admitted, never-dispatched original correction."""
+    from sqlalchemy.orm import sessionmaker
+    from services.canvas_context_service import write_canvas_correction_decision
+    from core.canvas_correction_followthrough import run
+    def original():
+        return write_canvas_correction_decision(db,user_id=str(current_user.id),
+            canvas_id=canvas_id,operation_id=operation_id,read_only=True)
+    def verified(result):
+        if result.get('status') not in ('verified','already_applied'):
+            raise HTTPException(int(result.get('http_status') or 503),detail={
+                'error':result.get('error_code'),'operation_id':result.get('operation_id'),
+                'verification':result.get('verification')})
+        return result
+    before=verified(original())
+    original_id=before['data']['operation_id']
+    factory=sessionmaker(bind=db.get_bind(),expire_on_commit=False)
+    result=await run(user_id=str(current_user.id),operation_id=original_id,db_factory=factory,
+        expected_canvas_id=canvas_id)
+    after=verified(original())
+    if (result.get('status') not in ('distilled','fallback','not_teachable','not_student')
+        or after['data'].get('distillation_status')!=result['status']):
+        raise HTTPException(status_code=503,detail={
+            'error':'CORRECTION_FOLLOWTHROUGH_UNVERIFIED','operation_id':original_id,
+            'scope':'correction_followthrough','verification':{
+                'status':'unavailable','effect':'unknown','replay':'do_not_repeat'}})
+    return router.success_response(message='Original correction follow-through verified',data=after['data'])
+
 
 @router.post("/submit")
 async def submit_canvas(

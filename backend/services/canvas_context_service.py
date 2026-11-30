@@ -537,16 +537,30 @@ class CanvasContextService:
         original_action: dict,
         corrected_action: dict,
         context_info: Optional[str] = None,
-        *, commit: bool = True,
+        *, commit: bool = True, operation_id=None, expected_source_audit_id=None,
     ) -> bool:
         """
         Record a user correction for agent learning.
         """
+        if commit:
+            result=write_canvas_correction_decision(self.db,user_id=user_id,canvas_id=canvas_id,
+                original_action=original_action,corrected_action=corrected_action,context_info=context_info,
+                operation_id=operation_id,expected_source_audit_id=expected_source_audit_id)
+            if result.get('status') in ('verified','already_applied'):
+                return True
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError('Correction was not verified',
+                status_code=int(result.get('http_status') or 503),code=result.get('error_code') or 'COMMITTED_UNVERIFIED')
         context = self.get_context(canvas_id, user_id)
 
         if not context:
             return False
 
+        if expected_source_audit_id is not None:
+            source=self._context_authority[(str(canvas_id),str(user_id))]['source_material'].get('audit') or {}
+            if source.get('id')!=str(expected_source_audit_id):
+                from core.canvas_authority import CanvasAuthorityError
+                raise CanvasAuthorityError('Correction source changed',status_code=409,code='STALE_SOURCE')
         self._guard_context_write(canvas_id, user_id, context)
 
         correction_data = {
@@ -592,91 +606,31 @@ class CanvasContextService:
                 "agent_id": str(agent_id) if agent_id else None,
                 **derived,
             }
-            if not commit:
-                return True
-            self.db.commit()
+            return True
         except Exception:
             self.db.rollback()
             raise
 
-        return self._after_correction_commit(
-            context, original_action, corrected_action, context_info)
-
-    def _after_correction_commit(self, context, original_action, corrected_action, context_info):
-        """Legacy model follow-through; only called after confirmed primary commit."""
-        agent_id, canvas_id = context.agent_id, context.canvas_id
-        # Model distillation remains a separate follow-through boundary; the
-        # original-operation receipt and its authority-bound dispatch are open.
+    def _after_correction_commit(self, context, original_action, corrected_action, context_info, *, operation_id=None):
+        """Schedule only this confirmed original; no raw fallback authority."""
+        if not context.agent_id or not operation_id:
+            return True
+        import asyncio
+        from sqlalchemy.orm import sessionmaker
+        from core.student_learning_service import distill_and_journal_correction
+        factory=sessionmaker(bind=self.db.get_bind(),expire_on_commit=False)
+        agent_id,user_id,canvas_id,canvas_type=(context.agent_id,context.user_id,context.canvas_id,context.canvas_type)
+        async def follow(allow_model):
+            return await distill_and_journal_correction(agent_id,None,None,
+                canvas_id=canvas_id,canvas_type=canvas_type,operation_id=operation_id,user_id=user_id,db_factory=factory,allow_model=allow_model)
         try:
-            if agent_id:
-                logger.info(f"[LEARNING] Recorded user correction for agent {agent_id}")
-
-                # Training circuit: the correction is also a PERMANENT
-                # work-time lesson ("human_correction" observations are
-                # injected into every chat turn / canvas edit plan / task
-                # run — and survive graduation), not just an RLHF row.
-                # Student-only by the learning design; best-effort — the
-                # feedback record above is the contract.
-                #
-                # The lesson is DISTILLED (before→after diff ⇒ one
-                # imperative rule) so "fix it here and I'll learn" lands
-                # without a send: a raw JSON dump taught nothing at work
-                # time and read as junk in the Training panel (live
-                # 2026-09-04). Distillation runs in the background (an LLM
-                # call must not sit inside the PUT); with no running loop
-                # (scripts) the legacy raw gist is journaled inline.
-                try:
-                    import asyncio
-
-                    from core.student_learning_service import (
-                        StudentLearningService,
-                        distill_and_journal_correction,
-                        raw_correction_gist,
-                    )
-
-                    loop = None
-                    try:
-                        loop = asyncio.get_running_loop()
-                    except RuntimeError:
-                        loop = None
-                    if loop is not None:
-                        loop.create_task(distill_and_journal_correction(
-                            agent_id,
-                            original_action.get("content") if isinstance(original_action, dict) else original_action,
-                            corrected_action.get("content") if isinstance(corrected_action, dict) else corrected_action,
-                            canvas_id=canvas_id,
-                            canvas_type=context.canvas_type,
-                        ))
-                        logger.info(
-                            f"[LEARNING] correction distillation scheduled for agent {agent_id}"
-                        )
-                    else:
-                        StudentLearningService(self.db).learn_from_observation(
-                            agent_id,
-                            "human_correction",
-                            raw_correction_gist(corrected_action),
-                            details={
-                                "canvas_id": canvas_id,
-                                "context": (context_info or "")[:200],
-                            },
-                        )
-                        logger.info(f"[LEARNING] Correction journaled as work-time lesson for {agent_id}")
-                except Exception as journal_err:
-                    logger.debug(f"correction journal skipped: {journal_err}")
-
-                # Real-time circuit: the correction moved the agent's learning
-                # state — drop the GovernanceCache maturity/confidence snapshot
-                # so gated automation sees the updated agent immediately.
-                try:
-                    from core.governance_cache import get_governance_cache
-
-                    get_governance_cache().invalidate_agent(agent_id)
-                except Exception as cache_err:
-                    logger.debug(f"governance cache invalidate skipped: {cache_err}")
-
-        except Exception as e:
-            logger.warning(f"[LEARNING] Failed to record user correction: {e}")
-
+            loop=asyncio.get_running_loop()
+        except RuntimeError:
+            loop=None
+        if loop is not None:
+            loop.create_task(follow(True))
+        else:
+            asyncio.run(follow(False))
         return True
 
     def _prepare_local_correction_learning(
@@ -1347,7 +1301,7 @@ def _correction_result_material(db, locator):
 
 def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=None,
                                      corrected_action=None, context_info=None,
-                                     operation_id=None, read_only=False):
+                                     operation_id=None, read_only=False, expected_source_audit_id=None):
     """One original manual lesson operation, reusing the sealed decision frame.
 
     This certifies the local SQL correction unit. It does not turn manual text
@@ -1372,10 +1326,12 @@ def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=
     except ValueError:
         return decisions._refused('operation_id is malformed',http_status=422,error_code='VALIDATION_ERROR')
     action = 'canvas_context_corrected'
+    request_material={'original':original_action,'corrected':corrected_action,'context':context_info}
+    if expected_source_audit_id is not None:request_material['source_audit_id']=str(expected_source_audit_id)
     base = {'operation_id':operation_id,'schema':decisions.REVIEW_SCHEMA,'action':action,
             'event_type':AuditEventType.UPDATE.value,'target_id':str(canvas_id),
             'actor_id':actor['id'],'request_digest':decisions._request_digest(action,str(canvas_id),
-                {'original':original_action,'corrected':corrected_action,'context':context_info})}
+                request_material)}
     service = CanvasContextService(db, tenant_id=actor['tenant_id'])
     def authority_check(expected):
         return (decisions._feedback_authority_matches(expected,actor)
@@ -1391,12 +1347,24 @@ def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=
             locator=expected['extra']['locator']
             if context is None or str(context.id)!=locator['context_id']:
                 return False
+            from core.canvas_correction_followthrough import intent_matches,child_matches
+            if not intent_matches(fresh,expected):return False
             material=_correction_result_material(fresh,locator)
-            return (material is not None and decisions._state_digest(
-                {'state':material,'decision':expected['extra']})==expected['result_digest'])
-    def data(expected):
+            current=decisions._resolve_actor(fresh,SimpleNamespace(id=actor['id']),minimum_role=UserRole.GUEST,
+                authority_label='original correction readback')
+            if not current.get('ok') or not decisions._feedback_authority_matches(expected,current):return False
+            return ((material is not None and decisions._state_digest(
+                {'state':material,'decision':expected['extra']})==expected['result_digest']) or child_matches(fresh,expected))
+    def data(expected,prepared=False):
+        from core.canvas_correction_followthrough import status
+        if prepared:
+            followthrough_status='pending' if expected['extra'].get('followthrough') else 'separate_unverified'
+        else:
+            with decisions._fresh_session(db) as fresh:
+                followthrough_status=status(fresh,expected)
         return {'canvas_id':str(canvas_id),'correction_recorded':True,
-                'learning_scope':'manual_local_sql','distillation_status':'separate_unverified'}
+                'learning_scope':'manual_local_sql','distillation_status':followthrough_status}
+
     if read_only:
         try:
             with decisions._fresh_session(db) as fresh:
@@ -1423,7 +1391,7 @@ def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=
         return replay
     try:
         if not service.record_user_correction(str(canvas_id),actor['id'],original_action,
-                corrected_action,context_info,commit=False):
+                corrected_action,context_info,commit=False,expected_source_audit_id=expected_source_audit_id):
             db.rollback()
             return decisions._refused('Canvas context not found',http_status=404,error_code='NOT_FOUND')
         # The existing context service must admit the clean transaction first;
@@ -1436,6 +1404,11 @@ def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=
         extra={'locator':locator,'actor_workspace_id':actor['raw_workspace_id'],
                'actor_tenant_id':actor['raw_tenant_id'],'actor_status':actor['status'],
                'actor_role':actor['role'],'source_kind':'manual_correction'}
+        if expected_source_audit_id is not None:extra['source_audit_id']=str(expected_source_audit_id)
+        if locator.get('agent_id'):
+            from core.canvas_correction_followthrough import reserve
+            extra['followthrough']=reserve(db,actor,base,locator)
+            db.flush()
         material=_correction_result_material(db,locator)
         expected={**base,'target_tenant_id':actor['tenant_id'],'target_workspace_id':actor['raw_workspace_id'],
             'agent_name':'Canvas manual correction','prior_status':'present','result_status':'corrected',
@@ -1453,7 +1426,7 @@ def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=
     try:
         result=decisions._commit_and_verify(db,expected=expected,
             audit_row=decisions._audit_row(expected=expected,actor=actor),target_check=lambda:check(expected),
-            success_data=data(expected),authority=actor,replay_check=check,replay_data=data,
+            success_data=data(expected,prepared=True),authority=actor,replay_check=check,replay_data=data,
             authority_check=authority_check,resource_check=resource_check)
     except Exception:
         # The commit helper may have crossed its durability boundary before an
@@ -1465,7 +1438,7 @@ def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=
         try:
             context=service.get_context(str(canvas_id),actor['id'])
             if context is not None:
-                service._after_correction_commit(context,original_action,corrected_action,context_info)
+                service._after_correction_commit(context,original_action,corrected_action,context_info,operation_id=operation_id)
         except Exception as exc:
             logger.debug('Separate correction follow-through unavailable: error_class=%s',type(exc).__name__)
     return result
