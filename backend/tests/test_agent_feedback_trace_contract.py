@@ -3,6 +3,8 @@ import json
 from contextlib import contextmanager
 import pytest
 from core.models import AgentExecution,AgentReasoningStep,AgentFeedback,AuditLog
+from core.agent_governance_service import AgentGovernanceService
+_REAL_ADJUDICATE = AgentGovernanceService._adjudicate_feedback
 from tests.test_agent_feedback_public_surfaces import surfaces,body,path,feedback_world
 
 @pytest.fixture
@@ -45,3 +47,24 @@ def test_new_polarity_without_comment_clears_previous_comment(traced):
         step=db.get(AgentReasoningStep,"own-step")
         assert step.feedback_score==1
         assert step.feedback_text is None
+
+@pytest.mark.parametrize("polarity,positive,negative",[("thumbs_up",1,0),("thumbs_down",0,1)])
+def test_commented_feedback_keeps_counter_polarity(traced,monkeypatch,polarity,positive,negative):
+    import sys
+    from types import SimpleNamespace
+    from sqlalchemy import update
+    from core.models import User,AgentRegistry,AgentLearning
+    from core.agent_governance_service import AgentGovernanceService
+    w,client=traced
+    monkeypatch.setattr(AgentGovernanceService,"_adjudicate_feedback",_REAL_ADJUDICATE)
+    monkeypatch.setitem(sys.modules,"core.bpe.trust_bridge",SimpleNamespace(record_adjudication=lambda *a,**k:None))
+    monkeypatch.setitem(sys.modules,"core.maturity_broadcast",SimpleNamespace(schedule_maturity_broadcast=lambda **k:None))
+    with w.Session() as db:
+        db.execute(update(User).where(User.id=="reviewer").values(role="admin"))
+        db.execute(update(AgentRegistry).where(AgentRegistry.id=="own-agent").values(confidence_score=.30));db.commit()
+    p=payload();p.update(feedback_type=polarity,comment="Synthetic reviewer explanation")
+    response=client.post(path("reasoning"),json=p)
+    assert response.status_code==200,response.text
+    with w.Session() as db:
+        learning=db.query(AgentLearning).one()
+        assert (learning.total_feedback,learning.positive_feedback,learning.negative_feedback)==(1,positive,negative)

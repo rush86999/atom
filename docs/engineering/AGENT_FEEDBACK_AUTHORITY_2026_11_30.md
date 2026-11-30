@@ -146,3 +146,16 @@ The initial combined suite reports 43 passed in 20.33 seconds on Python 3.11,
 including all three retained trace/dedup/polarity negatives. This is not final
 qualification: peer execution/proof/step changes and combined trace commit
 faults, UI recovery, broader callers, Python 3.14 and CI remain required.
+
+## Commented polarity negative
+
+At `b3a2739b0`, real trusted adjudication of a thumbs-up or thumbs-down that also
+has a comment increments total feedback but neither polarity counter: `(1,0,0)`
+in both cases. The corrected public negative reports 2 failed, 2 deselected in
+15.97 seconds (`atom-feedback-comment-counter-real-negative-20261130.log`).
+The existing approval classifier reads the structured context for score polarity,
+while the dedicated feedback_type column used only the raw comment token.
+The initial attempted negative captured the controlled fixture method too late
+and produced no learning row; it is retained separately as a fixture failure,
+not used as evidence of this semantic defect. All tests use owned SQLite and
+controlled BPE/broadcast callbacks; no external model runs.
