@@ -524,3 +524,9 @@ The lifecycle/binding gate passes29controls58.40s on3.11 before the added post-c
 Direct creation final30passes46.90s on3.14 at709a47a71, seven runtime/test hashes unchanged.3.11prior29 and finalreadback1 are split and distinguished in packet `canvas_direct_create_709a47a71`; final combined cross-feature gates remain required.
 
 Final combined22-file gate:233passed243.10s on3.11 at53ae5682a;233passed233.28s on3.14 at evidence-only successor1e75281e4. All39runtime/test Git blobs identical and unchanged during both runs. Packet `canvas_combined_233_53ae5682a` retains both logs/commands/statuses. Served Canvas attachment normal/lost/reload and affected-main comparison remain open; no whole-family/app acceptance.
+
+## Served attachment reload counterexample
+
+Atb684a6154 the ordinary Next Canvas campaign yields1passed/1failed in116.08s, all2834 tracked source hashes unchanged. Normal attach hasonePOST/receipt/presence/context and survives reload. Lost delivery after actualPOST200 retains recovery in the open modal; reload shows the committed hire but hides all Add-agent entry points, making the pending original unreachable. Screenshots and frozen afterward SQL prove the boundary. Packet `canvas_attachment_reload_negative_b684a6154` preserves normal and failed twins, source and provenance.
+
+Intermediate UI repair discovers pending/corrupt original state independently of empty-agent CTAs, opens recovery once per authenticated viewer/Canvas, and preserves a manual recovery entry after closing. Existing current-view guards and original-only GET remain; no new POST/retraining/role grant.39focused UI tests and TypeScript pass; actual repaired served campaign remains required.

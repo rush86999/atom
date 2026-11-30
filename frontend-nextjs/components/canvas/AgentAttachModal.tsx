@@ -47,6 +47,8 @@ export function AgentAttachModal({
   const visible = useRef(open); visible.current = open;
   const alive = useRef(true);
   const active = useRef<symbol | null>(null);
+  const recoveryDiscovered = useRef("");
+  const changeOpen = useRef(onOpenChange); changeOpen.current=onOpenChange;
   const createFlight = useRef<symbol | null>(null);
   const [pending, setPending] = useState<CanvasAttachmentIntent | null>(null);
   const [blocked, setBlocked] = useState(false);
@@ -80,21 +82,28 @@ export function AgentAttachModal({
 
   useEffect(() => {
     active.current=null; createFlight.current=null; setCreatingAgent(false); setAttachingId(null); setPending(null); setBlocked(false); setError(null);
+    if (!actorId) return;
+    let needsRecovery=false;
+    try {
+      const original=readCanvasAttachmentIntent(actorId,canvasId);
+      setPending(original); needsRecovery=Boolean(original);
+      if (original) setError("A previous attachment needs confirmation. Check it before adding another hire.");
+    } catch {
+      needsRecovery=true; setBlocked(true);
+      setError("The previous attachment cannot be inspected. Nothing new will be submitted.");
+    }
+    // The server may already show the hire after a lost response. Discovery
+    // cannot depend on an empty-agent CTA, which disappears after reload.
+    if (needsRecovery && !open && recoveryDiscovered.current!==identityKey) {
+      recoveryDiscovered.current=identityKey;
+      changeOpen.current(true);
+    }
     if (open) {
-      setCreating(false);
-      setGoal("");
-      setCreateError(null);
-      if (!actorId) return;
-      try {
-        const original=readCanvasAttachmentIntent(actorId,canvasId);
-        setPending(original);
-        if (original) setError("A previous attachment needs confirmation. Check it before adding another hire.");
-      } catch {
-        setBlocked(true); setError("The previous attachment cannot be inspected. Nothing new will be submitted.");
-      }
+      recoveryDiscovered.current=identityKey;
+      setCreating(false); setGoal(""); setCreateError(null);
       void loadAgents();
     }
-  }, [open, actorId, canvasId, loadAgents]);
+  }, [open, actorId, canvasId, identityKey, loadAgents]);
 
   const settle = (intent: CanvasAttachmentIntent, result: unknown) => {
     const confirmed=verifyCanvasAttachment(result,intent);
@@ -187,6 +196,11 @@ export function AgentAttachModal({
   };
 
   return (
+    <>
+    {!open && (pending || blocked) && <div role="status" className="fixed bottom-6 right-6 z-40 rounded border bg-background p-3 shadow-md">
+      <p className="text-sm">An attachment still needs confirmation.</p>
+      <Button variant="outline" size="sm" onClick={() => onOpenChange(true)}>Review pending attachment</Button>
+    </div>}
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md" data-testid="agent-attach-modal">
         <DialogHeader>
@@ -279,5 +293,6 @@ export function AgentAttachModal({
         )}
       </DialogContent>
     </Dialog>
+    </>
   );
 }

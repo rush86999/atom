@@ -9,7 +9,7 @@
 import React from "react";
 import { useSession } from "next-auth/react";
 import { apiClient } from "@/lib/api";
-import { CanvasAttachmentError, readCanvasAttachmentIntent } from "@/lib/canvas-attachment-intent";
+import { CanvasAttachmentError, readCanvasAttachmentIntent, beginCanvasAttachment } from "@/lib/canvas-attachment-intent";
 jest.mock("next-auth/react", () => ({ useSession: jest.fn() }));
 jest.mock("@/lib/api", () => ({ apiClient: { fetch: jest.fn() } }));
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
@@ -256,4 +256,22 @@ describe("AgentAttachModal", () => {
     await act(async()=>complete({agent_id:'a-new'}));expect(mockedAttach).not.toHaveBeenCalled();
   });
 
+});
+
+it('discovers a retained original while closed and keeps a manual recovery entry', async()=>{
+  jest.clearAllMocks(); sessionStorage.clear();
+  (useSession as jest.Mock).mockReturnValue({data:{user:{id:'viewer'}},status:'authenticated'});
+  mockedList.mockResolvedValue(AGENTS);
+  const original=beginCanvasAttachment('viewer','c-1','a-1');
+  const onOpenChange=jest.fn();
+  const view=render(<AgentAttachModal canvasId='c-1' open={false} onOpenChange={onOpenChange}/>);
+  await waitFor(()=>expect(onOpenChange).toHaveBeenCalledWith(true));
+  const review=screen.getByRole('button',{name:'Review pending attachment'});
+  fireEvent.click(review);expect(onOpenChange).toHaveBeenCalledTimes(2);
+  expect(readCanvasAttachmentIntent('viewer','c-1')).toEqual(original);
+  expect(mockedAttach).not.toHaveBeenCalled();
+  (useSession as jest.Mock).mockReturnValue({data:{user:{id:'another-viewer'}},status:'authenticated'});
+  view.rerender(<AgentAttachModal canvasId='c-1' open={false} onOpenChange={onOpenChange}/>);
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'Review pending attachment'})).not.toBeInTheDocument());
+  expect(readCanvasAttachmentIntent('viewer','c-1')).toEqual(original);
 });
