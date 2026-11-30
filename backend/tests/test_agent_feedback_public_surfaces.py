@@ -63,3 +63,20 @@ def test_reasoning_duplicate_does_not_bypass_current_authority(surfaces):
     with w.Session() as db:
         assert db.query(AgentFeedback).count()==1
         assert db.query(AuditLog).count()==1
+
+def test_ordinary_reasoning_feedback_cannot_stamp_foreign_execution_step(surfaces):
+    from core.models import AgentExecution,AgentReasoningStep
+    w,client=surfaces
+    with w.Session() as db:
+        AgentExecution.__table__.create(db.get_bind(),checkfirst=True)
+        AgentReasoningStep.__table__.create(db.get_bind(),checkfirst=True)
+        db.add(AgentExecution(id="foreign-execution",agent_id="foreign-agent",tenant_id="account-foreign",workspace_id="workspace-foreign",status="completed"))
+        db.add(AgentReasoningStep(id="foreign-step",execution_id="foreign-execution",tenant_id="account-foreign",step_number=1,step_type="thought",thought="Peer's private thought",feedback_score=None))
+        db.commit()
+    payload=body("reasoning","own-agent")
+    payload.update(execution_id="foreign-execution",step_number=1)
+    response=client.post(path("reasoning"),json=payload)
+    assert response.status_code==404,response.text
+    with w.Session() as db:
+        assert db.query(AgentFeedback).count()==0
+        assert db.get(AgentReasoningStep,"foreign-step").feedback_score is None

@@ -110,3 +110,14 @@ Remaining: adjacent ordinary reasoning trace-write authority, original-intent
 read recovery, UI duplicate/automatic retry/uncertainty handling, broader caller
 regression comparison, Python 3.14, final CI admission and evidence, and exact-head
 independent review. No public acceptance claim or PR submission yet.
+
+## Adjacent trace negative retained
+
+On backend checkpoint `23e17d229`, ordinary reasoning feedback can name an
+own-scope agent but a foreign execution and still return HTTP 200. The targeted
+public test fails (1 failed, 7 deselected, 16.15 seconds); the original log
+`atom-feedback-foreign-trace-negative-20261130.log` is retained. The old
+correction path checks execution ownership, but ordinary feedback did not.
+The repair must authorize that same explicit execution before submission and
+move step stamping into the claimed local feedback transaction. A pre-read
+scope check alone does not qualify the later separate step commit.
