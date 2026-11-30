@@ -118,7 +118,14 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
                 page.get_by_text('Reviewed skill applied as a typed prompt skill. Proposed code was not executed.', exact=True).wait_for(timeout=20000)
                 with env['factory']() as db:
                     assert db.get(SkillCandidate, row.id).validation_status == 'promoted'
-                    assert db.query(SkillExecution).count() == 0
+                    # The existing registry represents imports in SkillExecution;
+                    # an import row is not a generated-code execution.
+                    imported = db.query(SkillExecution).one()
+                    assert imported.skill_source == 'community'
+                    assert imported.input_params['skill_type'] == 'prompt_only'
+                    assert imported.sandbox_enabled is False
+                    assert imported.execution_seconds == 0
+                    assert imported.output_result is None
                 (tmp_path / 'review-browser.json').write_text(json.dumps({
                     'source':subprocess.check_output(['git','rev-parse','--short=12','HEAD'],cwd=root,text=True).strip(),
                     'case':confirmation, 'complete_code_visible':True, 'approval_posts':len(approval_urls),
