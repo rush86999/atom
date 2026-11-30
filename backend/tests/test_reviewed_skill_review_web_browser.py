@@ -84,7 +84,7 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
                         decisions.append(request.url)
                 page.on('request', observe)
                 page.goto(origin + '/agents', wait_until='domcontentloaded', timeout=90000)
-                page.get_by_role('tab', name='Fixes', exact=True).click(timeout=60000)
+                page.get_by_role('button', name='Fixes', exact=True).click(timeout=60000)
                 page.get_by_role('button', name='Show proposed code', exact=True).click(timeout=30000)
                 assert 'END_REVIEW_MATERIAL' in page.locator('pre').inner_text()
                 lost = {}
@@ -100,7 +100,7 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
                     assert lost.get('status') == 200
                     original = list(decisions)
                     page.reload(wait_until='domcontentloaded')
-                    page.get_by_role('tab', name='Fixes', exact=True).click(timeout=30000)
+                    page.get_by_role('button', name='Fixes', exact=True).click(timeout=30000)
                     page.get_by_role('button', name='Check original decision', exact=True).wait_for(timeout=15000)
                     assert decisions == original, 'reload must not replay a mutation'
                     page.unroute('**/api/autodev/skills/*/approve?*')
@@ -125,6 +125,10 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
                     'same_original_operation':len(set(approval_urls))==1, 'review_audit_rows':1,
                     'separate_prompt_apply':True, 'generated_code_executed':False,
                     'auth_simulated':True, 'scanner_simulated':True}, indent=2)+'\n')
+            except Exception:
+                page.screenshot(path=str(tmp_path / 'failure.png'))
+                (tmp_path / 'failure.html').write_text(page.content())
+                raise
             finally:
                 browser.close()
     finally:
