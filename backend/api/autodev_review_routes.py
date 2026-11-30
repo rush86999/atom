@@ -52,6 +52,7 @@ from core.reviewed_improvement import (
     apply_reviewed_skill,
     claim_skill_review_snapshot,
     skill_review_material_snapshot,
+    skill_review_view_version,
     review_binding,
     review_eligibility,
     review_revision,
@@ -213,13 +214,13 @@ async def list_candidates(
     )
     if agent_id:
         skill_q = skill_q.filter(SkillCandidate.agent_id == agent_id)
-    if (role_level(getattr(current_user, "role", None))
-            < role_level(UserRole.ADMIN)
-            and getattr(current_user, "workspace_id", None)):
-        skill_q = skill_q.join(
-            AgentRegistry, AgentRegistry.id == SkillCandidate.agent_id,
-        ).filter(
-            AgentRegistry.workspace_id == str(current_user.workspace_id))
+    if role_level(getattr(current_user, "role", None)) < role_level(UserRole.ADMIN):
+        if not getattr(current_user, "workspace_id", None):
+            skill_q = skill_q.filter(False)
+        else:
+            skill_q = skill_q.join(
+                AgentRegistry, AgentRegistry.id == SkillCandidate.agent_id,
+            ).filter(AgentRegistry.workspace_id == str(current_user.workspace_id))
     skill_rows = (
         skill_q.order_by(SkillCandidate.created_at.desc()).limit(50).all())
 
@@ -250,7 +251,10 @@ async def list_candidates(
             "name": c.skill_name,
             "description": c.skill_description or "",
             "failure": (c.failure_pattern or {}).get("failure_summary") or "",
-            "code": (c.generated_code or "")[:2000],
+            "code": c.generated_code or "",
+            "code_complete": True,
+            "review_version": skill_review_view_version(c, tenant_id=tenant_id,
+                workspace_id=agent_workspaces.get(str(c.agent_id or ""), "")),
             "status": c.validation_status,
             "created_at": _iso(c.created_at),
             "executable_eligibility": {
@@ -282,7 +286,10 @@ async def list_candidates(
         })
 
     items.sort(key=lambda x: x["created_at"] or "", reverse=True)
-    return router.success_response(data={"candidates": items, "count": len(items)})
+    return router.success_response(data={"candidates": items, "count": len(items),
+        "review_context": {"principal_id": str(current_user.id),
+                           "tenant_id": tenant_id,
+                           "workspace_id": getattr(current_user, "workspace_id", None)}})
 
 
 def _rollback_skill_review_safely(db):
@@ -325,6 +332,7 @@ def _skill_review_entry(db, tenant, current_user, candidate_id):
 async def approve_skill_candidate(
     candidate_id: str,
     operation_id: Optional[str] = None,
+    expected_review_version: Optional[str] = None,
     tenant: Tenant = Depends(get_current_tenant),
     current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     db: Session = Depends(get_db),
@@ -340,7 +348,8 @@ async def approve_skill_candidate(
         data = review_skill_candidate_decision(
             db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
             workspace_id=str(agent.workspace_id), observed_material=observed_material,
-            decision="approve", operation_id=operation_id)
+            decision="approve", operation_id=operation_id,
+            expected_review_version=expected_review_version)
     except ReviewedSkillDecisionError as exc:
         _rollback_skill_review_safely(db)
         raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
@@ -439,6 +448,7 @@ async def apply_executable_skill_candidate(
 async def reject_skill_candidate(
     candidate_id: str,
     operation_id: Optional[str] = None,
+    expected_review_version: Optional[str] = None,
     tenant: Tenant = Depends(get_current_tenant),
     current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     db: Session = Depends(get_db),
@@ -449,7 +459,8 @@ async def reject_skill_candidate(
         data = review_skill_candidate_decision(
             db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
             workspace_id=str(agent.workspace_id), observed_material=observed_material,
-            decision="reject", operation_id=operation_id)
+            decision="reject", operation_id=operation_id,
+            expected_review_version=expected_review_version)
     except ReviewedSkillDecisionError as exc:
         _rollback_skill_review_safely(db)
         raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None

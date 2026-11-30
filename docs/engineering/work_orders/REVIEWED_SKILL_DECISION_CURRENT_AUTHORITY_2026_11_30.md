@@ -221,3 +221,23 @@ The requested version/context producer is a missing contract, not a claim that
 old clients already sent one. Raw log is privately retained at
 /private/tmp/atom-review-view-negative311-20261130.log. No mutation/model effect
 is used by read controls; stale-version controls retain their actual writes.
+
+## Versioned reviewer view server checkpoint
+
+Skill queues now expose complete proposal code, code_complete, an opaque keyed
+full-state/scope review_version and server-authenticated review_context. A
+workspace reviewer without a workspace sees no skills; ADMIN+ keeps the existing
+within-tenant policy. Tool-mutation policy is unchanged. Both decision routes
+accept optional expected_review_version and bind it into the original operation
+intent. A stale supplied view refuses before effect; replay with the same old
+view reconciles the original receipt even after status/view changes. A changed
+client version under the same operation conflicts. The receipt returns the
+original reviewed_version. Signed older unversioned receipts are normalized
+only after their original signature verifies; unversioned trusted API callers
+retain explicit current-snapshot semantics. The ordinary UI must use versioned
+requests; a version does not prove human attention or confer authority.
+
+The view/receipt/witness/authority/route gates finish85passed EACH3.11/3.14
+(136.01s/137.74s). Four additional real queue→decision→old-view replay/peer-edit
+controls pass3.11 (25.58s). This is server contract qualification, not completion
+of the still-failing component/browser recovery work. No local gate is live.

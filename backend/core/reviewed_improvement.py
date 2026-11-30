@@ -841,6 +841,12 @@ def _skill_review_fingerprint(*parts):
     return _fingerprint("reviewed-skill-decision", *parts)
 
 
+def skill_review_view_version(candidate, *, tenant_id, workspace_id):
+    """Opaque version of the complete scoped proposal read by a reviewer."""
+    return _skill_review_fingerprint("review-view", str(tenant_id),
+        str(workspace_id or ""), str(candidate.id), _skill_review_state_digest(candidate))
+
+
 def _skill_review_state_digest(candidate):
     def stamp(value):
         if value is None:
@@ -882,8 +888,13 @@ def _skill_review_audit_metadata(audit, operation_id, intent=None):
             return "refuted", None
         if metadata["schema"] != "atom-reviewed-skill-decision-1":
             return "refuted", None
+        if "request_version" in metadata and type(metadata["request_version"]) is not str:
+            return "refuted", None
         if not hmac.compare_digest(metadata["seal"], _skill_review_receipt_seal(metadata)):
             return "refuted", None
+        # Older sealed receipts attest the legacy current-snapshot request.
+        # Normalize only AFTER checking their original, unmodified signature.
+        metadata = {**metadata, "request_version": metadata.get("request_version", "")}
         if any(metadata.get(k) != v for k, v in (intent or {}).items()):
             return "conflict", None
         if (metadata["operation_id"] != operation_id or audit.id != operation_id or audit.user_id != metadata["actor_id"]
@@ -926,6 +937,7 @@ def _inspect_skill_review_receipt(db, operation_id, intent):
                 "id": metadata["candidate_id"], "status": metadata["result_status"],
                 "review_revision": metadata["review_revision"],
                 "review_digest": metadata["review_digest"],
+                "reviewed_version": metadata["request_version"],
                 "operation_id": operation_id, "audit_id": audit.id,
                 "verification": {"effect": "committed", "status": "verified"},
             }
@@ -950,7 +962,7 @@ def _skill_review_rollback_confirmed(db, operation_id, before):
 
 def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
                                    workspace_id, observed_material, decision,
-                                   operation_id=None):
+                                   operation_id=None, expected_review_version=None):
     """Existing skill review, with one atomic AuditLog receipt and exact replay."""
     from types import SimpleNamespace
     from sqlalchemy.exc import IntegrityError
@@ -966,11 +978,18 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
     if not re.fullmatch(r"[A-Za-z0-9:_-]{1,180}", operation):
         raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_OPERATION")
     observed = SimpleNamespace(**observed_material)
+    version = expected_review_version if expected_review_version is not None else ""
+    if expected_review_version is not None and (
+            type(version) is not str or not re.fullmatch(r"[a-f0-9]{64}", version)):
+        raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_VERSION",
+            operation_id=operation, candidate_id=candidate_id)
+    request_digest = _skill_review_fingerprint(decision, actor_id, tenant_id, candidate_id)
+    if version:
+        request_digest = _skill_review_fingerprint(request_digest, version)
     intent = {
         "operation_id": operation, "decision": decision, "actor_id": str(actor_id),
         "tenant_id": str(tenant_id), "candidate_id": str(candidate_id),
-        "request_digest": _skill_review_fingerprint(
-            decision, actor_id, tenant_id, candidate_id),
+        "request_digest": request_digest, "request_version": version,
     }
     def failure(status, code, effect="none"):
         return ReviewedSkillDecisionError(status, code, effect=effect,
@@ -988,6 +1007,9 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
         raise failure(503, "REVIEW_COMMITTED_UNVERIFIED", "committed")
     if observed.validation_status not in ("pending", "validated"):
         raise failure(409, "REVIEW_STATE_CONFLICT")
+    if version and version != skill_review_view_version(
+            observed, tenant_id=tenant_id, workspace_id=workspace_id):
+        raise failure(409, "STALE_REVIEW_VIEW")
     commit_started = False
     try:
         predicates = claim_skill_review_snapshot(
