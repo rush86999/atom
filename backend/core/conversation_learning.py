@@ -1863,7 +1863,7 @@ def load_proposal_candidate(db, *, actor_id, operation_id, thread_id,
         raise ValueError('proposal_intent_conflict')
     current = load_candidate(db, thread_id, original.candidate_id, source_kind)
     if current is None or any(getattr(current, k) != getattr(original, k)
-                              for k in ('created_by', 'workspace_id', 'tenant_id', 'agent_id')):
+                              for k in ('candidate_id', 'thread_id', 'source_kind', 'created_by', 'workspace_id', 'tenant_id', 'agent_id')):
         raise LearningWriteUnknown(_learning_write_identity(original))
     return current
 
@@ -1934,12 +1934,11 @@ def load_candidate(
             ConversationEvent.conversation_id == str(thread_id or ""),
             ConversationEvent.kind.in_(sorted(_LEARNING_EVENT_KINDS)),
         )
-        .order_by(ConversationEvent.created_at.asc(),
-                  ConversationEvent.id.asc())
-        .limit(500)
-        .all()
+        .order_by(ConversationEvent.created_at.desc(),
+                  ConversationEvent.id.desc())
+        .yield_per(100)
     )
-    latest: Optional[LearningCandidate] = None
+    # Stream newest first: a fixed oldest-row cap can revive superseded state.
     for row in rows:
         try:
             payload = json.loads(row.payload_json or "{}")
@@ -1953,10 +1952,12 @@ def load_candidate(
         if str(raw.get("source_kind") or SOURCE_KIND_EMAIL) != str(source_kind):
             continue
         try:
-            latest = LearningCandidate.model_validate(raw)
+            current = LearningCandidate.model_validate(raw)
         except Exception:
             continue
-    return latest
+        if current.thread_id == str(thread_id or ""):
+            return current
+    return None
 
 
 def list_candidates(
