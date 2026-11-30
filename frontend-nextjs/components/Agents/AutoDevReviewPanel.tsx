@@ -343,7 +343,7 @@ export function AutoDevReviewPanel({
 
   return (
     <div className="space-y-4" data-testid="autodev-review-panel">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-lg font-semibold">Auto-Dev Fixes</h3>
           <p className="text-sm text-muted-foreground">
@@ -400,12 +400,12 @@ export function AutoDevReviewPanel({
         )}
         {candidates.map((c) => (
           <div key={c.id} className="rounded-md border p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Badge variant={c.kind === "mutation" ? "default" : "secondary"}>
                   {c.kind === "mutation" ? "Tool fix" : "New skill"}
                 </Badge>
-                <span className="font-medium">{c.name}</span>
+                <span className="min-w-0 break-words font-medium">{c.name}</span>
                 {c.kind === "skill" && (
                   <AgentName agentId={c.agent_id} agentNames={agentNames} />
                 )}
@@ -465,12 +465,12 @@ export function AutoDevReviewPanel({
                 className="rounded-md border border-green-300 bg-green-50 p-3 space-y-2 dark:border-green-800 dark:bg-green-950"
                 data-testid={`autodev-approved-skill-${c.id}`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Badge variant="secondary">
                       {canApply ? "Reviewed skill" : "Needs review"}
                     </Badge>
-                    <span className="font-medium">{c.name}</span>
+                    <span className="min-w-0 break-words font-medium">{c.name}</span>
                     {c.kind === "skill" && (
                       <AgentName agentId={c.agent_id} agentNames={agentNames} />
                     )}
@@ -539,7 +539,7 @@ export function AutoDevReviewPanel({
           <h4 className="text-sm font-semibold">Recent tool errors</h4>
           {toolErrors.map((e) => (
             <div key={e.signature} className="rounded-md border p-2 text-sm">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono">{e.signature}</span>
                 <Badge variant="destructive">{e.count}×</Badge>
               </div>
