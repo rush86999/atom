@@ -1,0 +1,202 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 16:26:30 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:26:30 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:26:30 [    INFO] EscalationManager initialized
+2026-11-30 16:26:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 16:26:30 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:26:30 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:26:30 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:26:30 [    INFO] EscalationManager initialized
+2026-11-30 16:26:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 16:26:30 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:26:30 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 16:26:30 [    INFO] MCP Service initialized
+
+tests/test_canvas_attachment_receipt_contract.py::test_valid_owned_attachment_retains_ordinary_response 
+-------------------------------- live log setup --------------------------------
+2026-11-30 16:26:31 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:31 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [  3%]
+tests/test_canvas_attachment_receipt_contract.py::test_inactive_current_actor_cannot_attach 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:32 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [  7%]
+tests/test_canvas_attachment_receipt_contract.py::test_foreign_workspace_hire_cannot_be_attached 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:33 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 10%]
+tests/test_canvas_attachment_receipt_contract.py::test_presence_context_audit_and_receipt_commit_once 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:34 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 14%]
+tests/test_canvas_attachment_receipt_contract.py::test_original_attachment_replay_never_rejoins_or_announces 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:35 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 16:26:35 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 17%]
+tests/test_canvas_attachment_receipt_contract.py::test_changed_canvas_source_cannot_be_adopted_after_context_read[False] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:36 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 21%]
+tests/test_canvas_attachment_receipt_contract.py::test_changed_canvas_source_cannot_be_adopted_after_context_read[True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:37 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 25%]
+tests/test_canvas_attachment_receipt_contract.py::test_role_change_after_receipt_preparation_rolls_back_attachment 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:38 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 28%]
+tests/test_canvas_attachment_receipt_contract.py::test_confirmed_rollback_does_not_announce_or_leave_any_attachment 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:39 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 32%]
+tests/test_canvas_attachment_receipt_contract.py::test_lost_confirmation_recovers_original_without_announcing_twice 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:40 [   ERROR] agent decision outcome unknown: operation_id=agent:canvas-attach:attach-original target=own-canvas error_class=RuntimeError
+2026-11-30 16:26:40 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 503 Service Unavailable"
+2026-11-30 16:26:40 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents/operations/agent:canvas-attach:attach-original "HTTP/1.1 200 OK"
+2026-11-30 16:26:40 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 35%]
+tests/test_canvas_attachment_receipt_contract.py::test_postcommit_audit_readback_failure_is_committed_and_unannounced 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:41 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 39%]
+tests/test_canvas_attachment_receipt_contract.py::test_peer_departure_refutes_replay_without_resurrecting_presence 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:42 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 16:26:42 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 42%]
+tests/test_canvas_attachment_receipt_contract.py::test_changed_role_is_not_the_same_original_attachment 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:43 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 16:26:43 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 46%]
+tests/test_canvas_attachment_receipt_contract.py::test_agent_scope_change_wins_the_exact_attachment_claim 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:44 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 50%]
+tests/test_canvas_attachment_receipt_contract.py::test_lost_target_readback_is_committed_and_unannounced 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:45 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 53%]
+tests/test_canvas_attachment_receipt_contract.py::test_recovery_of_missing_original_never_starts_an_attachment 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:46 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents/operations/missing-original "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 57%]
+tests/test_canvas_attachment_receipt_contract.py::test_changed_receipt_cannot_certify_or_reannounce_attachment 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:47 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 16:26:47 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents/operations/agent:canvas-attach:attach-original "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 60%]
+tests/test_canvas_attachment_receipt_contract.py::test_attachment_refusal_preserves_caller_sql[False] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:48 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 64%]
+tests/test_canvas_attachment_receipt_contract.py::test_attachment_refusal_preserves_caller_sql[True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:49 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 67%]
+tests/test_canvas_attachment_receipt_contract.py::test_shared_personal_agent_uses_existing_reader_scope 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:50 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 71%]
+tests/test_canvas_attachment_receipt_contract.py::test_new_operation_on_existing_presence_preserves_ordinary_no_rejoin 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:50 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 16:26:50 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 75%]
+tests/test_canvas_attachment_receipt_contract.py::test_ambiguous_legacy_presence_refuses_without_collapsing_peer_rows 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:51 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 78%]
+tests/test_canvas_attachment_receipt_contract.py::test_nullable_canvas_workspace_receipt_preserves_exact_raw_target 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:52 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 82%]
+tests/test_canvas_attachment_receipt_contract.py::test_expected_actor_mismatch_refuses_before_any_attachment 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:53 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [ 85%]
+tests/test_canvas_attachment_receipt_contract.py::test_reply_and_recovery_bind_exact_actor_without_allowing_hint_override 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:54 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 16:26:54 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents/operations/agent:canvas-attach:attach-original?expected_actor_id=another-viewer "HTTP/1.1 403 Forbidden"
+2026-11-30 16:26:54 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents/operations/agent:canvas-attach:attach-original?expected_actor_id=u-admin "HTTP/1.1 200 OK"
+PASSED                                                                   [ 89%]
+tests/test_canvas_attachment_receipt_contract.py::test_bound_original_conflict_cannot_be_mistaken_for_unused_intent 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:55 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 16:26:55 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 92%]
+tests/test_canvas_attachment_receipt_contract.py::test_pre_effect_refusal_keeps_original_identity_for_ui 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:56 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 96%]
+tests/test_canvas_attachment_receipt_contract.py::test_recovery_proves_requested_role_without_repeating_attachment 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:26:57 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 16:26:57 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents/operations/agent:canvas-attach:attach-original?expected_role=reviewer "HTTP/1.1 409 Conflict"
+2026-11-30 16:26:57 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents/operations/agent:canvas-attach:attach-original?expected_role=collaborator "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.127 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 28 passed, 5 warnings in 42.64s ========================

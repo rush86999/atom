@@ -1,0 +1,22 @@
+PASS components/canvas/__tests__/AgentAttachModal.test.tsx
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS lib/__tests__/canvas-attachment-intent.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+
+Test Suites: 2 passed, 2 total
+Tests:       38 passed, 38 total
+Snapshots:   0 total
+Time:        1.408 s, estimated 2 s
+Ran all test suites matching lib/__tests__/canvas-attachment-intent.test.ts|components/canvas/__tests__/AgentAttachModal.test.tsx.

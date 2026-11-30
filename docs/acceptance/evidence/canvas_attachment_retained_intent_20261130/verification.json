@@ -1,0 +1,26 @@
+{
+  "source": "a4d5d008337f",
+  "status": "intermediate_unaccepted",
+  "sources": {
+    "backend/api/canvas_routes.py": "f5b6a9e39501",
+    "backend/services/canvas_context_service.py": "ae8c0f79010b",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "2d42b0c0d33a",
+    "frontend-nextjs/lib/canvas-attachment-intent.ts": "8e4670952a16",
+    "frontend-nextjs/lib/canvas-api.ts": "b4f72d1e5cc6",
+    "frontend-nextjs/components/canvas/AgentAttachModal.tsx": "2770a16eac5d",
+    "frontend-nextjs/lib/__tests__/canvas-attachment-intent.test.ts": "0e588d259404",
+    "frontend-nextjs/components/canvas/__tests__/AgentAttachModal.test.tsx": "b04d025b22c7"
+  },
+  "artifacts": {
+    "python-3.11.log": "8b1ca41aeb71",
+    "python-3.14.log": "bfd07757b014",
+    "ui.log": "83eaf9a53b73"
+  },
+  "backend": {
+    "3.11": "28 passed,42.64s",
+    "3.14": "======================= 28 passed, 6 warnings in 39.95s ========================"
+  },
+  "frontend": "38 passed,1.408s",
+  "typescript": "noEmit incremental=false exit0",
+  "app_complete": false
+}
