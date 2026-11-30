@@ -96,3 +96,42 @@ The subsequent public fault matrix finishes12passed/4failed: missing audit
 can recreate the review, and a later target change is misclassified as a new
 request conflict. These four failures are retained before correction in
 /private/tmp/atom-review-ledger-fault311-20261130.log. Do not accept this draft.
+
+## Corrected backend receipt checkpoint
+
+The later matrix closes the four48fa2cd2d gaps: the current candidate retains
+only its operation locator (AuditLog remains the sole receipt), so a missing
+audit refuses reconciliation without recreating it. Request identity binds
+caller/decision/candidate/tenant; later durable material changes are separately
+reported committed_unverified. IntegrityError is effect=none only after a fresh
+read finds no receipt AND the unchanged prior target; missing readback is not
+rollback proof. Lost commit confirmation, lost IntegrityError confirmation,
+failed readback, changed authority, missing/wrong audit, changed target and
+opposite decision have real public twins. Preflight DB failures return safe
+typed errors without synthetic private SQL/parameter markers in response/logs.
+
+Both Python3.11 and3.14 gates finish94passed (94.87s/95.21s), including existing
+prompt/executable application and route regressions. No local gate is live.
+This checkpoint is not ready for final acceptance; broader requirements below
+remain open, including rollback-failure diagnostics and independent concurrency.
+
+## Additional ordinary-consumer requirements from caller trace
+
+AutoDevReviewPanel.act currently posts no operation identity, has no synchronous
+duplicate guard and reports Action failed/try again. Ordinary UI must retain
+one operation locator per reviewed decision, disable blind automatic retries,
+render uncertainty honestly and reconcile server state/reload without a second
+review revision. Trace current-principal cache helpers before adding storage.
+The list truncates proposed code; the actual human-review snapshot/version must
+be bound at the producer/consumer boundary rather than silently certifying a
+newer candidate. Do not force-enable deferred product capabilities.
+
+New receipt-backed review bindings must also be consumed safely by apply:
+when review_decision_operation exists, independently verify its original sealed
+audit/scope/material witness and claim it in the application transaction. A
+missing or altered new receipt must not become permission through the existing
+review_binding digest alone. Preserve explicitly modeled legacy/direct trusted
+review controls without inventing a parallel receipt engine. Qualify public
+review-to-apply/browser twins, stale-view and response-loss behavior before
+claiming the decision family complete. ParentPR1087 must be normally integrated
+for its actual-world reviewer fixture and merged-main base before final gates.

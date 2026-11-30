@@ -285,6 +285,34 @@ async def list_candidates(
     return router.success_response(data={"candidates": items, "count": len(items)})
 
 
+def _skill_review_entry(db, tenant, current_user, candidate_id):
+    """Read the review snapshot without exposing DB diagnostics at the API."""
+    try:
+        actor_id = str(current_user.id)
+        candidate = db.query(SkillCandidate).filter(
+            SkillCandidate.id == candidate_id,
+            SkillCandidate.tenant_id == str(tenant.id),
+        ).populate_existing().first()
+        observed = skill_review_material_snapshot(candidate, db)
+        agent = _candidate_agent(db, tenant, current_user, candidate)
+        return actor_id, candidate, observed, agent
+    except HTTPException:
+        raise
+    except ValueError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        raise HTTPException(status_code=503, detail={
+            "error": {"code": "REVIEW_SNAPSHOT_UNAVAILABLE",
+                      "message": "Refresh the current review before deciding."},
+            "verification": {"effect": "none", "status": "unavailable"},
+        }) from None
+
+
 @router.post("/skills/{candidate_id}/approve")
 async def approve_skill_candidate(
     candidate_id: str,
@@ -298,17 +326,8 @@ async def approve_skill_candidate(
     Approval does not apply anything. The binding is what ``apply`` later
     re-checks, so a material change after this point needs fresh review.
     """
-    actor_id = str(current_user.id)
-    candidate = db.query(SkillCandidate).filter(
-        SkillCandidate.id == candidate_id,
-        SkillCandidate.tenant_id == str(tenant.id),
-    ).populate_existing().first()
-    try:
-        observed_material = skill_review_material_snapshot(candidate, db)
-    except ValueError as exc:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
-    agent = _candidate_agent(db, tenant, current_user, candidate)
+    actor_id, candidate, observed_material, agent = _skill_review_entry(
+        db, tenant, current_user, candidate_id)
     try:
         data = review_skill_candidate_decision(
             db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
@@ -416,17 +435,8 @@ async def reject_skill_candidate(
     current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    actor_id = str(current_user.id)
-    candidate = db.query(SkillCandidate).filter(
-        SkillCandidate.id == candidate_id,
-        SkillCandidate.tenant_id == str(tenant.id),
-    ).populate_existing().first()
-    try:
-        observed_material = skill_review_material_snapshot(candidate, db)
-    except ValueError as exc:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
-    agent = _candidate_agent(db, tenant, current_user, candidate)
+    actor_id, candidate, observed_material, agent = _skill_review_entry(
+        db, tenant, current_user, candidate_id)
     try:
         data = review_skill_candidate_decision(
             db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),

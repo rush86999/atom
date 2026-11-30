@@ -38,7 +38,7 @@ def test_review_replay_refuses_unverified_or_changed_decision(review_env, decisi
 
 
 @pytest.mark.parametrize("decision", ["approve", "reject"])
-@pytest.mark.parametrize("fault", ["lost_commit", "rollback", "readback"])
+@pytest.mark.parametrize("fault", ["lost_commit", "lost_integrity", "rollback", "readback"])
 def test_review_commit_truth_and_reconciliation(review_env, monkeypatch, decision, fault):
     import core.reviewed_improvement as service
     from sqlalchemy.exc import IntegrityError
@@ -53,16 +53,20 @@ def test_review_commit_truth_and_reconciliation(review_env, monkeypatch, decisio
         monkeypatch.setattr(service, "_inspect_skill_review_receipt", lambda *a, **k: ("unavailable", None))
     else:
         def broken_commit():
-            if fault == "lost_commit":
+            if fault in ("lost_commit", "lost_integrity"):
                 commit()
-                raise ConnectionError(marker)
+                if fault == "lost_commit":
+                    raise ConnectionError(marker)
+                raise IntegrityError("synthetic SQL " + marker, {"value": marker}, RuntimeError(marker))
             raise IntegrityError("synthetic SQL " + marker, {"value": marker}, RuntimeError(marker))
         monkeypatch.setattr(env["db"], "commit", broken_commit)
+    if fault == "lost_integrity":
+        monkeypatch.setattr(service, "_inspect_skill_review_receipt", lambda *a, **k: ("unavailable", None))
     response = client.post(url)
     assert response.status_code == (409 if fault == "rollback" else 503), response.text
     assert marker not in response.text and "synthetic SQL" not in response.text
     assert response.json()["detail"]["verification"]["effect"] == {
-        "rollback": "none", "lost_commit": "unknown", "readback": "committed"}[fault]
+        "rollback": "none", "lost_commit": "unknown", "lost_integrity": "unknown", "readback": "committed"}[fault]
     with env["factory"]() as fresh:
         assert fresh.query(AuditLog).count() == (0 if fault == "rollback" else 1)
         assert fresh.get(SkillCandidate, row.id).validation_status == (
@@ -73,3 +77,24 @@ def test_review_commit_truth_and_reconciliation(review_env, monkeypatch, decisio
     assert reconciled.status_code == 200, reconciled.text
     assert reconciled.json()["data"]["already_applied"] is (fault != "rollback")
     with env["factory"]() as fresh: assert fresh.query(AuditLog).count() == 1
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+@pytest.mark.parametrize("stage", ["snapshot", "target"])
+def test_preflight_db_error_is_safe_and_has_no_effect(review_env, monkeypatch, caplog, decision, stage):
+    from api import autodev_review_routes as routes
+    from sqlalchemy.exc import OperationalError
+    env = review_env
+    row = _pending_candidate(env, name="safe_snapshot")
+    client = _autodev_client(env, user=env["user"])
+    marker = "SYNTHETIC_PRIVATE_REVIEW_PREFLIGHT"
+    def unavailable(*a, **k):
+        raise OperationalError("synthetic SQL " + marker, {"value": marker}, RuntimeError(marker))
+    monkeypatch.setattr(routes, "skill_review_material_snapshot" if stage == "snapshot" else "_candidate_agent", unavailable)
+    response = client.post(f"/api/autodev/skills/{row.id}/{decision}")
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["verification"]["effect"] == "none"
+    assert marker not in response.text and marker not in caplog.text
+    with env["factory"]() as fresh:
+        assert fresh.get(SkillCandidate, row.id).validation_status == "pending"
+        assert fresh.query(AuditLog).count() == 0

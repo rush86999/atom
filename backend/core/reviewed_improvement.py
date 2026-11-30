@@ -838,7 +838,22 @@ def _inspect_skill_review_receipt(db, operation_id, intent):
         return "unavailable", None
 
 
-def review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
+def _skill_review_rollback_confirmed(db, operation_id, before):
+    """Confirmed rollback needs absent receipt AND unchanged durable target."""
+    from sqlalchemy.orm import sessionmaker
+    from core.models import AuditLog
+    try:
+        with sessionmaker(bind=db.get_bind(), expire_on_commit=False)() as fresh:
+            if fresh.get(AuditLog, operation_id) is not None:
+                return False
+            row = fresh.get(SkillCandidate, before.id)
+            return (row is not None
+                    and _skill_review_state_digest(row) == _skill_review_state_digest(before))
+    except Exception:
+        return False
+
+
+def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
                                    workspace_id, observed_material, decision,
                                    operation_id=None):
     """Existing skill review, with one atomic AuditLog receipt and exact replay."""
@@ -858,11 +873,9 @@ def review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
     observed = SimpleNamespace(**observed_material)
     intent = {
         "operation_id": operation, "decision": decision, "actor_id": str(actor_id),
-        "tenant_id": str(tenant_id), "workspace_id": str(workspace_id),
-        "candidate_id": str(candidate_id), "agent_id": str(observed.agent_id),
+        "tenant_id": str(tenant_id), "candidate_id": str(candidate_id),
         "request_digest": _skill_review_fingerprint(
-            decision, actor_id, _binding_digest(observed, tenant_id=tenant_id,
-                workspace_id=workspace_id, agent_id=observed.agent_id)),
+            decision, actor_id, tenant_id, candidate_id),
     }
     def failure(status, code, effect="none"):
         return ReviewedSkillDecisionError(status, code, effect=effect,
@@ -876,6 +889,8 @@ def review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
         if state != "verified":
             raise failure(503, "REVIEW_COMMITTED_UNVERIFIED", "committed")
         return {**data, "already_applied": True}
+    if (observed.validation_result or {}).get("review_decision_operation") == operation:
+        raise failure(503, "REVIEW_COMMITTED_UNVERIFIED", "committed")
     if observed.validation_status not in ("pending", "validated"):
         raise failure(409, "REVIEW_STATE_CONFLICT")
     commit_started = False
@@ -884,14 +899,18 @@ def review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
             db, candidate, actor_id=actor_id, tenant_id=tenant_id,
             workspace_id=workspace_id, expected_material=observed_material)
         revision = review_revision(observed)
-        values = {"validation_status": "rejected"}
+        values = {"validation_status": "rejected",
+                  "validation_result": {**(observed.validation_result or {}),
+                                        "review_decision_operation": operation}}
         if decision == "approve":
             review = review_binding(observed, tenant_id=tenant_id,
                 workspace_id=workspace_id, agent_id=observed.agent_id,
                 reviewer_id=actor_id, review_revision=revision + 1)
             values = {"validation_status": "validated",
                       "validated_at": datetime.now(timezone.utc),
-                      "validation_result": {**(observed.validation_result or {}), "review": review}}
+                      "validation_result": {**(observed.validation_result or {}),
+                                            "review": review,
+                                            "review_decision_operation": operation}}
         changed = db.query(SkillCandidate).filter(*predicates,
             SkillCandidate.validation_status.in_(("pending", "validated")),
             review_revision_predicate(db, revision)).update(values, synchronize_session=False)
@@ -903,6 +922,7 @@ def review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
         actor = db.get(User, actor_id)
         metadata = {
             **intent, "schema": "atom-reviewed-skill-decision-1",
+            "workspace_id": str(workspace_id), "agent_id": str(observed.agent_id),
             "actor_role": str(actor.role), "result_status": saved.validation_status,
             "review_revision": review_revision(saved),
             "review_digest": str(_review_snapshot(saved).get("digest") or ""),
@@ -932,7 +952,9 @@ def review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
         state, data = _inspect_skill_review_receipt(db, operation, intent)
         if state == "verified":
             return {**data, "already_applied": True}
-        raise failure(409, "REVIEW_TRANSACTION_ROLLED_BACK") from None
+        if _skill_review_rollback_confirmed(db, operation, observed):
+            raise failure(409, "REVIEW_TRANSACTION_ROLLED_BACK") from None
+        raise failure(503, "REVIEW_COMMIT_OUTCOME_UNKNOWN", "unknown") from None
     except Exception:
         try:
             db.rollback()
@@ -945,3 +967,35 @@ def review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
     if state != "verified":
         raise failure(503, "REVIEW_COMMITTED_UNVERIFIED", "committed")
     return {**data, "already_applied": False}
+
+
+def review_skill_candidate_decision(db, candidate, **kwargs):
+    """Keep preliminary DB failures class-only, before the mutation begins."""
+    prefix = "reviewed-skill-decision:"
+    operation = str(kwargs.get("operation_id") or uuid.uuid4().hex)
+    if not operation.startswith(prefix):
+        operation = prefix + operation
+    kwargs["operation_id"] = operation
+    candidate_id = (kwargs.get("observed_material") or {}).get("id")
+    try:
+        return _review_skill_candidate_decision(db, candidate, **kwargs)
+    except ReviewedSkillDecisionError:
+        raise
+    except ValueError as exc:
+        if str(exc).startswith(("applying_authority_changed", "workspace_mismatch", "stale_review")):
+            raise
+        try:
+            db.rollback()
+        except Exception:
+            raise ReviewedSkillDecisionError(503, "REVIEW_COMMIT_OUTCOME_UNKNOWN",
+                effect="unknown", operation_id=operation, candidate_id=candidate_id) from None
+        raise ReviewedSkillDecisionError(503, "REVIEW_TRANSACTION_UNAVAILABLE",
+            operation_id=operation, candidate_id=candidate_id) from None
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            raise ReviewedSkillDecisionError(503, "REVIEW_COMMIT_OUTCOME_UNKNOWN",
+                effect="unknown", operation_id=operation, candidate_id=candidate_id) from None
+        raise ReviewedSkillDecisionError(503, "REVIEW_TRANSACTION_UNAVAILABLE",
+            operation_id=operation, candidate_id=candidate_id) from None
