@@ -285,6 +285,14 @@ async def list_candidates(
     return router.success_response(data={"candidates": items, "count": len(items)})
 
 
+def _rollback_skill_review_safely(db):
+    """Cleanup cannot replace the original safe uncertainty/refusal response."""
+    try:
+        db.rollback()
+    except Exception:
+        pass
+
+
 def _skill_review_entry(db, tenant, current_user, candidate_id):
     """Read the review snapshot without exposing DB diagnostics at the API."""
     try:
@@ -299,11 +307,11 @@ def _skill_review_entry(db, tenant, current_user, candidate_id):
     except HTTPException:
         raise
     except ValueError:
-        db.rollback()
+        _rollback_skill_review_safely(db)
         raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
     except Exception:
         try:
-            db.rollback()
+            _rollback_skill_review_safely(db)
         except Exception:
             pass
         raise HTTPException(status_code=503, detail={
@@ -334,10 +342,10 @@ async def approve_skill_candidate(
             workspace_id=str(agent.workspace_id), observed_material=observed_material,
             decision="approve", operation_id=operation_id)
     except ReviewedSkillDecisionError as exc:
-        db.rollback()
+        _rollback_skill_review_safely(db)
         raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
     except ValueError as exc:
-        db.rollback()
+        _rollback_skill_review_safely(db)
         raise HTTPException(status_code=_apply_error_status(exc), detail=str(exc)) from None
     return router.success_response(data=data, message="Skill candidate reviewed and validated; application is a separate explicit step")
 
@@ -443,10 +451,10 @@ async def reject_skill_candidate(
             workspace_id=str(agent.workspace_id), observed_material=observed_material,
             decision="reject", operation_id=operation_id)
     except ReviewedSkillDecisionError as exc:
-        db.rollback()
+        _rollback_skill_review_safely(db)
         raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
     except ValueError as exc:
-        db.rollback()
+        _rollback_skill_review_safely(db)
         raise HTTPException(status_code=_apply_error_status(exc), detail=str(exc)) from None
     return router.success_response(data=data, message="Skill candidate rejected")
 

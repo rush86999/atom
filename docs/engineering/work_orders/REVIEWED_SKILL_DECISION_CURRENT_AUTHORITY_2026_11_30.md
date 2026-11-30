@@ -198,3 +198,14 @@ browser/backend campaign. Shared installed dependencies are read through an
 owned worktree symlink; no install or owner-source edit occurred. Earlier
 Watchman sandbox and guessed Homebrew Node path launches did not run tests
 and are excluded from these results.
+
+## Rollback cleanup correction
+
+Review API cleanup now cannot replace the original typed refusal/uncertainty
+with a second rollback exception. Both public lost-confirmation/rollback-failure
+twins reconcile to the original single receipt after availability returns.
+The broader recovery/witness/authority/route selection finishes80passed EACH
+Python3.11 and3.14 (121.08s/126.95s), with raw logs privately retained at
+/private/tmp/atom-review-rollback-fixed{311,314}-20261130.log. No local test is
+live. UI recovery/view binding, parent integration, CI registration, actual
+browser/source-frozen final qualification and final evidence remain open.
