@@ -1398,7 +1398,7 @@ jobs:
           SECRET_KEY: "ci-test-secret-key"
           ENVIRONMENT: "development"
         run: |
-          python -m pytest tests/test_conversation_learning_proposal_identity.py tests/test_conversation_learning_proposal_faults.py tests/test_conversation_learning_latest_projection.py -q --tb=short --timeout=300 --timeout-method=thread
+          python -m pytest tests/test_conversation_learning_proposal_identity.py tests/test_conversation_learning_proposal_faults.py tests/test_conversation_learning_latest_projection.py tests/test_conversation_learning_proposal_durability.py tests/test_conversation_learning_proposal_peer.py -q --tb=short --timeout=300 --timeout-method=thread
 
 
 

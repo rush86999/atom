@@ -63,3 +63,11 @@ A neighboring public-list negative now fails1 control22.57s: after500 events and
 The ordinary list now preserves its existing ascending creation order while streaming all event batches of100 and retaining the latest valid candidate per identity. It validates the payload thread as well as source and compatibility scope. Removing the oldest500 cap closes the public list negative: list/proposal/fault/public-route selection passes42 controls54.17s Python3.11. Complete proposal intent/fault/list files are registered additively in CI; lane contract passes692 controls83.41s.
 
 The previous full gates passed238 controls each (399.53s Python3.11;410.51s Python3.14) with all17 sources unchanged, before this list change. They are retained as historical evidence, not substituted for final qualification. Fresh cross-version gates and actual browser recheck are required on this source. No broader goal acceptance.
+
+## Fresh-process and committed-peer supplements
+
+Four durability controls pass on each interpreter:35.04s Python3.11 and38.86s Python3.14. Identical proposal replay preserves the full current revised/promoted candidate without a new event. A fresh OS Python process, fresh engine and real public intent GET reads the original proposal from the retained scratch SQLite file; after durable actor deactivation, the fresh process refuses403. Each retains one original creation event. Synthetic authenticated id only, no live identity/provider/model call.
+
+Two committed-peer controls pass per interpreter (24.06s/25.39s): separate request Sessions let a peer commit the original intent before the outer guard resumes. Same material returns the exact peer winner; changed material refuses409; one creation event and peer bytes remain. This is a deliberately sequenced committed peer, not simultaneous multi-worker qualification. Both complete test files are added to the existing additive CI step.
+
+The post-list browser recheck passes2 controls38.55s atb61d2c54f with7212 monitored sources unchanged. Final full post-list gates remain running.
