@@ -1,0 +1,25 @@
+{
+  "requested_model": "opencode-go/glm-5.3-flash",
+  "public_source": "748b3c09e8b6",
+  "public_packet_bytes": 2848,
+  "tools": "hard denied",
+  "attempts": 1,
+  "fallback": false,
+  "reported_token_fields": {
+    "input": 1110,
+    "output": 758,
+    "reasoning": 32,
+    "cache": {
+      "read": 0,
+      "write": 0
+    }
+  },
+  "billing_or_served_model_attestation": false,
+  "root_changes": [
+    "removed duplicate existing-presence query",
+    "keyword-only optional commit",
+    "fresh durable notification readback",
+    "pending SQL refusal before shared-connection readback"
+  ],
+  "acceptance_from_model": false
+}
