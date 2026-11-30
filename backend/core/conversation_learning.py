@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from core.orm_transaction_ownership import caller_has_orm_writes
 from core.assignment_plan import canonical_sha256
 from core.employee_money_terms import (
     ROLE_CURRENCY,
@@ -1618,10 +1619,12 @@ def _append_candidate_event(
     *,
     extra: Optional[Dict[str, Any]] = None,
     commit: bool = True,
+    event_id: Optional[str] = None,
 ) -> str:
     from core.models import ConversationEvent
 
     row = ConversationEvent(
+        **({"id": event_id} if event_id else {}),
         conversation_id=str(candidate.thread_id or ""),
         kind=kind,
         payload_json=json.dumps(
@@ -1637,6 +1640,73 @@ def _append_candidate_event(
         # fence); flush makes the event id available without committing.
         db.flush()
     return str(row.id)
+
+
+class LearningAuthorityChanged(ValueError):
+    def __init__(self):
+        super().__init__("authority_changed")
+
+
+class LearningWriteUnknown(RuntimeError):
+    def __init__(self, identity):
+        super().__init__('learning_write_unconfirmed')
+        self.detail = {**identity, 'error': 'LEARNING_WRITE_UNCONFIRMED',
+            'do_not_repeat': True,
+            'verification': {'status': 'unavailable', 'effect': 'unknown'}}
+
+
+def _learning_write_identity(candidate):
+    return {'candidate_id': candidate.candidate_id,
+            'thread_id': candidate.thread_id, 'source_kind': candidate.source_kind,
+            'revision': candidate.revision}
+
+
+def _learning_write_cleanup(db):
+    try:
+        db.rollback()
+        return True
+    except Exception:
+        return False
+
+
+def learning_actor_snapshot(user):
+    """Freeze server-read fields only; this DTO is never client authority."""
+    return {key: getattr(user, key, None) for key in
+            ('id', 'role', 'status', 'is_active', 'tenant_id', 'workspace_id')}
+
+
+def _claim_learning_authority(db, candidate, authority):
+    # Direct internal service calls retain their explicit trusted semantics.
+    # Every public writer passes a frozen server-read principal below.
+    if authority is None:
+        return
+    from sqlalchemy import update
+    from core.models import User, UserRole, AgentRegistry
+    from core.security.rbac import user_meets_role
+    actor = db.query(User).filter(User.id == authority['id']).populate_existing().first()
+    if (actor is None or learning_actor_snapshot(actor) != authority
+            or not actor.is_active or str(actor.status or '').strip().lower() != 'active'
+            or not user_meets_role(actor, UserRole.MEMBER)
+            or str(actor.workspace_id or 'default') != candidate.workspace_id
+            or str(actor.tenant_id or 'default') != candidate.tenant_id):
+        raise LearningAuthorityChanged()
+    def exact(column, value):
+        return column.is_(None) if value is None else column == value
+    predicates = [exact(getattr(User, key), value) for key, value in authority.items()]
+    claimed = db.execute(update(User).where(*predicates).values(updated_at=User.updated_at)
+                         .execution_options(synchronize_session=False))
+    if claimed.rowcount != 1:
+        raise LearningAuthorityChanged()
+    agent = db.query(AgentRegistry).filter(AgentRegistry.id == candidate.agent_id).populate_existing().first()
+    if (agent is None or str(agent.workspace_id or 'default') != candidate.workspace_id
+            or str(agent.tenant_id or 'default') != candidate.tenant_id):
+        raise LearningAuthorityChanged()
+    claimed = db.execute(update(AgentRegistry).where(AgentRegistry.id == candidate.agent_id,
+        exact(AgentRegistry.workspace_id, agent.workspace_id),
+        exact(AgentRegistry.tenant_id, agent.tenant_id)).values(updated_at=AgentRegistry.updated_at)
+        .execution_options(synchronize_session=False))
+    if claimed.rowcount != 1:
+        raise LearningAuthorityChanged()
 
 
 def _begin_candidate_write_guard(
@@ -1657,12 +1727,9 @@ def _begin_candidate_write_guard(
         dialect = str(db.get_bind().dialect.name or "")
     except Exception:
         dialect = ""
-    # End the route's pre-guard transaction so the authoritative read below
-    # runs in a fresh, already-serialized transaction. ``commit`` (not
-    # rollback) preserves loaded ORM attributes on caller objects while still
-    # closing the read snapshot; every writer in this module commits its own
-    # work before returning, so there is no caller-owned pending write here.
-    db.commit()
+    # Release only a clean caller read snapshot; never take caller writes.
+    # Public write entries checked caller ownership before taking cleanup ownership.
+    db.rollback()
     if dialect == "sqlite":
         conn = db.connection()
         conn.exec_driver_sql("PRAGMA busy_timeout=30000")
@@ -1731,23 +1798,74 @@ def _guarded_candidate_mutation(func):
 
     @functools.wraps(func)
     def wrapper(db: Session, candidate: LearningCandidate, *args, **kwargs):
+        # Refuse before entering rollback ownership: caller edits remain theirs.
+        if caller_has_orm_writes(db):
+            raise ValueError('caller_transaction_pending')
+        authority = kwargs.pop('authority', None)
+        identity = _learning_write_identity(candidate)
+        commit_attempted = False
         try:
             _begin_candidate_write_guard(db, candidate)
+            _claim_learning_authority(db, candidate, authority)
             latest = _authoritative_candidate(db, candidate)
             # Any state transition since the caller's scoped read (a peer
             # confirmation, promotion, rejection or invalidation) is a
             # conflict even when the content revision did not change.
+            if int(latest.revision) != int(candidate.revision):
+                raise ValueError("candidate_revision_changed")
             if str(latest.status) != str(candidate.status):
                 raise ValueError("candidate_status_changed")
             _adopt_authoritative_candidate(candidate, latest)
             result = func(db, candidate, *args, **kwargs)
+            commit_attempted = True
             db.commit()
             return result
         except Exception:
-            db.rollback()
+            cleaned = _learning_write_cleanup(db)
+            if commit_attempted or not cleaned:
+                raise LearningWriteUnknown(identity) from None
             raise
 
     return wrapper
+
+
+def _proposal_event_id(actor_id: str, operation_id: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", operation_id):
+        raise ValueError("invalid_proposal_operation")
+    return "learning-proposal-" + canonical_sha256([actor_id, operation_id])
+
+
+def load_proposal_candidate(db, *, actor_id, operation_id, thread_id,
+                            source_kind, workspace_id, tenant_id, agent_id,
+                            material_digest=None):
+    """Read the original intent, then current candidate; never recreate it."""
+    from core.models import ConversationEvent
+    row = db.get(ConversationEvent, _proposal_event_id(actor_id, operation_id))
+    if row is None:
+        return None
+    try:
+        payload = json.loads(row.payload_json)
+        original = LearningCandidate.model_validate(payload['candidate'])
+        intent = payload['proposal_intent']
+    except (ValueError, TypeError, KeyError):
+        raise ValueError('proposal_state_unavailable') from None
+    if (row.kind != 'learning_candidate_created'
+            or original.created_by != actor_id
+            or original.thread_id != thread_id
+            or original.source_kind != source_kind
+            or original.workspace_id != workspace_id
+            or original.tenant_id != tenant_id
+            or original.agent_id != agent_id
+            or intent.get('actor_id') != actor_id
+            or intent.get('operation_id') != operation_id):
+        raise ValueError('proposal_intent_conflict')
+    if material_digest is not None and intent.get('material_digest') != material_digest:
+        raise ValueError('proposal_intent_conflict')
+    current = load_candidate(db, thread_id, original.candidate_id, source_kind)
+    if current is None or any(getattr(current, k) != getattr(original, k)
+                              for k in ('candidate_id', 'thread_id', 'source_kind', 'created_by', 'workspace_id', 'tenant_id', 'agent_id')):
+        raise LearningWriteUnknown(_learning_write_identity(original))
+    return current
 
 
 def save_candidate(
@@ -1755,9 +1873,50 @@ def save_candidate(
     candidate: LearningCandidate,
     *,
     kind: str = "learning_candidate_created",
+    authority=None,
+    operation_id: Optional[str] = None,
+    proposal_material: Optional[Dict[str, Any]] = None,
 ) -> LearningCandidate:
-    candidate = refresh_candidate(candidate)
-    _append_candidate_event(db, kind, candidate)
+    # Trusted authorization never grants ownership of unrelated caller work.
+    if caller_has_orm_writes(db):
+        raise ValueError('caller_transaction_pending')
+    identity = _learning_write_identity(candidate)
+    commit_attempted = False
+    try:
+        _begin_candidate_write_guard(db, candidate)
+        _claim_learning_authority(db, candidate, authority)
+        extra = None
+        event_id = None
+        if operation_id is not None:
+            if authority is None or kind != 'learning_candidate_created' or proposal_material is None:
+                raise ValueError('proposal_intent_conflict')
+            actor_id = str(authority['id'])
+            material_digest = canonical_sha256(proposal_material)
+            existing = load_proposal_candidate(db, actor_id=actor_id,
+                operation_id=operation_id, thread_id=candidate.thread_id,
+                source_kind=candidate.source_kind, workspace_id=candidate.workspace_id,
+                tenant_id=candidate.tenant_id, agent_id=candidate.agent_id,
+                material_digest=material_digest)
+            if existing is not None:
+                identity = _learning_write_identity(existing)
+                db.rollback()  # release only this guard's no-op authority claims
+                return existing
+            event_id = _proposal_event_id(actor_id, operation_id)
+            extra = {'proposal_intent': {'actor_id': actor_id,
+                'operation_id': operation_id, 'material_digest': material_digest}}
+        candidate = refresh_candidate(candidate)
+        _append_candidate_event(db, kind, candidate, extra=extra,
+                                event_id=event_id, commit=False)
+        commit_attempted = True
+        db.commit()
+    except Exception as exc:
+        cleaned = _learning_write_cleanup(db)
+        if commit_attempted or not cleaned:
+            raise LearningWriteUnknown(identity) from None
+        from sqlalchemy.exc import IntegrityError
+        if operation_id is not None and isinstance(exc, IntegrityError):
+            raise ValueError('proposal_intent_conflict') from None
+        raise
     return candidate
 
 
@@ -1775,12 +1934,11 @@ def load_candidate(
             ConversationEvent.conversation_id == str(thread_id or ""),
             ConversationEvent.kind.in_(sorted(_LEARNING_EVENT_KINDS)),
         )
-        .order_by(ConversationEvent.created_at.asc(),
-                  ConversationEvent.id.asc())
-        .limit(500)
-        .all()
+        .order_by(ConversationEvent.created_at.desc(),
+                  ConversationEvent.id.desc())
+        .yield_per(100)
     )
-    latest: Optional[LearningCandidate] = None
+    # Stream newest first: a fixed oldest-row cap can revive superseded state.
     for row in rows:
         try:
             payload = json.loads(row.payload_json or "{}")
@@ -1794,10 +1952,12 @@ def load_candidate(
         if str(raw.get("source_kind") or SOURCE_KIND_EMAIL) != str(source_kind):
             continue
         try:
-            latest = LearningCandidate.model_validate(raw)
+            current = LearningCandidate.model_validate(raw)
         except Exception:
             continue
-    return latest
+        if current.thread_id == str(thread_id or ""):
+            return current
+    return None
 
 
 def list_candidates(
@@ -1818,8 +1978,7 @@ def list_candidates(
         )
         .order_by(ConversationEvent.created_at.asc(),
                   ConversationEvent.id.asc())
-        .limit(500)
-        .all()
+        .yield_per(100)
     )
     latest: Dict[str, LearningCandidate] = {}
     for row in rows:
@@ -1833,6 +1992,8 @@ def list_candidates(
         try:
             candidate = LearningCandidate.model_validate(raw)
         except Exception:
+            continue
+        if candidate.thread_id != str(thread_id or ""):
             continue
         if str(candidate.source_kind or SOURCE_KIND_EMAIL) != str(source_kind):
             continue
@@ -2621,17 +2782,21 @@ def applicable_method_lessons(
     return {"status": status, "specificity": top, "lessons": top_items}
 
 
+@_guarded_candidate_mutation
 def invalidate_candidate(
     db: Session,
     candidate: LearningCandidate,
     *,
     reason: str,
+    mark_lesson_stale: bool = False,
 ) -> LearningCandidate:
+    if mark_lesson_stale:
+        _mark_promoted_lesson_stale(db, candidate, reason, commit=False, strict=True)
     candidate.status = "invalidated"
     candidate.invalidated_reason = _bounded(reason, 500)
     _append_candidate_event(
         db, "learning_candidate_invalidated", candidate,
-        extra={"reason": candidate.invalidated_reason})
+        extra={"reason": candidate.invalidated_reason}, commit=False)
     return candidate
 
 
@@ -2701,6 +2866,7 @@ def revalidate_source_candidate(
     candidate: LearningCandidate,
     *,
     reason: str,
+    authority=None,
 ) -> LearningCandidate:
     """Native source changed/deleted: invalidate review and mark lesson stale.
 
@@ -2708,15 +2874,15 @@ def revalidate_source_candidate(
     the normal get_agent_lessons consumer skips it while revalidation is
     required. This is the same staleness channel used by resource changes.
     """
-    if candidate.promoted_entry_id:
-        _mark_promoted_lesson_stale(db, candidate, reason)
-    return invalidate_candidate(db, candidate, reason=reason)
+    return invalidate_candidate(db, candidate, reason=reason,
+                                mark_lesson_stale=True, authority=authority)
 
 
 def revalidate_candidate(
     db: Session,
     candidate: LearningCandidate,
     catalog: Sequence[ResourceBinding | Dict[str, Any]],
+    *, authority=None,
 ) -> LearningCandidate:
     """Invalidate reuse when a governing resource changed; keep the lesson."""
     resources = [
@@ -2744,8 +2910,8 @@ def revalidate_candidate(
                     f"resource_{unavailable}:"
                     f"{edge.target_binding.resource_id}")
         if reason:
-            _mark_promoted_lesson_stale(db, candidate, reason)
-            return invalidate_candidate(db, candidate, reason=reason)
+            return invalidate_candidate(db, candidate, reason=reason,
+                                        mark_lesson_stale=True, authority=authority)
     return candidate
 
 

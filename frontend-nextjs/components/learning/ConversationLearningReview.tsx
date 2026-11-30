@@ -15,6 +15,7 @@ import {
   confirmLearningCandidate,
   createLearningCandidate,
   getLearningCandidate,
+  getLearningProposalIntent,
   getLearningCandidateHistory,
   LearningCandidateHistory,
   LearningCandidatePayload,
@@ -609,23 +610,43 @@ function revisionPayload(
   return Object.keys(payload).length ? payload : null;
 }
 
-export function ConversationLearningReview({
+type ConversationLearningReviewProps = {
+  threadId: string; sourceKind?: string; candidateId?: string | null;
+  reviewer?: string; viewerId?: string; className?: string;
+};
+
+export function ConversationLearningReview(props: ConversationLearningReviewProps) {
+  // A different conversation/candidate/viewer gets fresh local state. The
+  // server remains the authority; late requests from the old view are ignored.
+  const key = JSON.stringify([props.threadId, props.sourceKind || "email",
+    props.candidateId || null, props.reviewer || "owner", props.viewerId || ""]);
+  return <ScopedConversationLearningReview key={key} {...props} />;
+}
+
+function ScopedConversationLearningReview({
   threadId,
   sourceKind = "email",
   candidateId = null,
   reviewer = "owner",
+  viewerId = "",
   className = "",
-}: {
-  threadId: string;
-  sourceKind?: string;
-  candidateId?: string | null;
-  reviewer?: string;
-  className?: string;
-}) {
+}: ConversationLearningReviewProps) {
   const [payload, setPayload] = useState<LearningCandidatePayload | null>(null);
   const [candidates, setCandidates] = useState<LearningCandidatePayload[]>([]);
   const [employees, setEmployees] = useState<LearningEmployee[]>([]);
   const [busy, setBusy] = useState(false);
+  const mutationLock = useRef(false);
+  const writeScope = JSON.stringify([threadId, sourceKind, candidateId, reviewer, viewerId]);
+  const writeScopeRef = useRef(writeScope);
+  writeScopeRef.current = writeScope;
+  type UnknownChange = { scope: string; candidateId: string | null; revision: number; operationId?: string; agentId?: string };
+  type ProposalIntent = { scope: string; operationId: string; agentId: string };
+  const proposalIntentRef = useRef<ProposalIntent | null>(null);
+  const proposalStorageKey = "atom.learning.proposal.pending.v1";
+  const [unknownChange, setUnknownChange] = useState<UnknownChange | null>(null);
+  const unknownChangeRef = useRef<UnknownChange | null>(null);
+  const [checkingChange, setCheckingChange] = useState(false);
+  const changeBlocked = busy || unknownChange?.scope === writeScope;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -696,26 +717,31 @@ export function ConversationLearningReview({
   }, []);
 
   const load = useCallback(async () => {
+    const requestedScope = writeScopeRef.current;
     setError(null);
     try {
       if (candidateId) {
         const single = await getLearningCandidate(
           threadId, candidateId, sourceKind);
+        if (writeScopeRef.current !== requestedScope || !historyMountedRef.current) return;
         setCandidates([]);
         setPayload(single);
         return;
       }
       const rows = await listLearningCandidates(threadId, sourceKind);
+      if (writeScopeRef.current !== requestedScope || !historyMountedRef.current) return;
       // Every proposal for the conversation stays selectable; nothing is
       // hidden behind the first row.
       setCandidates(rows);
       setPayload(rows[0] || null);
     } catch (err: any) {
+      if (writeScopeRef.current !== requestedScope || !historyMountedRef.current) return;
       setError(errorText(err, "Could not load the learning review"));
     }
   }, [threadId, sourceKind, candidateId]);
 
   const selectCandidate = (nextId: string) => {
+    if (mutationLock.current) return;
     const next = candidates.find(
       (row) => row.review.candidate_id === nextId);
     if (!next) return;
@@ -896,8 +922,107 @@ export function ConversationLearningReview({
     }
   }, [historyOpen, payload, history, historyLoading, historyError, loadHistory]);
 
-  const create = async () => {
+  const clearProposalIntent = (scope: string) => {
+    if (proposalIntentRef.current?.scope === scope) proposalIntentRef.current = null;
+    if (!viewerId) return;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(proposalStorageKey) || "null");
+      if (stored?.scope === scope) sessionStorage.removeItem(proposalStorageKey);
+    } catch { /* No browser state grants permission or certifies success. */ }
+  };
+  useEffect(() => {
+    if (!viewerId) return;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(proposalStorageKey) || "null");
+      if (!stored) return;
+      if (stored.scope !== writeScope || !/^[A-Za-z0-9_-]{1,128}$/.test(stored.operationId || "")
+          || typeof stored.agentId !== "string" || !stored.agentId) {
+        sessionStorage.removeItem(proposalStorageKey);
+        return;
+      }
+      const intent = { scope: writeScope, operationId: stored.operationId, agentId: stored.agentId };
+      proposalIntentRef.current = intent;
+      const pending: UnknownChange = { ...intent, candidateId: null, revision: 1 };
+      unknownChangeRef.current = pending;
+      setUnknownChange(pending);
+      setError("Confirmation is unavailable. Check the original change before another decision.");
+    } catch { /* Malformed locators cannot authorize or trigger a write. */ }
+  }, [writeScope, viewerId]);
+
+  const currentWrite = (scope: string) => historyMountedRef.current && writeScopeRef.current === scope;
+  const startMutation = () => {
+    if (mutationLock.current || unknownChangeRef.current?.scope === writeScopeRef.current) return false;
+    mutationLock.current = true;
+    setNotice(null);
     setBusy(true);
+    return true;
+  };
+  const mutationFailure = (err: any, fallback: string, scope: string, id: string | null, sent: boolean) => {
+    if (!currentWrite(scope)) return;
+    const response = err?.response || err?.technical?.response;
+    const data = response?.data || response;
+    const detail = data?.detail ?? data;
+    if (sent && (detail?.verification?.effect === "unknown" || (!response) || response?.status >= 500)) {
+      // Keep only the original read locator; never resend the write here.
+      const returnedId = typeof detail?.candidate_id === "string" ? detail.candidate_id : null;
+      const pending = { ...(id === null && proposalIntentRef.current?.scope === scope ? proposalIntentRef.current : {}), scope, candidateId: id || returnedId,
+        revision: Number.isInteger(detail?.revision) ? detail.revision : (review?.revision || 1) };
+      unknownChangeRef.current = pending;
+      setUnknownChange(pending);
+      setError("Confirmation is unavailable. Check the original change before another decision.");
+      return;
+    }
+    if (id === null) clearProposalIntent(scope);
+    if (detail?.error === "AUTHORITY_CHANGED") {
+      setError("Your access changed. Reload the conversation before another decision.");
+      return;
+    }
+    setError(errorText(err, fallback));
+  };
+  const checkOriginalChange = async () => {
+    const pending = unknownChangeRef.current;
+    if (!pending || !currentWrite(pending.scope) || checkingChange) return;
+    setCheckingChange(true);
+    try {
+      if (!pending.candidateId && !pending.operationId) {
+        const rows = await listLearningCandidates(threadId, sourceKind);
+        if (!currentWrite(pending.scope) || unknownChangeRef.current !== pending) return;
+        setCandidates(rows);
+        setPayload(rows[0] || null);
+        setError("The proposal identity is unavailable. Inspect the conversation's saved candidates; do not repeat the original proposal.");
+        // A list is not proof of this unknown creation. Keep the write block.
+        return;
+      }
+      const fresh = pending.operationId && pending.agentId
+        ? await getLearningProposalIntent(threadId, pending.operationId, pending.agentId, sourceKind)
+        : await getLearningCandidate(threadId, pending.candidateId!, sourceKind);
+      if (!currentWrite(pending.scope) || unknownChangeRef.current !== pending) return;
+      if ((pending.candidateId && fresh?.review?.candidate_id !== pending.candidateId) ||
+          !fresh?.review?.candidate_id ||
+          (pending.operationId && (fresh?.candidate?.agent_id !== pending.agentId ||
+            (viewerId && fresh?.candidate?.created_by !== viewerId))) ||
+          !Number.isInteger(fresh.review.revision) || fresh.review.revision < pending.revision ||
+          fresh?.candidate?.thread_id !== threadId || fresh?.candidate?.source_kind !== sourceKind) {
+        throw new Error("The original candidate could not be verified");
+      }
+      adoptCandidate(fresh);
+      clearProposalIntent(pending.scope);
+      unknownChangeRef.current = null;
+      setUnknownChange(null);
+      setError(null);
+      setNotice("Current candidate loaded. Review its saved state before another change.");
+    } catch {
+      if (currentWrite(pending.scope)) setError("Confirmation is still unavailable. The original change has not been resent.");
+    } finally {
+      if (historyMountedRef.current) setCheckingChange(false);
+    }
+  };
+
+  const create = async () => {
+    const requestScope = writeScopeRef.current;
+    if (!startMutation()) return;
+    const originalCandidateId: string | null = null;
+    let sent = false;
     setError(null);
     try {
       const inputs = [
@@ -937,7 +1062,15 @@ export function ConversationLearningReview({
           "Business terms need a customer or qualification as typed scope.",
         );
       }
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const operationId = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+      const intent = { scope: requestScope, operationId, agentId: selectedAgentId };
+      // Persist only the opaque scoped locator, before the possible effect.
+      if (viewerId) sessionStorage.setItem(proposalStorageKey, JSON.stringify(intent));
+      proposalIntentRef.current = intent;
+      sent = true;
       const created = await createLearningCandidate({
+        operation_id: operationId,
         thread_id: threadId,
         source_kind: sourceKind,
         agent_id: selectedAgentId,
@@ -972,23 +1105,30 @@ export function ConversationLearningReview({
               method_status: draft.methodStatus,
             }),
       });
+      if (!currentWrite(requestScope)) return;
+      clearProposalIntent(requestScope);
       setPayload(created);
       setCandidates((rows) => [created, ...rows]);
       setNotice("Candidate drafted. Resolve the remaining questions before confirmation.");
     } catch (err: any) {
-      setError(errorText(err, "Could not draft the candidate"));
+      mutationFailure(err, "Could not draft the candidate", requestScope, originalCandidateId, sent);
     } finally {
-      setBusy(false);
+      mutationLock.current = false;
+      if (historyMountedRef.current) setBusy(false);
     }
   };
 
   const resolve = async (dep: LearningReview["unresolved_questions"][number]) => {
     if (!review) return;
-    setBusy(true);
+    const requestScope = writeScopeRef.current;
+    if (!startMutation()) return;
+    const originalCandidateId: string | null = review?.candidate_id || null;
+    let sent = false;
     setError(null);
     try {
       const resourceId = resources[dep.dependency_id] || "";
       const answer = answers[dep.dependency_id] || "";
+      sent = true;
       const resolved = await resolveLearningDependency(
         threadId,
         review.candidate_id,
@@ -1002,6 +1142,7 @@ export function ConversationLearningReview({
         },
         sourceKind,
       );
+      if (!currentWrite(requestScope)) return;
       setPayload(resolved);
       setCandidates((rows) => rows.map((row) =>
         row.review.candidate_id === resolved.review.candidate_id
@@ -1009,50 +1150,66 @@ export function ConversationLearningReview({
       resetHistory();
       setNotice("Answer recorded. The candidate needs review again.");
     } catch (err: any) {
-      setError(errorText(err, "Could not resolve the question"));
+      mutationFailure(err, "Could not resolve the question", requestScope, originalCandidateId, sent);
     } finally {
-      setBusy(false);
+      mutationLock.current = false;
+      if (historyMountedRef.current) setBusy(false);
     }
   };
 
   const confirm = async () => {
     if (!review) return;
-    setBusy(true);
+    const requestScope = writeScopeRef.current;
+    if (!startMutation()) return;
+    const originalCandidateId: string | null = review?.candidate_id || null;
+    let sent = false;
     setError(null);
     try {
+      sent = true;
       const confirmed = await confirmLearningCandidate(
         threadId, review.candidate_id, reviewer, review.revision, sourceKind,
         review.status);
+      if (!currentWrite(requestScope)) return;
       adoptCandidate(confirmed);
       setNotice("Review confirmed. Promotion will bind this exact revision and digest.");
     } catch (err: any) {
-      setError(errorText(err, "Could not confirm the review"));
+      mutationFailure(err, "Could not confirm the review", requestScope, originalCandidateId, sent);
     } finally {
-      setBusy(false);
+      mutationLock.current = false;
+      if (historyMountedRef.current) setBusy(false);
     }
   };
 
   const promote = async () => {
     if (!review) return;
-    setBusy(true);
+    const requestScope = writeScopeRef.current;
+    if (!startMutation()) return;
+    const originalCandidateId: string | null = review?.candidate_id || null;
+    let sent = false;
     setError(null);
     try {
+      sent = true;
       const promoted = await promoteLearningCandidate(
         threadId, review.candidate_id, reviewer,
         review.revision, review.digest, sourceKind, review.status);
+      if (!currentWrite(requestScope)) return;
       setNotice(`Lesson promoted (${promoted.lesson_id}).`);
       await load();
       resetHistory();
     } catch (err: any) {
-      setError(errorText(err, "Could not promote the lesson"));
+      mutationFailure(err, "Could not promote the lesson", requestScope, originalCandidateId, sent);
     } finally {
-      setBusy(false);
+      mutationLock.current = false;
+      if (historyMountedRef.current) setBusy(false);
     }
   };
 
   const apply = async () => {
     if (!review) return;
-    setBusy(true);
+    const requestScope = writeScopeRef.current;
+    if (!startMutation()) return;
+    const originalCandidateId: string | null = review?.candidate_id || null;
+    let sent = false;
     setError(null);
     setApplyResult(null);
     try {
@@ -1062,6 +1219,7 @@ export function ConversationLearningReview({
         const column = String(input.column || input.concept || "");
         if (column) row[column] = applyValues[input.concept] || "";
       }
+      sent = true;
       const applied = await applyLearningCandidate(
         threadId, review.candidate_id, [row], {},
         {
@@ -1071,29 +1229,37 @@ export function ConversationLearningReview({
             ? { qualification: applyContext.qualification } : {}),
         },
         sourceKind);
+      if (!currentWrite(requestScope)) return;
       setApplyResult(
         `${applied.result.value} ${applied.result.unit || ""}`.trim());
     } catch (err: any) {
-      setError(errorText(err, "Could not apply the approved method"));
+      mutationFailure(err, "Could not apply the approved method", requestScope, originalCandidateId, sent);
     } finally {
-      setBusy(false);
+      mutationLock.current = false;
+      if (historyMountedRef.current) setBusy(false);
     }
   };
 
   const reject = async () => {
     if (!review) return;
-    setBusy(true);
+    const requestScope = writeScopeRef.current;
+    if (!startMutation()) return;
+    const originalCandidateId: string | null = review?.candidate_id || null;
+    let sent = false;
     setError(null);
     try {
+      sent = true;
       const rejected = await rejectLearningCandidate(
         threadId, review.candidate_id, reviewer, "Rejected in review",
         sourceKind, review.revision, review.status);
+      if (!currentWrite(requestScope)) return;
       adoptCandidate(rejected);
       setNotice("Proposal rejected. No lesson was written.");
     } catch (err: any) {
-      setError(errorText(err, "Could not reject the proposal"));
+      mutationFailure(err, "Could not reject the proposal", requestScope, originalCandidateId, sent);
     } finally {
-      setBusy(false);
+      mutationLock.current = false;
+      if (historyMountedRef.current) setBusy(false);
     }
   };
 
@@ -1119,7 +1285,10 @@ export function ConversationLearningReview({
 
   const saveRevision = async () => {
     if (!review || !editInitial || !editDraft) return;
-    setBusy(true);
+    const requestScope = writeScopeRef.current;
+    if (!startMutation()) return;
+    const originalCandidateId: string | null = review?.candidate_id || null;
+    let sent = false;
     setError(null);
     setNotice(null);
     try {
@@ -1142,6 +1311,7 @@ export function ConversationLearningReview({
       }
       const wasApproved = review.status === "confirmed"
         || review.status === "promoted";
+      sent = true;
       const revised = await reviseLearningCandidate(
         threadId,
         review.candidate_id,
@@ -1154,6 +1324,7 @@ export function ConversationLearningReview({
         },
         sourceKind,
       );
+      if (!currentWrite(requestScope)) return;
       adoptCandidate(revised);
       setEditing(false);
       setEditInitial(null);
@@ -1167,9 +1338,10 @@ export function ConversationLearningReview({
           : ""),
       );
     } catch (err: any) {
-      setError(errorText(err, "Could not save the revision"));
+      mutationFailure(err, "Could not save the revision", requestScope, originalCandidateId, sent);
     } finally {
-      setBusy(false);
+      mutationLock.current = false;
+      if (historyMountedRef.current) setBusy(false);
     }
   };
 
@@ -1184,6 +1356,14 @@ export function ConversationLearningReview({
 
   return (
     <section className={`space-y-3 text-xs ${className}`} data-testid="conversation-learning-review">
+      {unknownChange?.scope === writeScope ? (
+        <div className="rounded border border-amber-200 p-2" role="status">
+          <p>The previous change is unconfirmed. It will not be resubmitted automatically.</p>
+          <Button size="sm" variant="outline" disabled={busy || checkingChange} onClick={checkOriginalChange}>
+            {checkingChange ? "Checking…" : "Check original change"}
+          </Button>
+        </div>
+      ) : null}
       {error ? (
         <p className="rounded border border-rose-200 bg-rose-50 p-2 text-rose-700" data-testid="learning-error">
           {error}
@@ -1361,7 +1541,7 @@ export function ConversationLearningReview({
           </div>
           <Button
             data-testid="learning-draft-button"
-            disabled={busy || !selectedAgentId || !draft.lesson
+            disabled={changeBlocked || !selectedAgentId || !draft.lesson
               || draftTermsScopeMissing}
             onClick={create}
           >
@@ -1579,7 +1759,7 @@ export function ConversationLearningReview({
                   type="button"
                   variant="outline"
                   data-testid="learning-edit-terms-clear"
-                  disabled={busy || !hasTermValues(editDraft.commercialTerms)}
+                  disabled={changeBlocked || !hasTermValues(editDraft.commercialTerms)}
                   onClick={() => setEditDraft({
                     ...editDraft,
                     commercialTerms: blankCommercialTerms(),
@@ -1600,7 +1780,7 @@ export function ConversationLearningReview({
               <div className="flex flex-wrap gap-2">
                 <Button
                   data-testid="learning-revise-save"
-                  disabled={busy || !editDraft.lesson.trim()
+                  disabled={changeBlocked || !editDraft.lesson.trim()
                     || editTermsScopeMissing}
                   onClick={saveRevision}
                 >
@@ -1609,7 +1789,7 @@ export function ConversationLearningReview({
                 <Button
                   data-testid="learning-revise-cancel"
                   variant="outline"
-                  disabled={busy}
+                  disabled={changeBlocked}
                   onClick={cancelEdit}
                 >
                   Cancel
@@ -1881,7 +2061,7 @@ export function ConversationLearningReview({
                       />
                       <Button
                         data-testid={`learning-resolve-${dep.dependency_id}`}
-                        disabled={busy}
+                        disabled={changeBlocked}
                         onClick={() => resolve(dep)}
                       >
                         Resolve
@@ -1915,14 +2095,14 @@ export function ConversationLearningReview({
           <div className="flex flex-wrap gap-2">
             <Button
               data-testid="learning-confirm"
-              disabled={busy || !review.review_ready || review.status === "confirmed" || review.status === "promoted"}
+              disabled={changeBlocked || !review.review_ready || review.status === "confirmed" || review.status === "promoted"}
               onClick={confirm}
             >
               <CheckCircle2 className="mr-1 h-3 w-3" /> Confirm review
             </Button>
             <Button
               data-testid="learning-promote"
-              disabled={busy || review.status !== "confirmed"}
+              disabled={changeBlocked || review.status !== "confirmed"}
               onClick={promote}
             >
               Promote lesson
@@ -1930,7 +2110,7 @@ export function ConversationLearningReview({
             <Button
               data-testid="learning-reject"
               variant="outline"
-              disabled={busy || review.status === "promoted"}
+              disabled={changeBlocked || review.status === "promoted"}
               onClick={reject}
             >
               <XCircle className="mr-1 h-3 w-3" /> Reject
@@ -1938,7 +2118,7 @@ export function ConversationLearningReview({
             <Button
               data-testid="learning-revise"
               variant="outline"
-              disabled={busy || review.status === "rejected"
+              disabled={changeBlocked || review.status === "rejected"
                 || review.status === "invalidated"}
               onClick={beginEdit}
             >
@@ -1947,7 +2127,7 @@ export function ConversationLearningReview({
             <Button
               data-testid="learning-new-draft"
               variant="outline"
-              disabled={busy}
+              disabled={changeBlocked}
               onClick={() => {
                 setPayload(null);
                 setNotice("Draft another lesson from this conversation.");
@@ -1998,7 +2178,7 @@ export function ConversationLearningReview({
                   ))}
                 <Button
                   data-testid="learning-apply-button"
-                  disabled={busy}
+                  disabled={changeBlocked}
                   onClick={apply}
                 >
                   Run method

@@ -50,17 +50,21 @@ export interface CurrentUser {
  * gate on ownership (a GoalRun is worked by its owner OR a supervisor), not
  * just on role.
  */
-export async function fetchCurrentUser(): Promise<CurrentUser> {
+export async function fetchCurrentUser(allowCookieAuth = false): Promise<CurrentUser> {
     if (typeof window === "undefined") return { role: null, id: null };
     const API = process.env.NEXT_PUBLIC_API_URL || "";
     const token =
         window.localStorage.getItem("auth_token") ||
         window.localStorage.getItem("token") ||
         "";
-    if (!token) return { role: null, id: null };
+    if (!token && !allowCookieAuth) return { role: null, id: null };
     try {
-        const res = await fetch(`${API}/api/auth/me`, {
-            headers: { Authorization: `Bearer ${token}` },
+        // Protected pages can ask the existing same-origin rewrite to validate
+        // an opaque cookie. Never invent a token or trust cookie presence.
+        const cookieOnly = !token && allowCookieAuth;
+        const res = await fetch(cookieOnly ? "/api/auth/me" : `${API}/api/auth/me`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            ...(cookieOnly ? { credentials: "include" as RequestCredentials } : {}),
         });
         if (!res.ok) return { role: null, id: null };
         const data = await res.json();
@@ -114,7 +118,7 @@ const getServerNull = (): null => null;
  * the backend enforces every gate; hiding nav for a transient failure
  * would strand the operator.
  */
-export function useUserRole(): UseUserRole {
+export function useUserRole({ allowCookieAuth = false }: { allowCookieAuth?: boolean } = {}): UseUserRole {
     const [freshRole, setFreshRole] = useState<string | null>(null);
     const [userId, setUserId] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
@@ -123,7 +127,7 @@ export function useUserRole(): UseUserRole {
 
     useEffect(() => {
         let cancelled = false;
-        fetchCurrentUser().then((fresh) => {
+        fetchCurrentUser(allowCookieAuth).then((fresh) => {
             if (cancelled) return;
             if (fresh.role) setFreshRole(fresh.role);
             if (fresh.id) setUserId(fresh.id);
@@ -132,7 +136,7 @@ export function useUserRole(): UseUserRole {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [allowCookieAuth]);
 
     const level = roleLevel(role);
     return {

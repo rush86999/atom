@@ -1,0 +1,42 @@
+{
+  "source": "8b0d739be",
+  "passed": 2,
+  "seconds": 34.42,
+  "source_files": 7217,
+  "changed": [],
+  "cases": [
+    {
+      "source": "8b0d739be418",
+      "case": "normal",
+      "confirm_posts": 1,
+      "confirm_events": 1,
+      "promote_posts": 1,
+      "lessons": 1,
+      "reload_confirmed_and_promoted": true,
+      "explicit_original_readback": false,
+      "typed_method_result": "15 USD",
+      "identity_transport": "synthetic",
+      "model_provider_calls": 0,
+      "generated_code_execution": false,
+      "live_source": false,
+      "external_connect_attempts": 0
+    },
+    {
+      "source": "8b0d739be418",
+      "case": "lost",
+      "confirm_posts": 1,
+      "confirm_events": 1,
+      "promote_posts": 1,
+      "lessons": 1,
+      "reload_confirmed_and_promoted": true,
+      "explicit_original_readback": true,
+      "typed_method_result": "15 USD",
+      "identity_transport": "synthetic",
+      "model_provider_calls": 0,
+      "generated_code_execution": false,
+      "live_source": false,
+      "external_connect_attempts": 0
+    }
+  ],
+  "scope": "actual Learning page normal/lost confirmation, exact readback, promotion, reload, declared15USD method; synthetic identity/source only"
+}

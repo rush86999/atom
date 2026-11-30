@@ -1,0 +1,31 @@
+{
+  "product_negatives": [
+    {
+      "source": "8e038836c",
+      "kind": "mounted page/helper",
+      "failed": 3,
+      "passed": 7,
+      "seconds": 3.937
+    },
+    {
+      "source": "52db886a0",
+      "kind": "actual legacy bearer page Loading account dead end",
+      "failed": 1,
+      "deselected": 5,
+      "seconds": 60.29
+    }
+  ],
+  "fixture_failures": [
+    {
+      "source": "8a5d0e9a7",
+      "failed": 3,
+      "reason": "newer peer TestClient omitted required synthetic Bearer; normal3 passed"
+    },
+    {
+      "source": "46d167ff9",
+      "failed": 1,
+      "reason": "generic first role=status wait completed before cookie GET; final HTML showed successful recovery; otherlost2 passed"
+    }
+  ],
+  "original_worlds_and_logs": "retained without regeneration; no raw tokens, operation literals or private logs copied into this packet"
+}

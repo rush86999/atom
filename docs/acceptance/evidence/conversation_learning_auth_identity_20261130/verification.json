@@ -1,0 +1,58 @@
+{
+  "source": "f9eed9c56",
+  "production_identity_source": "8a5d0e9a7",
+  "status": "supported-auth follow-up locally qualified; replacement PR head and fresh hosted checks pending",
+  "frontend": {
+    "passed": 107,
+    "suites": 8,
+    "seconds": 3.818
+  },
+  "browser_matrix": {
+    "qualified_cases": 6,
+    "single_six_case_green_run": false,
+    "normal_three": {
+      "source": "8a5d0e9a7",
+      "run": "fixed-modes",
+      "run_passed": 3,
+      "run_fixture_failed": 3,
+      "seconds": 78.49
+    },
+    "lost_nextauth_and_bearer": {
+      "source": "46d167ff9",
+      "run": "lost-peer-fixed",
+      "run_passed": 2,
+      "run_fixture_failed": 1,
+      "seconds": 40.83
+    },
+    "lost_cookie_and_review_pair": {
+      "source": "f9eed9c56",
+      "run": "cookie-and-review",
+      "passed": 3,
+      "deselected": 5,
+      "seconds": 46.7
+    },
+    "production_bytes_between_runs": "unchanged",
+    "monitored_sources_per_run": 7218
+  },
+  "backend_reuse": {
+    "qualified_runtime_source": "b61d2c54f",
+    "unchanged_backend_sources": 18,
+    "changed": [],
+    "backend_passed_per_version": 239,
+    "supplemental_passed_per_version": 8,
+    "reason": "auth follow-up changes only frontend identity/helper and isolated browser fixtures; the18 qualified backend sources and supplementary service controls retain their recorded source bindings"
+  },
+  "boundaries": [
+    "Controlled scratch identity and transport; no live authentication/identity claim",
+    "No new permission cache, role grant or auth engine",
+    "No live model/provider, generated-code execution or external action",
+    "No PostgreSQL/multi-worker/day-scale/graduation/whole-app claim"
+  ],
+  "typescript": "pass",
+  "ci_registration": {
+    "passed": 67,
+    "deselected": 625,
+    "seconds": 22.87,
+    "reason": "frontend gate retains all existing controls and adds the complete user-role unit file; unchanged aggregate shell invariant retains prior full-run proof"
+  }
+}

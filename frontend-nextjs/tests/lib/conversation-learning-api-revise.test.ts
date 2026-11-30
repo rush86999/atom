@@ -49,6 +49,7 @@ describe("reviseLearningCandidate", () => {
         applies_to: ["pricing"],
         reason: "Superseded workbook.",
       },
+      { retry: false },
     );
   });
 

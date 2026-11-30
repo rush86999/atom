@@ -1,0 +1,152 @@
+[
+  {
+    "path": ".github/workflows/ci.yml",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "22f790aa64df"
+  },
+  {
+    "path": "backend/api/conversation_learning_routes.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "8f34ff5b4211"
+  },
+  {
+    "path": "backend/core/auto_dev/alpha_evolver_engine.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "09de148d730d"
+  },
+  {
+    "path": "backend/core/conversation_learning.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "be92adac1059"
+  },
+  {
+    "path": "backend/core/orm_transaction_ownership.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "f71b0f6f737e"
+  },
+  {
+    "path": "backend/tests/api/test_conversation_learning_native_chat.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "190c083f5290"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_additions.json",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "2db68ec9afcb"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_core_extra.json",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "2fa4ef2e7ef0"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "bc18a409e7bd"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "d19e12304b51"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_authority_consumers.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "07fe19c484e4"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_authority_writers.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "3653211b1b3e"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_confirmation_faults.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "42450f2ea116"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_current_authority.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "9f22297c7fb3"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_latest_projection.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "9d6e824d1dc2"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_browser.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "c572855e51fa"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_durability.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "c3ae0f584c72"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_faults.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "763cf274311d"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_identity.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "4d65b8c12c2e"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_peer.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "db147bdcd396"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_routes.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "3763ed60d31f"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_save_ownership.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "40a63f77ed3b"
+  },
+  {
+    "path": "backend/tests/test_evolution_caller_transaction_contract.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "afe63811aa75"
+  },
+  {
+    "path": "backend/tests/test_evolution_sandbox_parallel_contract.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "2e63bc26ae6b"
+  },
+  {
+    "path": "backend/tests/test_orm_transaction_ownership.py",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "b8c6e1654a9b"
+  },
+  {
+    "path": "frontend-nextjs/components/learning/ConversationLearningReview.tsx",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "7fe4be4c0462"
+  },
+  {
+    "path": "frontend-nextjs/components/learning/__tests__/ConversationLearningReviewRecovery.test.tsx",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "107f48689383"
+  },
+  {
+    "path": "frontend-nextjs/lib/conversation-learning-api.ts",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "cdaf9e38ad56"
+  },
+  {
+    "path": "frontend-nextjs/pages/learning.tsx",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "3827aef699f8"
+  },
+  {
+    "path": "frontend-nextjs/tests/pages/learning.test.tsx",
+    "source": "4ff7ee4d8",
+    "git_blob_prefix": "9808ab85aa3f"
+  }
+]

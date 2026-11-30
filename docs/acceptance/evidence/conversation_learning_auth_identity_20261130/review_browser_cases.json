@@ -1,0 +1,34 @@
+[
+  {
+    "source": "f9eed9c5653f",
+    "case": "normal",
+    "confirm_posts": 1,
+    "confirm_events": 1,
+    "promote_posts": 1,
+    "lessons": 1,
+    "reload_confirmed_and_promoted": true,
+    "explicit_original_readback": false,
+    "typed_method_result": "15 USD",
+    "identity_transport": "synthetic",
+    "model_provider_calls": 0,
+    "generated_code_execution": false,
+    "live_source": false,
+    "external_connect_attempts": 0
+  },
+  {
+    "source": "f9eed9c5653f",
+    "case": "lost",
+    "confirm_posts": 1,
+    "confirm_events": 1,
+    "promote_posts": 1,
+    "lessons": 1,
+    "reload_confirmed_and_promoted": true,
+    "explicit_original_readback": true,
+    "typed_method_result": "15 USD",
+    "identity_transport": "synthetic",
+    "model_provider_calls": 0,
+    "generated_code_execution": false,
+    "live_source": false,
+    "external_connect_attempts": 0
+  }
+]
