@@ -553,7 +553,7 @@ def _validate_recovery_target(session, action, binding) -> tuple:
     return job, execution, ""
 
 
-async def _reconcile_interrupted_resume_claim(binding) -> Dict[str, Any]:
+async def _reconcile_interrupted_resume_claim(binding, *, bind=None) -> Dict[str, Any]:
     """Truthfully retire a claimed-but-unconfirmed continuation without replay.
 
     A dead process can die after the job CAS claim but before/while the resumed
@@ -566,7 +566,8 @@ async def _reconcile_interrupted_resume_claim(binding) -> Dict[str, Any]:
     from core.execution_ownership import owner_liveness
     from core.models import AgentExecution, AgentJob
 
-    session = SessionLocal()
+    from sqlalchemy.orm import Session
+    session = Session(bind=bind) if bind is not None else SessionLocal()
     try:
         execution = session.get(AgentExecution, binding["execution_id"])
         if execution is None:
@@ -590,15 +591,50 @@ async def _reconcile_interrupted_resume_claim(binding) -> Dict[str, Any]:
         # The claim records the process that won it. That is the authoritative
         # liveness signal: the execution owner stamp still names the original
         # waiting run, which is expected to be dead even when a successor is
-        # actively resuming right now. Older claims without an owner fall back
-        # to the execution stamp.
+        # actively resuming right now. Older claims without their own owner
+        # remain unverified rather than borrowing the original stamp.
         claim_owner = claim.get("claim_owner")
         if isinstance(claim_owner, dict) and claim_owner.get("pid"):
             state, info = owner_liveness({"owner": claim_owner})
             owner_source = "resume_claim"
         else:
+            # The execution stamp names the original waiting process, not
+            # necessarily the successor that claimed this continuation. Its
+            # death cannot prove an unowned successor claim is safe to retire.
             state, info = owner_liveness(execution.metadata_json)
             owner_source = "execution"
+            # Keeping a live/unknown original owner untouched is conservative
+            # and preserves the established diagnostic contract. Only death
+            # is insufficient: it cannot retire an unowned successor claim.
+            if state not in ("live", "self", "unknown"):
+                return {"status": "skipped", "reason": "resume_claim_owner_unverified"}
+        if state == "self" and str(getattr(binding.get("action"), "action_type", "")) == "never_autonomous_task":
+            task_id = claim.get("registry_task_id")
+            if isinstance(task_id, str) and task_id.startswith("task-admission:"):
+                from core.agent_task_registry import agent_task_registry
+                registered = agent_task_registry.get_task(task_id)
+                if registered is None:
+                    # This typed claimant registers synchronously before its
+                    # claim commits. A verified SELF owner with a missing
+                    # local registry task is interrupted, not a live worker.
+                    # Other hosts/processes and legacy claims cannot borrow
+                    # this evidence and remain governed by OS liveness.
+                    state, owner_source = "local_task_missing", "registered_task"
+                else:
+                    identity = getattr(registered.task, "_atom_task_admission_identity", {})
+                    from core.goal_run_decision_service import canonical_scope_id
+                    if (not isinstance(identity, dict)
+                            or registered.agent_id != binding["agent_id"]
+                            or registered.agent_run_id != binding["execution_id"]
+                            or registered.user_id != binding["actor_id"]
+                            or identity.get("action_id") != binding["action_id"]
+                            or identity.get("job_id") != binding["job_id"]
+                            or any(canonical_scope_id(identity.get(key)) != canonical_scope_id(binding.get(key))
+                                for key in ("workspace_id", "tenant_id"))
+                            or identity.get("claim_owner") != claim_owner):
+                        return {"status": "skipped", "reason": "registry_owner_unverified"}
+                    if registered.task.done():
+                        state, owner_source = "local_task_ended", "registered_task"
         if state in ("live", "self"):
             return {
                 "status": "skipped", "reason": "live_owner",
@@ -608,8 +644,11 @@ async def _reconcile_interrupted_resume_claim(binding) -> Dict[str, Any]:
                 "status": "skipped", "reason": "unknown_owner",
                 "owner_source": owner_source, **info}
 
-        if str(execution.status or "") not in ("waiting", "running"):
-            return {"status": "skipped", "reason": "execution_already_settled"}
+        execution_status = str(execution.status or "")
+        execution_terminal = execution_status in (
+            "success", "completed", "failed", "cancelled", "timeout")
+        if execution_status not in ("waiting", "running") and not execution_terminal:
+            return {"status": "skipped", "reason": "execution_state_unverified"}
 
         now = datetime.now(timezone.utc)
         payload.update({
@@ -640,30 +679,36 @@ async def _reconcile_interrupted_resume_claim(binding) -> Dict[str, Any]:
             return {"status": "skipped", "reason": "job_changed_concurrently"}
         metadata = dict(execution.metadata_json or {})
         metadata["recovery"] = {
-            "crashed": True,
+            "crashed": state == "dead",
             "recovered_at": now.isoformat(),
             "reason": "resume_claim_interrupted_uncertain",
             "owner_state": state,
         }
-        # CAS the execution too: a peer that independently settled this
-        # execution must win over stale cleanup. If it already left the
-        # waiting/running states, roll the job update back rather than
-        # recording a contradictory failed job over a completed execution.
+        # A terminal execution recorded before a lost job finalization is
+        # retained, not overwritten or used alone to invent verified success.
+        # The dead owned job still needs an explicit uncertain disposition.
+        # Fence its exact execution material so a later peer always wins.
+        execution_values = {"metadata_json": metadata}
+        if not execution_terminal:
+            execution_values.update(
+                status="failed",
+                error_message=(
+                    "The owned continuation ended after the decision was accepted "
+                    "and the same job was claimed, but before a durable result. The "
+                    "effect is uncertain; reconcile before retrying."),
+                completed_at=now,
+            )
         settled_execution = session.execute(
             update(AgentExecution)
             .where(
                 AgentExecution.id == binding["execution_id"],
-                AgentExecution.status.in_(("waiting", "running")),
+                AgentExecution.status == execution.status,
+                AgentExecution.agent_id == execution.agent_id,
+                AgentExecution.workspace_id == execution.workspace_id,
+                AgentExecution.tenant_id == execution.tenant_id,
+                AgentExecution.metadata_json == execution.metadata_json,
             )
-            .values(
-                status="failed",
-                error_message=(
-                    "Process restarted after the answer was accepted and the "
-                    "same job was claimed, but before a durable result. The "
-                    "effect is uncertain; reconcile before retrying."),
-                completed_at=now,
-                metadata_json=metadata,
-            ))
+            .values(**execution_values))
         if settled_execution.rowcount != 1:
             session.rollback()
             return {
@@ -690,6 +735,12 @@ async def _recover_one_accepted_wait(action_id: str) -> Dict[str, Any]:
         action = session.get(HITLAction, str(action_id))
         if action is None:
             return {"status": "skipped", "reason": "wait_not_found"}
+        from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+        if action.action_type == NEVER_TASK_ADMISSION_ACTION:
+            bind = session.get_bind()
+            session.close()  # No caller transaction across resumed work.
+            from core.agent_task_admission_resume import recover_task_admission
+            return await recover_task_admission(str(action_id), bind=bind)
         if not is_information_wait_action(getattr(action, "action_type", None)):
             return {"status": "skipped", "reason": "not_information_wait"}
         if str(action.status or "") != HITLActionStatus.APPROVED.value:
@@ -1104,6 +1155,8 @@ def _eligible_accepted_page(
     budget: the scan advances by one page and continues.
     """
     from core.models import AgentJob
+    from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+    from sqlalchemy import and_, or_
 
     page_size = max(1, min(int(batch), 100))
     active_states = tuple(sorted(_WAITING_JOB_STATUSES | _ACTIVE_JOB_STATUSES))
@@ -1131,9 +1184,14 @@ def _eligible_accepted_page(
         session.query(HITLAction)
         .filter(
             HITLAction.id.in_(action_ids),
-            HITLAction.action_type.in_(
-                tuple(sorted(INFORMATION_WAIT_ACTION_TYPES))),
-            HITLAction.status == HITLActionStatus.APPROVED.value,
+            # Facts still require an approved answer. Task permissions have
+            # a separate typed consumer; rejected decisions settle work only.
+            or_(
+                and_(HITLAction.action_type.in_(tuple(sorted(INFORMATION_WAIT_ACTION_TYPES))),
+                    HITLAction.status == HITLActionStatus.APPROVED.value),
+                and_(HITLAction.action_type == NEVER_TASK_ADMISSION_ACTION,
+                    HITLAction.status.in_(("approved", "rejected"))),
+            ),
         )
         .all()
     )

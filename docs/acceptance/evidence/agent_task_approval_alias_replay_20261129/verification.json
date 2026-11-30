@@ -1,0 +1,28 @@
+{
+  "source": "7094d92e15fa",
+  "negative_test_source": "25f60730b",
+  "negative_result": {
+    "python311_failed": 2,
+    "reason": "legacy terminal-action guard returned400 before typed same-decision reconciliation"
+  },
+  "positive": {
+    "python311_compatibility_passed": 120,
+    "python314_compatibility_passed": 120,
+    "python311_final_replay_controls_passed": 6,
+    "python314_final_replay_controls_passed": 6
+  },
+  "coverage": [
+    "same approved/rejected durable task decision",
+    "original receipt timestamp and reviewer unchanged",
+    "one original job/execution and one controlled model completion",
+    "disabled/demoted/moved actor and opposite decision refuse",
+    "ordinary approval, shared trigger, parameter-history compatibility"
+  ],
+  "original_packet_preserved": "agent_task_approval_continuation_20261129",
+  "boundaries": [
+    "controlled identity and model transport",
+    "no live provider, deployment or account operation",
+    "not web prompt-ACK qualification",
+    "exact new-head hosted checks still required"
+  ]
+}

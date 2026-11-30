@@ -1,0 +1,12 @@
+{
+  "source": "7094d92e15fa",
+  "git_blob_prefixes": {
+    "backend/api/approvals_routes.py": "eafd3059535c",
+    "backend/core/intervention_service.py": "27c81415e7f9",
+    "backend/core/agent_task_admission_resume.py": "7928b81b6e64",
+    "backend/core/review_decision_authority.py": "9b99d3e1ca03",
+    "backend/tests/test_agent_job_task_approval_surfaces.py": "14123d9709d4",
+    "backend/tests/test_hitl_approvals_journey.py": "fddd51f4d902",
+    "backend/tests/test_hitl_parameter_history.py": "64e9a07bf00b"
+  }
+}
