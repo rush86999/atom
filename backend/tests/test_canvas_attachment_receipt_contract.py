@@ -320,3 +320,49 @@ def test_nullable_canvas_workspace_receipt_preserves_exact_raw_target(attach_wor
         assert metadata['target_workspace_id'] is None,metadata['target_workspace_id']
         assert metadata['extra']['actor_workspace_id']=='ws-a'
     assert len(events)==1
+
+
+def test_expected_actor_mismatch_refuses_before_any_attachment(attach_world):
+    client,engine,_,events=attach_world
+    operation='agent:canvas-attach:viewer-mismatch'
+    response=client.post('/api/canvas/own-canvas/agents',json={'agent_id':'attach-own','operation_id':operation,'expected_actor_id':'another-viewer'})
+    assert response.status_code==403,response.text
+    assert response.json()['detail']['operation_id']==operation
+    assert response.json()['detail']['verification']['effect']=='none'
+    with Session(engine) as fresh:assert fresh.query(AgentCanvasPresence).count()==fresh.query(AuditLog).count()==0
+    assert events==[]
+
+
+def test_reply_and_recovery_bind_exact_actor_without_allowing_hint_override(attach_world):
+    client,engine,actor_id,events=attach_world
+    first=request(client);assert first.status_code==200,first.text
+    body=first.json();assert body['actor_id']==actor_id
+    denied=client.get('/api/canvas/own-canvas/agents/operations/'+body['operation_id'],params={'expected_actor_id':'another-viewer'})
+    assert denied.status_code==403,denied.text
+    recovered=client.get('/api/canvas/own-canvas/agents/operations/'+body['operation_id'],params={'expected_actor_id':actor_id})
+    assert recovered.status_code==200,recovered.text
+    assert recovered.json()['actor_id']==actor_id
+    with Session(engine) as fresh:assert fresh.query(AgentCanvasPresence).count()==fresh.query(AuditLog).count()==1
+    assert len(events)==1
+
+
+def test_bound_original_conflict_cannot_be_mistaken_for_unused_intent(attach_world):
+    client,engine,_,events=attach_world
+    first=request(client);assert first.status_code==200,first.text
+    changed=client.post('/api/canvas/own-canvas/agents',json={'agent_id':'attach-own','role':'reviewer','operation_id':'attach-original'})
+    assert changed.status_code==409,changed.text
+    assert changed.json()['detail']['operation_id']==first.json()['operation_id']
+    assert changed.json()['detail']['verification']['replay']=='do_not_repeat'
+    with Session(engine) as fresh:assert fresh.query(AuditLog).count()==1
+    assert len(events)==1
+
+
+def test_pre_effect_refusal_keeps_original_identity_for_ui(attach_world):
+    client,engine,_,events=attach_world
+    operation='agent:canvas-attach:foreign-ui'
+    response=request(client,agent='attach-peer',operation=operation)
+    assert response.status_code==404,response.text
+    assert response.json()['detail']['operation_id']==operation
+    assert response.json()['detail']['verification']['effect']=='none'
+    with Session(engine) as fresh:assert fresh.query(AuditLog).count()==0
+    assert events==[]

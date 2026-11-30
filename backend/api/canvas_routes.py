@@ -287,6 +287,7 @@ async def create_blank_canvas(
 
 class AttachCanvasAgentRequest(BaseModel):
     operation_id: Optional[str] = None
+    expected_actor_id: Optional[str] = None
     agent_id: str = Field(..., description="AgentRegistry id of the hire to attach")
     role: str = Field("collaborator", description="Presence role (collaborator, reviewer, approver)")
 
@@ -342,25 +343,33 @@ async def attach_canvas_agent(
     """
     from services.canvas_context_service import write_canvas_attachment_decision
     result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
-        canvas_id=canvas_id,agent_id=request.agent_id,role=request.role,operation_id=request.operation_id)
-    if result.get("status") not in ("verified","already_applied"):
-        raise HTTPException(int(result.get("http_status") or 503),detail={
-            "error":result.get("error_code"),"operation_id":result.get("operation_id"),
-            "verification":result.get("verification")})
-    return {"success":True,**result["data"]}
+        canvas_id=canvas_id,agent_id=request.agent_id,role=request.role,operation_id=request.operation_id,
+        expected_actor_id=request.expected_actor_id)
+    return _canvas_attachment_response(result,request.operation_id)
 
 
 @router.get("/{canvas_id}/agents/operations/{operation_id}")
 async def recover_canvas_attachment(canvas_id: str,operation_id: str,
-    current_user: User = Depends(get_current_user),db: Session = Depends(get_db)):
+    current_user: User = Depends(get_current_user),db: Session = Depends(get_db),
+    expected_actor_id: Optional[str] = None):
     from services.canvas_context_service import write_canvas_attachment_decision
     result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
-        canvas_id=canvas_id,operation_id=operation_id,read_only=True)
-    if result.get("status") not in ("verified","already_applied"):
-        raise HTTPException(int(result.get("http_status") or 503),detail={
-            "error":result.get("error_code"),"operation_id":result.get("operation_id"),
-            "verification":result.get("verification")})
-    return {"success":True,**result["data"]}
+        canvas_id=canvas_id,operation_id=operation_id,read_only=True,expected_actor_id=expected_actor_id)
+    return _canvas_attachment_response(result,operation_id)
+
+
+def _canvas_attachment_response(result,original_operation=None):
+    if result.get("status") in ("verified","already_applied"):
+        return {"success":True,**result["data"]}
+    operation=result.get("operation_id")
+    # Echo only a valid supplied identity for a confirmed pre-effect refusal;
+    # never generate a fresh identity or label uncertainty as no effect.
+    if not operation and result.get("verification",{}).get("effect")=="none" and isinstance(original_operation,str) and original_operation.strip():
+        from core.agent_decision_write_service import _operation_id
+        try:operation=_operation_id("canvas-attach",original_operation)
+        except ValueError:pass
+    raise HTTPException(int(result.get("http_status") or 503),detail={
+        "error":result.get("error_code"),"operation_id":operation,"verification":result.get("verification")})
 
 
 def _agent_attachment_audit(

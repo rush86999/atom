@@ -1518,7 +1518,7 @@ def canvas_agent_attachment_audit(canvas_id,tenant_id,user_id,canvas_type,action
 
 
 async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
-                                          role='collaborator',operation_id=None,read_only=False):
+                                          role='collaborator',operation_id=None,read_only=False,expected_actor_id=None):
     """Atomically attach a scoped hire, context, Canvas audit and sealed receipt."""
     from types import SimpleNamespace
     from core.models import UserRole,AuditLog,AuditEventType,Canvas,AgentCanvasPresence
@@ -1538,6 +1538,14 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
         return decisions._refused('operation_id is required',http_status=422,error_code='VALIDATION_ERROR')
     try:operation_id=decisions._operation_id('canvas-attach',operation_id)
     except ValueError:return decisions._refused('operation_id is malformed',http_status=422,error_code='VALIDATION_ERROR')
+    if expected_actor_id is not None and str(expected_actor_id)!=actor['id']:
+        refused=decisions._refused('The signed-in account changed; inspect the original attachment',
+            http_status=403,error_code='ACTOR_CHANGED')
+        return {**refused,'operation_id':operation_id}
+    def original_result(result):
+        if result is not None and result.get('status')=='conflict':
+            return {**result,'verification':{**result.get('verification',{}),'replay':'do_not_repeat'}}
+        return result
     action='canvas_agent_attached'
     base={'operation_id':operation_id,'schema':decisions.REVIEW_SCHEMA,'action':action,
           'event_type':AuditEventType.UPDATE.value,'target_id':str(canvas_id),'actor_id':actor['id'],
@@ -1566,7 +1574,7 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
             scope=decisions._feedback_scope(actor)
             visible=active_canvas_agents(reader,str(canvas_id),scope=scope,
                                          tenant_id=expected['target_tenant_id'])
-            return {'canvas_id':str(canvas_id),'agent_id':target,'join_status':extra['join_status'],'agents':visible}
+            return {'actor_id':actor['id'],'canvas_id':str(canvas_id),'agent_id':target,'join_status':extra['join_status'],'agents':visible}
         if prepared:return read(db)
         with decisions._fresh_session(db) as fresh:return read(fresh)
     if read_only:
@@ -1582,15 +1590,15 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
                 if metadata.get('target_id')!=str(canvas_id):
                     return decisions._refused('Attachment operation not found',http_status=404,error_code='NOT_FOUND')
                 base=decisions._expected_from_metadata(metadata,operation_id=operation_id)
-            return decisions._replay(db,operation_id,base,authority=actor,target_check=check,
-                success_data=data,authority_check=authority_check,resource_check=resource_check) or decisions._effect_unknown(operation_id,str(canvas_id))
+            return original_result(decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+                success_data=data,authority_check=authority_check,resource_check=resource_check)) or decisions._effect_unknown(operation_id,str(canvas_id))
         except CanvasAuthorityError as exc:
             return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
         except Exception:
             return decisions._committed_unverified(operation_id,{'status':'unavailable'},target_id=str(canvas_id))
     replay=decisions._replay(db,operation_id,base,authority=actor,target_check=check,
         success_data=data,authority_check=authority_check,resource_check=resource_check)
-    if replay is not None:return replay
+    if replay is not None:return original_result(replay)
     try:
         # Keep the public physical-Canvas requirement; audit-only legacy sources
         # do not gain an invented presence target through context creation.
@@ -1649,6 +1657,7 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
             success_data=success,authority=actor,replay_check=check,replay_data=data,
             authority_check=authority_check,resource_check=resource_check)
     except Exception:return decisions._effect_unknown(operation_id,str(canvas_id))
+    result=original_result(result)
     if result.get('status')=='verified' and joined['status']=='joined':
         try:await coordination.broadcast_agent_join_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),presence.role)
         except Exception as exc:logger.debug('Committed attachment notification unavailable: error_class=%s',type(exc).__name__)

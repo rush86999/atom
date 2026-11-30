@@ -412,3 +412,17 @@ Shared/null Personal hires remain visible via the existing reader policy.
 31 read/attachment/presence controls pass on3.11 (33.39s) and3.14 (34.40s), source
 frozen. This does not close detach, UI original-intent recovery, other context
 receipts, background learning, broad baseline comparisons or served UI proof.
+
+
+## Attachment expected viewer contract
+
+The request and original-operation GET accept an optional expected_actor_id hint.
+The server compares it with the authoritative current User; the hint never
+selects an account or supplies authority. Verified results expose the actual
+actor_id so the consumer can bind its retained intent. A valid supplied original
+identity is echoed on confirmed pre-effect refusal; no fresh identity is created
+for an error. Conflicts against an existing receipt carry do_not_repeat, so a
+client cannot treat no-new-effect as proof its original intent was unused.
+27attachment controls pass on3.11 (30.38s) and3.14 (31.63s), source frozen after
+normal merge of accepted main748b3c09e as24cfaf40e. The UI transport/consumer is
+still being qualified and is not certified by this server-only gate.
