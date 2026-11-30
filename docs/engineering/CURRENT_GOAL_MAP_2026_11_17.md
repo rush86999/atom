@@ -17,6 +17,16 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## November30 task-continuation parent merged
+
+[PR1085](https://github.com/rush86999/atom/pull/1085) merged as bd36cd35f
+after all17 checks passed at exact0acd50b95. Main's merged tree is identical
+to that verified parent head. Post-merge CI46375553986 and Docker46375554041
+are observed in progress; no completed result is assumed. The dependent web
+recovery PR1086 is reconciled on that main with its entire tested runtime tree
+preserved. Its new exact-head checks remain required. These bounded repairs
+do not certify live/day-scale/multi-worker tasks or whole-goal completion.
+
 ## November30 reviewed-skill application checkpoint (submitted scope)
 
 The [current-applicant work order](work_orders/REVIEWED_SKILL_APPLY_CURRENT_AUTHORITY_2026_11_29.md)
