@@ -295,3 +295,29 @@ a new write. No raw server error is surfaced by this helper.
 Frontend request contracts: **16 passed** on Node 22 (1.476s), without installs.
 These helpers are not yet wired into Agent Studio or Canvas; no user-visible
 retry/uncertainty repair or browser qualification is claimed at this checkpoint.
+
+## Agent Studio intent handling — bounded component checkpoint
+
+Agent Studio now uses the shared feedback request helpers. A synchronous
+lock prevents double dispatch; sessionStorage stores only viewer/target/kind/
+operation identity before sending. Unknown confirmation survives remount and
+blocks another correction while offering GET-only original-operation recovery.
+The hook fences changed viewer/target scopes, stale handlers and unmounts;
+failed storage refuses dispatch. The dialog reports recorded/pending review
+rather than promising future agent learning. Accessible test-task and per-step
+feedback button names were added.
+
+Three frontend suites: **26 passed** on Node 22 (2.385s). Actual mounted
+Agent Studio tests drive configure, controlled task output, correction submit
+and remounted unknown recovery without a second POST. Hook tests also cover
+account/target scope switches, unmount, storage refusal and confirmed no-effect
+refusal. Full frontend TypeScript no-emit check passes after an explicit
+fallback-state annotation. Error subclass prototype is set explicitly for
+the existing TypeScript target so confirmed refusals retain their type.
+
+Limits: the component identity hook currently uses the existing legacy
+current-user lookup; modern-cookie identity and live account-transition
+qualification still require the general identity integration, not an assumed
+pass from injected test identities. Canvas UI wiring and browser/end-to-end
+qualification remain open. The tests control transport and do not certify
+live execution/model behavior or whole-app completion.

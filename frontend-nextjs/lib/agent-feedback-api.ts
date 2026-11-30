@@ -29,6 +29,7 @@ export class FeedbackOutcomeError extends Error {
               public readonly confirmedNoEffect: boolean) {
     super(confirmedNoEffect ? 'Feedback was refused; no change was made.'
       : 'Feedback confirmation is unavailable. Check the original operation.');
+    Object.setPrototypeOf(this, new.target.prototype);
     this.name = 'FeedbackOutcomeError';
   }
 }
