@@ -85,7 +85,7 @@ function payload(overrides: Record<string, any> = {}) {
     ...overrides,
   };
   return {
-    candidate: { candidate_id: "lc-1", revision: review.revision, thread_id: "thread-1", source_kind: "email" },
+    candidate: { agent_id: "agent-1", created_by: "user-1", candidate_id: "lc-1", revision: review.revision, thread_id: "thread-1", source_kind: "email" },
     review,
     review_ready: review.review_ready,
     blocking: [],
@@ -190,4 +190,41 @@ test("response-less proposal reload recovers by original intent GET without POST
  fireEvent.click(await screen.findByRole("button",{name:"Check original change"}));
  await waitFor(()=>expect(api.getLearningProposalIntent).toHaveBeenCalledTimes(1));
  expect(api.createLearningCandidate).toHaveBeenCalledTimes(1);
+});
+
+
+test("pending proposal stores only the scoped opaque locator",async()=>{
+ await loseProposal();
+ const value=JSON.parse(sessionStorage.getItem("atom.learning.proposal.pending.v1")!);
+ expect(Object.keys(value).sort()).toEqual(["agentId","operationId","scope"]);
+ expect(JSON.stringify(value)).not.toContain("Use reviewed source");
+});
+test("an account change cannot restore the former user's proposal",async()=>{
+ const view=await loseProposal();view.unmount();
+ render(<ConversationLearningReview threadId="thread-1" viewerId="user-2"/>);
+ await waitFor(()=>expect(sessionStorage.getItem("atom.learning.proposal.pending.v1")).toBeNull());
+ expect(screen.queryByRole("button",{name:"Check original change"})).not.toBeInTheDocument();
+ expect(api.getLearningProposalIntent).not.toHaveBeenCalled();
+});
+test("failed proposal lookup after reload keeps creation blocked",async()=>{
+ const view=await loseProposal();view.unmount();
+ (api.getLearningProposalIntent as jest.Mock).mockRejectedValue({response:{status:404}});
+ render(<ConversationLearningReview threadId="thread-1" viewerId="user-1"/>);
+ fireEvent.click(await screen.findByRole("button",{name:"Check original change"}));
+ await waitFor(()=>expect(screen.getByTestId("learning-error")).toHaveTextContent("still unavailable"));
+ expect(screen.getByTestId("learning-draft-button")).toBeDisabled();
+ expect(api.createLearningCandidate).toHaveBeenCalledTimes(1);
+});
+test("a foreign employee result cannot certify a pending proposal",async()=>{
+ await loseProposal();
+ const foreign=ready();foreign.candidate={...foreign.candidate,agent_id:"agent-foreign"};
+ (api.getLearningProposalIntent as jest.Mock).mockResolvedValue(foreign);
+ fireEvent.click(screen.getByRole("button",{name:"Check original change"}));
+ await waitFor(()=>expect(screen.getByTestId("learning-error")).toHaveTextContent("still unavailable"));
+ expect(screen.getByTestId("learning-draft-button")).toBeDisabled();
+});
+test("unavailable locator storage refuses creation before dispatch",async()=>{
+ const storage=jest.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("Storage unavailable");});
+ try {await loseProposal();expect(api.createLearningCandidate).not.toHaveBeenCalled();}
+ finally {storage.mockRestore();}
 });

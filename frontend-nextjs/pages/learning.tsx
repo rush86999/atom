@@ -1,5 +1,6 @@
 import React from "react";
 import Head from "next/head";
+import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { ConversationLearningReview } from "@/components/learning/ConversationLearningReview";
@@ -10,6 +11,7 @@ import {
 
 export default function LearningPage() {
   const router = useRouter();
+  const { data: session } = useSession();
   const [threadId, setThreadId] = useState(
     typeof router.query.thread === "string" ? router.query.thread : ""
   );
@@ -110,11 +112,11 @@ export default function LearningPage() {
             })}
           </select>
         </label>
-        {threadId ? (
-          <ConversationLearningReview threadId={threadId} sourceKind={sourceKind} />
+        {threadId && session?.user?.id ? (
+          <ConversationLearningReview threadId={threadId} sourceKind={sourceKind} viewerId={session?.user?.id || ""} />
         ) : (
           <p className="text-sm text-muted-foreground">
-            Select a persisted email thread to load its evidence.
+            {threadId ? "Loading your account…" : "Select a persisted email thread to load its evidence."}
           </p>
         )}
       </main>

@@ -15,6 +15,7 @@ import {
   confirmLearningCandidate,
   createLearningCandidate,
   getLearningCandidate,
+  getLearningProposalIntent,
   getLearningCandidateHistory,
   LearningCandidateHistory,
   LearningCandidatePayload,
@@ -611,14 +612,14 @@ function revisionPayload(
 
 type ConversationLearningReviewProps = {
   threadId: string; sourceKind?: string; candidateId?: string | null;
-  reviewer?: string; className?: string;
+  reviewer?: string; viewerId?: string; className?: string;
 };
 
 export function ConversationLearningReview(props: ConversationLearningReviewProps) {
   // A different conversation/candidate/viewer gets fresh local state. The
   // server remains the authority; late requests from the old view are ignored.
   const key = JSON.stringify([props.threadId, props.sourceKind || "email",
-    props.candidateId || null, props.reviewer || "owner"]);
+    props.candidateId || null, props.reviewer || "owner", props.viewerId || ""]);
   return <ScopedConversationLearningReview key={key} {...props} />;
 }
 
@@ -627,6 +628,7 @@ function ScopedConversationLearningReview({
   sourceKind = "email",
   candidateId = null,
   reviewer = "owner",
+  viewerId = "",
   className = "",
 }: ConversationLearningReviewProps) {
   const [payload, setPayload] = useState<LearningCandidatePayload | null>(null);
@@ -634,10 +636,13 @@ function ScopedConversationLearningReview({
   const [employees, setEmployees] = useState<LearningEmployee[]>([]);
   const [busy, setBusy] = useState(false);
   const mutationLock = useRef(false);
-  const writeScope = JSON.stringify([threadId, sourceKind, candidateId, reviewer]);
+  const writeScope = JSON.stringify([threadId, sourceKind, candidateId, reviewer, viewerId]);
   const writeScopeRef = useRef(writeScope);
   writeScopeRef.current = writeScope;
-  type UnknownChange = { scope: string; candidateId: string | null; revision: number };
+  type UnknownChange = { scope: string; candidateId: string | null; revision: number; operationId?: string; agentId?: string };
+  type ProposalIntent = { scope: string; operationId: string; agentId: string };
+  const proposalIntentRef = useRef<ProposalIntent | null>(null);
+  const proposalStorageKey = "atom.learning.proposal.pending.v1";
   const [unknownChange, setUnknownChange] = useState<UnknownChange | null>(null);
   const unknownChangeRef = useRef<UnknownChange | null>(null);
   const [checkingChange, setCheckingChange] = useState(false);
@@ -917,6 +922,33 @@ function ScopedConversationLearningReview({
     }
   }, [historyOpen, payload, history, historyLoading, historyError, loadHistory]);
 
+  const clearProposalIntent = (scope: string) => {
+    if (proposalIntentRef.current?.scope === scope) proposalIntentRef.current = null;
+    if (!viewerId) return;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(proposalStorageKey) || "null");
+      if (stored?.scope === scope) sessionStorage.removeItem(proposalStorageKey);
+    } catch { /* No browser state grants permission or certifies success. */ }
+  };
+  useEffect(() => {
+    if (!viewerId) return;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(proposalStorageKey) || "null");
+      if (!stored) return;
+      if (stored.scope !== writeScope || !/^[A-Za-z0-9_-]{1,128}$/.test(stored.operationId || "")
+          || typeof stored.agentId !== "string" || !stored.agentId) {
+        sessionStorage.removeItem(proposalStorageKey);
+        return;
+      }
+      const intent = { scope: writeScope, operationId: stored.operationId, agentId: stored.agentId };
+      proposalIntentRef.current = intent;
+      const pending: UnknownChange = { ...intent, candidateId: null, revision: 1 };
+      unknownChangeRef.current = pending;
+      setUnknownChange(pending);
+      setError("Confirmation is unavailable. Check the original change before another decision.");
+    } catch { /* Malformed locators cannot authorize or trigger a write. */ }
+  }, [writeScope, viewerId]);
+
   const currentWrite = (scope: string) => historyMountedRef.current && writeScopeRef.current === scope;
   const startMutation = () => {
     if (mutationLock.current || unknownChangeRef.current?.scope === writeScopeRef.current) return false;
@@ -933,13 +965,14 @@ function ScopedConversationLearningReview({
     if (sent && (detail?.verification?.effect === "unknown" || (!response) || response?.status >= 500)) {
       // Keep only the original read locator; never resend the write here.
       const returnedId = typeof detail?.candidate_id === "string" ? detail.candidate_id : null;
-      const pending = { scope, candidateId: id || returnedId,
+      const pending = { ...(id === null && proposalIntentRef.current?.scope === scope ? proposalIntentRef.current : {}), scope, candidateId: id || returnedId,
         revision: Number.isInteger(detail?.revision) ? detail.revision : (review?.revision || 1) };
       unknownChangeRef.current = pending;
       setUnknownChange(pending);
       setError("Confirmation is unavailable. Check the original change before another decision.");
       return;
     }
+    if (id === null) clearProposalIntent(scope);
     if (detail?.error === "AUTHORITY_CHANGED") {
       setError("Your access changed. Reload the conversation before another decision.");
       return;
@@ -951,7 +984,7 @@ function ScopedConversationLearningReview({
     if (!pending || !currentWrite(pending.scope) || checkingChange) return;
     setCheckingChange(true);
     try {
-      if (!pending.candidateId) {
+      if (!pending.candidateId && !pending.operationId) {
         const rows = await listLearningCandidates(threadId, sourceKind);
         if (!currentWrite(pending.scope) || unknownChangeRef.current !== pending) return;
         setCandidates(rows);
@@ -960,14 +993,20 @@ function ScopedConversationLearningReview({
         // A list is not proof of this unknown creation. Keep the write block.
         return;
       }
-      const fresh = await getLearningCandidate(threadId, pending.candidateId, sourceKind);
+      const fresh = pending.operationId && pending.agentId
+        ? await getLearningProposalIntent(threadId, pending.operationId, pending.agentId, sourceKind)
+        : await getLearningCandidate(threadId, pending.candidateId!, sourceKind);
       if (!currentWrite(pending.scope) || unknownChangeRef.current !== pending) return;
-      if (fresh?.review?.candidate_id !== pending.candidateId ||
+      if ((pending.candidateId && fresh?.review?.candidate_id !== pending.candidateId) ||
+          !fresh?.review?.candidate_id ||
+          (pending.operationId && (fresh?.candidate?.agent_id !== pending.agentId ||
+            (viewerId && fresh?.candidate?.created_by !== viewerId))) ||
           !Number.isInteger(fresh.review.revision) || fresh.review.revision < pending.revision ||
           fresh?.candidate?.thread_id !== threadId || fresh?.candidate?.source_kind !== sourceKind) {
         throw new Error("The original candidate could not be verified");
       }
       adoptCandidate(fresh);
+      clearProposalIntent(pending.scope);
       unknownChangeRef.current = null;
       setUnknownChange(null);
       setError(null);
@@ -1023,8 +1062,15 @@ function ScopedConversationLearningReview({
           "Business terms need a customer or qualification as typed scope.",
         );
       }
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const operationId = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+      const intent = { scope: requestScope, operationId, agentId: selectedAgentId };
+      // Persist only the opaque scoped locator, before the possible effect.
+      if (viewerId) sessionStorage.setItem(proposalStorageKey, JSON.stringify(intent));
+      proposalIntentRef.current = intent;
       sent = true;
       const created = await createLearningCandidate({
+        operation_id: operationId,
         thread_id: threadId,
         source_kind: sourceKind,
         agent_id: selectedAgentId,
@@ -1060,6 +1106,7 @@ function ScopedConversationLearningReview({
             }),
       });
       if (!currentWrite(requestScope)) return;
+      clearProposalIntent(requestScope);
       setPayload(created);
       setCandidates((rows) => [created, ...rows]);
       setNotice("Candidate drafted. Resolve the remaining questions before confirmation.");

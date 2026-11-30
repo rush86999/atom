@@ -154,7 +154,17 @@ export async function getLearningCandidate(
   return data;
 }
 
+export async function getLearningProposalIntent(threadId: string, operationId: string,
+  agentId: string, sourceKind = "email"): Promise<LearningCandidatePayload> {
+  const { data } = await apiClient.get(
+    `/api/conversation-learning/proposal-intents/${encodeURIComponent(operationId)}`,
+    { params: { thread_id: threadId, agent_id: agentId, source_kind: sourceKind } }
+  );
+  return data;
+}
+
 export async function createLearningCandidate(payload: {
+  operation_id?: string;
   thread_id: string;
   source_kind?: string;
   agent_id: string;

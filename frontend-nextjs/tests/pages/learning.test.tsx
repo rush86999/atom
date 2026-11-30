@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import LearningPage from "@/pages/learning";
 import * as learningApi from "@/lib/conversation-learning-api";
 
+jest.mock("next-auth/react", () => ({ useSession: () => ({data: {user: {id: "user-1"}}}) }));
 const mockReplace = jest.fn();
 jest.mock("next/router", () => ({
   useRouter: () => ({

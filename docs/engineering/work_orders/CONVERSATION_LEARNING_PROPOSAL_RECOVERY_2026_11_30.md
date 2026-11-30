@@ -45,3 +45,9 @@ Seven additional proposal fault/authority controls pass21.17s: real committed cr
 ## Ordinary proposal recovery negative
 
 Atc2f59fd14 the mounted panel still dispatches creation without an operation_id and forgets an unknown proposal on unmount/remount. Node22/Jest:2failed/6passed3.431s; original log /private/tmp/atom-proposal-ui-negative-20261130.log. Existing six confirmation/reply-fence controls remain passing. Freeze these negatives before adding only a scoped opaque intent locator and explicit read-only original-intent recovery. Backend current-authority remains authoritative; browser state is never permission.
+
+## Ordinary proposal recovery implementation checkpoint
+
+The ordinary Learning page passes the authenticated NextAuth user id to the existing panel and withholds the panel until that identity is available. Creation generates one opaque operation_id before dispatch and stores only its scope/operation/employee locator in sessionStorage; no teaching body or permission is stored. Unknown responses keep writes blocked. Reload restores the locator and explicit Check original change calls the authorized intent GET, validates candidate/thread/source/employee/creator, and never repeats creation. Changed account/context discards the former locator; storage failure refuses before dispatch. Legacy embedded callers without viewer identity keep in-memory recovery only.
+
+Expanded mounted UI/transport/page controls pass96 tests in7 suites3.912s; TypeScript succeeds after one annotation-only correction to the restored null candidate id. Original two UI negatives remain retained. Final backend cross-version gates, actual browser lost-creation/reload, additive CI registration and source-bound evidence remain required.
