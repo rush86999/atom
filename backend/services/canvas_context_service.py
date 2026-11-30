@@ -1520,7 +1520,7 @@ def canvas_agent_attachment_audit(canvas_id,tenant_id,user_id,canvas_type,action
 
 
 async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
-                                          role='collaborator',operation_id=None,read_only=False,expected_actor_id=None,expected_role=None,detach=False):
+                                          role='collaborator',operation_id=None,read_only=False,expected_actor_id=None,expected_role=None,detach=False,required_permission=None):
     """Atomically attach a scoped hire, context, Canvas audit and sealed receipt."""
     from types import SimpleNamespace
     from core.models import UserRole,AuditLog,AuditEventType,Canvas,AgentCanvasPresence
@@ -1536,6 +1536,11 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
         authority_label='authenticated Canvas attachment')
     if not actor.get('ok'):
         return decisions._actor_refusal(actor)
+    if required_permission is not None:
+        from core.rbac_service import RBACService
+        if not RBACService.check_permission(SimpleNamespace(role=actor['role']), required_permission):
+            return decisions._refused('Current role lacks the required permission',
+                http_status=403,error_code='PERMISSION_DENIED')
     if read_only and not str(operation_id or '').strip():
         return decisions._refused('operation_id is required',http_status=422,error_code='VALIDATION_ERROR')
     try:operation_id=decisions._operation_id('canvas-detach' if detach else 'canvas-attach',operation_id)
@@ -1704,7 +1709,7 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
 
 
 
-def read_canvas_attached_agents(db,*,user_id,canvas_id):
+def read_canvas_attached_agents(db,*,user_id,canvas_id,required_permission=None):
     """Current-principal public hire list over the existing Canvas/Agent policies."""
     from types import SimpleNamespace
     from core.models import UserRole
@@ -1714,6 +1719,11 @@ def read_canvas_attached_agents(db,*,user_id,canvas_id):
     actor=decisions._resolve_actor(db,SimpleNamespace(id=str(user_id)),minimum_role=UserRole.GUEST,
         authority_label='authenticated Canvas hire read')
     if not actor.get('ok'):return decisions._actor_refusal(actor)
+    if required_permission is not None:
+        from core.rbac_service import RBACService
+        if not RBACService.check_permission(SimpleNamespace(role=actor['role']), required_permission):
+            return decisions._refused('Current role lacks the required permission',
+                http_status=403,error_code='PERMISSION_DENIED')
     try:
         with decisions._fresh_session(db) as fresh:
             service=CanvasContextService(fresh,tenant_id=actor['tenant_id'])
