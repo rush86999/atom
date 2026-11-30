@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(os.getenv('ATOM_FEEDBACK_BROWSER') != '1', reaso
 @pytest.mark.parametrize('delivery', ['normal', 'lost'])
 def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_mode, delivery, surface="canvas"):
     import uvicorn
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright, expect
     from core.world_storage_guard import assert_worlds_root_usable
     from core.database import get_db
     from core.auth import get_current_user
@@ -135,7 +135,9 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                         page.route('**/api/reasoning/feedback?*',lose_audit)
                     up.click()
                     if delivery=='lost':
-                        page.get_by_role('button',name='Check original reasoning feedback',exact=True).wait_for(timeout=15000)
+                        check=page.get_by_role('button',name='Check original reasoning feedback',exact=True)
+                        check.wait_for(timeout=15000)
+                        expect(check).to_be_enabled(timeout=30000)
                         assert lost.get('status')==200,lost
                         page.unroute('**/api/reasoning/feedback?*')
                         page.reload(wait_until='domcontentloaded');open_audit()
@@ -144,7 +146,7 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                     with world.Session() as db:
                         row=db.query(AgentFeedback).one()
                         assert json.loads(row.original_output)=='Synthetic retained thought'
-                        assert row.execution_id=='own-execution'
+                        assert row.agent_execution_id=='own-execution'
                         assert db.get(AgentReasoningStep,'opaque-step-not-agent-run').feedback_score==1
                         assert db.query(AuditLog).filter(AuditLog.action=='agent_feedback_submitted').count()==1
                     assert len(writes)==1,writes
@@ -162,7 +164,7 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                     up.click()
                     if delivery=='lost':
                         check=page.get_by_role('button',name='Check original agent feedback',exact=True)
-                        check.wait_for(timeout=15000);assert lost.get('status')==200,lost
+                        check.wait_for(timeout=15000);expect(check).to_be_enabled(timeout=30000);assert lost.get('status')==200,lost
                         page.unroute('**/api/reasoning/feedback?*')
                         page.reload(wait_until='domcontentloaded')
                         check=page.get_by_role('button',name='Check original agent feedback',exact=True)

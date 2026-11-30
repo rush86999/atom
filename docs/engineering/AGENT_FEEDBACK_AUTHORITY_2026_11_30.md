@@ -705,3 +705,13 @@ The first four-suite gate passes 67 controls and TypeScript; an additional
 The extended scratch browser uses real audit-list/chain SQL routes with
 a retained execution and step; identity and agent-list admission transport
 are controlled. It makes no live model/provider call.
+
+The next browser run reached the actual agent list, audited source and
+recorded feedback after the admission repair. It still failed two fixture
+checks: the SQL assertion used execution_id instead of the existing mapped
+agent_execution_id, and the lost-response assertion checked before the
+intercepted fetch finished (the recovery control is visible but disabled
+while busy). Correct the mapped-column assertion and wait for the recovery
+control to become enabled. This run is retained as failed, not qualified;
+no production change is inferred from these fixture errors. Raw scratch
+logs include synthetic session material and must not be uploaded verbatim.
