@@ -443,3 +443,11 @@ def test_security_refusal_correlates_confirmed_no_effect(public_create,monkeypat
     assert detail["verification"]["effect"]=="none" and detail["audit_id"] is None
     assert not w.package.exists()
     with Session(w.engine) as fresh:assert fresh.query(AuditLog).count()==0
+
+@pytest.mark.parametrize('path', ['/api/admin/skills', '/api/admin/skills/'])
+def test_created_package_catalogue_survives_gateway_slash_normalization(public_create, path):
+    w=public_create
+    assert create(w).status_code==200
+    response=w.client.get(path, follow_redirects=False)
+    assert response.status_code==200,response.text
+    assert [row['name'] for row in response.json()['data']]==['authority-probe']

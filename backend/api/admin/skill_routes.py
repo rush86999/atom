@@ -113,6 +113,7 @@ async def reconcile_original_skill_creation(operation_id: str, expected_actor_id
         operation_id=operation_id, reconcile=True, builder=skill_builder_service, expected_actor_id=expected_actor_id))
 
 
+@router.get("", include_in_schema=False)
 @router.get("/")
 async def list_skill_packages(
     admin: User = Depends(get_platform_admin),

@@ -177,3 +177,27 @@ real page/gateway/SQL/files normal and lost-confirmation recovery in an isolated
 world; updated affected comparison and CI registration checks; source-frozen
 tracked evidence and hosted checks. No live model/provider, script execution,
 new schema, profile broadening or cross-store atomicity claim.
+
+
+### Served profile and catalogue findings
+
+The first browser setup incorrectly expected the creation page in the core
+profile. The real guard correctly renders Governance deferred. This is retained
+as a harness expectation failure, with a separate explicit core refusal passing.
+The full-profile setup must configure both the frontend and backend profile;
+setting only the frontend left the backend's cached public profile at core.
+That incomplete run was stopped with only its owned child processes terminated.
+No release guard or role was changed.
+
+With both profiles configured consistently, normal and lost-confirmation creation
+reach their verified success state, but both fail the catalogue assertion: Next
+normalizes the final slash away, and the backend slashless URL has POST only, so
+GET returns405. The retained direct API negative is1failed/1passed across the two
+URL forms. Both now use the same authenticated list handler; the twin is2passed
+(3.09s). A fresh served full-profile qualification remains required after this fix.
+
+Updated affected comparison at the original-operation checkpoint:53passed,
+32failed in20.80s, exactly the same32 historical failure identities, zero new
+failures. The selected CI ownership/registration checks pass42 with650 unchanged
+aggregate combinations deselected; this is a different selection from the earlier
+67-control gate and is not represented as a full rerun.
