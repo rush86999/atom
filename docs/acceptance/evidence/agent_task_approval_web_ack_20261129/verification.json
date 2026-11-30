@@ -1,0 +1,43 @@
+{
+  "product_source": "d61fda5f1554",
+  "predecessor_pr": 1085,
+  "predecessor_head": "0a867f2f3b7e",
+  "scope": "bounded actual web task decision acknowledgement; incomplete full work order",
+  "negative": {
+    "source": "73e6d8167556",
+    "mounted_routes_failed": 2,
+    "actual_widget": {
+      "response_before_release": false,
+      "job_status": "running",
+      "completed_model_calls": 0,
+      "approval_banner_visible": true
+    }
+  },
+  "qualification": {
+    "python311_affected_passed": 92,
+    "python314_bridge_checkpoint_passed": 44,
+    "python314_source": "7697d5b539d8",
+    "python314_backend_runtime_unchanged_through_product": true,
+    "component_passed": 4,
+    "typescript": "pass",
+    "actual_browser": {
+      "passed": 1,
+      "source": "d61fda5f1554",
+      "monitored_files": 6767,
+      "changed_files": [],
+      "controlled_session": true,
+      "controlled_model_transport": true,
+      "response_before_release": true,
+      "banner_cleared_before_release": true,
+      "continuing_copy_verified": true,
+      "original_job_execution_completed_once": true
+    }
+  },
+  "boundaries": [
+    "No live model/provider or production account/database",
+    "No PostgreSQL or multi-worker qualification",
+    "Progress/reload, caller-loss and broader fault UI remain open",
+    "No merge or deployment",
+    "Whole app remains incomplete"
+  ]
+}

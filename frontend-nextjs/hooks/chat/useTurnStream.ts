@@ -114,6 +114,7 @@ export type TurnStreamApi<T extends TurnBound> = {
         streamingContent: Map<string, string>;
         subscribe: (channel: string) => void;
         unsubscribe: (channel: string) => void;
+        onMessage: (handler: (message: any) => void) => () => void;
     };
 };
 
@@ -326,6 +327,6 @@ export function useTurnStream<T extends TurnBound = TurnBound>(
         applyStepFrame: (prev, execution, step, agentId) =>
             applyStep(prev, execution, step, agentId),
         isStreaming: () => streamingRef.current,
-        socket: { isConnected, streamingContent, subscribe, unsubscribe },
+        socket: { isConnected, streamingContent, subscribe, unsubscribe, onMessage },
     };
 }

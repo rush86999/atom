@@ -128,6 +128,25 @@ def _bound_task_job(db, action):
         action_id=str(action.id), reviewer_id=action.reviewed_by, legacy_audit=legacy_audit)
 
 
+def task_admission_job_locator(db, action, *, viewer_id):
+    """An owner's opaque read locator, never authority or a cached result.
+
+    The queue may contain peer reviews, but the job GET still requires its
+    admitted owner. Offer a locator only to that owner and only when the
+    existing task/review/job binding resolves. This read never restores or
+    claims an execution.
+    """
+    if str(action.user_id or '') != str(viewer_id or ''):
+        return None
+    try:
+        binding = _bound_task_job(db, action)
+    except AdmissionResumeRefused:
+        return None
+    if binding is None:
+        return None
+    return {key: binding[key] for key in ('agent_id', 'job_id', 'execution_id')}
+
+
 def _claim_review_execution(db, binding):
     """Fence the review and original execution in the existing job TX."""
     action = binding['action']
