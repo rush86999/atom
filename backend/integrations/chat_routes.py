@@ -229,24 +229,10 @@ def _bind_canvas_chat_session(
             service = ServiceFactory.get_canvas_context_service(
                 db, tenant_id=tenant_id
             )
-            context = service.get_or_create_context(
-                canvas_id=str(canvas_id),
-                canvas_type=canvas_type or "generic",
-                user_id=user_id,
-                agent_id=agent_id,
-            )
-            # get_or_create only sets agent_id at CREATION: a canvas bound
-            # before it had a hire keeps None forever. Stamp the resolved
-            # agent so training-context resolution and the correction loop
-            # (record_user_correction reads context.agent_id) see the hire.
-            if agent_id and context.agent_id != agent_id:
-                context.agent_id = agent_id
-                db.commit()
-            return bool(service.update_state(
-                canvas_id=str(canvas_id),
-                user_id=user_id,
-                state_update={"chat_session_id": str(session_id)},
-            ))
+            return bool(service.bind_context(
+                canvas_id=str(canvas_id), canvas_type=canvas_type or "generic",
+                user_id=user_id, agent_id=agent_id, session_id=str(session_id)))
+
     except Exception as e:
         # Warning, not debug: a binding that silently never persists looks
         # exactly like "panel history doesn't survive refresh" (e.g. a

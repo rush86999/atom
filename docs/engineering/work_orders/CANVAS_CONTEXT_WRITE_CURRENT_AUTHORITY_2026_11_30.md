@@ -263,3 +263,39 @@ gate passes36.89s on3.11 before the added nullable twins.
 Physical SQL NULL, JSON null and empty-object source twins are retained to prove
 unchanged nullable sources can write and recover. This fence is local controlled
 SQL qualification, not the remaining model/consumer/binding/recovery app goal.
+
+
+## Real chat binder atomicity — intermediate
+
+The real integrations.chat_routes._bind_canvas_chat_session function still
+stamped context.agent_id directly, then called a second state commit. Six
+scratch-SQL probes reproduce5failures/1valid twin (23.66s): foreign/missing agents
+remain stamped even when the later guarded state call fails; foreign/missing
+conversation ids are accepted; revocation after context read leaves a partial
+agent stamp. The valid owned target is retained as an ordinary twin.
+
+CanvasContextService.bind_context now admits one clean SQL unit and binds the
+old and proposed AgentRegistry rows through the existing scoped Agent reader
+and exact claims. It reuses resolve_chat_read_scope and additionally requires a
+durable owned ChatSession, then freezes its exact owner/channel/thread/title/
+message-count/physical metadata before committing both context binding fields.
+The chat binder delegates to this service rather than stamping directly. A
+missing context is initialized and bound in one commit using the existing
+create_context with optional commit=False preparation. Existing default create
+behavior is unchanged. Legacy conversation reclamation remains the established
+chat reader's job; no missing/foreign/placeholder session is invented as owned.
+
+The first six controls pass6.63s. Expanded11controls pass on3.11 (31.41s) and3.14
+(14.15s), source frozen: pending/flushed caller edits survive refusal and caller
+commit; fresh/existing context each have one combined commit; a peer session
+owner change wins and leaves both binding fields unchanged. No model is called
+by the binder. These are real SQL and the real internal chat function, not a
+counter stub. An external helper-proposal worker is separately restricted to
+verified-public main source for the existing presence service.
+
+This is not a full binding delivery: original operation receipt/readback for
+this binder and attachment/presence/audit atomicity are still open, as are old
+incomplete chat fixture compatibility and real served consumer verification.
+The public attach route still has separate presence/binding/audit commits; do
+not certify that path from the chat binder controls. Background distillation,
+other context-operation receipts and final affected comparisons also remain.

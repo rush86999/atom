@@ -254,22 +254,26 @@ class CanvasContextService:
         actor = self._context_authority.get((str(canvas_id), str(user_id)))
         if actor is None:
             actor = self._read_context_authority(canvas_id, user_id)
-        target_agent_id = context.agent_id if context is not None else agent_id
-        agent_material = None
-        if target_agent_id:
+        # Rebinding must authorize BOTH the current learning target and the
+        # proposed one; an existing context is never a scope grant for a new id.
+        target_agent_ids = {value for value in
+            (context.agent_id if context is not None else None, agent_id) if value}
+        agent_materials = []
+        if target_agent_ids:
             from core.agent_access import scoped_agent_for_scope
             from core.agent_decision_write_service import _fresh_session
             with _fresh_session(self.db) as fresh:
-                agent = scoped_agent_for_scope(fresh, actor["agent_scope"], str(target_agent_id))
-                if agent is None:
-                    raise CanvasAuthorityError("Context agent is not available in your current scope",
-                        status_code=404, code="CONTEXT_AGENT_NOT_FOUND")
-                agent_material = {name: getattr(agent, name) for name in
-                    ("id", "tenant_id", "workspace_id", "status", "user_id")}
+                for target_agent_id in sorted(target_agent_ids):
+                    agent = scoped_agent_for_scope(fresh, actor["agent_scope"], str(target_agent_id))
+                    if agent is None:
+                        raise CanvasAuthorityError("Context agent is not available in your current scope",
+                            status_code=404, code="CONTEXT_AGENT_NOT_FOUND")
+                    agent_materials.append({name: getattr(agent, name) for name in
+                        ("id", "tenant_id", "workspace_id", "status", "user_id")})
         with self.db.no_autoflush:
             require_canvas_write(self.db, str(canvas_id), actor)
             _claim_canvas_context_source(self.db, str(canvas_id), actor["source_material"])
-            if agent_material is not None:
+            for agent_material in agent_materials:
                 from core.models import AgentRegistry
                 predicates = []
                 for name, value in agent_material.items():
@@ -306,9 +310,10 @@ class CanvasContextService:
         canvas_type: str,
         user_id: str,
         agent_id: Optional[str] = None,
-        initial_state: Optional[dict] = None
+        initial_state: Optional[dict] = None,
+        *, commit: bool = True,
     ) -> CanvasContext:
-        """Create a new canvas context."""
+        """Create a new context; optional preparation leaves durability to caller."""
         self._read_context_authority(canvas_id, user_id)
         self._guard_context_write(canvas_id, user_id, agent_id=agent_id)
         # The authority/Canvas claims serialize public creators. Recheck absence
@@ -332,9 +337,11 @@ class CanvasContextService:
         )
 
         self.db.add(context)
-        self.db.commit()
-        self.db.refresh(context)
-
+        if commit:
+            self.db.commit()
+            self.db.refresh(context)
+        else:
+            self.db.flush()
         return context
     
     def get_context(
@@ -391,6 +398,80 @@ class CanvasContextService:
             self.update_state(canvas_id, user_id, initial_state)
         return context
     
+    def bind_context(
+        self, canvas_id: str, canvas_type: str, user_id: str,
+        agent_id: Optional[str] = None, session_id: Optional[str] = None,
+        *, commit: bool = True,
+    ) -> CanvasContext:
+        """Bind a scoped hire and durable conversation in one admitted SQL unit.
+
+        The chat reader's existing owner policy is authoritative. The binder
+        does not invent an owner or silently reclaim a legacy conversation.
+        """
+        from types import SimpleNamespace
+        from sqlalchemy import Text, cast, select, update
+        from core.models import ChatSession
+        from core.agent_decision_write_service import _fresh_session
+        from core.chat_message_authority import resolve_chat_read_scope
+        from core.canvas_authority import CanvasAuthorityError
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        if caller_has_orm_writes(self.db):
+            raise CanvasAuthorityError("Finish the caller-owned transaction before binding context",
+                status_code=409,code="CALLER_TRANSACTION_OWNED")
+        context = self.get_context(canvas_id, user_id)
+        session_material = None
+        if session_id is not None:
+            with _fresh_session(self.db) as fresh:
+                decision = resolve_chat_read_scope(fresh, str(session_id), SimpleNamespace(id=str(user_id)))
+                if (not decision.get("ok") or not decision.get("durable_session")
+                        or decision.get("needs_reclaim")):
+                    raise CanvasAuthorityError("Conversation is not currently available to this caller",
+                        status_code=int(decision.get("http_status") or 404), code="CONTEXT_CHAT_NOT_FOUND")
+                row = fresh.execute(select(ChatSession.id, ChatSession.user_id,
+                    ChatSession.channel_id, ChatSession.thread_id, ChatSession.title,
+                    ChatSession.message_count, cast(ChatSession.metadata_json, Text).label("raw_metadata"))
+                    .where(ChatSession.id == str(session_id))).mappings().first()
+                if row is None or str(row["user_id"]) != str(user_id):
+                    raise CanvasAuthorityError("Conversation ownership is unverified",
+                        status_code=404, code="CONTEXT_CHAT_NOT_FOUND")
+                session_material = dict(row)
+        try:
+            if context is None:
+                context = self.create_context(canvas_id, canvas_type, user_id,
+                    agent_id=agent_id,
+                    initial_state={"chat_session_id": str(session_id)} if session_id is not None else None,
+                    commit=False)
+            else:
+                self._guard_context_write(canvas_id, user_id, context, agent_id=agent_id)
+                if agent_id:
+                    context.agent_id = str(agent_id)
+                if session_id is not None:
+                    context.current_state = {**(context.current_state or {}), "chat_session_id": str(session_id)}
+                context.last_activity_at = datetime.now(timezone.utc)
+            if session_material is not None:
+                predicates=[]
+                for name,value in session_material.items():
+                    column=cast(ChatSession.metadata_json,Text) if name=="raw_metadata" else getattr(ChatSession,name)
+                    predicates.append(column.is_(None) if value is None else column==value)
+                with self.db.no_autoflush:
+                    claimed=self.db.execute(update(ChatSession).where(*predicates)
+                        .values(updated_at=ChatSession.updated_at).execution_options(synchronize_session=False))
+                if claimed.rowcount != 1:
+                    raise CanvasAuthorityError("Conversation changed before Canvas binding",
+                        status_code=409,code="CONTEXT_CHAT_CHANGED")
+            if commit:
+                self.db.commit()
+            else:
+                self.db.flush()
+            return context
+        except CanvasAuthorityError as exc:
+            if exc.code != "CALLER_TRANSACTION_OWNED":
+                self.db.rollback()
+            raise
+        except Exception:
+            self.db.rollback()
+            raise
+
     def update_state(
         self,
         canvas_id: str,
