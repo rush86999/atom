@@ -22,10 +22,14 @@ def test_lost_commit_confirmation_preserves_committed_package(review_env, monkey
         raise ConnectionError("synthetic commit confirmation unavailable")
 
     monkeypatch.setattr(env["db"], "commit", commit_then_lose_confirmation)
-    # Freeze actual product behavior separately from the durable invariant.
-    # This checkpoint does not treat a raised error as a verified rollback.
-    with pytest.raises(ConnectionError, match="synthetic commit confirmation"):
-        client.post(f"/api/autodev/skills/{candidate.id}/{surface}")
+    response = client.post(f"/api/autodev/skills/{candidate.id}/{surface}")
+    assert response.status_code == 503, response.text
+    detail = response.json()["detail"]
+    assert detail["candidate_id"] == candidate.id
+    assert detail["verification"] == {
+        "effect": "unknown", "status": "effect_unknown", "stage": "commit",
+        "do_not_repeat": True}
+    assert "synthetic commit confirmation" not in response.text
     assert calls == [True]
     with env["factory"]() as fresh:
         row = fresh.get(SkillCandidate, candidate.id)
@@ -35,3 +39,11 @@ def test_lost_commit_confirmation_preserves_committed_package(review_env, monkey
         applied = row.validation_result["applied"]
         package = Path(applied["package_path"]) / "SKILL.md"
         assert package.is_file(), "committed skill package was deleted after lost confirmation"
+    monkeypatch.setattr(env["db"], "commit", real_commit)
+    replay = client.post(f"/api/autodev/skills/{candidate.id}/{surface}")
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["data"]["already_applied"] is True
+    assert replay.json()["data"]["skill_id"] == applied["skill_id"]
+    assert calls == [True]
+    assert env["db"].query(Skill).count() == 1
+    assert env["db"].query(SkillExecution).count() == 1

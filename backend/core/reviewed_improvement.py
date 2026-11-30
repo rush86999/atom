@@ -45,6 +45,21 @@ SKILL_APPLY_SCHEMA = "atom-reviewed-skill-apply-1"
 REVIEW_SCHEMA = "atom-reviewed-skill-review-1"
 
 
+class ReviewedSkillCommitUnknown(ValueError):
+    """A commit was attempted; cleanup may not assume it rolled back."""
+
+    def __init__(self, candidate_id, review_revision):
+        super().__init__("reviewed_skill_commit_unknown")
+        self.detail = {
+            "error": {"code": "REVIEWED_SKILL_COMMIT_OUTCOME_UNKNOWN",
+                      "message": "The original application requires reconciliation."},
+            "candidate_id": candidate_id,
+            "review_revision": review_revision,
+            "verification": {"effect": "unknown", "status": "effect_unknown",
+                             "stage": "commit", "do_not_repeat": True},
+        }
+
+
 def _safe_name(name: str) -> str:
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(name or "")).strip("_").lower()
     return safe[:80] or f"reviewed_skill_{uuid.uuid4().hex[:8]}"
@@ -483,6 +498,7 @@ async def apply_reviewed_skill(
         markdown = _skill_markdown(current)
     final_dir = _package_dir(builder, tenant_id, safe_name)
     created = False
+    commit_started = False
     package_path = final_dir
     try:
         if final_dir.exists():
@@ -620,6 +636,7 @@ async def apply_reviewed_skill(
             raise ValueError(
                 "candidate_state_conflict: the claimed review revision "
                 "changed before promotion")
+        commit_started = True
         db.commit()
         return {
             **applied,
@@ -628,7 +645,19 @@ async def apply_reviewed_skill(
             "candidate_id": candidate_id,
         }
     except Exception:
-        db.rollback()
+        # The connection may have committed before its confirmation failed.
+        # Preserve the deterministic original package for reconciliation; a
+        # rollback call after that point cannot prove the commit was absent.
+        try:
+            db.rollback()
+        except Exception:
+            if commit_started:
+                raise ReviewedSkillCommitUnknown(
+                    candidate_id, claimed_revision) from None
+            raise
+        if commit_started:
+            raise ReviewedSkillCommitUnknown(
+                candidate_id, claimed_revision) from None
         if created:
             shutil.rmtree(final_dir, ignore_errors=True)
         raise

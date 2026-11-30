@@ -82,3 +82,24 @@ WITHHELD until cleanup distinguishes pre-effect rollback from lost confirmation,
 preserves committed/uncertain packages and reports safe typed uncertainty with
 original candidate/review identity. Do not delete or regenerate the negative.
 No new registry/credential/receipt engine is authorized or needed.
+
+## Lost-confirmation repair checkpoint
+
+The exact original package-loss negative is frozen at95eccc645. Shared apply
+now tracks whether commit was attempted: pre-commit failures retain existing
+rollback cleanup; after a commit attempt cleanup preserves the original package
+and raises a safe typed uncertainty object. Both routes return503 with
+REVIEWED_SKILL_COMMIT_OUTCOME_UNKNOWN, candidate/review identity and
+verification.effect=unknown/status=effect_unknown/do_not_repeat. No raw exception
+text is exposed by this path. The original error remains unverified, not falsely
+reported as rollback or success. A subsequent same-review application reconciles
+the original promoted candidate without a second Skill/registry row.
+
+Targeted lost-confirmation plus existing boundary controls:13passed Python3.11.
+Corrected wider authority/ordinary dispatch gates before this uncertainty change
+finished79passed on EACH interpreter. Full source-monitored gates including
+uncertainty, ordinary consumption/dispatch and CI preservation are now running
+under agent-control/reviewed-apply-authority-20261130/final-{311,314}; do not
+change their15 monitored paths until both verification.json records are terminal.
+No final gate/hosted acceptance is assumed. PostgreSQL concurrency, arbitrary
+filesystem faults, live model transfer and app-wide completion remain open.

@@ -46,6 +46,7 @@ from core.models import (
     UserRole,
 )
 from core.reviewed_improvement import (
+    ReviewedSkillCommitUnknown,
     apply_reviewed_skill,
     review_binding,
     review_eligibility,
@@ -374,6 +375,8 @@ async def apply_skill_candidate(
         result = await apply_reviewed_skill(
             db, candidate, tenant_id=str(tenant.id),
             workspace_id=workspace_id, reviewer_id=str(current_user.id))
+    except ReviewedSkillCommitUnknown as exc:
+        raise HTTPException(status_code=503, detail=exc.detail) from None
     except ValueError as exc:
         raise HTTPException(
             status_code=_apply_error_status(exc), detail=str(exc)) from exc
@@ -417,6 +420,8 @@ async def apply_executable_skill_candidate(
             db, candidate, tenant_id=str(tenant.id),
             workspace_id=workspace_id, reviewer_id=str(current_user.id),
             executable=True)
+    except ReviewedSkillCommitUnknown as exc:
+        raise HTTPException(status_code=503, detail=exc.detail) from None
     except ValueError as exc:
         raise HTTPException(
             status_code=_apply_error_status(exc), detail=str(exc)) from exc

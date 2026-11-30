@@ -1371,7 +1371,7 @@ jobs:
           SECRET_KEY: "ci-test-secret-key"
           ENVIRONMENT: "development"
         run: |
-          python -m pytest tests/test_reviewed_skill_apply_authority.py tests/test_reviewed_skill_apply_actor_policy.py -q --tb=short --timeout=300 --timeout-method=thread
+          python -m pytest tests/test_reviewed_skill_apply_authority.py tests/test_reviewed_skill_apply_actor_policy.py tests/test_reviewed_skill_apply_commit_recovery.py -q --tb=short --timeout=300 --timeout-method=thread
 
   backend-oracle:
     runs-on: ubuntu-latest
