@@ -1,0 +1,106 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 15:22:32 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:22:32 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:22:32 [    INFO] EscalationManager initialized
+2026-11-30 15:22:32 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:22:32 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:22:32 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:22:32 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:22:32 [    INFO] EscalationManager initialized
+2026-11-30 15:22:32 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:22:32 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:22:32 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 15:22:32 [    INFO] MCP Service initialized
+
+backend/tests/test_canvas_chat_binding_authority_contract.py::test_chat_binding_requires_current_scoped_agent[binding-own] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 15:22:33 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:22:34 [    INFO] ComputerUseAgent initialized for tenant default
+2026-11-30 15:22:34 [ WARNING] Initializing DEPRECATED TokenStorage. Please migrate to ConnectionService.
+2026-11-30 15:22:34 [    INFO] No token storage file found, starting empty
+2026-11-30 15:22:34 [ WARNING] WorkflowNotifier: Slack initialization deferred: 'list' object has no attribute 'get'
+2026-11-30 15:22:34 [    INFO] WorkflowScheduler using SQLAlchemyJobStore
+2026-11-30 15:22:34 [    INFO] EscalationManager initialized
+2026-11-30 15:22:34 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:22:34 [    INFO] ChatOrchestrator initialized with LLMService for tenant: default
+2026-11-30 15:22:34 [    INFO] EscalationManager initialized
+2026-11-30 15:22:34 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:22:34 [    INFO] NaturalLanguageEngine initialized with LLMService for tenant: default
+2026-11-30 15:22:34 [    INFO] Slack Enhanced Service initialized
+2026-11-30 15:22:34 [    INFO] Loaded 0 persisted sessions from file.
+2026-11-30 15:22:34 [    INFO] EscalationManager initialized
+2026-11-30 15:22:34 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:22:34 [    INFO] ChatOrchestrator initialized with LLMService for tenant: default
+2026-11-30 15:22:34 [    INFO] EscalationManager initialized
+2026-11-30 15:22:34 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:22:34 [    INFO] NaturalLanguageEngine initialized with LLMService for tenant: default
+2026-11-30 15:22:34 [    INFO] Slack Enhanced Service initialized
+2026-11-30 15:22:34 [    INFO] Loaded 0 persisted sessions from file.
+PASSED                                                                   [ 16%]
+backend/tests/test_canvas_chat_binding_authority_contract.py::test_chat_binding_requires_current_scoped_agent[binding-peer] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:22:35 [ WARNING] canvas chat-session binding skipped: Context agent is not available in your current scope
+PASSED                                                                   [ 33%]
+backend/tests/test_canvas_chat_binding_authority_contract.py::test_chat_binding_requires_current_scoped_agent[missing-agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:22:36 [ WARNING] canvas chat-session binding skipped: Context agent is not available in your current scope
+PASSED                                                                   [ 50%]
+backend/tests/test_canvas_chat_binding_authority_contract.py::test_chat_binding_requires_its_durable_conversation[peer-session] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:22:36 [ WARNING] chat read authority: session peer-session is owned by a non-local identity (peer-owner); local read refused
+2026-11-30 15:22:36 [ WARNING] canvas chat-session binding skipped: Conversation is not currently available to this caller
+PASSED                                                                   [ 66%]
+backend/tests/test_canvas_chat_binding_authority_contract.py::test_chat_binding_requires_its_durable_conversation[missing-session] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:22:37 [ WARNING] canvas chat-session binding skipped: Conversation is not currently available to this caller
+PASSED                                                                   [ 83%]
+backend/tests/test_canvas_chat_binding_authority_contract.py::test_revocation_after_context_read_cannot_leave_partial_agent_stamp 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:22:38 [ WARNING] canvas chat-session binding skipped: Conversation is not currently available to this caller
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_canvas_chat_binding_authority_contract.py::test_chat_binding_requires_current_scoped_agent[binding-own]
+  /Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 6 passed, 2 warnings in 6.63s =========================

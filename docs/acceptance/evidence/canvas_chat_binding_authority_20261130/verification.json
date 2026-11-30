@@ -1,0 +1,29 @@
+{
+  "source": "73f67a778cd5",
+  "status": "intermediate_unaccepted",
+  "sources": {
+    "backend/services/canvas_context_service.py": "39672504100c",
+    "backend/integrations/chat_routes.py": "7b35a7510732",
+    "backend/tests/test_canvas_chat_binding_authority_contract.py": "5b1e36c226c0",
+    "backend/core/chat_message_authority.py": "aba0e9d22b63",
+    "backend/core/canvas_authority.py": "51495a725445",
+    "backend/core/agent_access.py": "e3ce5a9ab173",
+    "backend/core/service_factory.py": "0c0e562bfc74"
+  },
+  "artifacts": {
+    "negative.log": "dce8ba37ee58",
+    "initial-positive.log": "d8342e65ba75",
+    "python-3.11.log": "57abc8e94482",
+    "python-3.14.log": "bb01d79ca3bb",
+    "gate-verification.json": "507ad6771163"
+  },
+  "negative": "5failed1passed23.66s",
+  "first_positive": "6passed6.63s",
+  "final": {
+    "3.11": "11passed31.41s",
+    "3.14": "11passed14.15s"
+  },
+  "source_frozen_and_matches_git": true,
+  "app_complete": false,
+  "live_model_provider_calls": 0
+}
