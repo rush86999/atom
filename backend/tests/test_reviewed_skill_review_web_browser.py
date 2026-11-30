@@ -106,6 +106,8 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
                     page.unroute('**/api/autodev/skills/*/approve?*')
                     page.get_by_role('button', name='Check original decision', exact=True).click()
                 page.get_by_role('button', name='Apply', exact=True).wait_for(timeout=15000)
+                apply_bounds = page.get_by_role('button', name='Apply', exact=True).bounding_box()
+                assert apply_bounds and apply_bounds['x'] + apply_bounds['width'] <= 1440, 'review action must fit the visible page'
                 with env['factory']() as db:
                     assert db.query(AuditLog).count() == 1
                     assert db.get(SkillCandidate, row.id).validation_status == 'validated'
