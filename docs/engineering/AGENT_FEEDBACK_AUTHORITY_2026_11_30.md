@@ -527,3 +527,18 @@ third-party confidentiality and fetch retry-policy preservation. SDK helper,
 existing auth-header and API error-path suites are included in CI. The
 previous SDK-only actual Canvas negative still requires a new browser pass
 against this source; no browser acceptance is inferred from these controls.
+
+## SDK browser fixture correction after runtime repair
+
+On the shared-client repair, the real Canvas flow reached one feedback row,
+one training receipt and one clear receipt, then failed its final assertion
+that localStorage remained empty. That assertion conflicts with the existing
+_app AuthBridge, which intentionally mirrors a validated SDK backendToken
+into legacy storage/cookie. The failed run is retained as a fixture mismatch,
+not an accepted browser pass.
+
+The corrected assertion proves the initial browser input is only the SDK
+cookie, with no pre-seeded legacy bearer. Metadata separately discloses the
+app's subsequent legacy mirror. It does not claim SDK-exclusive transport
+through every request or after reload. No product code or authority was
+relaxed to correct this fixture. A fresh exact-source pass is still needed.

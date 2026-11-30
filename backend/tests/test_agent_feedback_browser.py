@@ -96,6 +96,8 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                 context.add_cookies([{'name':'next-auth.session-token' if auth_mode=='nextauth' else 'auth_token',
                     'value':encoded if auth_mode=='nextauth' else 'synthetic-session','url':origin,'httpOnly':True}])
                 if auth_mode=='legacy_bearer':context.add_init_script("localStorage.setItem('auth_token','synthetic-session')")
+                if auth_mode=='nextauth':
+                    context.add_init_script("if(sessionStorage.getItem('feedback.initialLegacyAuthAbsent')===null) sessionStorage.setItem('feedback.initialLegacyAuthAbsent',String(!localStorage.getItem('auth_token')&&!localStorage.getItem('token')))")
                 page=context.new_page(); writes=[]; lost={}
                 page.on('request',lambda r:writes.append(r.url) if r.method=='POST' and ('/api/reasoning/feedback' in r.url or '/chat-feedback/clear' in r.url) else None)
                 page.goto(origin+'/canvas/own-canvas?agent_id=own-agent&session=feedback-session',wait_until='domcontentloaded',timeout=90000)
@@ -123,9 +125,9 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                     assert db.query(AuditLog).filter(AuditLog.action=='canvas_chat_feedback_cleared').count()==1
                     assert db.get(CanvasContext,'own-context').current_state['chat_feedback']['Synthetic answer'] is None
                 assert len(writes)==2,writes
-                if auth_mode=='nextauth':assert page.evaluate("localStorage.getItem('auth_token')")==None
+                if auth_mode=='nextauth':assert page.evaluate("sessionStorage.getItem('feedback.initialLegacyAuthAbsent')")=='true'
                 page.screenshot(path=str(tmp_path/'feedback-confirmed.png'))
-                (tmp_path/'feedback-browser.json').write_text(json.dumps({'auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'clear_posts':1,'feedback_rows':1,'training_receipts':1,'clear_receipts':1,'sdk_without_legacy_storage':auth_mode=='nextauth','model_calls':0,'external_connect_attempts':len(outbound),'document_history_identity_transport':'controlled','feedback_sql_and_gateway':'real'},indent=2)+'\n')
+                (tmp_path/'feedback-browser.json').write_text(json.dumps({'auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'clear_posts':1,'feedback_rows':1,'training_receipts':1,'clear_receipts':1,'sdk_cookie_only_initial_input':auth_mode=='nextauth','existing_legacy_mirror_after_session':bool(page.evaluate("localStorage.getItem('auth_token')")),'model_calls':0,'external_connect_attempts':len(outbound),'document_history_identity_transport':'controlled','feedback_sql_and_gateway':'real'},indent=2)+'\n')
                 assert not outbound
             except Exception:
                 page.screenshot(path=str(tmp_path/'failure.png'));(tmp_path/'failure.html').write_text(page.content());raise
