@@ -48,6 +48,8 @@ from core.models import (
 from core.reviewed_improvement import (
     ReviewedSkillCommitUnknown,
     apply_reviewed_skill,
+    claim_skill_review_snapshot,
+    skill_review_material_snapshot,
     review_binding,
     review_eligibility,
     review_revision,
@@ -293,26 +295,40 @@ async def approve_skill_candidate(
     Approval does not apply anything. The binding is what ``apply`` later
     re-checks, so a material change after this point needs fresh review.
     """
+    actor_id = str(current_user.id)
     candidate = db.query(SkillCandidate).filter(
         SkillCandidate.id == candidate_id,
         SkillCandidate.tenant_id == str(tenant.id),
     ).populate_existing().first()
+    try:
+        observed_material = skill_review_material_snapshot(candidate, db)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
     agent = _candidate_agent(db, tenant, current_user, candidate)
     if candidate.validation_status in ("applying", "promoted"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="candidate is already being applied or promoted")
+    try:
+        material_claim = claim_skill_review_snapshot(
+            db, candidate, actor_id=actor_id,
+            tenant_id=str(tenant.id), workspace_id=str(agent.workspace_id),
+            expected_material=observed_material)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=_apply_error_status(exc),
+                            detail=str(exc)) from None
     revision = review_revision(candidate)
     review = review_binding(
         candidate, tenant_id=str(tenant.id),
         workspace_id=str(agent.workspace_id),
-        agent_id=str(agent.id), reviewer_id=str(current_user.id),
+        agent_id=str(agent.id), reviewer_id=actor_id,
         review_revision=revision + 1)
     updated = (
         db.query(SkillCandidate)
         .filter(
-            SkillCandidate.id == candidate_id,
-            SkillCandidate.tenant_id == str(tenant.id),
+            *material_claim,
             SkillCandidate.validation_status.in_(["pending", "validated"]),
             review_revision_predicate(db, revision),
         )
@@ -441,20 +457,34 @@ async def reject_skill_candidate(
     current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
+    actor_id = str(current_user.id)
     candidate = db.query(SkillCandidate).filter(
         SkillCandidate.id == candidate_id,
         SkillCandidate.tenant_id == str(tenant.id),
     ).populate_existing().first()
-    _candidate_agent(db, tenant, current_user, candidate)
+    try:
+        observed_material = skill_review_material_snapshot(candidate, db)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
+    agent = _candidate_agent(db, tenant, current_user, candidate)
     if candidate.validation_status in ("applying", "promoted"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="candidate is already being applied or promoted")
+    try:
+        material_claim = claim_skill_review_snapshot(
+            db, candidate, actor_id=actor_id,
+            tenant_id=str(tenant.id), workspace_id=str(agent.workspace_id),
+            expected_material=observed_material)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=_apply_error_status(exc),
+                            detail=str(exc)) from None
     updated = (
         db.query(SkillCandidate)
         .filter(
-            SkillCandidate.id == candidate_id,
-            SkillCandidate.tenant_id == str(tenant.id),
+            *material_claim,
             SkillCandidate.validation_status.in_(["pending", "validated"]),
             review_revision_predicate(db, review_revision(candidate)),
         )

@@ -342,6 +342,79 @@ def _claim_applying_user(db, actor_id, *, tenant_id, workspace_id):
         raise ValueError("applying_authority_changed: reviewer changed before claim")
 
 
+def skill_review_material_snapshot(candidate, db=None):
+    """Detach the route's observed candidate from later ORM refreshes."""
+    import copy
+    if candidate is None:
+        return None
+    snapshot = {name: copy.deepcopy(getattr(candidate, name)) for name in (
+        "id", "tenant_id", "agent_id", "source_episode_id", "skill_name",
+        "skill_description", "generated_code", "validation_status",
+        "validated_at", "promoted_at", "failure_pattern", "validation_result")}
+    if db is not None:
+        from sqlalchemy import Text, cast
+        raw = db.query(cast(SkillCandidate.failure_pattern, Text),
+                       cast(SkillCandidate.validation_result, Text)).filter(
+                           SkillCandidate.id == snapshot["id"],
+                           SkillCandidate.tenant_id == snapshot["tenant_id"]).first()
+        if raw is None:
+            raise ValueError("stale_review: candidate disappeared during snapshot")
+        for name, value in zip(("failure_pattern", "validation_result"), raw):
+            if (json.loads(value) if value is not None else None) != snapshot[name]:
+                raise ValueError("stale_review: material changed during snapshot")
+            snapshot["_raw_" + name] = value
+    return snapshot
+
+
+def claim_skill_review_snapshot(db, candidate, *, actor_id, tenant_id,
+                                workspace_id, expected_material=None):
+    """Fence reviewer, employee scope and the exact current review material.
+
+    JSON text is read physically so SQL NULL, JSON null and empty objects do
+    not become aliases in the conditional update. This is a transaction claim,
+    not a receipt or a decision by itself.
+    """
+    from sqlalchemy import Text, cast
+    from core.models import AgentRegistry
+
+    _claim_applying_user(db, str(actor_id), tenant_id=tenant_id,
+                         workspace_id=workspace_id)
+    expected = (expected_material if expected_material is not None
+                else skill_review_material_snapshot(candidate, db))
+    agent_id = expected["agent_id"]
+    target = db.query(AgentRegistry).filter(
+        AgentRegistry.id == agent_id,
+        AgentRegistry.tenant_id == tenant_id,
+        AgentRegistry.workspace_id == workspace_id,
+    ).update({"id": agent_id}, synchronize_session=False)
+    if target != 1:
+        db.rollback()
+        raise ValueError("workspace_mismatch: reviewed employee changed before claim")
+    fields = ("id", "tenant_id", "agent_id", "source_episode_id", "skill_name",
+              "skill_description", "generated_code", "validation_status",
+              "validated_at", "promoted_at")
+    predicates = [getattr(SkillCandidate, name) == expected[name]
+                  for name in fields]
+    raw = db.query(cast(SkillCandidate.failure_pattern, Text),
+                   cast(SkillCandidate.validation_result, Text)).filter(
+                       SkillCandidate.id == expected["id"],
+                       SkillCandidate.tenant_id == tenant_id).first()
+    if raw is None:
+        db.rollback()
+        raise ValueError("stale_review: candidate disappeared before claim")
+    for name, value in zip(("failure_pattern", "validation_result"), raw):
+        decoded = json.loads(value) if value is not None else None
+        if (decoded != expected[name]
+                or ("_raw_" + name in expected
+                    and value != expected["_raw_" + name])):
+            db.rollback()
+            raise ValueError("stale_review: candidate material changed before claim")
+        column = getattr(SkillCandidate, name)
+        predicates.append(column.is_(None) if value is None
+                          else cast(column, Text) == value)
+    return predicates
+
+
 async def apply_reviewed_skill(
     db: Session,
     candidate: Any,

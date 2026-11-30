@@ -46,3 +46,34 @@ supported qualification interpreters and affected ordinary skill/agent/graduatio
 controls, register CI additively and publish source-bound evidence. Do not call
 learning transfer, graduation, PostgreSQL concurrency or the app complete from
 this controlled decision family. No live provider/model or external action.
+
+## First implementation checkpoint (not complete)
+
+The existing reviewed-improvement module now supplies a shared review snapshot
+claim, reusing the current applying-user authority claim. Both decision routes
+freeze the principal id and candidate snapshot before target authorization.
+The transaction claims current User fields, current employee scope and exact
+candidate scalar/physical nullable JSON material before updating status. The
+physical JSON snapshot prevents ORM rollback/refresh from silently approving
+new content and distinguishes SQL NULL, JSON null and empty objects in claims.
+The existing revision predicate and reviewed digest remain intact.
+
+Initial narrow gate46passed Python3.11; expanded authority/deletion gate56passed
+on EACH interpreter. Current material-race gates are separate and must finish
+before publishing their results. No prior negative has been regenerated.
+This is NOT the complete work order: durable operation/audit receipt, replay,
+rollback/commit/readback uncertainty, diagnostic breadth, wider qualification
+and additive CI registration remain open. No decision PR is authorized for
+acceptance from this checkpoint alone.
+
+A single OpenCode Go DeepSeek Flash advisory completed on the anonymously
+published earlier apply work order with tools denied and no fallback. Root
+assessment retained privately: its concurrency checklist is useful, but stale
+snapshot comments are not evidence against subsequent runtime tests. Console
+Free remains429-limited until2026-12-01T00:00:00.210446Z; no early retry/rotation.
+
+The material-race gates subsequently finished68passed on EACH Python3.11 and
+3.14 (63.80s/65.02s). Both are terminal0; runtime/test files are now unlocked.
+They cover both public decisions, six authority changes and six peer material
+changes, plus existing route/apply/executable regression controls. This does
+not close the receipt/replay/uncertainty requirements listed above.
