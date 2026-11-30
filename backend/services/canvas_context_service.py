@@ -384,29 +384,23 @@ class CanvasContextService:
         }
         return context
 
-    def get_or_create_context(
-        self,
-        canvas_id: str,
-        canvas_type: str,
-        user_id: str,
-        agent_id: Optional[str] = None,
-        initial_state: Optional[dict] = None
-    ) -> CanvasContext:
-        """Get existing context or create new one."""
-        context = self.get_context(canvas_id, user_id)
-        
-        if not context:
-            context = self._create_context_from_snapshot(
-                canvas_id=canvas_id,
-                canvas_type=canvas_type,
-                user_id=user_id,
-                agent_id=agent_id,
-                initial_state=initial_state
-            )
-        elif initial_state:
-            self.update_state(canvas_id, user_id, initial_state)
-        return context
-    
+    def get_or_create_context(self, canvas_id, canvas_type, user_id, agent_id=None,
+                              initial_state=None, *, operation_id=None):
+        result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+            kind="ensure", payload={"canvas_type": canvas_type, "agent_id": agent_id,
+                                    "initial_state": initial_state}, operation_id=operation_id)
+        self._require_context_decision(result)
+        return self.get_context(canvas_id, user_id)
+
+    @staticmethod
+    def _require_context_decision(result):
+        if result.get("status") in ("verified", "already_applied"):
+            return True
+        from core.canvas_authority import CanvasAuthorityError
+        raise CanvasAuthorityError("Context operation was not verified",
+            status_code=int(result.get("http_status") or 503),
+            code=result.get("error_code") or "COMMITTED_UNVERIFIED")
+
     def bind_context(
         self, canvas_id: str, canvas_type: str, user_id: str,
         agent_id: Optional[str] = None, session_id: Optional[str] = None,
@@ -483,53 +477,22 @@ class CanvasContextService:
             self.db.rollback()
             raise
 
-    def update_state(
-        self,
-        canvas_id: str,
-        user_id: str,
-        state_update: dict
-    ) -> bool:
-        """Update current canvas state."""
-        context = self.get_context(canvas_id, user_id)
-        
-        if not context:
+    def update_state(self, canvas_id, user_id, state_update, *, operation_id=None):
+        """Merge state with an original operation receipt."""
+        result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+            kind="state", payload=state_update, operation_id=operation_id)
+        if result.get("http_status") == 404:
             return False
+        return self._require_context_decision(result)
 
-        self._guard_context_write(canvas_id, user_id, context)
-        
-        # Merge state update
-        context.current_state = {**(context.current_state or {}), **state_update}
-        context.last_activity_at = datetime.now(timezone.utc)
-        
-        self.db.commit()
-        return True
-    
-    def add_action_to_history(
-        self,
-        canvas_id: str,
-        user_id: str,
-        action: dict
-    ) -> bool:
-        """Add an action to session history."""
-        context = self.get_context(canvas_id, user_id)
-        
-        if not context:
+    def add_action_to_history(self, canvas_id, user_id, action, *, operation_id=None):
+        """Append one history item; a replay never appends another timestamp."""
+        result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+            kind="history", payload=action, operation_id=operation_id)
+        if result.get("http_status") == 404:
             return False
+        return self._require_context_decision(result)
 
-        self._guard_context_write(canvas_id, user_id, context)
-        
-        history = list(context.session_history or [])
-        history.append({
-            **action,
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        })
-        
-        context.session_history = history
-        context.last_activity_at = datetime.now(timezone.utc)
-        
-        self.db.commit()
-        return True
-    
     def record_user_correction(
         self,
         canvas_id: str,
@@ -949,30 +912,13 @@ class CanvasContextService:
 
         return summary
     
-    def reset_context(
-        self,
-        canvas_id: str,
-        user_id: str
-    ) -> bool:
-        """
-        Reset canvas context - user-initiated fresh start.
-        """
-        context = self.get_context(canvas_id, user_id)
-        
-        if not context:
+    def reset_context(self, canvas_id, user_id, *, operation_id=None):
+        """Reset existing context once; later peer state is never reset on replay."""
+        result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+            kind="reset", payload={}, operation_id=operation_id)
+        if result.get("http_status") == 404:
             return False
-
-        self._guard_context_write(canvas_id, user_id, context)
-        
-        # Clear all session data
-        context.session_history = []
-        context.user_corrections = []
-        context.current_state = {}
-        context.user_preferences = {}
-        context.last_activity_at = datetime.now(timezone.utc)
-        
-        self.db.commit()
-        return True
+        return self._require_context_decision(result)
 
 # Feedback mirrors are personal context state, not permission to borrow the
 # first context attached to a canvas. Set and clear share these exact claims.
@@ -1719,3 +1665,146 @@ def read_canvas_attached_agents(db,*,user_id,canvas_id,required_permission=None)
     except Exception as exc:
         logger.warning('Canvas hire read unavailable: error_class=%s',type(exc).__name__)
         return decisions._refused('Canvas hire state unavailable',http_status=503,error_code='READBACK_UNAVAILABLE')
+
+
+def _context_operation_material(db, locator):
+    material = _correction_result_material(db, locator)
+    if material is None:
+        return None
+    context = material.get("context_id") or {}
+    agent_id = context.get("agent_id")
+    material["agent_authority"] = None
+    if agent_id:
+        from core.models import AgentRegistry
+        agent = db.get(AgentRegistry, str(agent_id))
+        if agent is None:
+            return None
+        material["agent_authority"] = {name: getattr(agent, name) for name in
+            ("id", "tenant_id", "workspace_id", "status", "user_id")}
+    return material
+
+
+def write_canvas_context_decision(db, *, user_id, canvas_id, kind, payload=None,
+                                  operation_id=None, read_only=False):
+    """Seal one context operation using the shared decision transaction frame."""
+    from types import SimpleNamespace
+    from core.models import UserRole, AuditLog, AuditEventType
+    from core.canvas_authority import CanvasAuthorityError
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    import core.agent_decision_write_service as decisions
+    actions = {"state": "canvas_context_state_updated", "history": "canvas_context_history_added",
+               "reset": "canvas_context_reset", "ensure": "canvas_context_initialized"}
+    if kind not in actions:
+        return decisions._refused("Unknown context operation", http_status=422, error_code="VALIDATION_ERROR")
+    if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
+        return decisions._not_applied("Finish caller-owned work before updating context")
+    actor = decisions._resolve_actor(db, SimpleNamespace(id=str(user_id)),
+        minimum_role=UserRole.GUEST, authority_label="authenticated Canvas context")
+    if not actor.get("ok"):
+        return decisions._actor_refusal(actor)
+    if read_only and not str(operation_id or "").strip():
+        return decisions._refused("operation_id is required", http_status=422, error_code="VALIDATION_ERROR")
+    try:
+        operation_id = decisions._operation_id("canvas-context", operation_id)
+    except ValueError:
+        return decisions._refused("operation_id is malformed", http_status=422, error_code="VALIDATION_ERROR")
+    action = actions[kind]
+    base = {"operation_id": operation_id, "schema": decisions.REVIEW_SCHEMA, "action": action,
+            "event_type": AuditEventType.UPDATE.value, "target_id": str(canvas_id),
+            "actor_id": actor["id"], "request_digest": decisions._request_digest(action, str(canvas_id), payload)}
+    service = CanvasContextService(db, tenant_id=actor["tenant_id"])
+    def authority(expected):
+        return (decisions._feedback_authority_matches(expected, actor)
+                and expected["extra"].get("actor_role") == actor["role"])
+    def resource(expected):
+        locator = expected.get("extra", {}).get("locator", {})
+        return isinstance(locator.get("context_id"), str) and expected.get("resource") == "canvas_context:" + locator["context_id"]
+    def check(expected):
+        with decisions._fresh_session(db) as fresh:
+            live = CanvasContextService(fresh, tenant_id=actor["tenant_id"])
+            context = live.get_context(str(canvas_id), actor["id"])
+            locator = expected["extra"]["locator"]
+            if context is None or str(context.id) != locator["context_id"]:
+                return False
+            current = decisions._resolve_actor(fresh, SimpleNamespace(id=actor["id"]),
+                minimum_role=UserRole.GUEST, authority_label="original context readback")
+            if not current.get("ok") or not decisions._feedback_authority_matches(expected, current):
+                return False
+            material = _context_operation_material(fresh, locator)
+            return material is not None and decisions._state_digest(
+                {"state": material, "decision": expected["extra"]}) == expected["result_digest"]
+    def data(expected):
+        return {"canvas_id": str(canvas_id), "context_id": expected["extra"]["locator"]["context_id"]}
+    if read_only:
+        try:
+            with decisions._fresh_session(db) as fresh:
+                row = fresh.get(AuditLog, operation_id)
+                if row is None:
+                    service.get_context(str(canvas_id), actor["id"])
+                    return decisions._effect_unknown(operation_id, str(canvas_id))
+                if row.user_id != actor["id"] or row.tenant_id != actor["tenant_id"] or row.action != action:
+                    return decisions._refused("Context operation not found", http_status=404, error_code="NOT_FOUND")
+                metadata = json.loads(row.metadata_json or "{}")
+                if metadata.get("target_id") != str(canvas_id):
+                    return decisions._refused("Context operation not found", http_status=404, error_code="NOT_FOUND")
+                base = decisions._expected_from_metadata(metadata, operation_id=operation_id)
+            return decisions._replay(db, operation_id, base, authority=actor, target_check=check,
+                success_data=data, authority_check=authority, resource_check=resource) or decisions._effect_unknown(operation_id, str(canvas_id))
+        except CanvasAuthorityError as exc:
+            return decisions._refused(str(exc), http_status=exc.status_code, error_code=exc.code)
+        except Exception:
+            return decisions._committed_unverified(operation_id, {"status": "unavailable"}, target_id=str(canvas_id))
+    replay = decisions._replay(db, operation_id, base, authority=actor, target_check=check,
+        success_data=data, authority_check=authority, resource_check=resource)
+    if replay is not None:
+        return replay
+    try:
+        context = service.get_context(str(canvas_id), actor["id"])
+        prior = service._context_material.get(str(context.id)) if context is not None else None
+        if context is None:
+            if kind != "ensure":
+                return decisions._refused("Canvas context not found", http_status=404, error_code="NOT_FOUND")
+            context = service._create_context_from_snapshot(str(canvas_id), payload["canvas_type"], actor["id"],
+                agent_id=payload.get("agent_id"), initial_state=payload.get("initial_state"), commit=False)
+        else:
+            service._guard_context_write(str(canvas_id), actor["id"], context)
+            if kind == "state":
+                context.current_state = {**(context.current_state or {}), **payload}
+            elif kind == "history":
+                context.session_history = [*(context.session_history or []),
+                    {**payload, "timestamp": datetime.now(timezone.utc).isoformat()}]
+            elif kind == "reset":
+                context.current_state = {}; context.session_history = []
+                context.user_corrections = []; context.user_preferences = {}
+            elif payload.get("initial_state"):
+                context.current_state = {**(context.current_state or {}), **payload["initial_state"]}
+            if kind != "ensure" or payload.get("initial_state"):
+                context.last_activity_at = datetime.now(timezone.utc)
+        if not decisions._claim_actor(db, actor):
+            db.rollback()
+            return decisions._conflict("Context authority changed", code="AUTHORITY_CHANGED")
+        db.flush()
+        locator = {"context_id": str(context.id)}
+        extra = {"locator": locator, "actor_workspace_id": actor["raw_workspace_id"],
+                 "actor_tenant_id": actor["raw_tenant_id"], "actor_status": actor["status"],
+                 "actor_role": actor["role"], "context_operation": kind}
+        expected = {**base, "target_tenant_id": actor["tenant_id"], "target_workspace_id": actor["raw_workspace_id"],
+            "agent_name": "Canvas context", "prior_status": "present" if prior else "absent", "result_status": kind,
+            "prior_digest": decisions._state_digest(prior),
+            "result_digest": decisions._state_digest({"state": _context_operation_material(db, locator), "decision": extra}),
+            "actor_role": actor["role"], "tenant_id": actor["tenant_id"],
+            "resource": "canvas_context:" + str(context.id), "extra": extra}
+    except CanvasAuthorityError as exc:
+        db.rollback()
+        return decisions._refused(str(exc), http_status=exc.status_code, error_code=exc.code)
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Context preparation refused: error_class=%s", type(exc).__name__)
+        return decisions._not_applied("Context preparation rolled back")
+    try:
+        return decisions._commit_and_verify(db, expected=expected,
+            audit_row=decisions._audit_row(expected=expected, actor=actor), target_check=lambda: check(expected),
+            success_data=data(expected), authority=actor, replay_check=check, replay_data=data,
+            authority_check=authority, resource_check=resource)
+    except Exception:
+        return decisions._effect_unknown(operation_id, str(canvas_id))

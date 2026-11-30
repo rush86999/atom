@@ -41,12 +41,14 @@ ws_router = APIRouter(prefix="/api/canvas", tags=["Canvas"])
 # ============================================================================
 
 class CreateContextRequest(BaseModel):
+    operation_id: Optional[str] = None
     canvas_type: str = Field(..., description="Type of canvas (terminal, docs, etc.)")
     agent_id: Optional[str] = Field(None, description="Optional agent ID for context attribution")
     initial_state: Optional[dict] = Field(None, description="Initial state to set")
 
 
 class UpdateStateRequest(BaseModel):
+    operation_id: Optional[str] = None
     state_update: Dict[str, Any] = Field(..., description="Key-value pairs to update in current state")
     canvas_type: Optional[str] = Field(None, description="Canvas type for schema validation")
 
@@ -2069,20 +2071,11 @@ async def create_context(
     current_user: User = Depends(get_current_user)
 ):
     """Create or get canvas context for agent memory."""
-    service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
-    
-    context = _call_canvas_context(service.get_or_create_context,
-        canvas_id=canvas_id,
-        canvas_type=request.canvas_type,
-        user_id=current_user.id,
-        agent_id=request.agent_id,
-        initial_state=request.initial_state
-    )
-    
-    return router.success_response(
-        data={"context_id": context.id, "canvas_id": canvas_id},
-        message="Canvas context initialized"
-    )
+    from services.canvas_context_service import write_canvas_context_decision
+    result = write_canvas_context_decision(db, user_id=str(current_user.id), canvas_id=canvas_id,
+        kind="ensure", payload={"canvas_type": request.canvas_type, "agent_id": request.agent_id,
+                                "initial_state": request.initial_state}, operation_id=request.operation_id)
+    return _canvas_context_decision_response(result, "Canvas context initialized")
 
 
 @router.get("/{canvas_id}/context")
@@ -2113,26 +2106,29 @@ async def update_context_state(
     current_user: User = Depends(get_current_user)
 ):
     """Update persistsed canvas state."""
-    service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
-
-    # Basic validation: ensure state_update is not empty
     if not request.state_update:
         raise HTTPException(status_code=400, detail="State update cannot be empty")
+    from services.canvas_context_service import write_canvas_context_decision
+    result = write_canvas_context_decision(db, user_id=str(current_user.id), canvas_id=canvas_id,
+        kind="state", payload=request.state_update, operation_id=request.operation_id)
+    return _canvas_context_decision_response(result, "State updated")
 
-    # TODO: Add canvas-specific schema validation if canvas_type is provided
-    # This would involve calling get_canvas_schema(request.canvas_type) and
-    # validating the state_update against that schema
 
-    success = _call_canvas_context(service.update_state,
-        canvas_id=canvas_id,
-        user_id=current_user.id,
-        state_update=request.state_update
-    )
+def _canvas_context_decision_response(result, message):
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503), detail={
+            "error": result.get("error_code"), "operation_id": result.get("operation_id"),
+            "verification": result.get("verification")})
+    return router.success_response(message=message, data=result["data"])
 
-    if not success:
-        raise HTTPException(status_code=404, detail="Canvas context not found")
 
-    return router.success_response(message="State updated")
+@router.get("/{canvas_id}/context/operations/{kind}/{operation_id}")
+async def recover_canvas_context_operation(canvas_id: str, kind: str, operation_id: str,
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from services.canvas_context_service import write_canvas_context_decision
+    result = write_canvas_context_decision(db, user_id=str(current_user.id), canvas_id=canvas_id,
+        kind=kind, operation_id=operation_id, read_only=True)
+    return _canvas_context_decision_response(result, "Original context operation verified")
 
 
 @router.post("/{canvas_id}/context/correction")
