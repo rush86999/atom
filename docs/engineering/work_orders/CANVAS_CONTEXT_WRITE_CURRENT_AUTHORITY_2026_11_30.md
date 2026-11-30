@@ -522,3 +522,5 @@ Direct create_context(commit=True) now uses a distinct sealed create decision ra
 The lifecycle/binding gate passes29controls58.40s on3.11 before the added post-commit object-read normalization. The new real-SQL edge test commits creation/audit, induces only the caller object's read failure, checks503 and recovers the original via public GET; its final teardown is being finalized. Dual-runtime/full-combined qualification remains required.
 
 Direct creation final30passes46.90s on3.14 at709a47a71, seven runtime/test hashes unchanged.3.11prior29 and finalreadback1 are split and distinguished in packet `canvas_direct_create_709a47a71`; final combined cross-feature gates remain required.
+
+Final combined22-file gate:233passed243.10s on3.11 at53ae5682a;233passed233.28s on3.14 at evidence-only successor1e75281e4. All39runtime/test Git blobs identical and unchanged during both runs. Packet `canvas_combined_233_53ae5682a` retains both logs/commands/statuses. Served Canvas attachment normal/lost/reload and affected-main comparison remain open; no whole-family/app acceptance.

@@ -45,12 +45,19 @@
   "artifacts": {
     "python-3.11.log": "0409e4d27b6d",
     "python-3.11-verification.json": "389e20a05ec5",
-    "commands.json": "fd3cbefa2978"
+    "python-3.14.log": "f3424b9cff97",
+    "python-3.14-verification.json": "7c311b9b621f",
+    "commands.json": "d9a6c50d4a93"
   },
   "results": {
     "3.11": "233passed243.10s",
-    "3.14": "not yet executed"
+    "3.14": "233passed233.28s"
   },
   "status": "combined_controlled_gate_not_family_acceptance",
-  "app_complete": false
+  "app_complete": false,
+  "executed_sources": {
+    "3.11": "53ae5682a",
+    "3.14": "1e75281e4"
+  },
+  "source_equivalence": "All39runtime/test Git blobs identical across executed heads; difference is evidence-only."
 }
