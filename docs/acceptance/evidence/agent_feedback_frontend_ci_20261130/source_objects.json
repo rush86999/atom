@@ -1,0 +1,45 @@
+{
+  "source": "9775385d6370",
+  "browser_product_source": "c1887dd97f22",
+  "production_source_unchanged_since_browser": true,
+  "changed_since_browser": [
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/MANIFEST.json",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/README.md",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/action-feedback-confirmed.png",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/browser_cases.json",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/negative_history.json",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/regression_comparisons.json",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/source_objects.json",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/test_results.json",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/thought-feedback-confirmed.png",
+    "docs/acceptance/evidence/agent_feedback_source_binding_20261130/verification.json",
+    "docs/engineering/AGENT_FEEDBACK_AUTHORITY_2026_11_30.md",
+    "frontend-nextjs/components/Automations/__tests__/test-agent-workflow-generator.test.tsx",
+    "frontend-nextjs/lib/__tests__/api-interceptors.test.ts",
+    "frontend-nextjs/tests/mocks/handlers.ts",
+    "frontend-nextjs/tests/pages/agents-autodev-review.test.tsx",
+    "frontend-nextjs/tests/pages/agents-information-job.test.tsx"
+  ],
+  "current_commit_files": [
+    {
+      "path": "docs/engineering/AGENT_FEEDBACK_AUTHORITY_2026_11_30.md",
+      "git_blob_prefix": "cf79e2da5842"
+    },
+    {
+      "path": "frontend-nextjs/components/Automations/__tests__/test-agent-workflow-generator.test.tsx",
+      "git_blob_prefix": "9ed012caef26"
+    },
+    {
+      "path": "frontend-nextjs/lib/__tests__/api-interceptors.test.ts",
+      "git_blob_prefix": "71c71a93e002"
+    },
+    {
+      "path": "frontend-nextjs/tests/mocks/handlers.ts",
+      "git_blob_prefix": "32646d7763ce"
+    },
+    {
+      "path": "frontend-nextjs/tests/pages/agents-autodev-review.test.tsx",
+      "git_blob_prefix": "bcd5ae766802"
+    }
+  ]
+}

@@ -15,6 +15,8 @@ No LLM, no network, no real DB: FastAPI TestClient + dependency_overrides +
 service/mock patches on REAL module names (no `backend.` prefix).
 """
 from __future__ import annotations
+from tests.test_agent_feedback_trace_contract import traced
+from tests.test_agent_feedback_public_surfaces import surfaces, feedback_world
 
 import contextlib
 import importlib
@@ -1100,14 +1102,15 @@ class TestReasoningRoutes:
     """Coverage: api/reasoning_routes.py"""
 
     @pytest.fixture
-    def client(self):
-        from api.reasoning_routes import router
-        db = MagicMock()
-        # The /feedback idempotency guard queries AgentFeedback.first() —
-        # a truthy MagicMock reads as "duplicate" and short-circuits every
-        # submission before governance is ever called.
-        db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
-        return _auth_app(router, db=db, raise_exc=True)
+    def client(self, surfaces):
+        from core.models import AgentRegistry
+        world, client = surfaces
+        with world.Session() as db:
+            db.add(AgentRegistry(id='ag-1', name='Synthetic route subject', category='operations',
+                module_path='test', class_name='Test', status='student',
+                tenant_id='account-own', workspace_id='workspace-own'))
+            db.commit()
+        return client
 
     def test_all_endpoints_require_auth(self):
         from api.reasoning_routes import router
@@ -1118,35 +1121,40 @@ class TestReasoningRoutes:
             "step_content": {"thought": "t"}, "feedback_type": "thumbs_up",
         }).status_code == 401
 
-    def test_get_chain_success_with_dict_method(self, client):
-        from api.reasoning_routes import router
-        chain = SimpleNamespace(
-            id="c1", dict=lambda: {"id": "c1", "steps": []},
-        )
+    def test_get_chain_success_with_dict_method(self, traced):
+        from datetime import datetime, timezone
+        from core.models import AgentReasoningStep
+        from core.reasoning_chain import ReasoningChain
+        w, client = traced
+        with w.Session() as db:
+            db.query(AgentReasoningStep).delete(); db.commit()
+        chain = ReasoningChain(execution_id="own-execution", agent_id="own-agent", started_at=datetime.now(timezone.utc))
         tracker = Mock()
         tracker.get_chain.return_value = chain
         with patch("core.reasoning_chain.get_reasoning_tracker", return_value=tracker):
-            r = client.get("/api/reasoning/chain/c1")
-        assert r.status_code == 200
-        assert r.json()["data"] == {"id": "c1", "steps": []}
-        tracker.get_chain.assert_called_once_with("c1")
+            response = client.get("/api/reasoning/chain/own-execution")
+        assert response.status_code == 200, response.text
+        assert response.json()["data"]["source"] == "tracker"
+        assert response.json()["data"]["agent_id"] == "own-agent"
+        tracker.get_chain.assert_called_once_with("own-execution")
 
-    def test_get_chain_success_with_dunder_dict(self, client):
-        chain = SimpleNamespace(id="c2", steps=[1])
+    def test_get_chain_success_with_dunder_dict(self, traced):
+        # Durable schema wins over an arbitrary object's bare __dict__.
+        _w, client = traced
         tracker = Mock()
-        tracker.get_chain.return_value = chain
+        tracker.get_chain.return_value = SimpleNamespace(id="peer", steps=["not authorized"])
         with patch("core.reasoning_chain.get_reasoning_tracker", return_value=tracker):
-            r = client.get("/api/reasoning/chain/c2")
-        assert r.status_code == 200
-        assert r.json()["data"] == {"id": "c2", "steps": [1]}
+            response = client.get("/api/reasoning/chain/own-execution")
+        assert response.status_code == 200, response.text
+        assert response.json()["data"]["source"] == "durable"
+        assert response.json()["data"]["steps"][0]["id"] == "own-step"
+        tracker.get_chain.assert_not_called()
 
-    def test_get_chain_not_found_404(self, client):
-        tracker = Mock()
-        tracker.get_chain.return_value = None
-        with patch("core.reasoning_chain.get_reasoning_tracker", return_value=tracker):
-            r = client.get("/api/reasoning/chain/ghost")
-        assert r.status_code == 404
-        assert r.json()["detail"]["error"]["code"] == "NOT_FOUND"
+    def test_get_chain_not_found_404(self, traced):
+        _w, client = traced
+        response = client.get("/api/reasoning/chain/ghost")
+        assert response.status_code == 404
+        assert response.json()["detail"]["error"]["code"] == "NOT_FOUND"
 
     def test_submit_step_feedback_success(self, client):
         from api.reasoning_routes import AgentGovernanceService
@@ -1162,7 +1170,7 @@ class TestReasoningRoutes:
         assert r.json()["data"] == {"id": "fb-1"}
         call_kwargs = svc.submit_feedback.await_args.kwargs
         assert call_kwargs["agent_id"] == "ag-1"
-        assert call_kwargs["user_id"] == "u-token-1"
+        assert call_kwargs["user_id"] == "reviewer"
         assert call_kwargs["original_output"] == '"think about X"'
         assert call_kwargs["user_correction"] == "wrong step"
 

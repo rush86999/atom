@@ -1,0 +1,26 @@
+{
+  "source": "9775385d6370",
+  "pr": 1091,
+  "app_complete": false,
+  "status": "local_fixture_followthrough_qualified_exact_head_hosted_checks_pending",
+  "prior_failed_head": "59920a9af",
+  "failed_job": 142022533481,
+  "failed_run": 46468179180,
+  "preserved_failures": [
+    "Three old synchronous request-interceptor expectations on an async interceptor",
+    "Broader local review/Canvas/workflow consumer fixture failures",
+    "Initial multiline CLI parsing error is a harness failure, not a product result"
+  ],
+  "contract_changes": [
+    "Existing authorization and request-id assertions retained with awaited real interceptor and API URLs",
+    "Agents review keeps controlled fetch adapter alongside existing real review panel",
+    "MSW SDK session defaults signed out; authenticated fixtures explicitly override",
+    "Visual-only generation rows remain readable and cannot invent agent/manual execution training"
+  ],
+  "limits": [
+    "No new runtime, role, permission, provider, profile or schema behavior",
+    "Backend157 and four browser cases retain their declared unchanged product sources; not rerun or relabeled",
+    "Jest-only CI command replay excludes installs and Node/Python contract steps except separately recorded Tasks/Skills",
+    "No whole-app, live-model, PostgreSQL/multi-worker or deployment acceptance"
+  ]
+}

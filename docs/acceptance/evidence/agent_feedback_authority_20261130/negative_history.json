@@ -1,0 +1,49 @@
+{
+  "original_materials": "Retained private scratch logs, screenshots and databases are not rewritten or removed. No archive operation. Public packet does not include raw session-bearing logs.",
+  "episodes": [
+    {
+      "episode": "SDK-only Canvas bootstrap",
+      "result": "Failed before repair; redirected to login, no feedback/audit. Later qualified normal/lost across three credential modes."
+    },
+    {
+      "episode": "Unseen success after unmount",
+      "result": "Mounted regression failed; original intent now remains for GET recovery."
+    },
+    {
+      "episode": "Optional router feedback retained critical UI lock",
+      "result": "Mounted and browser negatives retained; verified training releases the gesture independently of best-effort router callback."
+    },
+    {
+      "episode": "Visible answer absent from stored training subject",
+      "log": "atom-feedback-visible-subject-negative-20261130.log",
+      "result": "Mounted failure-first test; full visible reply now stored, including long answer beyond short context key."
+    },
+    {
+      "episode": "Reasoning control selected before refused writer returned",
+      "log": "atom-reasoning-refused-ui-negative-actual-20261130.log",
+      "result": "Mounted failure-first test; select only after confirmed writer."
+    },
+    {
+      "episode": "Durable own chain unavailable, foreign process chain exposed",
+      "log": "atom-reasoning-read-negative-actual-20261130.log",
+      "result": "Two failures; current active principal/existing audit scope and durable steps now enforced."
+    },
+    {
+      "episode": "SDK-only Agents-page admission",
+      "world": "audit-sdk-admission",
+      "result": "75.46s failure, login page captured; fixed through existing transport, no legacy-token authority inference."
+    },
+    {
+      "episode": "Browser fixture mistakes",
+      "result": "Retained import failure, wrong SQL column assertion and premature lost-fetch check; corrected fixtures rerun at frozen c3dad932b, 2 passed."
+    },
+    {
+      "episode": "Legacy fixture migration",
+      "result": "Five mock-only read fixtures failed current authority; real scratch rows replace mocks. Retained future-import collection error and one isolated-router envelope assertion; final five pass without authority bypass."
+    },
+    {
+      "episode": "Initial CI registry ordering fixture",
+      "result": "690 passed /2 failed, fixed missing order reference; existing 625 aggregate shell cases retained/reused, fresh 67 registry controls pass after merge."
+    }
+  ]
+}

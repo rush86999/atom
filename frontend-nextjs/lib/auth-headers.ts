@@ -93,3 +93,41 @@ export function handleSessionExpired(
   go(`/login?callbackUrl=${encodeURIComponent(loginCallbackPath(current))}`);
   return true;
 }
+
+/** Resolve an existing credential only for this app's configured API origins.
+ * The SDK session callback already reauthorizes the backend credential. Never
+ * decode a cookie, cache authority, or substitute for explicit authorization.
+ */
+export async function apiRequestAuthorization(
+  requestUrl: string | undefined,
+  requestBase: string | undefined,
+  configuredBackend: string,
+  hasExplicitAuthorization: boolean,
+): Promise<string | undefined> {
+  if (typeof window === 'undefined' || hasExplicitAuthorization) return undefined;
+  try {
+    const configured = new URL(configuredBackend, window.location.origin);
+    const base = new URL(requestBase || window.location.origin, window.location.origin);
+    const target = /^(?:[a-z][a-z\d+.-]*:)?\/\//i.test(requestUrl || '')
+      ? new URL(requestUrl!, window.location.origin)
+      : new URL(`${base.href.replace(/\/$/, '')}/${(requestUrl || '').replace(/^\//, '')}`);
+    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password
+        || ![configured.origin, window.location.origin].includes(target.origin)
+        || !target.pathname.startsWith('/api/')) return undefined;
+  } catch { return undefined; }
+  let legacy: string | null = null;
+  try { legacy = getAuthToken(); } catch { /* Cookie-backed SDK sessions need no local storage. */ }
+  if (legacy) return `Bearer ${legacy}`;
+  try {
+    // Client-side SDK API, outside React. It reads the existing server session;
+    // the server callback, not this helper, validates backend identity.
+    const { getSession } = await import('next-auth/react');
+    const session = await getSession();
+    const token = session?.backendToken;
+    if (typeof session?.user?.id === 'string' && session.user.id
+        && typeof token === 'string' && token && !/\s/.test(token)) {
+      return `Bearer ${token}`;
+    }
+  } catch { /* Unavailable session grants no credential. */ }
+  return undefined;
+}

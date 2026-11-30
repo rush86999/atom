@@ -655,87 +655,25 @@ async def submit_workflow_for_approval(request: WorkflowApprovalRequest, current
 
 
 @router.post("/feedback")
-
 async def submit_agent_feedback(
-
     request: AgentFeedbackRequest,
-
+    operation_id: Optional[str] = None,
     current_user: User = Depends(get_current_user),
-
-    db: Session = Depends(get_db)
-
+    db: Session = Depends(get_db),
 ):
-
-    """
-
-    Submit feedback on agent output.
-
-    Feeds AgentGovernanceService.submit_feedback → adjudication → confidence
-
-    update, i.e. the same learning loop the execution paths use.
-
-    """
-
-    try:
-
-        agent_id = request.agent_id
-
-
-
-        agent = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).first()
-
-        if not agent:
-
-            raise router.not_found_error("Agent", agent_id)
-
-
-
-        with get_db_session() as gov_db:
-
-            governance = AgentGovernanceService(gov_db)
-
-            await governance.submit_feedback(
-
-                agent_id=agent.id,
-
-                user_id=current_user.id,
-
-                original_output=request.original_output,
-
-                user_correction=request.user_correction,
-
-                input_context=request.input_context,
-
-            )
-
-
-
-        logger.info(f"Feedback recorded for agent {agent_id}")
-
-
-
-        return router.success_response(
-
-            data={"agent_id": agent_id},
-
-            message="Thank you for your feedback. It will be reviewed and may affect the agent's maturity level."
-
-        )
-
-
-
-    except HTTPException:
-
-        raise
-
-    except Exception as e:
-
-        logger.error(f"Failed to submit feedback: {e}")
-
-        raise router.internal_error("Internal error")
-
-
-
+    """Submit feedback through the same scoped, receipted learning writer."""
+    governance = AgentGovernanceService(db)
+    feedback = await governance.submit_feedback(
+        agent_id=request.agent_id, user_id=current_user.id,
+        original_output=request.original_output,
+        user_correction=request.user_correction,
+        input_context=request.input_context, operation_id=operation_id,
+    )
+    return router.success_response(
+        data={"agent_id": request.agent_id,
+              **getattr(feedback, "decision_verification", {})},
+        message="Thank you for your feedback. It will be reviewed and may affect the agent's maturity level.",
+    )
 
 
 @router.get("/pending-approvals")

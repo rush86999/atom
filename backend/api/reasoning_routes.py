@@ -15,6 +15,7 @@ from core.audit_access import (
     CORRECTION_TARGET_ID_RE,
     AuditAccessDenied,
     authoritative_actor,
+    authorized_feedback_execution,
     exact_execution_condition,
     execution_identifier_valid,
     execution_visible_to_scope,
@@ -65,21 +66,65 @@ async def get_reasoning_chain(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Get a reasoning chain by id for the Reasoning Audit dialog.
+    """Read one original execution under the existing audit-owner policy.
 
-    W45: the frontend called /api/v1/voice/reasoning/{chain_id} which never
-    existed (404) — the audit dialog was dead. The tracker is in-memory
-    (core.reasoning_chain.ReasoningTracker), so serve what it holds.
+    Durable steps win over process-global tracker state. A tracker may fill
+    an authorized execution with no retained steps, never establish authority.
     """
     from core.reasoning_chain import get_reasoning_tracker
 
-    chain = get_reasoning_tracker().get_chain(chain_id)
-    if not chain:
-        raise router.not_found_error("ReasoningChain", chain_id)
-    return router.success_response(
-        data=chain.dict() if hasattr(chain, "dict") else chain.__dict__,
-        message="Reasoning chain retrieved",
-    )
+    try:
+        with db.no_autoflush:
+            actor = authoritative_actor(db, current_user)
+            scope = resolve_audit_scope(actor)
+            if not execution_visible_to_scope(db, scope, chain_id):
+                raise router.not_found_error("ReasoningChain", chain_id)
+            execution = db.query(AgentExecution).filter(AgentExecution.id == chain_id).first()
+            if execution is None or not execution.agent_id:
+                raise router.not_found_error("ReasoningChain", chain_id)
+            agent_id = str(execution.agent_id)
+            authorized_feedback_execution(db, scope, chain_id, agent_id)
+            if scoped_agent_for_scope(db, scope, agent_id) is None:
+                raise router.not_found_error("ReasoningChain", chain_id)
+            steps = (db.query(AgentReasoningStep)
+                .filter(AgentReasoningStep.execution_id == chain_id)
+                .order_by(AgentReasoningStep.step_number.asc(), AgentReasoningStep.id.asc()).all())
+            # Compatibility-null step scope follows its proven execution;
+            # explicit foreign step material can never be shown or trained.
+            if any(step.tenant_id not in (None, "", "default", scope["tenant_id"]) for step in steps):
+                raise router.not_found_error("ReasoningChain", chain_id)
+            if steps:
+                payload = {
+                    "execution_id": str(execution.id), "agent_id": agent_id,
+                    "source": "durable", "step_count": len(steps),
+                    "started_at": execution.started_at.isoformat() if execution.started_at else None,
+                    "completed_at": execution.completed_at.isoformat() if execution.completed_at else None,
+                    "total_duration_ms": (execution.duration_seconds or 0) * 1000,
+                    "final_outcome": execution.status, "mermaid_diagram": "",
+                    "steps": [{
+                        "id": step.id, "agent_id": agent_id,
+                        "step_number": step.step_number, "type": step.step_type or "step",
+                        "description": step.thought or step.observation or "",
+                        "thought": step.thought, "action": step.action, "observation": step.observation,
+                        "inputs": {}, "outputs": {}, "confidence": step.confidence,
+                        "duration_ms": step.duration_ms,
+                        "timestamp": step.timestamp.isoformat() if step.timestamp else None,
+                    } for step in steps],
+                }
+            else:
+                chain = get_reasoning_tracker().get_chain(chain_id)
+                if (chain is None or str(chain.execution_id) != chain_id
+                        or str(chain.agent_id or "") != agent_id
+                        or any(step.agent_id not in (None, agent_id) for step in chain.steps)):
+                    raise router.not_found_error("ReasoningChain", chain_id)
+                payload = chain.to_dict()
+                payload["source"] = "tracker"
+            # Do not serve an old principal after a current-row change.
+            if resolve_audit_scope(authoritative_actor(db, current_user)) != scope:
+                raise router.not_found_error("ReasoningChain", chain_id)
+            return router.success_response(data=payload, message="Reasoning chain retrieved")
+    except AuditAccessDenied as exc:
+        raise _audit_denial(exc) from exc
 
 
 def _audit_denial(exc: AuditAccessDenied) -> HTTPException:
@@ -139,33 +184,10 @@ def _authorized_execution(
     exists, name the same agent. A member's ownership evidence is an
     owner-scoped audit row (or a workspace-bound run for a supervisor).
     """
-    if (
-        not execution_identifier_valid(execution_id)
-        or not execution_visible_to_scope(db, scope, execution_id)
-    ):
-        raise _correction_refusal(
-            404,
-            "AUDIT_SUBJECT_NOT_FOUND",
-            (
-                "That execution is not in your authorized audit scope; "
-                "no correction was recorded."
-            ),
-        )
-    execution = (
-        db.query(AgentExecution)
-        .filter(AgentExecution.id == execution_id)
-        .first()
-    )
-    if (
-        execution is not None
-        and execution.agent_id
-        and str(execution.agent_id) != str(agent_id)
-    ):
-        raise _correction_refusal(
-            422,
-            "CORRECTION_SUBJECT_MISMATCH",
-            "The agent id does not match the execution.",
-        )
+    try:
+        return authorized_feedback_execution(db, scope, execution_id, agent_id)
+    except AuditAccessDenied as exc:
+        raise _audit_denial(exc) from None
 
 
 def _subject_recorded_targets(
@@ -497,48 +519,11 @@ def _write_correction_receipt(
     )
 
 
-def _stamp_canvas_chat_feedback(db, feedback, db_feedback, user_id: str = None) -> None:
-    """Persist the canvas panel's thumbs choice on the canvas context so it
-    survives refresh (the panel restores it from there on hydration). Keyed
-    by the assistant message's input_summary — exactly what the panel sends.
-    Fault-isolated: feedback recording must never fail on this.
-    """
-    try:
-        content = feedback.step_content or {}
-        if content.get("source") != "canvas_chat" or not content.get("canvas_id"):
-            return
-        key = str(content.get("input_summary") or "")[:200]
-        if not key:
-            return
-        from core.models import CanvasContext
-        from core.service_factory import ServiceFactory
-
-        service = ServiceFactory.get_canvas_context_service(db, tenant_id="default")
-        ctx = service.get_context(str(content["canvas_id"]), user_id) if user_id else None
-        # Fall back to the canvas's single context row when the caller has
-        # no own row (feedback before the first chat turn bound one).
-        if ctx is None:
-            row = db.query(CanvasContext).filter(CanvasContext.canvas_id == str(content["canvas_id"])).first()
-            if row is None:
-                return
-            ctx = row
-        state = dict(ctx.current_state or {})
-        map_ = dict(state.get("chat_feedback") or {})
-        map_[key] = {
-            "feedback_type": feedback.feedback_type,
-            "comment": feedback.comment,
-            "feedback_id": getattr(db_feedback, "id", None),
-        }
-        state["chat_feedback"] = map_
-        ctx.current_state = state
-        db.commit()
-    except Exception as e:
-        logger.debug(f"canvas chat-feedback stamp skipped: {e}")
-
-
 @router.post("/feedback")
 async def submit_step_feedback(
     feedback: ReasoningStepFeedback,
+    operation_id: Optional[str] = None,
+    expected_actor_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -557,11 +542,28 @@ async def submit_step_feedback(
     correction_actor: Optional[User] = None
     correction_scope: Optional[Dict[str, Any]] = None
     correction_subject: Optional[_CorrectionSubject] = None
+    # Read/dedup and write must use the same current actor and registry rule.
+    # A matching legacy feedback row never bypasses current authorization.
+    feedback_actor, feedback_scope = _resolve_correction_authority(db, current_user)
     if feedback.correction_requested:
-        correction_actor, correction_scope = _resolve_correction_authority(
-            db, current_user)
+        correction_actor, correction_scope = feedback_actor, feedback_scope
         correction_subject = _validate_correction_subject(
             db, correction_scope, feedback)
+    feedback_agent = scoped_agent_for_scope(db, feedback_scope, feedback.agent_id)
+    if feedback_agent is None:
+        code = ("CORRECTION_AGENT_NOT_FOUND" if feedback.correction_requested
+                else "FEEDBACK_AGENT_NOT_FOUND")
+        raise _correction_refusal(404, code, "Agent not found in your current scope; no feedback was recorded.")
+
+    trace_execution_id = (correction_subject.execution_id
+                          if correction_subject is not None else feedback.execution_id)
+    if trace_execution_id:
+        _authorized_execution(db, feedback_scope, trace_execution_id, feedback.agent_id)
+    user_correction = (
+        feedback.comment
+        or (feedback.correction_reason if feedback.correction_requested else None)
+        or feedback.feedback_type
+    )
 
     # Context payload describing the step being reviewed. feedback_type is
     # stored explicitly (R82): user_correction prefers the comment, so without
@@ -585,48 +587,19 @@ async def submit_step_feedback(
             "target_id": feedback.correction_target_id,
         }
 
-    input_context = json.dumps(context_payload)
+    feedback_canvas = None
+    if correction_subject is None and feedback.step_content.get("source") == "canvas_chat":
+        feedback_canvas = {
+            "canvas_id": str(feedback.step_content.get("canvas_id") or ""),
+            "input_summary": str(feedback.step_content.get("input_summary") or ""),
+            "feedback_type": feedback.feedback_type, "comment": feedback.comment,
+        }
 
-    # Idempotent training feed: the canvas panel's thumbs state is client
-    # state — a refresh clears it and the user clicks the SAME thumb again.
-    # Every re-click used to append another identical AgentFeedback row and
-    # re-run adjudication, feeding the training loop duplicate data. An
-    # identical resubmit (same agent, same step context, same polarity and
-    # comment) is a no-op that returns the existing row. A CHANGED choice
-    # (up→down, or a new comment) still records.
-    from core.models import AgentFeedback as AgentFeedbackModel
+    input_context = json.dumps(context_payload, sort_keys=True, separators=(",", ":"))
 
-    existing = (
-        db.query(AgentFeedbackModel)
-        .filter(
-            AgentFeedbackModel.agent_id == feedback.agent_id,
-            AgentFeedbackModel.user_id == str(current_user.id),
-            AgentFeedbackModel.input_context == input_context,
-            AgentFeedbackModel.user_correction == (feedback.comment or feedback.feedback_type),
-        )
-        .order_by(AgentFeedbackModel.created_at.desc())
-        .first()
-    )
-    if existing is not None:
-        if correction_subject is None:
-            _stamp_canvas_chat_feedback(
-                db, feedback, existing, user_id=str(current_user.id))
-        if correction_subject is not None and correction_scope is not None:
-            _bind_feedback_execution(db, existing, correction_subject.execution_id)
-            data = _write_correction_receipt(
-                db, correction_scope, correction_actor, existing, feedback,
-                correction_subject,
-            )
-            data["duplicate"] = True
-            return router.success_response(
-                data=data,
-                message=data["status_note"],
-            )
-        return router.success_response(
-            data={"id": existing.id, "duplicate": True},
-            message="Feedback already recorded — no duplicate training data created",
-        )
-
+    # Content dedup belongs inside the same writer/target lock as the
+    # mutation. An original operation replay never creates a second receipt;
+    # a fresh intent can restore a cleared mirror without repeating training.
     # A correction was already authorized against the durable actor's audit
     # scope (actor -> workspace -> subject). Resolve the reviewed agent under
     # the SAME shared/legacy-reader predicate GET /api/agents uses, and only
@@ -663,17 +636,13 @@ async def submit_step_feedback(
             tenant_id=correction_scope["tenant_id"],
         )
     else:
-        governance_service = AgentGovernanceService(db)
+        governance_service = AgentGovernanceService(
+            db, workspace_id=(feedback_agent.workspace_id if feedback_agent.workspace_id is not None else PERSONAL_WORKSPACE_ID),
+            tenant_id=feedback_scope["tenant_id"],
+        )
 
     # original_output is the thought being judged
-    original_output = json.dumps(feedback.step_content.get('thought', ''))
-
-    # user_correction is the feedback type (thumbs_up/down) or comment
-    user_correction = (
-        feedback.comment
-        or (feedback.correction_reason if feedback.correction_requested else None)
-        or feedback.feedback_type
-    )
+    original_output = json.dumps(feedback.step_content.get('thought', ''), sort_keys=True)
 
     try:
         # Submit feedback (this will trigger async adjudication and confidence updates)
@@ -683,6 +652,15 @@ async def submit_step_feedback(
             original_output=original_output,
             user_correction=user_correction,
             input_context=input_context,
+            feedback_canvas=feedback_canvas, deduplicate_content=True,
+            operation_id=operation_id,
+            expected_actor_id=expected_actor_id,
+            feedback_trace=({
+                "execution_id": trace_execution_id, "step_number": feedback.step_number,
+                "subject_kind": "correction_request" if correction_subject is not None else "step",
+                "score": 1 if feedback.feedback_type == "thumbs_up" else -1,
+                "comment": feedback.comment,
+            } if trace_execution_id else None),
             # Only the correction path has a freshly resolved actor scope;
             # the ordinary thumbs path keeps the service's historical
             # workspace/default learning key.
@@ -691,39 +669,9 @@ async def submit_step_feedback(
                 if correction_scope is not None else None
             ),
         )
-        if correction_subject is None:
-            _stamp_canvas_chat_feedback(
-                db, feedback, db_feedback, user_id=str(current_user.id))
 
-        # Write-through: when the reviewed step belongs to a persisted run,
-        # stamp the polarity + comment directly on the reasoning-step row so
-        # training consumers (harness evolution, failure-pattern mining) can
-        # query it without parsing AgentFeedback input_context blobs.
-        # On a correction request the execution is the PROVEN subject
-        # execution, so a client-supplied foreign id can never reach a
-        # reasoning-step row (a canvas is likewise never touched above).
-        step_execution_id = (
-            correction_subject.execution_id
-            if correction_subject is not None
-            else feedback.execution_id
-        )
-        if step_execution_id and feedback.step_number is not None:
-            step_row = (
-                db.query(AgentReasoningStep)
-                .filter(
-                    AgentReasoningStep.execution_id == step_execution_id,
-                    AgentReasoningStep.step_number == feedback.step_number,
-                )
-                .first()
-            )
-            if step_row is not None:
-                step_row.feedback_score = (
-                    1 if feedback.feedback_type == "thumbs_up" else -1
-                )
-                if feedback.comment:
-                    step_row.feedback_text = feedback.comment
-                db.commit()
-
+        # The shared decision writer stamps an authorized exact step in
+        # the same transaction as feedback, score, counters and its receipt.
         if correction_subject is not None and correction_scope is not None:
             _bind_feedback_execution(
                 db, db_feedback, correction_subject.execution_id)
@@ -737,7 +685,7 @@ async def submit_step_feedback(
             )
 
         return router.success_response(
-            data={"id": db_feedback.id},
+            data={"id": db_feedback.id, **getattr(db_feedback, "decision_verification", {})},
             message="Feedback submitted and processed by governance engine",
         )
 

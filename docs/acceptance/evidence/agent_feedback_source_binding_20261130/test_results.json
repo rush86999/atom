@@ -1,0 +1,43 @@
+{
+  "backend311": {
+    "retained_log": "atom-feedback-final157-3.11-20261130.log",
+    "summary": "157 passed, 2 warnings in 23.03s"
+  },
+  "backend314": {
+    "retained_log": "atom-feedback-final157-3.14-20261130.log",
+    "summary": "157 passed, 3 warnings in 25.01s"
+  },
+  "ci_registration": {
+    "retained_log": "atom-feedback-chat-ci-registration-20261130.log",
+    "summary": "67 passed, 625 deselected, 5 warnings in 24.83s"
+  },
+  "legacy_consumers": {
+    "retained_log": "atom-feedback-current-fixtures-fixed-20261130.log",
+    "summary": "28 passed, 116 deselected, 9 warnings in 8.33s"
+  },
+  "backend_affected": {
+    "retained_log": "atom-feedback-numeric-affected-20261130.log",
+    "summary": "95 failed, 735 passed, 130 warnings in 146.98s (0:02:26)"
+  },
+  "main_backend_affected": {
+    "retained_log": "atom-feedback-main-affected311-20261130.log",
+    "summary": "95 failed, 735 passed, 134 warnings in 158.76s (0:02:38)"
+  },
+  "frontend": {
+    "retained_log": "atom-feedback-final303-exact-ci-ui-20261130.log",
+    "passed": 303,
+    "suites": 16,
+    "seconds": 12.47,
+    "command_source": "Exact registered frontend step extracted from CI, with local Node22 and --no-cache"
+  },
+  "typescript": {
+    "retained_log": "atom-feedback-information-final-tsc-20261130.log",
+    "exit_code": 0
+  },
+  "information_question_ui": {
+    "retained_log": "atom-feedback-information-ui-authorized-final-20261130.log",
+    "passed": 100,
+    "suites": 6,
+    "seconds": 6.103
+  }
+}

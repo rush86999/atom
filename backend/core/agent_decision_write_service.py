@@ -28,6 +28,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Callable, Dict, Optional
 
 from sqlalchemy import null, text, update
@@ -534,6 +535,33 @@ def _audit_expected(
     return expected
 
 
+_SEALED_FEEDBACK_ACTIONS = frozenset({
+    "agent_feedback_submitted", "canvas_chat_feedback_cleared",
+})
+
+
+def _feedback_receipt_seal(row: AuditLog, metadata: Dict[str, Any]) -> str:
+    """Authenticate stored intent for read-only recovery of new feedback actions.
+
+    Existing agent decision receipt formats remain unchanged. SQLite returns
+    naive UTC timestamps; normalize both the precommit and readback forms.
+    """
+    timestamp = row.timestamp
+    if timestamp is not None:
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        timestamp = timestamp.astimezone(timezone.utc).isoformat()
+    material = {key: getattr(row, key) for key in (
+        "id", "event_type", "security_level", "threat_level", "user_id",
+        "user_email", "tenant_id", "workspace_id", "resource", "action",
+        "description", "success", "error_message", "ip_address", "user_agent",
+    )}
+    material["timestamp"] = timestamp
+    material["metadata"] = {key: value for key, value in metadata.items()
+                            if key != "receipt_seal"}
+    return _fingerprint("feedback-receipt-v1", _canonical(material))
+
+
 def _audit_row(
     *, expected: Dict[str, Any], actor: Dict[str, Any],
 ) -> AuditLog:
@@ -557,7 +585,11 @@ def _audit_row(
     }
     if expected.get("extra"):
         metadata["extra"] = expected["extra"]
-    return AuditLog(
+    # Context feedback reuses this frame with an explicit target resource;
+    # legacy agent receipts retain their exact existing metadata shape.
+    if expected["resource"] != f"agent:{expected['target_id']}":
+        metadata["resource"] = expected["resource"]
+    row = AuditLog(
         id=expected["operation_id"],
         event_type=expected["event_type"],
         security_level=SecurityLevel.HIGH.value,
@@ -572,6 +604,11 @@ def _audit_row(
         metadata_json=json.dumps(metadata, sort_keys=True),
         success=True,
     )
+    if expected["action"] in _SEALED_FEEDBACK_ACTIONS:
+        row.timestamp = datetime.now(timezone.utc)
+        metadata["receipt_seal"] = _feedback_receipt_seal(row, metadata)
+        row.metadata_json = json.dumps(metadata, sort_keys=True)
+    return row
 
 
 def _verify_audit(db: Session, expected: Dict[str, Any]) -> Dict[str, Any]:
@@ -604,6 +641,14 @@ def _verify_audit(db: Session, expected: Dict[str, Any]) -> Dict[str, Any]:
                 return {"status": "unavailable", "audit_id": audit_id}
             if not isinstance(metadata, dict):
                 return {"status": "unavailable", "audit_id": audit_id}
+            if expected["action"] in _SEALED_FEEDBACK_ACTIONS:
+                seal = metadata.get("receipt_seal")
+                if not isinstance(seal, str) or not hmac.compare_digest(
+                    seal, _feedback_receipt_seal(row, metadata),
+                ):
+                    return {"status": "refuted", "audit_id": audit_id}
+            if metadata.get("resource", f"agent:{expected['target_id']}") != expected["resource"]:
+                return {"status": "refuted", "audit_id": audit_id}
             string_fields = (
                 "schema", "operation_id", "action", "event_type",
                 "target_id", "agent_name", "prior_status",
@@ -656,7 +701,7 @@ def _expected_from_metadata(
         "actor_id": metadata.get("actor_id"),
         "actor_role": metadata.get("actor_role"),
         "tenant_id": metadata.get("tenant_id"),
-        "resource": f"agent:{metadata.get('target_id')}",
+        "resource": metadata.get("resource", f"agent:{metadata.get('target_id')}"),
         "extra": metadata.get("extra") or {},
     }
 
@@ -667,6 +712,7 @@ def _replay(
     target_check: Optional[Callable[[Dict[str, Any]], bool]] = None,
     success_data: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
     authority_check: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    resource_check: Optional[Callable[[Dict[str, Any]], bool]] = None,
 ) -> Optional[Dict[str, Any]]:
     try:
         with _fresh_session(db) as fresh:
@@ -697,6 +743,13 @@ def _replay(
                     "operation_id is bound to a different decision or "
                     "changed authority",
                     code="OPERATION_CONFLICT")
+            resource = metadata.get("resource", f"agent:{metadata.get('target_id')}")
+            resource_ok = (bool(resource_check(metadata)) if resource_check is not None else
+                           resource == expected.get("resource", f"agent:{expected['target_id']}"))
+            if not resource_ok:
+                return _committed_unverified(operation_id,
+                    {"status": "refuted", "audit_id": operation_id},
+                    target_id=str(expected.get("target_id") or ""))
             audit_expected = _expected_from_metadata(
                 metadata, operation_id=operation_id)
             if (
@@ -772,6 +825,7 @@ def _commit_and_verify(
     replay_data: Optional[
         Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
     authority_check: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    resource_check: Optional[Callable[[Dict[str, Any]], bool]] = None,
 ) -> Dict[str, Any]:
     operation_id = expected["operation_id"]
     target_id = expected["target_id"]
@@ -783,7 +837,7 @@ def _commit_and_verify(
         replay = _replay(
             db, operation_id, expected, authority=authority,
             target_check=replay_check, success_data=replay_data,
-            authority_check=authority_check)
+            authority_check=authority_check, resource_check=resource_check)
         if replay is not None:
             return replay
         return _not_applied(
@@ -2062,16 +2116,16 @@ def _raw_json_state(
 
 
 def _raw_json_predicate(
-    column_name: str, raw_value: Any, params: Dict[str, Any],
+    column_name: str, raw_value: Any, params: Dict[str, Any], *, model=AgentRegistry,
 ):
-    column = getattr(AgentRegistry, column_name)
+    column = getattr(model, column_name)
     if raw_value is None:
         return column.is_(None)
     if isinstance(raw_value, str):
         key = f"raw_{column_name}"
         params[key] = raw_value
         return text(
-            f"{AgentRegistry.__tablename__}.{column_name} = :{key}")
+            f"{model.__tablename__}.{column_name} = :{key}")
     return column == raw_value
 
 
@@ -2601,3 +2655,603 @@ def commit_graduation(db: Session, *, reviewed, actor, request, predicates,
         replay_check=lambda value: _graduation_target_matches(db, value),
         success_data=success_data,
         authority=actor)
+
+# ---------------------------------------------------------------------------
+# Feedback: reuse the decision ledger and the governance adjudicator.
+# ---------------------------------------------------------------------------
+
+def _feedback_scope(authority):
+    from types import SimpleNamespace
+    from core.audit_access import resolve_audit_scope
+    return resolve_audit_scope(SimpleNamespace(
+        id=authority["id"], role=authority["role"],
+        workspace_id=authority["raw_workspace_id"],
+        tenant_id=authority["raw_tenant_id"],
+    ))
+
+
+def _feedback_source(db, agent_id, authority):
+    from sqlalchemy import Text, cast
+    from core.agent_access import agent_reader_condition
+    with _fresh_session(db) as fresh:
+        # One SELECT binds ORM values and physical nullable JSON to the same
+        # snapshot, rather than combining two observations across a peer edit.
+        row = fresh.query(
+            AgentRegistry, cast(AgentRegistry.configuration, Text),
+            cast(AgentRegistry.schedule_config, Text), cast(AgentRegistry.capabilities, Text),
+        ).filter(
+            AgentRegistry.id == str(agent_id),
+            agent_reader_condition(_feedback_scope(authority)),
+        ).first()
+        return (row[0], tuple(row[1:])) if row is not None else (None, None)
+
+
+def _feedback_execution_material(row):
+    if row is None:
+        return None
+    return {name: getattr(row, name) for name in (
+        "id", "agent_id", "tenant_id", "workspace_id", "chain_id", "thread_id", "status",
+    )}
+
+
+def _feedback_step_material(row):
+    if row is None:
+        return None
+    return {name: getattr(row, name) for name in (
+        "id", "execution_id", "tenant_id", "step_number", "step_type",
+        "thought", "action", "observation", "confidence", "verified",
+        "verification_evidence", "requested_model", "resolved_model",
+        "feedback_score", "feedback_text",
+    )}
+
+
+def _feedback_proof_material(row):
+    if row is None:
+        return None
+    return {name: getattr(row, name) for name in (
+        "id", "event_type", "action", "user_id", "tenant_id", "workspace_id",
+        "resource", "metadata_json", "success", "security_level", "threat_level",
+    )}
+
+
+def _feedback_json_value_equal(left, right):
+    """Compare a browser JSON quote without changing physical-state digests."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        first, second = Decimal(str(left)), Decimal(str(right))
+        return first.is_finite() and second.is_finite() and first == second
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _feedback_json_value_equal(left[key], right[key]) for key in left
+        )
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _feedback_json_value_equal(a, b) for a, b in zip(left, right)
+        )
+    return left == right
+
+
+def _feedback_original_matches_step(original_output, step):
+    if step is None:
+        return False
+    subject = next((value for value in (step.thought, step.action, step.observation)
+                    if value is not None and value != ""), "")
+    try:
+        quoted = json.loads(original_output)
+    except (TypeError, ValueError):
+        quoted = original_output
+    return _feedback_json_value_equal(quoted, subject)
+
+
+def _feedback_trace_source(db, authority, agent_id, trace, *, original_output):
+    """Snapshot the authorized execution, owner witness and exact trace row."""
+    from core.audit_access import (
+        AuditAccessDenied, authorized_feedback_execution, scoped_event_query,
+        exact_execution_condition,
+    )
+    from core.models import AgentReasoningStep
+    from sqlalchemy import Text, cast
+    if trace is None:
+        return None
+    scope = _feedback_scope(authority)
+    with _fresh_session(db) as fresh:
+        execution = authorized_feedback_execution(
+            fresh, scope, str(trace["execution_id"]), str(agent_id))
+        proof = None
+        if not scope["supervisor"] or execution is None:
+            proof = scoped_event_query(fresh, scope).filter(
+                exact_execution_condition(str(trace["execution_id"]))).first()
+            if proof is None:
+                raise AuditAccessDenied(404, "FEEDBACK_EXECUTION_NOT_FOUND", "Execution is not available in your current scope")
+        step = None
+        raw_action = None
+        if execution is not None:
+            if str(execution.agent_id or "") != str(agent_id):
+                raise AuditAccessDenied(422, "CORRECTION_SUBJECT_MISMATCH", "The agent id does not match the execution")
+            if trace.get("step_number") is not None:
+                rows = fresh.query(AgentReasoningStep, cast(AgentReasoningStep.action, Text)).filter(
+                    AgentReasoningStep.execution_id == execution.id,
+                    AgentReasoningStep.step_number == trace["step_number"],
+                ).all()
+                if len(rows) != 1:
+                    raise AuditAccessDenied(404 if not rows else 409,
+                        "FEEDBACK_STEP_NOT_FOUND" if not rows else "FEEDBACK_STEP_AMBIGUOUS",
+                        "The exact reasoning step is unavailable; no feedback was recorded")
+                step, raw_action = rows[0]
+                if step.tenant_id not in (None, "", "default", authority["tenant_id"]):
+                    raise AuditAccessDenied(404, "FEEDBACK_STEP_NOT_FOUND", "Reasoning step not found in your current scope")
+                if trace.get("subject_kind") != "correction_request":
+                    # Ordinary training judges the material actually retained
+                    # on this step, not an arbitrary caller-supplied quote.
+                    # Correction requests retain their separately authorized
+                    # audit-subject/request-only contract.
+                    if not _feedback_original_matches_step(original_output, step):
+                        raise AuditAccessDenied(422, "FEEDBACK_SOURCE_MISMATCH",
+                            "The feedback text does not match the original reasoning step; no feedback was recorded")
+        # Legacy audit-only executions can support an honest correction
+        # request, but cannot fabricate a durable execution or trace stamp.
+        return {"execution": execution, "proof": proof, "step": step,
+                "raw_action": raw_action, "request": dict(trace)}
+
+
+def _feedback_trace_locator(snapshot):
+    if snapshot is None:
+        return None
+    return {
+        "execution_id": str(snapshot["request"]["execution_id"]),
+        "subject_kind": snapshot["request"].get("subject_kind", "step"),
+        "durable_execution": snapshot["execution"] is not None,
+        "step_id": str(snapshot["step"].id) if snapshot["step"] is not None else None,
+        "step_number": snapshot["request"].get("step_number"),
+        "proof_audit_id": str(snapshot["proof"].id) if snapshot["proof"] is not None else None,
+    }
+
+
+def _feedback_trace_current(db, locator):
+    from core.models import AgentExecution, AgentReasoningStep
+    if locator is None:
+        return None
+    execution = db.get(AgentExecution, locator["execution_id"])
+    step = db.get(AgentReasoningStep, locator["step_id"]) if locator["step_id"] else None
+    proof = db.get(AuditLog, locator["proof_audit_id"]) if locator["proof_audit_id"] else None
+    raw_action = (db.execute(text("SELECT action FROM agent_reasoning_steps WHERE id = :sid"),
+                            {"sid": locator["step_id"]}).scalar_one_or_none()
+                  if step is not None else None)
+    return {"execution": _feedback_execution_material(execution),
+            "step": _feedback_step_material(step), "physical_action": raw_action,
+            "proof": _feedback_proof_material(proof)}
+
+
+def _claim_feedback_trace(db, snapshot):
+    from core.models import AgentExecution, AgentReasoningStep
+    if snapshot is None:
+        return True
+    proof = snapshot["proof"]
+    if proof is not None:
+        claimed = db.execute(update(AuditLog).where(*[
+            _exact(getattr(AuditLog, key), value)
+            for key, value in _feedback_proof_material(proof).items()
+        ]).values(id=AuditLog.id))
+        if claimed.rowcount != 1:
+            return False
+    execution = snapshot["execution"]
+    if execution is not None:
+        claimed = db.execute(update(AgentExecution).where(*[
+            _exact(getattr(AgentExecution, key), value)
+            for key, value in _feedback_execution_material(execution).items()
+        ]).values(status=AgentExecution.status))
+        if claimed.rowcount != 1:
+            return False
+    step = snapshot["step"]
+    if step is not None:
+        values = _feedback_step_material(step)
+        params = {}
+        predicates = [_exact(getattr(AgentReasoningStep, key), value)
+                      for key, value in values.items() if key != "action"]
+        predicates.append(_raw_json_predicate(
+            "action", snapshot["raw_action"], params, model=AgentReasoningStep))
+        claimed = db.execute(update(AgentReasoningStep).where(*predicates).values(
+            feedback_score=snapshot["request"]["score"],
+            feedback_text=snapshot["request"].get("comment"),
+        ), params)
+        if claimed.rowcount != 1:
+            return False
+    return True
+
+
+def _feedback_material(feedback):
+    return {key: getattr(feedback, key) for key in (
+        "id", "tenant_id", "agent_id", "agent_execution_id", "user_id", "original_output",
+        "user_correction", "input_context", "feedback_type", "thumbs_up_down",
+        "rating", "status", "ai_reasoning",
+    )}
+
+
+def _feedback_canvas_current(db, locator, user_id, tenant_id):
+    if locator is None:
+        return None
+    from services.canvas_context_service import chat_feedback_context_material
+    return chat_feedback_context_material(db, context_id=locator["context_id"],
+        user_id=user_id, tenant_id=tenant_id)
+
+
+def _feedback_existing_content(db, *, authority, agent_id, original_output,
+                               user_correction, input_context):
+    """Legacy reasoning dedup, inside the owned transaction and target lock.
+
+    JSON formatting/order is not a second review; business strings stay exact.
+    Stream old records without an oldest-N cutoff.
+    """
+    from core.models import AgentFeedback
+    def context_key(value):
+        try:
+            return _canonical(json.loads(value))
+        except (ValueError, TypeError):
+            return value
+    key = context_key(input_context)
+    rows = db.query(AgentFeedback).filter(
+        AgentFeedback.user_id == authority["id"], AgentFeedback.tenant_id == authority["tenant_id"],
+        AgentFeedback.agent_id == str(agent_id), AgentFeedback.original_output == original_output,
+        AgentFeedback.user_correction == user_correction,
+    ).order_by(AgentFeedback.created_at.desc(), AgentFeedback.id.desc()).yield_per(100)
+    return next((row for row in rows if context_key(row.input_context) == key), None)
+
+
+def _feedback_result_material(db, feedback, agent, trace=None, canvas=None, decision=None):
+    from core.models import AgentLearning
+    learning = db.query(AgentLearning).filter(
+        AgentLearning.agent_id == feedback.agent_id,
+        AgentLearning.tenant_id == feedback.tenant_id,
+    ).order_by(AgentLearning.id).all()
+    return {
+        "feedback": _feedback_material(feedback), "decision": decision,
+        "trace": _feedback_trace_current(db, trace),
+        "canvas": _feedback_canvas_current(db, canvas, feedback.user_id, feedback.tenant_id),
+        "confidence_score": agent.confidence_score, "agent_status": agent.status,
+        "learning": [{key: getattr(row, key) for key in (
+            "id", "tenant_id", "agent_id", "total_feedback", "positive_feedback",
+            "negative_feedback", "avg_rating", "learning_rate", "parameters_json",
+        )} for row in learning],
+    }
+
+
+def _feedback_authority_matches(expected, authority):
+    extra = expected.get("extra") or {}
+    return (extra.get("actor_workspace_id") == authority["raw_workspace_id"]
+            and extra.get("actor_tenant_id") == authority["raw_tenant_id"]
+            and extra.get("actor_status") == authority["status"]
+            and extra.get("actor_role") == authority["role"])
+
+
+def _feedback_readback(db, expected, authority):
+    from core.models import AgentFeedback
+    from core.agent_access import agent_reader_condition
+    with _fresh_session(db) as fresh:
+        agent = fresh.query(AgentRegistry).filter(
+            AgentRegistry.id == expected["target_id"],
+            agent_reader_condition(_feedback_scope(authority)),
+        ).first()
+        row = fresh.get(AgentFeedback, expected["extra"]["feedback_id"])
+        trace = expected["extra"].get("trace") or {}
+        if trace.get("step_id") and trace.get("subject_kind", "step") == "step":
+            from core.models import AgentReasoningStep
+            if row is None or not _feedback_original_matches_step(
+                    row.original_output, fresh.get(AgentReasoningStep, trace["step_id"])):
+                return False
+        return (agent is not None and row is not None
+                and row.user_id == authority["id"]
+                and row.agent_id == expected["target_id"]
+                and agent.tenant_id == expected["target_tenant_id"]
+                and agent.workspace_id == expected["target_workspace_id"]
+                and _state_digest(_feedback_result_material(fresh, row, agent, expected["extra"].get("trace"), expected["extra"].get("canvas"), expected["extra"])) == expected["result_digest"])
+
+
+def _feedback_success(db, expected):
+    from core.models import AgentFeedback
+    with _fresh_session(db) as fresh:
+        row = fresh.get(AgentFeedback, expected["extra"]["feedback_id"])
+        if row is None:
+            raise ValueError("Original feedback is unavailable")
+        return {"feedback_id": str(row.id), "agent_id": str(row.agent_id),
+                "adjudication": row.status, "reasoning": row.ai_reasoning,
+                "duplicate": expected["extra"].get("new_feedback") is False,
+                "target_changed": expected["extra"].get("target_changed", True)}
+
+
+def recover_feedback_decision(db: Session, *, actor: Any, agent_id: str,
+                              operation_id: str) -> Dict[str, Any]:
+    """Inspect the original sealed intent without DML, adjudication or callbacks."""
+    authority = _resolve_actor(db, actor, minimum_role=UserRole.GUEST,
+                               authority_label="authenticated feedback")
+    if not authority.get("ok"):
+        return _actor_refusal(authority)
+    if not str(operation_id or "").strip():
+        return _refused("operation_id is required", http_status=422,
+                        error_code="VALIDATION_ERROR")
+    try:
+        operation_id = _operation_id("feedback", operation_id)
+    except ValueError:
+        return _refused("operation_id is malformed", http_status=422,
+                        error_code="VALIDATION_ERROR")
+    not_found = lambda: _refused("Feedback operation not found", http_status=404,
+                                 error_code="NOT_FOUND")
+    observed_receipt = False
+    try:
+        # Never autoflush, commit or roll back a caller's pending work.
+        with _fresh_session(db) as fresh:
+            row = fresh.get(AuditLog, operation_id)
+            if row is None:
+                agent, _ = _feedback_source(fresh, agent_id, authority)
+                return (_effect_unknown(operation_id, str(agent_id))
+                        if agent is not None else not_found())
+            if (row.user_id != authority["id"]
+                    or row.tenant_id != authority["tenant_id"]
+                    or row.action != "agent_feedback_submitted"
+                    or row.resource != f"agent:{agent_id}"):
+                return not_found()
+            observed_receipt = True
+            try:
+                metadata = json.loads(row.metadata_json or "{}")
+            except (TypeError, ValueError):
+                metadata = None
+            expected = (_expected_from_metadata(metadata, operation_id=operation_id)
+                        if isinstance(metadata, dict) else None)
+            uncertain = lambda: _committed_unverified(operation_id,
+                {"status": "refuted", "audit_id": operation_id}, target_id=str(agent_id))
+            if (expected is None or expected["schema"] != REVIEW_SCHEMA
+                    or expected["action"] != "agent_feedback_submitted"
+                    or expected["target_id"] != str(agent_id)
+                    or _verify_audit(fresh, expected)["status"] != "verified"
+                    or not _feedback_authority_matches(expected, authority)):
+                return uncertain()
+            result = _replay(fresh, operation_id, expected, authority=authority,
+                target_check=lambda original: _feedback_readback(fresh, original, authority),
+                success_data=lambda original: _feedback_success(fresh, original),
+                authority_check=lambda original: _feedback_authority_matches(original, authority))
+            if result is None:
+                return uncertain()
+            if result.get("status") == "already_applied":
+                current = _resolve_actor(fresh, actor, minimum_role=UserRole.GUEST,
+                                         authority_label="authenticated feedback")
+                binding = ("id", "role", "status", "raw_tenant_id", "raw_workspace_id")
+                if not current.get("ok") or any(current.get(key) != authority.get(key)
+                                                for key in binding):
+                    return uncertain()
+            if result.get("data") and not result["data"].get("target_changed", True):
+                result["data"]["verification"]["effect"] = "none"
+            return result
+    except Exception as exc:
+        logger.warning("Feedback recovery unavailable: operation_id=%s error_class=%s",
+                       operation_id, type(exc).__name__)
+        if not observed_receipt:
+            return _effect_unknown(operation_id, str(agent_id))
+        return _committed_unverified(operation_id, {"status": "unavailable"},
+                                     target_id=str(agent_id))
+
+
+async def submit_feedback_decision(
+    db, *, governance, user_id, agent_id, original_output,
+    user_correction, input_context=None, operation_id=None, feedback_trace=None,
+    feedback_tenant_id=None, feedback_canvas=None, deduplicate_content=False, expected_actor_id=None,
+):
+    """One SQL transaction for the feedback, score, counters and receipt.
+
+    The result digest binds the original feedback row. Subsequent unrelated
+    agent feedback may legitimately change aggregate scores; such a changed
+    result is conservatively unverified. Replay never recomputes adjudication or increments an aggregate again. Current registry
+    visibility is rechecked, and a changed/deleted original row is unverified.
+    """
+    from types import SimpleNamespace
+    from core.models import AgentFeedback, FeedbackStatus
+    from core.agent_governance_service import AgentGovernanceService
+
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    if caller_work_pending(db) or caller_has_orm_writes(db):
+        return _not_applied("Feedback refused: the caller transaction contains unrelated work")
+    authority = _resolve_actor(
+        db, SimpleNamespace(id=str(user_id)), minimum_role=UserRole.GUEST,
+        authority_label="authenticated feedback",
+    )
+    if not authority.get("ok"):
+        return _actor_refusal(authority)
+    if expected_actor_id is not None and str(expected_actor_id) != authority["id"]:
+        return _refused("Feedback viewer changed; refresh your account before submitting",
+                        http_status=403, error_code="ACTOR_CHANGED")
+    if feedback_tenant_id is not None and str(feedback_tenant_id) != authority["tenant_id"]:
+        return _conflict("Feedback authority changed; refresh and retry", code="AUTHORITY_CHANGED")
+    try:
+        operation_id = _operation_id("feedback", operation_id)
+    except ValueError:
+        return _refused("operation_id is malformed", http_status=422,
+                        error_code="VALIDATION_ERROR", field="operation_id")
+    action = "agent_feedback_submitted"
+    digest = _request_digest(action, str(agent_id), {
+        "original_output": original_output, "user_correction": user_correction,
+        "input_context": input_context, "trace": feedback_trace, "canvas": feedback_canvas,
+        "deduplicate_content": bool(deduplicate_content),
+    })
+    base = {"operation_id": operation_id, "schema": REVIEW_SCHEMA,
+            "action": action, "event_type": AuditEventType.UPDATE.value,
+            "target_id": str(agent_id), "request_digest": digest,
+            "actor_id": authority["id"]}
+    check = lambda expected: _feedback_readback(db, expected, authority)
+    data = lambda expected: _feedback_success(db, expected)
+    replay = _replay(db, operation_id, base, authority=authority,
+                     target_check=check, success_data=data,
+                     authority_check=lambda expected: _feedback_authority_matches(expected, authority))
+    if replay is not None:
+        if replay.get("data"):
+            replay["data"]["duplicate"] = True
+            if not replay["data"].get("target_changed", True):
+                replay["data"]["verification"]["effect"] = "none"
+        return replay
+    agent, raw = _feedback_source(db, agent_id, authority)
+    if agent is None or raw is None:
+        return _refused("Agent not found", http_status=404, error_code="NOT_FOUND")
+    from core.audit_access import AuditAccessDenied
+    try:
+        trace_snapshot = _feedback_trace_source(db, authority, agent_id, feedback_trace, original_output=original_output)
+        canvas_snapshot = None
+        if feedback_canvas is not None:
+            from services.canvas_context_service import chat_feedback_context_snapshot
+            with _fresh_session(db) as fresh:
+                canvas_snapshot = chat_feedback_context_snapshot(fresh, user_id=authority["id"],
+                    tenant_id=authority["tenant_id"], canvas_id=feedback_canvas["canvas_id"],
+                    input_summary=feedback_canvas["input_summary"])
+    except AuditAccessDenied as exc:
+        return _refused(exc.message, http_status=exc.status_code, error_code=exc.code)
+    trace_locator = _feedback_trace_locator(trace_snapshot)
+    canvas_locator = ({"context_id": str(canvas_snapshot["row"].id)} if canvas_snapshot else None)
+    prior_material = {
+        "agent": _replace_state_material(agent),
+        "confidence_score": agent.confidence_score, "capabilities": agent.capabilities,
+        "promotion_count": agent.promotion_count, "promotion_episode_floor": agent.promotion_episode_floor,
+        "owner_id": agent.user_id,
+        "canvas": ({"context_id": str(canvas_snapshot["row"].id),
+                    "state": canvas_snapshot["row"].current_state,
+                    "physical_state": canvas_snapshot["raw_state"]} if canvas_snapshot else None),
+        "trace": ({"execution": _feedback_execution_material(trace_snapshot["execution"]),
+                   "step": _feedback_step_material(trace_snapshot["step"]),
+                   "physical_action": trace_snapshot["raw_action"],
+                   "proof": _feedback_proof_material(trace_snapshot["proof"])}
+                  if trace_snapshot else None),
+    }
+    prior_status = str(agent.status or "")
+    trace_changed = bool(trace_snapshot and trace_snapshot["step"] is not None and (
+        trace_snapshot["step"].feedback_score != feedback_trace["score"]
+        or trace_snapshot["step"].feedback_text != feedback_trace.get("comment")))
+    callbacks = []
+    try:
+        if not _claim_actor(db, authority):
+            db.rollback()
+            return _conflict("Feedback authority changed; refresh and retry", code="AUTHORITY_CHANGED")
+        predicates, params = _replace_agent_predicates(agent, raw[0], raw[1])
+        predicates.extend([
+            _raw_json_predicate("capabilities", raw[2], params),
+            _exact(AgentRegistry.confidence_score, agent.confidence_score),
+            _exact(AgentRegistry.promotion_episode_floor, agent.promotion_episode_floor),
+            _exact(AgentRegistry.user_id, agent.user_id),
+            _exact(AgentRegistry.promotion_count, agent.promotion_count),
+        ])
+        claimed = db.execute(update(AgentRegistry).where(*predicates)
+            .values(updated_at=AgentRegistry.updated_at), params)
+        if claimed.rowcount != 1:
+            db.rollback()
+            return _conflict("Agent material changed; refresh and retry", code="STALE_TARGET")
+        if not _claim_feedback_trace(db, trace_snapshot):
+            db.rollback()
+            return _conflict("Trace or execution material changed; no feedback was recorded", code="STALE_TRACE")
+        feedback = (_feedback_existing_content(db, authority=authority, agent_id=agent_id,
+            original_output=original_output, user_correction=user_correction, input_context=input_context)
+            if deduplicate_content else None)
+        new_feedback = feedback is None
+        execution_id = (trace_locator["execution_id"]
+                        if trace_locator and trace_locator["durable_execution"] else None)
+        binding_changed = False
+        if feedback is not None:
+            binding_changed = bool(execution_id and feedback.agent_execution_id != execution_id)
+            claimed = db.execute(update(AgentFeedback).where(*[
+                _exact(getattr(AgentFeedback, key), value)
+                for key, value in _feedback_material(feedback).items()
+            ]).values(agent_execution_id=(execution_id if execution_id else feedback.agent_execution_id)))
+            if claimed.rowcount != 1:
+                db.rollback()
+                return _conflict("Original feedback changed", code="STALE_FEEDBACK")
+        else:
+            token = (user_correction or "").strip().lower()
+            is_approval = governance._feedback_is_approval(SimpleNamespace(
+                user_correction=user_correction, input_context=input_context))
+            feedback = AgentFeedback(
+                id=str(uuid.uuid4()), agent_id=str(agent_id), user_id=authority["id"],
+                agent_execution_id=execution_id,
+                tenant_id=authority["tenant_id"], original_output=original_output,
+                user_correction=user_correction, input_context=input_context,
+                feedback_type="approval" if is_approval else "correction",
+                thumbs_up_down={"thumbs_up": True, "thumbs_down": False}.get(token),
+                status=FeedbackStatus.PENDING.value,
+            )
+            db.add(feedback)
+        canvas_changed = False
+        if canvas_snapshot is not None:
+            from services.canvas_context_service import claim_chat_feedback_context
+            value = {"feedback_type": feedback_canvas["feedback_type"],
+                     "comment": feedback_canvas.get("comment"), "feedback_id": feedback.id}
+            claimed, canvas_changed = claim_chat_feedback_context(db, canvas_snapshot, value)
+            if not claimed:
+                db.rollback()
+                return _conflict("Message feedback context changed; no feedback was recorded", code="STALE_CONTEXT")
+        if new_feedback:
+            scoped = AgentGovernanceService(
+                db, workspace_id=(agent.workspace_id if agent.workspace_id is not None else "default"),
+                tenant_id=authority["tenant_id"], activity_publisher=None,
+            )
+            scoped.continuous_learning = governance.continuous_learning
+            # All reads now follow the admitted current actor/target claims.
+            # Refresh avoids stale identity-map roles controlling trust.
+            db.expire_all()
+            await scoped._adjudicate_feedback(feedback, commit=False, after_commit=callbacks)
+        db.flush()
+        extra = {"feedback_id": str(feedback.id), "workspace_id": authority["workspace_id"],
+                 "trace": trace_locator, "canvas": canvas_locator,
+                 "actor_workspace_id": authority["raw_workspace_id"],
+                 "actor_tenant_id": authority["raw_tenant_id"], "actor_status": authority["status"],
+                 "actor_role": authority["role"], "new_feedback": new_feedback,
+                 "target_changed": bool(new_feedback or binding_changed or trace_changed or canvas_changed)}
+        result_agent = db.get(AgentRegistry, str(agent_id))
+        expected = _audit_expected(
+            operation_id=operation_id, action=action, event_type=AuditEventType.UPDATE.value,
+            agent=agent, prior_status=prior_status, result_status=str(result_agent.status or ""),
+            request_digest=digest, prior_digest=_state_digest(prior_material),
+            result_digest=_state_digest(_feedback_result_material(db, feedback,
+                db.get(AgentRegistry, str(agent_id)), trace_locator, canvas_locator, extra)),
+            actor=authority, extra=extra,
+        )
+        success_data = {"feedback_id": str(feedback.id), "agent_id": str(agent_id),
+                        "adjudication": feedback.status, "reasoning": feedback.ai_reasoning,
+                        "duplicate": not new_feedback, "target_changed": extra["target_changed"]}
+    except IntegrityError:
+        try:
+            db.rollback()
+        except Exception:
+            return _effect_unknown(operation_id, str(agent_id))
+        return _not_applied("Feedback transaction was rolled back; no feedback or learning was committed")
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            return _effect_unknown(operation_id, str(agent_id))
+        logger.warning("Feedback admission rolled back: operation_id=%s error_class=%s",
+                       operation_id, type(exc).__name__)
+        return _not_applied("Feedback transaction was rolled back; no feedback or learning was committed")
+    try:
+        result = _commit_and_verify(
+            db, expected=expected, audit_row=_audit_row(expected=expected, actor=authority),
+            target_check=lambda: check(expected), success_data=success_data,
+            authority=authority, replay_check=check, replay_data=data,
+            authority_check=lambda expected: _feedback_authority_matches(expected, authority),
+        )
+    except Exception as exc:
+        # A failed cleanup after a commit exception never becomes a raw 500
+        # or an invitation to submit a new feedback operation.
+        logger.warning("Feedback confirmation unavailable: operation_id=%s error_class=%s",
+                       operation_id, type(exc).__name__)
+        return _effect_unknown(operation_id, str(agent_id))
+    if result.get("status") == "verified":
+        for callback in callbacks:
+            try:
+                callback()
+            except Exception as exc:
+                logger.warning("Feedback follow-through unavailable: operation_id=%s error_class=%s",
+                               operation_id, type(exc).__name__)
+        # These existing best-effort paths are not SQL delivery receipts.
+        result["data"]["follow_through"] = {
+            "status": "best_effort" if new_feedback else "not_repeated", "replay": "not_repeated"}
+    if result.get("data"):
+        if result.get("status") == "already_applied":
+            result["data"]["duplicate"] = True
+        if not result["data"].get("target_changed", True):
+            result["data"]["verification"]["effect"] = "none"
+    return result

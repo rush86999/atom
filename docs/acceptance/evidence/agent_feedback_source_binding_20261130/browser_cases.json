@@ -1,0 +1,83 @@
+{
+  "executed_source": "c1887dd97f22",
+  "passed": 4,
+  "seconds": 64.3,
+  "source_unchanged_during_run": true,
+  "cases": [
+    {
+      "surface": "real agents page audit",
+      "auth_mode": "nextauth",
+      "delivery": "lost",
+      "training_posts": 1,
+      "training_receipts": 1,
+      "stored_subject": "Synthetic retained thought",
+      "step_material": "thought",
+      "original_execution_id": "own-execution",
+      "original_step_number": 4,
+      "model_calls": 0,
+      "audit_list_and_source": "real SQL routes",
+      "identity_agent_list": "controlled",
+      "sdk_initial_without_legacy_token": true
+    },
+    {
+      "surface": "real agents page audit",
+      "auth_mode": "nextauth",
+      "delivery": "normal",
+      "training_posts": 1,
+      "training_receipts": 1,
+      "stored_subject": "Synthetic retained thought",
+      "step_material": "thought",
+      "original_execution_id": "own-execution",
+      "original_step_number": 4,
+      "model_calls": 0,
+      "audit_list_and_source": "real SQL routes",
+      "identity_agent_list": "controlled",
+      "sdk_initial_without_legacy_token": true
+    },
+    {
+      "surface": "real agents page audit",
+      "auth_mode": "nextauth",
+      "delivery": "normal",
+      "training_posts": 1,
+      "training_receipts": 1,
+      "stored_subject": {
+        "tool": "synthetic-read",
+        "params": {
+          "key": "value",
+          "quantity": 3.0
+        }
+      },
+      "step_material": "action",
+      "original_execution_id": "own-execution",
+      "original_step_number": 4,
+      "model_calls": 0,
+      "audit_list_and_source": "real SQL routes",
+      "identity_agent_list": "controlled",
+      "sdk_initial_without_legacy_token": true
+    },
+    {
+      "surface": "real agents page audit",
+      "auth_mode": "nextauth",
+      "delivery": "lost",
+      "training_posts": 1,
+      "training_receipts": 1,
+      "stored_subject": {
+        "tool": "synthetic-read",
+        "params": {
+          "key": "value",
+          "quantity": 3.0
+        }
+      },
+      "step_material": "action",
+      "original_execution_id": "own-execution",
+      "original_step_number": 4,
+      "model_calls": 0,
+      "audit_list_and_source": "real SQL routes",
+      "identity_agent_list": "controlled",
+      "sdk_initial_without_legacy_token": true
+    }
+  ],
+  "later_change": "Only information-question transport fixture and work-order documentation changed after the executed browser source; product browser source unchanged.",
+  "visual_inspection": "Action normal capture inspected at this matrix; prior thought normal capture inspected. All original captures retained.",
+  "retained_canvas_cases": "Six earlier Canvas cases remain at their declared source in predecessor packet; not presented as six fresh executions on this source."
+}
