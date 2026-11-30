@@ -41,3 +41,24 @@ def test_confirm_rechecks_current_principal_at_durable_write(route_env, monkeypa
             if change == 'disabled': assert actor.is_active is False
             elif change == 'demoted': assert actor.role == 'viewer'
             else: assert actor.workspace_id == 'ws-peer'
+
+@pytest.mark.parametrize('flushed', [False, True])
+def test_learning_guard_does_not_commit_unrelated_caller_edits(route_env, flushed):
+    from core.conversation_learning import load_candidate, confirm_candidate
+    env = route_env
+    raw = _create_candidate(env)['candidate']
+    candidate = load_candidate(env['db'], 'thread-1', raw['candidate_id'])
+    factory = sessionmaker(bind=env['db'].get_bind(), expire_on_commit=False)
+    env['user'].first_name = 'Caller-owned edit'
+    if flushed: env['db'].flush()
+    try:
+        confirm_candidate(env['db'], candidate, reviewer=env['user'].email,
+                          expected_revision=candidate.revision)
+    except ValueError as exc:
+        assert str(exc) == 'caller_transaction_pending'
+    with factory() as fresh:
+        assert fresh.get(User, env['user'].id).first_name == 'M'
+    assert env['user'].first_name == 'Caller-owned edit'
+    env['db'].commit()
+    with factory() as fresh:
+        assert fresh.get(User, env['user'].id).first_name == 'Caller-owned edit'

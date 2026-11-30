@@ -17,3 +17,7 @@ Do not commit or roll back unrelated caller-owned changes as a side effect of au
 ## Qualification and boundaries
 
 Retain failure-first controls, add current status/role/active/scope/deletion and target changes before claim, unchanged valid twins, current authority on replay, and no partial promotion/retirement/event. Check the ordinary UI caller and direct services; run relevant affected controls on Python3.11/3.14. Add CI without dropping established gates and publish source-bound evidence. No live account/provider/model, generated-code execution, send/spend/deployment or live DB. No model competence, unrestricted autonomy, day-scale learning, PostgreSQL/multi-worker or whole-goal acceptance from these controlled probes.
+
+## Caller-ownership negative
+
+The same existing candidate guard commits unrelated caller-owned edits, both pending and already flushed, before the caller chooses to commit. Two direct confirmation twins fail Python3.11 in17.09s; the four original route controls were deselected, not rerun. Original log: /private/tmp/atom-learning-caller-baseline311-20261130.log. An independent fresh session sees the caller's changed first_name immediately after confirmation. The accepted AlphaEvolverEngine already tracks flushed caller sessions through public SQLAlchemy session events and refuses ownership of such work; inspect and reuse/generalize that mechanism rather than introducing an unrelated transaction tracker. No product repair has been made yet.
