@@ -102,13 +102,18 @@ def _session(db, proposal, agent, status="in_progress", guidance=None):
     return session
 
 
-def _canvas(db, canvas_id="cv-1", content=None, tenant_id="default"):
+def _canvas(db, canvas_id="cv-1", content=None, tenant_id="default", created_by="ctx-lead"):
     canvas = Canvas(
         id=canvas_id, tenant_id=tenant_id, workspace_id="default",
-        created_by="ctx-lead", name="Canvas", canvas_type="document",
+        created_by=created_by, name="Canvas", canvas_type="document",
         content=content or {"type": "doc", "content": "draft"}, status="active",
     )
     db.add(canvas)
+    db.flush()
+    # Real lifecycle creation source; session-linkage tests may still omit a
+    # training-session stamp without inventing an unaudited Canvas world.
+    db.add(CanvasAudit(canvas_id=canvas_id, tenant_id=tenant_id,
+        user_id=created_by, canvas_type='document', action_type='create', details_json={}))
     db.commit()
     return canvas
 
@@ -265,7 +270,7 @@ class TestContextAccessControl:
         """Employees legitimately open the panel (teach + progress) — the
         endpoint returns viewer_is_supervisor=False instead of 403."""
         agent = _agent(db_session)
-        _canvas(db_session, "cv-member")
+        _canvas(db_session, "cv-member", created_by="ctx-member")
         _audit(db_session, "cv-member", agent_id=agent.id)
 
         resp = member_client.get("/api/maturity/training/context", params={"canvas_id": "cv-member"})

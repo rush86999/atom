@@ -1,8 +1,8 @@
 # Canvas context writes: current authority and truthful manual learning
 
-Status: intermediate runtime repair on accepted main `cabff3664`; no completed
-submission or acceptance is claimed. The separate submitted package family remains
-frozen in PR1092 while model-free workers observe its exact-head CI.
+Status: intermediate runtime repair; no completed Canvas submission or acceptance
+is claimed. The branch has merged accepted main `748b3c09e` through `24cfaf40e`.
+PR1092 is merged; its separate post-merge CI is observed by a model-free worker.
 
 Goal alignment: teaching, durable company context and Canvas ownership. These
 public routes initialize context, merge state and record manual corrections that
@@ -434,3 +434,7 @@ The modal retains actor/canvas/agent/role/original-operation before POST, disabl
 ## Scoped hire selection for data-load consumers
 
 Failure-first real connector gates reproduce6 failures/3 valid twins across GDrive, OneDrive and Zoho: inactive current users and foreign-workspace presence rows were accepted. Shared current_canvas_agents now delegates the existing public current-principal reader; connector canvas_load_role accepts the actual user id and translates typed refusals. Public upload selects its agent and role from one verified list, before reading/ingesting file content. Legacy internal no-user helper calls are unchanged and remain unqualified; training resolution and detach are still open. This is admission proof, not authority binding through a later ingestion commit or external dispatch. First integration exposed a missing Zoho HTTPException import (1failed14passed); fixed before the final gate. Retained logs: /private/tmp/canvas-load-hire-negative2-20261130.log and canvas-load-hire-fixed2-20261130.log. No provider/model or upload extraction executed. Full-family acceptance remains open.
+
+## Training panel current-principal and hire resolution
+
+Real training-context negatives reproduce2failures/1valid twin: inactive current principal receives a panel and a foreign-workspace hint selects a hire. The route now reuses authoritative_actor, current_canvas_agents and agent_reader_condition for every candidate source. Session and proposal queries bind tenant, and an unresolved agent cannot expose a linked session. This is a read repair, not proof of a training/graduation write or execution. Existing compatibility fixtures now carry real Canvas creation audit sources; the ordinary member twin owns its Canvas. No role grant or permission bypass was added. The original6failure compatibility log is retained, along with the initial two unsafe admissions. Final18-control gates pass on both interpreters after preserving the existing foreign-tenant404 response order. Logs: /private/tmp/canvas-training-final311-20261130.log and canvas-training-final314-20261130.log. These are controlled read/compatibility gates, not training-write or full-family acceptance.
