@@ -235,12 +235,23 @@ describe("AgentsDashboard", () => {
     expect(screen.getByRole("link", { name: "template" })).toBeInTheDocument();
   });
 
-  test("redirects to login when no auth token", async () => {
+  test("absence of a legacy token delegates session resolution to the shared transport", async () => {
     localStorage.clear();
     renderAgents(<AgentsDashboard />);
-    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/login"));
-    expect(screen.getByText(/Unauthorized: Redirecting to login/)).toBeInTheDocument();
-    expect(mockFetch).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('agent-card-a1')).toBeInTheDocument());
+    expect(mockRouterPush).not.toHaveBeenCalledWith('/login');
+    const list = mockFetch.mock.calls.find((call: any[]) => String(call[0]).endsWith('/api/agents/'));
+    expect(list).toBeDefined();
+    expect(list![1]).toEqual(expect.objectContaining({ retry: false }));
+    expect(list![1].headers.Authorization).toBeUndefined();
+  });
+
+  test("permission refusal does not discard a valid session", async () => {
+    mockFetch.mockResolvedValue({ ok: false, status: 403, statusText: 'Forbidden', json: async () => ({ detail: 'Not allowed' }) });
+    renderAgents(<AgentsDashboard />);
+    await screen.findByText(/Failed to load agents/);
+    expect(handleSessionExpired).not.toHaveBeenCalled();
+    expect(localStorage.getItem('auth_token')).toBe('tok');
   });
 
   // The page fires several fetches on mount (useProviderStatus's onboarding
@@ -893,6 +904,7 @@ afterEach(() => {
 
 // Keep the real launch/onboarding UI while isolating its unrelated transports.
 jest.mock("@/lib/api", () => ({ apiClient: {
+  fetch: (path: string, options: any) => global.fetch(path, options),
   get: async (path: string) => {
     if (path === "/api/v1/auth/oauth/tokens") return { data: { integrations: [] } };
     if (path === "/api/v1/auth/oauth/config-status") return { data: {} };

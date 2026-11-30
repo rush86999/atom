@@ -681,3 +681,27 @@ corrected to check NOT_FOUND, with the failed run retained. No authority
 function was bypassed to satisfy those fixtures. The final frontend gate
 and TypeScript remain green at the declared source; real browser coverage
 of this newly joined agent-audit surface is still outstanding.
+
+### SDK-initial Agents-page admission, intermediate repair
+
+The first real agent-audit browser attempt stopped before page launch on a
+fixture constant import; its original log is retained. With the import
+corrected, the browser captured the real SDK-only user being redirected
+to login before the agent list (75.46s; unchanged source). The page's own
+localStorage-only guard and explicit Bearer-null requests bypassed the
+existing credential-aware transport. This is a runtime admission defect,
+not an audit-reader acceptance.
+
+All six page request sites now reuse apiClient.fetch, preserving Response
+handling and retry:false. No new auth store or credential parser is added.
+The page no longer infers missing identity from localStorage absence;
+canonical SDK or legacy credentials are resolved by the existing shared
+transport. A real 401 still expires the session; a 403 reports refusal
+without logging out a valid principal. Current-user role reads opt into
+the existing cookie-aware read path. These changes affect the page's
+list/progress/run/stop/delete/edit callers and require regression checks.
+The first four-suite gate passes 67 controls and TypeScript; an additional
+403 preservation control and the actual browser retry remain pending.
+The extended scratch browser uses real audit-list/chain SQL routes with
+a retained execution and step; identity and agent-list admission transport
+are controlled. It makes no live model/provider call.

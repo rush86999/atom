@@ -83,6 +83,7 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback, disabled }: {
                         disabled={disabled}
                         size="icon"
                         className={`h-5 w-5 ${localFeedback?.type === 'thumbs_up' ? 'text-green-600' : 'text-muted-foreground'}`}
+                        aria-label={`Approve reasoning step ${idx + 1}`}
                         onClick={() => onFeedback('thumbs_up')}
                     >
                         <ThumbsUp className="h-3 w-3" />
@@ -92,6 +93,7 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback, disabled }: {
                         disabled={disabled}
                         size="icon"
                         className={`h-5 w-5 ${localFeedback?.type === 'thumbs_down' ? 'text-red-500' : 'text-muted-foreground'}`}
+                        aria-label={`Disapprove reasoning step ${idx + 1}`}
                         onClick={() => onFeedback('thumbs_down')}
                     >
                         <ThumbsDown className="h-3 w-3" />
@@ -101,6 +103,7 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback, disabled }: {
                         disabled={disabled}
                         size="icon"
                         className={`h-5 w-5 ${showComment ? 'text-blue-500' : 'text-muted-foreground'}`}
+                        aria-label={`Comment on reasoning step ${idx + 1}`}
                         onClick={() => setShowComment(!showComment)}
                     >
                         <MessageSquarePlus className="h-3 w-3" />

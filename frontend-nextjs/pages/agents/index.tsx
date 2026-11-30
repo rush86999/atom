@@ -42,6 +42,7 @@ import { Brain } from "lucide-react";
 import AgentReasoningAudit from "@/components/Agents/AgentReasoningAudit";
 import { useProviderStatus } from "@/hooks/useProviderStatus";
 import { ProviderRequiredBanner } from "@/components/shared/ProviderRequiredBanner";
+import { apiClient } from "@/lib/api";
 import { handleSessionExpired } from "@/lib/auth-headers";
 import { useProductProfile } from "@/lib/product-profile";
 
@@ -153,7 +154,7 @@ const AgentsDashboard = () => {
     // the role is unknown (still loading / fetch failed) the tab fails open,
     // mirroring Sidebar navigation: hiding it on a transient failure would
     // strand the supervisor, while the backend still refuses a real 403.
-    const { role, isSupervisor } = useUserRole();
+    const { role, isSupervisor } = useUserRole({ allowCookieAuth: true });
     const canReviewFixes = !role || isSupervisor;
     // The reviewer queue spans agents; reuse the already-fetched list to label
     // each candidate with the employee's name instead of an opaque ID.
@@ -241,20 +242,13 @@ const AgentsDashboard = () => {
     // Fetch Agents
     const fetchAgents = useCallback(async () => {
         const seq = ++agentsFetchSeq.current;
-        const token = localStorage.getItem('auth_token');
-        if (!token) {
-            if (seq !== agentsFetchSeq.current) return;
-            setError("Unauthorized: Redirecting to login...");
-            routerPush('/login');
-            return;
-        }
 
         try {
             if (seq === agentsFetchSeq.current) setError(null);
-            // Direct backend connection to bypass proxy issues
-            const res = await fetch(`${API_BASE}/api/agents/`, {
+            // Existing transport resolves canonical SDK or legacy credentials.
+            const res = await apiClient.fetch(`${API_BASE}/api/agents/`, {
+                retry: false,
                 headers: {
-                    'Authorization': `Bearer ${token}`,
                     'Content-Type': 'application/json'
                 }
             });
@@ -268,7 +262,7 @@ const AgentsDashboard = () => {
                 // Accept either the wrapped shape or a bare array for safety.
                 const data = Array.isArray(json) ? json : (json.data ?? []);
                 setAgents(data.map(normalizeAgent));
-            } else if (res.status === 401 || res.status === 403) {
+            } else if (res.status === 401) {
                 // Token no longer valid (expired/revoked) — clear it and go
                 // to login, same behavior as the axios 401 interceptor.
                 if (seq !== agentsFetchSeq.current) return;
@@ -297,7 +291,7 @@ const AgentsDashboard = () => {
         } finally {
             if (seq === agentsFetchSeq.current) setIsLoading(false);
         }
-    }, [routerPush]);
+    }, []);
 
     useEffect(() => onMessage((lastMessage: any) => {
         if (lastMessage) {
@@ -343,16 +337,15 @@ const AgentsDashboard = () => {
     // card renders live progress instead of the static threshold text. Best
     // effort — failures keep the card's static fallback.
     const fetchGraduationProgress = useCallback(async () => {
-        const token = localStorage.getItem('auth_token');
-        if (!token) return;
         const map: Record<string, GraduationProgress | null> = {};
         await Promise.allSettled(
             agents.map(async (a) => {
                 try {
-                    const res = await fetch(`${API_BASE}/api/agents/${encodeURIComponent(a.id)}/graduation-progress`, {
-                        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+                    const res = await apiClient.fetch(`${API_BASE}/api/agents/${encodeURIComponent(a.id)}/graduation-progress`, {
+                        retry: false,
+                        headers: { 'Content-Type': 'application/json' },
                     });
-                    if (res.status === 401 || res.status === 403) {
+                    if (res.status === 401) {
                         handleSessionExpired();
                         return;
                     }
@@ -413,10 +406,10 @@ const AgentsDashboard = () => {
             };
             if (deadline) body.deadline = deadline;
 
-            const res = await fetch(`${API_BASE}/api/agents/${selectedAgentId}/run`, {
+            const res = await apiClient.fetch(`${API_BASE}/api/agents/${selectedAgentId}/run`, {
+                retry: false,
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${localStorage.getItem('auth_token')}`
                 },
                 method: 'POST',
                 body: JSON.stringify(body)
@@ -452,7 +445,7 @@ const AgentsDashboard = () => {
                 }
                 setIsRunDialogOpen(false); // Close dialog on success
             } else {
-                if (res.status === 401 || res.status === 403) {
+                if (res.status === 401) {
                     handleSessionExpired();
                     return;
                 }
@@ -475,9 +468,9 @@ const AgentsDashboard = () => {
         if (stoppingId) return; // prevent double-fire while in-flight
         setStoppingId(id);
         try {
-            const res = await fetch(`${API_BASE}/api/agents/${id}/stop`, {
+            const res = await apiClient.fetch(`${API_BASE}/api/agents/${id}/stop`, {
+                retry: false,
                 headers: {
-                    'Authorization': `Bearer ${localStorage.getItem('auth_token')}`
                 },
                 method: 'POST'
             });
@@ -487,7 +480,7 @@ const AgentsDashboard = () => {
                 appendLog("Termination requested by user...");
                 fetchAgents();
             } else {
-                if (res.status === 401 || res.status === 403) {
+                if (res.status === 401) {
                     handleSessionExpired();
                     return;
                 }
@@ -551,14 +544,13 @@ const AgentsDashboard = () => {
     const handleDelete = async (id: string, name: string) => {
         if (!window.confirm(`Delete agent "${name}"? Its episodes, training history and audit rows are removed too. This cannot be undone.`)) return;
         try {
-            const token = localStorage.getItem('auth_token');
-            const res = await fetch(`${API_BASE}/api/agents/${id}`, {
+            const res = await apiClient.fetch(`${API_BASE}/api/agents/${id}`, {
+                retry: false,
                 method: 'DELETE',
-                headers: { 'Authorization': `Bearer ${token}` },
             });
             if (res.ok) {
                 await fetchAgents();
-            } else if (res.status === 401 || res.status === 403) {
+            } else if (res.status === 401) {
                 handleSessionExpired();
             } else {
                 let detail = res.statusText || "Unknown error";
@@ -577,11 +569,11 @@ const AgentsDashboard = () => {
         if (!selectedAgentId) return;
 
         try {
-            const res = await fetch(`${API_BASE}/api/agents/${selectedAgentId}`, {
+            const res = await apiClient.fetch(`${API_BASE}/api/agents/${selectedAgentId}`, {
+                retry: false,
                 method: 'PATCH',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${localStorage.getItem('auth_token')}`
                 },
                 body: JSON.stringify({
                     name: editAgentName,
@@ -594,7 +586,7 @@ const AgentsDashboard = () => {
                 setIsEditDialogOpen(false);
                 fetchAgents();
             } else {
-                if (res.status === 401 || res.status === 403) {
+                if (res.status === 401) {
                     handleSessionExpired();
                     return;
                 }

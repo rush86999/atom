@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(os.getenv('ATOM_FEEDBACK_BROWSER') != '1', reaso
 
 @pytest.mark.parametrize('auth_mode', ['nextauth', 'legacy_bearer', 'legacy_cookie'])
 @pytest.mark.parametrize('delivery', ['normal', 'lost'])
-def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_mode, delivery):
+def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_mode, delivery, surface="canvas"):
     import uvicorn
     from playwright.sync_api import sync_playwright
     from core.world_storage_guard import assert_worlds_root_usable
@@ -26,6 +26,19 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
         context = db.get(CanvasContext, 'own-context')
         context.current_state = {**context.current_state, 'chat_session_id': 'feedback-session'}
         db.commit()
+    if surface == 'audit':
+        from core.models import AgentExecution, AgentReasoningStep, TokenUsage
+        from api.audit_routes import EXECUTION_START
+        with world.Session() as db:
+            for table in [AgentExecution.__table__, AgentReasoningStep.__table__, TokenUsage.__table__]:
+                table.create(db.get_bind(), checkfirst=True)
+            db.add(AgentExecution(id='own-execution', agent_id='own-agent', tenant_id='account-own', workspace_id='workspace-own', status='completed'))
+            db.add(AgentReasoningStep(id='opaque-step-not-agent-run', execution_id='own-execution', tenant_id='account-own', step_number=4, step_type='thought', thought='Synthetic retained thought'))
+            db.add(AuditLog(id='owned-execution-start', event_type='agent_action', action=EXECUTION_START,
+                security_level='low', threat_level='none', user_id='reviewer', tenant_id='account-own',
+                workspace_id='workspace-own', resource='own-agent', description='Synthetic original run',
+                metadata_json=json.dumps({'agent_id':'own-agent','agent_execution_id':'own-execution'}), success=True))
+            db.commit()
     app = FastAPI()
     def request_db():
         with world.Session() as db: yield db
@@ -57,6 +70,13 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
     def trace(): return {'runs':[], 'session_id':'feedback-session'}
     @app.get('/api/canvas/own-canvas/agents')
     def hires(): return {'agents':[]}
+    if surface == 'audit':
+        from api import audit_routes
+        @app.get('/api/agents/')
+        def own_agent_list(request: Request):
+            actor(request)
+            return {'data':[{'id':'own-agent','name':'Synthetic audit agent','category':'operations','status':'student','description':'Synthetic original subject'}]}
+        app.include_router(audit_routes.router)
     app.include_router(agent_routes.router); app.include_router(reasoning_routes.router)
     app.include_router(canvas_routes.router); app.include_router(product_profile_routes.router)
     root = Path(__file__).resolve().parents[2]; frontend = root/'frontend-nextjs'
@@ -100,35 +120,66 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                     context.add_init_script("if(sessionStorage.getItem('feedback.initialLegacyAuthAbsent')===null) sessionStorage.setItem('feedback.initialLegacyAuthAbsent',String(!localStorage.getItem('auth_token')&&!localStorage.getItem('token')))")
                 page=context.new_page(); writes=[]; lost={}
                 page.on('request',lambda r:writes.append(r.url) if r.method=='POST' and ('/api/reasoning/feedback' in r.url or '/chat-feedback/clear' in r.url) else None)
-                page.goto(origin+'/canvas/own-canvas?agent_id=own-agent&session=feedback-session',wait_until='domcontentloaded',timeout=90000)
-                page.get_by_text('Synthetic answer',exact=True).wait_for(timeout=60000)
-                up=page.get_by_role('button',name='Thumbs up',exact=True)
-                up.wait_for(timeout=15000)
-                if delivery=='lost':
-                    def lose(route):
-                        response=route.fetch();lost['status']=response.status;route.abort('failed')
-                    page.route('**/api/reasoning/feedback?*',lose)
-                up.click()
-                if delivery=='lost':
-                    check=page.get_by_role('button',name='Check original agent feedback',exact=True)
-                    check.wait_for(timeout=15000);assert lost.get('status')==200,lost
-                    page.unroute('**/api/reasoning/feedback?*')
-                    page.reload(wait_until='domcontentloaded')
-                    check=page.get_by_role('button',name='Check original agent feedback',exact=True)
-                    check.wait_for(timeout=45000);check.click()
-                page.wait_for_function("document.querySelector('button[aria-label=\"Thumbs up\"] svg')?.classList.contains('text-green-500')",timeout=20000)
-                page.get_by_role('button',name='Thumbs up',exact=True).click()
-                page.wait_for_function("!document.querySelector('button[aria-label=\"Thumbs up\"] svg')?.classList.contains('text-green-500')",timeout=20000)
-                with world.Session() as db:
-                    assert db.query(AgentFeedback).count()==1
-                    assert json.loads(db.query(AgentFeedback).one().original_output) == 'Synthetic answer'
-                    assert db.query(AuditLog).filter(AuditLog.action=='agent_feedback_submitted').count()==1
-                    assert db.query(AuditLog).filter(AuditLog.action=='canvas_chat_feedback_cleared').count()==1
-                    assert db.get(CanvasContext,'own-context').current_state['chat_feedback']['Synthetic answer'] is None
-                assert len(writes)==2,writes
-                if auth_mode=='nextauth':assert page.evaluate("sessionStorage.getItem('feedback.initialLegacyAuthAbsent')")=='true'
-                page.screenshot(path=str(tmp_path/'feedback-confirmed.png'))
-                (tmp_path/'feedback-browser.json').write_text(json.dumps({'auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'clear_posts':1,'feedback_rows':1,'visible_training_subject_verified':True,'training_receipts':1,'clear_receipts':1,'sdk_cookie_only_initial_input':auth_mode=='nextauth','existing_legacy_mirror_after_session':bool(page.evaluate("localStorage.getItem('auth_token')")),'model_calls':0,'external_connect_attempts':len(outbound),'document_history_identity_transport':'controlled','feedback_sql_and_gateway':'real'},indent=2)+'\n')
+                if surface == 'audit':
+                    page.goto(origin+'/agents',wait_until='domcontentloaded',timeout=90000)
+                    page.get_by_title('View Reasoning Trace',exact=True).wait_for(timeout=60000)
+                    def open_audit():
+                        page.get_by_title('View Reasoning Trace',exact=True).click()
+                        page.get_by_role('button',name='Reasoning Process (1 steps)',exact=True).click(timeout=30000)
+                        page.get_by_text('Synthetic retained thought',exact=True).wait_for(timeout=15000)
+                    open_audit()
+                    up=page.get_by_role('button',name='Approve reasoning step 1',exact=True)
+                    if delivery=='lost':
+                        def lose_audit(route):
+                            response=route.fetch();lost['status']=response.status;route.abort('failed')
+                        page.route('**/api/reasoning/feedback?*',lose_audit)
+                    up.click()
+                    if delivery=='lost':
+                        page.get_by_role('button',name='Check original reasoning feedback',exact=True).wait_for(timeout=15000)
+                        assert lost.get('status')==200,lost
+                        page.unroute('**/api/reasoning/feedback?*')
+                        page.reload(wait_until='domcontentloaded');open_audit()
+                        page.get_by_role('button',name='Check original reasoning feedback',exact=True).click()
+                    page.get_by_text('Feedback recorded.',exact=True).wait_for(timeout=20000)
+                    with world.Session() as db:
+                        row=db.query(AgentFeedback).one()
+                        assert json.loads(row.original_output)=='Synthetic retained thought'
+                        assert row.execution_id=='own-execution'
+                        assert db.get(AgentReasoningStep,'opaque-step-not-agent-run').feedback_score==1
+                        assert db.query(AuditLog).filter(AuditLog.action=='agent_feedback_submitted').count()==1
+                    assert len(writes)==1,writes
+                    page.screenshot(path=str(tmp_path/'agent-audit-confirmed.png'))
+                    (tmp_path/'agent-audit-browser.json').write_text(json.dumps({'surface':'real agents page audit','auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'training_receipts':1,'stored_subject':'Synthetic retained thought','original_execution_id':'own-execution','original_step_number':4,'model_calls':0,'audit_list_and_source':'real SQL routes','identity_agent_list':'controlled','sdk_initial_without_legacy_token':auth_mode=='nextauth'},indent=2)+'\n')
+                else:
+                    page.goto(origin+'/canvas/own-canvas?agent_id=own-agent&session=feedback-session',wait_until='domcontentloaded',timeout=90000)
+                    page.get_by_text('Synthetic answer',exact=True).wait_for(timeout=60000)
+                    up=page.get_by_role('button',name='Thumbs up',exact=True)
+                    up.wait_for(timeout=15000)
+                    if delivery=='lost':
+                        def lose(route):
+                            response=route.fetch();lost['status']=response.status;route.abort('failed')
+                        page.route('**/api/reasoning/feedback?*',lose)
+                    up.click()
+                    if delivery=='lost':
+                        check=page.get_by_role('button',name='Check original agent feedback',exact=True)
+                        check.wait_for(timeout=15000);assert lost.get('status')==200,lost
+                        page.unroute('**/api/reasoning/feedback?*')
+                        page.reload(wait_until='domcontentloaded')
+                        check=page.get_by_role('button',name='Check original agent feedback',exact=True)
+                        check.wait_for(timeout=45000);check.click()
+                    page.wait_for_function("document.querySelector('button[aria-label=\"Thumbs up\"] svg')?.classList.contains('text-green-500')",timeout=20000)
+                    page.get_by_role('button',name='Thumbs up',exact=True).click()
+                    page.wait_for_function("!document.querySelector('button[aria-label=\"Thumbs up\"] svg')?.classList.contains('text-green-500')",timeout=20000)
+                    with world.Session() as db:
+                        assert db.query(AgentFeedback).count()==1
+                        assert json.loads(db.query(AgentFeedback).one().original_output) == 'Synthetic answer'
+                        assert db.query(AuditLog).filter(AuditLog.action=='agent_feedback_submitted').count()==1
+                        assert db.query(AuditLog).filter(AuditLog.action=='canvas_chat_feedback_cleared').count()==1
+                        assert db.get(CanvasContext,'own-context').current_state['chat_feedback']['Synthetic answer'] is None
+                    assert len(writes)==2,writes
+                    if auth_mode=='nextauth':assert page.evaluate("sessionStorage.getItem('feedback.initialLegacyAuthAbsent')")=='true'
+                    page.screenshot(path=str(tmp_path/'feedback-confirmed.png'))
+                    (tmp_path/'feedback-browser.json').write_text(json.dumps({'auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'clear_posts':1,'feedback_rows':1,'visible_training_subject_verified':True,'training_receipts':1,'clear_receipts':1,'sdk_cookie_only_initial_input':auth_mode=='nextauth','existing_legacy_mirror_after_session':bool(page.evaluate("localStorage.getItem('auth_token')")),'model_calls':0,'external_connect_attempts':len(outbound),'document_history_identity_transport':'controlled','feedback_sql_and_gateway':'real'},indent=2)+'\n')
                 assert not outbound
             except Exception:
                 page.screenshot(path=str(tmp_path/'failure.png'));(tmp_path/'failure.html').write_text(page.content());raise
@@ -139,3 +190,8 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
             try:process.wait(timeout=10)
             except subprocess.TimeoutExpired:os.killpg(process.pid,signal.SIGKILL);process.wait(timeout=5)
         log.close();server.should_exit=True;thread.join(timeout=10);backend_socket.close()
+
+
+@pytest.mark.parametrize('delivery', ['normal', 'lost'])
+def test_actual_agent_audit_feedback(mirrors, tmp_path, monkeypatch, delivery):
+    test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, 'nextauth', delivery, surface='audit')
