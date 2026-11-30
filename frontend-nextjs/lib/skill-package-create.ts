@@ -93,7 +93,7 @@ async function inspect(response: Response, intent: SkillCreationIntent, allowNon
 
 export async function submitSkillCreation(intent: SkillCreationIntent, payload: SkillCreationPayload, token?: string): Promise<any> {
   try {
-    const response = await apiClient.fetch(`/api/admin/skills/?operation_id=${encodeURIComponent(intent.operationId)}`, {
+    const response = await apiClient.fetch(`/api/admin/skills?operation_id=${encodeURIComponent(intent.operationId)}`, {
       method: 'POST', headers: headers(token), retry: false,
       body: JSON.stringify({ ...payload, expected_actor_id: intent.actorId }),
     });

@@ -2038,4 +2038,3 @@ jobs:
       - name: Run verified skill package creation consumer recovery controls
         working-directory: frontend-nextjs
         run: npx jest tests/pages/__tests__/admin/skills/new.test.tsx --runInBand --no-coverage --watchman=false
-

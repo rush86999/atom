@@ -201,3 +201,31 @@ Updated affected comparison at the original-operation checkpoint:53passed,
 failures. The selected CI ownership/registration checks pass42 with650 unchanged
 aggregate combinations deselected; this is a different selection from the earlier
 67-control gate and is not represented as a full rerun.
+
+
+### Integrated canonical transport and visual follow-through
+
+Accepted feedback main was normally merged at eae91678b, preserving both CI
+ledgers and using the canonical SDK credential resolver. No auth engine was
+duplicated. An earlier pre-integration browser attempt exposed the known
+SDK-session/local-storage race and remains an incomplete diagnostic.
+
+Integrated controls:50passed on3.11 (52.35s) and50 on3.14 (59.49s);105 frontend
+package/auth-neighborhood controls pass (4.576s), and TypeScript is clean.
+Fresh main-equivalent/candidate affected comparisons both53pass/32fail, with
+exactly matching32 failure identities. Selected CI ownership checks42pass
+(6.16s),650 unchanged combinations deselected.
+
+The integrated browser initially passes core refusal and lost recovery. Normal
+creation verifies its receipt and refreshes the catalogue but observes two POST
+requests due to Next's308 slash normalization. The client now uses the canonical
+slashless URL; both full-profile twins pass (29.62s), each one POST, one static
+scan, one receipt, with one original-operation GET after lost confirmation and
+no new publication or generation change. The earlier core refusal remains valid.
+
+Visual inspection additionally found dark text on this page's fixed black cards
+under the light app theme. Page, catalogue and scanner text now retain readable
+light foregrounds on those fixed dark surfaces. Final browser qualification
+measures rendered text luminance and captures the complete page; this successor
+has not yet been represented as visually accepted. No profile/role changes,
+model calls, script execution or cross-store atomicity claims are introduced.

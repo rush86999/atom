@@ -39,7 +39,7 @@ export const SecurityScanner: React.FC<SecurityScannerProps> = ({ isScanning, re
                 <div className="flex justify-between items-center">
                     <div className="flex items-center gap-2">
                         <Shield className="h-5 w-5 text-emerald-500" />
-                        <CardTitle className="text-lg text-gray-900 dark:text-white font-black uppercase tracking-tighter">Security Check</CardTitle>
+                        <CardTitle className="text-lg text-zinc-100 font-black uppercase tracking-tighter">Security Check</CardTitle>
                     </div>
                     <Button
                         size="sm"

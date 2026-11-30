@@ -110,7 +110,7 @@ describe("NewSkillPage", () => {
       });
 
       const [url, options] = mockFetch.mock.calls[0];
-      expect(new URL(String(url), "http://localhost").pathname).toBe("/api/admin/skills/");
+      expect(new URL(String(url), "http://localhost").pathname).toBe("/api/admin/skills");
       expect(options.retry).toBe(false);
       expect(options.method).toBe("POST");
       expect(options.headers).toEqual({
@@ -352,7 +352,7 @@ describe("NewSkillPage", () => {
     const [url,options]=mockFetch.mock.calls[2];
     expect(decodeURIComponent(new URL(url,'http://localhost').pathname)).toBe('/api/admin/skills/operations/'+intent.operationId+'/reconcile');
     expect(options.method).toBe('POST');expect(options.retry).toBe(false);expect(options.body).toBeUndefined();
-    expect(mockFetch.mock.calls.filter(([path])=>new URL(path,'http://localhost').pathname==='/api/admin/skills/')).toHaveLength(1);
+    expect(mockFetch.mock.calls.filter(([path])=>new URL(path,'http://localhost').pathname==='/api/admin/skills')).toHaveLength(1);
   });
 
   it('synchronously refuses a second submit while the original request is in flight', async () => {

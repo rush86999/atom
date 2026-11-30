@@ -106,7 +106,7 @@ def test_actual_skill_creation_and_original_recovery(scratch, tmp_path, monkeypa
                 if delivery=='lost':
                     def lose(route):
                         response=route.fetch();lost['status']=response.status;route.abort('failed')
-                    page.route('**/api/admin/skills/?operation_id=*',lose)
+                    page.route('**/api/admin/skills?operation_id=*',lose)
                 submit.click()
                 package=skills_root/'t-a'/'skills'/name
                 if delivery=='lost':
@@ -118,7 +118,7 @@ def test_actual_skill_creation_and_original_recovery(scratch, tmp_path, monkeypa
                     assert set(retained)=={'version','actorId','operationId','requestedName'}
                     assert retained['actorId']=='u-admin' and retained['requestedName']==name
                     inode=package.stat().st_ino
-                    page.unroute('**/api/admin/skills/?operation_id=*')
+                    page.unroute('**/api/admin/skills?operation_id=*')
                     page.reload(wait_until='domcontentloaded')
                     expect(page.get_by_role('button',name='Check original creation',exact=True)).to_be_enabled(timeout=45000)
                     assert len(writes)==1,writes
@@ -135,7 +135,20 @@ def test_actual_skill_creation_and_original_recovery(scratch, tmp_path, monkeypa
                     assert row.action=='skill_package_created' and row.success
                     assert row.user_id=='u-admin' and row.tenant_id=='t-a' and row.workspace_id=='ws-a'
                     operation=row.id
-                page.screenshot(path=str(tmp_path/'creation-confirmed.png'))
+                # These surfaces have fixed dark backgrounds even in light mode.
+                # Measure rendered luminance rather than trusting a class name.
+                for locator in [page.get_by_role('heading',name='Skill Builder',exact=True),
+                                page.get_by_placeholder('e.g., data-scraper',exact=True),
+                                page.get_by_text(name,exact=True),
+                                page.get_by_text('Security Check',exact=True)]:
+                    color=locator.evaluate('(element) => getComputedStyle(element).color')
+                    import re
+                    values=[float(v)/255 for v in re.findall(r'[0-9.]+',color)[:3]]
+                    channels=[v/12.92 if v<=0.04045 else ((v+0.055)/1.055)**2.4 for v in values]
+                    luminance=sum(v*w for v,w in zip(channels,(0.2126,0.7152,0.0722)))
+                    assert (luminance+0.05)/0.061>=4.5, color  # darkest card RGB27 background
+                page.evaluate('window.scrollTo(0,0)')
+                page.screenshot(path=str(tmp_path/'creation-confirmed.png'),full_page=True)
                 (tmp_path/'creation-browser.json').write_text(json.dumps({'delivery':delivery,'original_operation':operation,
                     'creation_posts':len(writes),'original_recovery_reads':sum('/operations/' in v for v in reads),
                     'scans':len(scans),'receipt_count':1,'generation_preserved':True,'profile':profile,
