@@ -1,18 +1,22 @@
 {
   "source": "49bc36b65",
-  "status": "local checkpoints; current integrated backend gate and hosted review pending",
+  "status": "local integrated qualification complete; hosted review pending",
   "artifacts": [
     {
       "path": "README.md",
-      "git_blob_prefix": "bae97fb19bf9"
+      "git_blob_prefix": "ef85b6776d36"
     },
     {
       "path": "verification.json",
-      "git_blob_prefix": "26c6383694c2"
+      "git_blob_prefix": "95e9f4ac8569"
     },
     {
       "path": "source_objects.json",
       "git_blob_prefix": "4f6b4831a0e3"
+    },
+    {
+      "path": "integrated-source-objects.json",
+      "git_blob_prefix": "ce79240e4b58"
     },
     {
       "path": "negative_history.json",

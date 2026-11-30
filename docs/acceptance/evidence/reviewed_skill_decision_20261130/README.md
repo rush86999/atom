@@ -6,7 +6,7 @@ The ordinary Agents → Fixes panel displays complete source, submits the displa
 
 ## Measured checks
 
-The source-bound verification document records each executed checkpoint separately. Python3.11 and3.14 each passed236 affected controls. The692-pass CI-layout check includes the625 shell combinations omitted from the separate affected run. Four frontend suites passed31 controls; TypeScript completed successfully. Browser qualification uses the actual served Agents page and mounted public review/apply routes with synthetic authentication and a controlled scanner. It does not qualify production identity, model quality or container isolation.
+The source-bound verification document records each executed checkpoint separately. Integrated source49bc36b65 passed236 controls per interpreter (192.26s/197.24s), with28 monitored files unchanged. The actual browser normal/lost pair passed2 controls in40.07s on that same integrated source;6778 monitored files remained unchanged. Python3.11 and3.14 each passed236 affected controls. The692-pass CI-layout check includes the625 shell combinations omitted from the separate affected run. Four frontend suites passed31 controls; TypeScript completed successfully. Browser qualification uses the actual served Agents page and mounted public review/apply routes with synthetic authentication and a controlled scanner. It does not qualify production identity, model quality or container isolation.
 
 ## Failure-first trail and retained limits
 

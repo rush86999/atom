@@ -1,20 +1,21 @@
 {
-  "status": "local qualification; final integrated main/hosted review pending",
+  "status": "local integrated qualification complete; exact-head hosted checks and final review pending",
   "backend": {
-    "source": "ed4ba34be",
+    "source": "49bc36b65",
     "python311": {
       "passed": 236,
       "deselected": 625,
-      "seconds": 239.01
+      "seconds": 192.26
     },
     "python314": {
       "passed": 236,
       "deselected": 625,
-      "seconds": 241.66
+      "seconds": 197.24
     },
     "source_files": 28,
     "changed": [],
-    "scope": "current authority, full view version, receipt/replay, review-to-apply witness, commit uncertainty and affected ordinary consumers"
+    "scope": "current authority, full view version, receipt/replay, review-to-apply witness, commit uncertainty and affected ordinary consumers",
+    "previous_checkpoint": "ed4ba34be"
   },
   "ci_registration": {
     "source": "f2a4a26c4",

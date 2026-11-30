@@ -1,0 +1,177 @@
+[
+  {
+    "path": ".github/workflows/ci.yml",
+    "source": "49bc36b65",
+    "git_blob_prefix": "6fa116d1102c"
+  },
+  {
+    "path": "backend/api/agent_routes.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "5d61e94fde79"
+  },
+  {
+    "path": "backend/api/autodev_review_routes.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "495aaa7f1ffd"
+  },
+  {
+    "path": "backend/core/generic_agent.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "d679124537db"
+  },
+  {
+    "path": "backend/core/hitl_resume.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "7ce3686af34e"
+  },
+  {
+    "path": "backend/core/information_wait.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "e109d42a50ee"
+  },
+  {
+    "path": "backend/core/reviewed_improvement.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "bb3d40e5645f"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_additions.json",
+    "source": "49bc36b65",
+    "git_blob_prefix": "73b4ab27f943"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_core_extra.json",
+    "source": "49bc36b65",
+    "git_blob_prefix": "cd3f2421ef64"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+    "source": "49bc36b65",
+    "git_blob_prefix": "a82643d2c39c"
+  },
+  {
+    "path": "backend/tests/test_ci_backend_lane_contract.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "fe2cc9c63900"
+  },
+  {
+    "path": "backend/tests/test_goal6_ordinary_skill_join.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "470de5a8a513"
+  },
+  {
+    "path": "backend/tests/test_goal6_skill_maturity_boundary.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "a4fc6f7acc77"
+  },
+  {
+    "path": "backend/tests/test_reviewed_executable_agent_consumption.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "c6da91a5b84b"
+  },
+  {
+    "path": "backend/tests/test_reviewed_executable_skill.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "67ae401f461f"
+  },
+  {
+    "path": "backend/tests/test_reviewed_executable_skill_agent_dispatch.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "2685349752dd"
+  },
+  {
+    "path": "backend/tests/test_reviewed_improvement_apply.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "89bbb197153b"
+  },
+  {
+    "path": "backend/tests/test_reviewed_improvement_boundaries.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "df5837cfbdcd"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_apply_actor_policy.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "e2dfe06c0d97"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_apply_authority.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "18e23531e2ab"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_apply_commit_recovery.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "cec4754366b2"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_apply_review_receipt.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "1a9c9f359f6f"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_review_authority.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "50f3c02e6aab"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_review_receipt.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "f4e4b3fe053c"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_review_receipt_faults.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "d0ca7a1cb334"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_review_rollback_error.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "f80b3f577501"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_review_view.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "c270ede1e83e"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_review_view_recovery.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "ee18993f2cbc"
+  },
+  {
+    "path": "frontend-nextjs/components/Agents/AutoDevReviewPanel.tsx",
+    "source": "49bc36b65",
+    "git_blob_prefix": "7fa36b32a692"
+  },
+  {
+    "path": "frontend-nextjs/lib/skill-review-ref.ts",
+    "source": "49bc36b65",
+    "git_blob_prefix": "ba1f7e859fcd"
+  },
+  {
+    "path": "frontend-nextjs/components/Agents/__tests__/AutoDevReviewPanelDecisionRecovery.test.tsx",
+    "source": "49bc36b65",
+    "git_blob_prefix": "4717282a957d"
+  },
+  {
+    "path": "frontend-nextjs/components/Agents/__tests__/AutoDevReviewPanel.test.tsx",
+    "source": "49bc36b65",
+    "git_blob_prefix": "71676c4561dc"
+  },
+  {
+    "path": "frontend-nextjs/tests/pages/agents-autodev-review.test.tsx",
+    "source": "49bc36b65",
+    "git_blob_prefix": "6383befbbc6f"
+  },
+  {
+    "path": "frontend-nextjs/lib/__tests__/skill-review-ref.test.ts",
+    "source": "49bc36b65",
+    "git_blob_prefix": "bea8cfd32783"
+  },
+  {
+    "path": "backend/tests/test_reviewed_skill_review_web_browser.py",
+    "source": "49bc36b65",
+    "git_blob_prefix": "3c873b719ac6"
+  }
+]

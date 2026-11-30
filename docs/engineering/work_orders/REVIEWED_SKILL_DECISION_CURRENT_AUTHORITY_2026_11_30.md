@@ -270,3 +270,9 @@ This is controlled component/API contract evidence, not a live browser result.
 ParentPR1087 integration, actual browser public view→review→apply/unknown/reload
 twins, broader source-monitored qualification, additiveCI and final evidence
 remain required before submitting/accepting the whole decision family.
+
+## Integrated local submission — PR1088
+
+Current-main integration49bc36b65 passed236 affected controls on each Python3.11/3.14 (192.26s/197.24s), all28 monitored files unchanged. The shared existing CI contract separately passed692 controls, including the625 shell combinations deselected in that affected gate. Frontend31 controls and TypeScript pass at UI2ca6e10c5. Actual served Agents/Fixes normal and lost-confirmation twins pass at49bc36b65 in40.07s: complete code, original viewed version/operation, one review audit, no automatic reload POST, explicit original reconciliation and separate prompt-only application. Current/ pending action bounds pass after the measured pending-label overflow repair.
+
+Draft PR1088 is stacked on applicant PR1087. Parent hosted review, final remote-head CI and merge reconciliation remain pending. Evidence is in docs/acceptance/evidence/reviewed_skill_decision_20261130/. Earlier product negatives and failed browser-fixture worlds remain retained and separately classified. No live identity/provider/model, generated-code execution, PostgreSQL concurrency, day-scale learning transfer, graduation or whole-app acceptance is claimed.
