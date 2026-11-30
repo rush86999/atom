@@ -150,7 +150,7 @@ def test_correction_cannot_commit_training_after_its_authority_transaction(conte
     db.add(AgentRegistry(id='context-agent',name='Own context agent',category='operations',module_path='test',class_name='Test',status='student',tenant_id='t-a',workspace_id='ws-a'))
     db.get(CanvasContext,'own-context').agent_id='context-agent';db.commit()
     monkeypatch.setattr(learning,'AgentLearningEnhanced',lambda session:object())
-    monkeypatch.setattr(autonomy,'reset_autonomy_cycle',lambda *args,**kwargs:None)
+    monkeypatch.setattr(autonomy,'reset_autonomy_cycle',lambda *args,**kwargs:True)
     async def no_inference(*args,**kwargs):return None
     monkeypatch.setattr(lessons,'distill_and_journal_correction',no_inference)
     monkeypatch.setattr(incidents,'generate_from_correction',lambda *args,**kwargs:None)
@@ -213,3 +213,64 @@ def test_agent_change_while_claiming_binding_preserves_peer(context_world,monkey
     with Session(engine) as fresh:
         row=fresh.get(AgentRegistry,'own-agent');assert all(getattr(row,k)==v for k,v in peer_change.items())
         assert fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas',CanvasContext.user_id==actor_id).count()==0
+
+
+def test_local_derived_learning_is_in_the_original_correction_commit(context_world,monkeypatch):
+    """Real primary/incident/draft/lesson/epoch SQL; only model leaf controlled."""
+    from sqlalchemy import event
+    from core.models import AgentRegistry,AgentFeedback,IncidentEval,Playbook
+    import core.student_learning_service as lessons
+    import core.playbook_service as playbooks
+    client,engine,actor_id=context_world;db=client.app.dependency_overrides[get_db]()
+    db.add(AgentRegistry(id='derived-agent',name='Derived',category='operations',module_path='test',class_name='Test',status='student',tenant_id='t-a',workspace_id='ws-a',configuration={'capability_maturities':{'canvas_edit':'autonomous'},'capability_stats':{'canvas_edit':{'verified_success':27}}}))
+    db.get(CanvasContext,'own-context').agent_id='derived-agent';db.commit()
+    async def no_inference(*args,**kwargs):return None
+    monkeypatch.setattr(lessons,'distill_and_journal_correction',no_inference)
+    monkeypatch.setattr(playbooks,'_shared_embedding_backend',lambda:None)
+    snapshots=[]
+    def committed(session):
+        with Session(engine) as fresh:
+            agent=fresh.get(AgentRegistry,'derived-agent')
+            snapshots.append({'feedback':fresh.query(AgentFeedback).count(),'incidents':fresh.query(IncidentEval).count(),'drafts':fresh.query(Playbook).count(),'config':agent.configuration})
+    event.listen(db,'after_commit',committed)
+    try:
+        response=client.post('/api/canvas/own-canvas/context/correction',json={'original_action':{'content':'Old value'},'corrected_action':{'content':'New value'},'context_info':'Keep the corrected wording'})
+        assert response.status_code==200,response.text
+    finally:event.remove(db,'after_commit',committed)
+    assert len(snapshots)==1,snapshots
+    first=snapshots[0]
+    assert first['feedback']==first['incidents']==first['drafts']==1,first
+    assert first['config']['capability_maturities']['canvas_edit']=='student'
+    assert first['config']['capability_stats']['canvas_edit']['verified_success']==27
+    assert first['config']['learning']['log'],first
+
+
+@pytest.mark.parametrize('failure_at',['incident','reflection','journal'])
+def test_derived_learning_failure_rolls_back_the_entire_local_unit(context_world,monkeypatch,failure_at):
+    from copy import deepcopy
+    from core.models import AgentRegistry,AgentFeedback,IncidentEval,Playbook
+    import core.incident_eval_service as incidents
+    import core.correction_reflection_service as reflection
+    import core.student_learning_service as lessons
+    import core.playbook_service as playbooks
+    client,engine,actor_id=context_world;db=client.app.dependency_overrides[get_db]()
+    initial={'capability_maturities':{'canvas_edit':'autonomous'},'capability_stats':{'canvas_edit':{'verified_success':27}},'peer':{'keep':True}}
+    db.add(AgentRegistry(id='rollback-derived',name='Rollback',category='operations',module_path='test',class_name='Test',status='student',tenant_id='t-a',workspace_id='ws-a',configuration=deepcopy(initial)))
+    db.get(CanvasContext,'own-context').agent_id='rollback-derived';db.commit()
+    monkeypatch.setattr(playbooks,'_shared_embedding_backend',lambda:None)
+    module,attribute={'incident':(incidents,'generate_from_correction'),'reflection':(reflection,'reflect_on_correction'),'journal':(lessons,'journal_standing_lesson_entry')}[failure_at]
+    original=getattr(module,attribute);called=[]
+    def prepare_then_fail(*args,**kwargs):
+        result=original(*args,**kwargs);called.append(result)
+        raise RuntimeError('Controlled derived SQL failure')
+    monkeypatch.setattr(module,attribute,prepare_then_fail)
+    service=CanvasContextService(db,tenant_id='t-a')
+    with pytest.raises(RuntimeError,match='Controlled derived SQL failure'):
+        service.record_user_correction('own-canvas',actor_id,{'content':'Old value'},{'content':'New value'})
+    assert called
+    with Session(engine) as fresh:
+        assert fresh.get(CanvasContext,'own-context').user_corrections==[]
+        assert fresh.query(AgentFeedback).count()==0
+        assert fresh.query(IncidentEval).count()==0
+        assert fresh.query(Playbook).count()==0
+        assert fresh.get(AgentRegistry,'rollback-derived').configuration==initial

@@ -484,24 +484,22 @@ class CanvasContextService:
                 created_at=datetime.now(timezone.utc),
             )
             self.db.add(feedback)
-        self.db.commit()
+        # Prepare deterministic SQL learning before releasing the admitted
+        # claims. Helper failures abort this unit rather than leave a partial
+        # primary correction with a later independently committed lesson.
+        try:
+            self._prepare_local_correction_learning(
+                context, original_action, corrected_action, context_info)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
 
-        # Legacy derived lesson/evaluation effects remain explicit separate
-        # follow-through; this commit does not certify their atomicity.
+        # Model distillation remains a separate follow-through boundary; the
+        # original-operation receipt and its authority-bound dispatch are open.
         try:
             if agent_id:
                 logger.info(f"[LEARNING] Recorded user correction for agent {agent_id}")
-
-                # Autonomy cycle (auto_until_corrected): an on-canvas
-                # correction resets the hire's earned canvas_edit autonomy —
-                # edits propose again until verified work re-graduates it.
-                try:
-                    from core.autonomy_policy import reset_autonomy_cycle
-
-                    reset_autonomy_cycle(self.db, agent_id, "canvas_edit",
-                                         reason="canvas correction")
-                except Exception as cycle_err:
-                    logger.debug(f"autonomy cycle reset skipped: {cycle_err}")
 
                 # Training circuit: the correction is also a PERMANENT
                 # work-time lesson ("human_correction" observations are
@@ -569,88 +567,57 @@ class CanvasContextService:
         except Exception as e:
             logger.warning(f"[LEARNING] Failed to record user correction: {e}")
 
-        # Installation Adaptation Plan (Phase 2 + 4): classify WHY the
-        # supervisor corrected, file a replayable regression case, and
-        # draft the rule it implies — the per-install learning loop that
-        # replaces per-install engineering. Runs regardless of agent
-        # binding (evals are per-tenant) and is fault-isolated: a learning
-        # failure never blocks the correction itself.
-        try:
-            from core.failure_taxonomy import classify_correction
-            from core.correction_reflection_service import reflect_on_correction
-            from core.incident_eval_service import generate_from_correction
-
-            original_content = (original_action.get("content")
-                                if isinstance(original_action, dict) else original_action)
-            corrected_content = (corrected_action.get("content")
-                                 if isinstance(corrected_action, dict) else corrected_action)
-            label, _signals = classify_correction(original_content, corrected_content)
-            snapshot = {
-                "canvas_type": context.canvas_type,
-                "title": None,
-                "content": original_content,
-            } if isinstance(original_action, dict) else {}
-            generate_from_correction(
-                self.db, self.tenant_id, canvas_id, context.canvas_type,
-                snapshot=snapshot,
-                original=original_content,
-                corrected=corrected_content,
-                instruction=context_info,
-            )
-            rule_row = reflect_on_correction(
-                self.db, self.tenant_id, canvas_id, context.canvas_type,
-                original=original_content,
-                corrected=corrected_content,
-                taxonomy=label,
-                instruction=context_info,
-            )
-            # REAL-TIME EVOLUTION: the supervisor's correction IS the
-            # approval for their own agent — journal the specific rule as an
-            # immediate permanent lesson, so the very NEXT turn already
-            # respects it (work-time lessons ride every edit plan and chat
-            # turn). No approval wait: that gate only applies to promoting
-            # the rule INSTALL-WIDE via the playbook draft above.
-            if context.agent_id and rule_row is not None:
-                try:
-                    from core.student_learning_service import get_agent_lessons
-
-                    rule = str((rule_row.steps or [""])[0] or "").strip()
-                    existing = {
-                        str(l.get("summary") or "")
-                        for l in get_agent_lessons(self.db, context.agent_id, limit=50)
-                    }
-                    if rule and rule not in existing:
-                        self._journal_rule_lesson(
-                            context.agent_id, rule,
-                            canvas_id=canvas_id,
-                            playbook_id=rule_row.id,
-                        )
-                        logger.info(
-                            f"[LEARNING] real-time rule journaled for agent "
-                            f"{context.agent_id}: {rule[:80]}"
-                        )
-                except Exception as rt_err:
-                    logger.debug(f"real-time rule journal skipped: {rt_err}")
-        except Exception as adapt_err:
-            logger.debug(f"installation adaptation capture skipped: {adapt_err}")
-
         return True
-    
-    def _journal_rule_lesson(self, agent_id: str, rule: str,
-                             canvas_id: str, playbook_id: str) -> None:
-        """Append a permanent work-time lesson DIRECTLY to the agent's
-        registry lesson log — status-independent, via the shared
-        journal_standing_lesson helper (the same write the chat teaching
-        circuit and /teach use, so every teaching surface behaves alike)."""
-        from core.student_learning_service import journal_standing_lesson
 
-        journal_standing_lesson(
-            self.db, agent_id, rule,
-            source="observation",
-            observation_type="human_correction",
-            details={"canvas_id": canvas_id, "playbook_id": playbook_id,
-                     "real_time": True},
-        )
+    def _prepare_local_correction_learning(
+        self, context, original_action, corrected_action, context_info,
+    ) -> None:
+        """Prepare deterministic learning in the caller's admitted SQL unit.
+
+        No embedding/model dispatch or independent commit is allowed here.
+        Background distillation is deliberately outside this preparation.
+        """
+        from core.autonomy_policy import reset_autonomy_cycle
+        from core.correction_reflection_service import reflect_on_correction
+        from core.failure_taxonomy import classify_correction
+        from core.incident_eval_service import generate_from_correction
+        from core.models import AgentRegistry
+        from core.student_learning_service import journal_standing_lesson_entry
+
+        agent_id = context.agent_id
+        if agent_id:
+            if not reset_autonomy_cycle(self.db, agent_id, "canvas_edit",
+                                        reason="canvas correction", commit=False):
+                raise RuntimeError("Correction autonomy reset could not be prepared")
+            # The shared capability CAS writes SQL directly. Refresh only that
+            # configuration before the lesson helper appends to it, otherwise
+            # an ORM identity loaded before CAS can erase the reset.
+            agent = self.db.get(AgentRegistry, agent_id)
+            self.db.expire(agent, ["configuration"])
+
+        original = (original_action.get("content")
+                    if isinstance(original_action, dict) else original_action)
+        corrected = (corrected_action.get("content")
+                     if isinstance(corrected_action, dict) else corrected_action)
+        label, _signals = classify_correction(original, corrected)
+        snapshot = {"canvas_type": context.canvas_type, "title": None,
+                    "content": original} if isinstance(original_action, dict) else {}
+        generate_from_correction(
+            self.db, self.tenant_id, context.canvas_id, context.canvas_type,
+            snapshot=snapshot, original=original, corrected=corrected,
+            instruction=context_info, commit=False)
+        rule_row = reflect_on_correction(
+            self.db, self.tenant_id, context.canvas_id, context.canvas_type,
+            original=original, corrected=corrected, taxonomy=label,
+            instruction=context_info, commit=False)
+        if agent_id and rule_row is not None:
+            rule = str((rule_row.steps or [""])[0] or "").strip()
+            if rule:
+                journal_standing_lesson_entry(
+                    self.db, agent_id, rule, source="observation",
+                    observation_type="human_correction", commit=False,
+                    details={"canvas_id": context.canvas_id,
+                             "playbook_id": rule_row.id, "real_time": True})
 
     def get_similar_canvas_corrections(
         self,

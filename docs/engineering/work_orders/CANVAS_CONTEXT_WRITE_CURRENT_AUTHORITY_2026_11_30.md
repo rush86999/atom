@@ -1,7 +1,7 @@
 # Canvas context writes: current authority and truthful manual learning
 
-Status: failure-first investigation on accepted main `cabff3664`. No runtime
-change or acceptance is claimed. The separate submitted package family remains
+Status: intermediate runtime repair on accepted main `cabff3664`; no completed
+submission or acceptance is claimed. The separate submitted package family remains
 frozen in PR1092 while model-free workers observe its exact-head CI.
 
 Goal alignment: teaching, durable company context and Canvas ownership. These
@@ -178,3 +178,28 @@ interpreter (18.26s/19.01s), with all8 monitored files unchanged. These primitiv
 still need integration into the entire correction operation, its source binding,
 derived effects, original receipt and real consumer. This remains an intermediate
 branch, not a PR/acceptance or whole-app completion.
+
+
+## Deterministic local-learning assembly — intermediate
+
+A new real public correction probe observed five commits at a71d43a7f: primary
+context/feedback, autonomy reset, incident, draft Playbook and permanent lesson.
+The first commit had no incident/draft and still-autonomous capability state.
+The test controlled only model distillation and the embedding backend; it read
+real committed SQL at each boundary. Negative:1failed/22unselected,2.40s.
+
+The context and primary feedback now prepare their deterministic autonomy reset,
+incident, draft rule and permanent rule lesson before one shared commit. Helpers
+use their existing commit=False paths; no embedding callback is dispatched.
+The ORM Agent configuration is explicitly expired after its SQL capability CAS,
+so appending the permanent lesson cannot erase the newly reset maturity/epoch.
+Preparation/commit errors roll back this local SQL unit; they are not swallowed
+as a successful partial learning write. Three injected failures after real
+incident/reflection/journal preparation must leave context, feedback, incident,
+Playbook, epoch and lessons unchanged.
+
+This is not a complete correction contract: model distillation, its synchronous
+legacy fallback, operation identity/receipt/replay/readback, exact source binding,
+other direct binding callers and real served consumer qualification remain open.
+No all-learning atomicity, model quality, PostgreSQL or multi-worker claim follows.
+The standing app goal stays incomplete; this intermediate branch has no PR yet.
