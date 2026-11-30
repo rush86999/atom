@@ -137,7 +137,8 @@ def test_actual_proposal_creation_reload_and_intent_lookup(route_env,tmp_path,mo
                     button=page.get_by_role('button',name='Check original change',exact=True)
                     button.wait_for(timeout=45000)
                     button.click()
-                    page.wait_for_function("!document.querySelector('[role=status]')?.textContent?.includes('previous change is unconfirmed')",timeout=15000)
+                    page.get_by_text('Current candidate loaded. Review its saved state before another change.',exact=True).wait_for(timeout=15000)
+                    page.wait_for_function("sessionStorage.getItem('atom.learning.proposal.pending.v1') === null",timeout=15000)
                     assert page.evaluate("sessionStorage.getItem('atom.learning.proposal.pending.v1')") is None
                 else:
                     page.get_by_test_id('learning-proposed-lesson').wait_for(timeout=15000)
