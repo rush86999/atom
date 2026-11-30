@@ -77,9 +77,12 @@ def reflect_on_correction(
     corrected: Any,
     taxonomy: str,
     instruction: Optional[str] = None,
+    *, commit: bool = True,
 ) -> Optional[Any]:
     """Create-or-bump the draft lesson playbook for one correction.
-    Fault-isolated by the caller; returns the Playbook row or None."""
+    Fault-isolated by the caller; returns the Playbook row or None. With
+    commit=False the draft is prepared in caller-owned SQL without embedding.
+    """
     from core.models import Playbook
     from core.playbook_service import PlaybookService
 
@@ -95,7 +98,10 @@ def reflect_on_correction(
         Playbook.fingerprint == fingerprint).first()
     if existing is not None:
         existing.version = (existing.version or 1) + 1
-        db.commit()
+        if commit:
+            db.commit()
+        else:
+            db.flush()
         return existing
 
     svc = PlaybookService(db, tenant_id=tenant_id)
@@ -111,4 +117,5 @@ def reflect_on_correction(
         source="learned",
         approval_state="draft",
         fingerprint=fingerprint,
+        commit=commit,
     )

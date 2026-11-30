@@ -127,3 +127,28 @@ This validates binding scope, not an execution permission or model competence.
 The receipt/recovery, derived-learning boundaries, direct binding callers,
 full-source material and served-UI requirements above remain open. No PR or
 acceptance is claimed for this intermediate branch.
+
+
+## Caller-owned derived-helper primitive
+
+The working GLM coding CLI returned a bounded proposal from5,261 bytes of
+verified-public source. Root review found a malformed signature and an
+unconditional embedding callback that itself can commit/rollback and dispatch
+a model. The proposal was corrected rather than applied verbatim.
+
+Incident generation, correction reflection and Playbook creation now offer
+keyword commit=False preparation while their default committed behavior remains
+unchanged. The false path flushes the intended row and leaves commit/rollback
+to its caller. Playbook embedding is not invoked on that path. Eleven real
+scratch-SQL controls pass on3.11 (9.13s) and3.14 (10.93s): caller commit/rollback
+choice, uncommitted unrelated work, existing-row counter rollback, default
+persistence and controlled embedding callbacks. Thirty existing Playbook
+hybrid/review/draft/eval controls pass on3.11 (7.53s) and3.14 (7.30s). No model
+was used by those application tests.
+
+These are reusable transaction primitives, not the finished correction pipeline.
+The Canvas service still invokes its derived helpers with legacy default commits
+until the full original-operation writer is assembled and qualified. Autonomy
+reset and background model distillation also remain separate; do not certify
+them from these helper controls. The bounded CLI status document records the
+working path and preserves the unqualified ZCode/large-review boundaries.
