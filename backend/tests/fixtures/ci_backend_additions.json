@@ -829,7 +829,7 @@
       "SECRET_KEY": "ci-test-secret-key",
       "ENVIRONMENT": "development"
     },
-    "run": "python -m pytest tests/test_agent_feedback_authority_contract.py tests/test_agent_feedback_transaction_contract.py tests/test_agent_feedback_public_surfaces.py tests/test_agent_feedback_trace_contract.py tests/test_agent_feedback_trace_atomic_faults.py tests/test_agent_feedback_canvas_mirror_contract.py tests/test_agent_feedback_canvas_atomic_contract.py tests/test_agent_feedback_operation_recovery.py -q --tb=short --timeout=300 --timeout-method=thread"
+    "run": "python -m pytest tests/test_agent_feedback_authority_contract.py tests/test_agent_feedback_transaction_contract.py tests/test_agent_feedback_public_surfaces.py tests/test_agent_feedback_trace_contract.py tests/test_agent_feedback_trace_atomic_faults.py tests/test_agent_feedback_canvas_mirror_contract.py tests/test_agent_feedback_canvas_atomic_contract.py tests/test_agent_feedback_operation_recovery.py tests/test_chat_agent_trace.py -q --tb=short --timeout=300 --timeout-method=thread"
   },
   {
     "name": "Run versioned reviewed skill decision recovery controls",

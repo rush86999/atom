@@ -12,6 +12,7 @@ Tests for reasoning step feedback endpoint including:
 import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import Mock, patch, AsyncMock
+from types import SimpleNamespace
 from fastapi import status
 
 from main_api_app import app
@@ -23,29 +24,28 @@ class TestReasoningRoutes:
     """Test reasoning API endpoints."""
 
     @pytest.fixture
-    def mock_user(self):
-        """Create mock user."""
-        user = Mock()
-        user.id = "test-user-123"
-        return user
+    def mock_user(self, feedback_world):
+        return feedback_world.actor
 
     @pytest.fixture
-    def client(self, mock_user):
-        """Create test client with auth override."""
-        # Override the get_current_user dependency
-        app.dependency_overrides[get_current_user] = lambda: mock_user
-        try:
-            yield TestClient(app)
-        finally:
-            # Clean up override
-            app.dependency_overrides.clear()
+    def client(self, surfaces, mock_user):
+        # Auth is an identity hint; the route still resolves real current rows.
+        from core.models import AgentRegistry
+        world, client = surfaces
+        with world.Session() as db:
+            for agent_id in ('agent-123', 'agent-gov-123', 'agent-context-123', 'agent-error-123'):
+                db.add(AgentRegistry(id=agent_id, name='Synthetic route subject', category='operations',
+                    module_path='test', class_name='Test', status='student',
+                    tenant_id='account-own', workspace_id='workspace-own'))
+            db.commit()
+        return client
 
     @patch('api.reasoning_routes.AgentGovernanceService')
     def test_submit_step_feedback_success(self, mock_gov_class, client, mock_user):
         """Test successful reasoning step feedback submission."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-123"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -75,7 +75,7 @@ class TestReasoningRoutes:
         """Test submitting thumbs down feedback."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-thumbs-down"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -103,7 +103,7 @@ class TestReasoningRoutes:
         """Test submitting feedback with just a comment."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-comment"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -130,7 +130,7 @@ class TestReasoningRoutes:
         """Test submitting feedback without comment."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-456"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -172,7 +172,7 @@ class TestReasoningRoutes:
         """Test submitting feedback with invalid step index."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-invalid"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -196,7 +196,7 @@ class TestReasoningRoutes:
         """Test submitting feedback with complex step content."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-789"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -227,7 +227,7 @@ class TestReasoningRoutes:
         """Test that feedback integrates with governance service."""
         # Mock governance service and verify integration
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-gov-123"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -258,7 +258,7 @@ class TestReasoningRoutes:
         """Test that feedback stores context payload correctly."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-context-123"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -362,7 +362,7 @@ class TestReasoningRoutes:
         """Test submitting different feedback types."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-type-test"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov
@@ -389,7 +389,7 @@ class TestReasoningRoutes:
         """Test that endpoint accepts various ID formats."""
         # Mock governance service
         mock_gov = Mock()
-        mock_feedback = Mock()
+        mock_feedback = SimpleNamespace(decision_verification={})
         mock_feedback.id = "feedback-id-test"
         mock_gov.submit_feedback = AsyncMock(return_value=mock_feedback)
         mock_gov_class.return_value = mock_gov

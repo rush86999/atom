@@ -12,6 +12,7 @@ Covers the pipeline that feeds the Agent Workspace panel:
 Zero network, zero LLM spend; DB is the shared in-memory SQLite factory.
 """
 
+import json
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -280,32 +281,45 @@ class TestSessionTraceEndpoint:
 # ============================================================================
 
 class TestFeedbackWriteThrough:
-    def _post(self, client, exec_id, **overrides):
+    def _post(self, client, exec_id, *, db, **overrides):
+        from core.models import AgentRegistry, AgentExecution, AgentReasoningStep, AuditLog
+        agent_id = 'trace-feedback-agent'
+        if db.get(AgentRegistry, agent_id) is None:
+            db.add(AgentRegistry(id=agent_id, name='Synthetic trace reviewer subject',
+                category='operations', module_path='test', class_name='Test',
+                status='student', confidence_score=.20, tenant_id='default'))
+        execution = db.get(AgentExecution, exec_id)
+        if execution is not None:
+            execution.agent_id = agent_id
+            db.add(AuditLog(id='feedback-owner:' + exec_id, event_type='agent_action', action='execution_start',
+                security_level='low', threat_level='none', user_id='trace-user-1',
+                tenant_id='default', resource=agent_id, description='Synthetic owned execution',
+                metadata_json=json.dumps({'agent_id': agent_id, 'agent_execution_id': exec_id}), success=True))
+        db.commit()
         payload = {
-            "agent_id": "atom_main",
-            "run_id": exec_id,
-            "step_index": 0,
-            "step_content": {"thought": "Planning the research"},
-            "feedback_type": "thumbs_up",
-            "comment": "great plan",
-            "execution_id": exec_id,
-            "step_number": 1,
+            'agent_id': agent_id, 'run_id': exec_id, 'step_index': 0,
+            'step_content': {'thought': 'Planning the research'},
+            'feedback_type': 'thumbs_up', 'comment': 'great plan',
+            'execution_id': exec_id, 'step_number': 1,
         }
         payload.update(overrides)
-        with patch("api.reasoning_routes.AgentGovernanceService") as gov_cls:
-            gov = MagicMock()
-            feedback_row = MagicMock()
-            feedback_row.id = "fb-1"
-            gov.submit_feedback = AsyncMock(return_value=feedback_row)
-            gov_cls.return_value = gov
-            resp = client.post("/api/reasoning/feedback", json=payload)
-        return resp
+        if payload.get('execution_id') and payload.get('step_number') is not None:
+            step = db.query(AgentReasoningStep).filter(
+                AgentReasoningStep.execution_id == exec_id,
+                AgentReasoningStep.step_number == payload['step_number']).first()
+            if step is not None:
+                payload['step_content']['thought'] = next((value for value in
+                    (step.thought, step.action, step.observation)
+                    if value is not None and value != ''), '')
+        # Real writer/SQL receipt: a governance mock cannot stand in for a
+        # durable trace update or for current principal/target authority.
+        return client.post('/api/reasoning/feedback', json=payload)
 
     def test_thumbs_up_stamped_on_step_row(self, client, worker_database):
         db = worker_database()
         exec_id = _seed_run(db)
         try:
-            resp = self._post(client, exec_id)
+            resp = self._post(client, exec_id, db=db)
             assert resp.status_code == 200
             from core.models import AgentReasoningStep
 
@@ -337,7 +351,7 @@ class TestFeedbackWriteThrough:
         exec_id = _seed_run(db)
         try:
             resp = self._post(
-                client, exec_id, feedback_type="thumbs_down", comment=None, step_number=2
+                client, exec_id, db=db, feedback_type="thumbs_down", comment=None, step_number=2
             )
             assert resp.status_code == 200
             from core.models import AgentReasoningStep
@@ -355,15 +369,25 @@ class TestFeedbackWriteThrough:
         finally:
             db.close()
 
-    def test_unknown_step_still_succeeds(self, client):
-        resp = self._post(client, "ghost-exec")
-        assert resp.status_code == 200
+    def test_unknown_step_is_refused_without_training(self, client, worker_database):
+        # The former best-effort success was false: an unknown source may
+        # not be reported as a successfully stamped training step.
+        db = worker_database()
+        try:
+            _seed_trace_owner(db)
+            from core.models import AgentFeedback
+            before = db.query(AgentFeedback).filter(AgentFeedback.agent_id == 'trace-feedback-agent').count()
+            response = self._post(client, 'ghost-exec', db=db)
+            assert response.status_code == 404, response.text
+            assert db.query(AgentFeedback).filter(AgentFeedback.agent_id == 'trace-feedback-agent').count() == before
+        finally:
+            db.close()
 
     def test_without_execution_ids_skips_write_through(self, client, worker_database):
         db = worker_database()
         exec_id = _seed_run(db)
         try:
-            resp = self._post(client, exec_id, execution_id=None, step_number=None)
+            resp = self._post(client, exec_id, db=db, execution_id=None, step_number=None)
             assert resp.status_code == 200
             from core.models import AgentReasoningStep
 

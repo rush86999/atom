@@ -1102,14 +1102,15 @@ class TestReasoningRoutes:
     """Coverage: api/reasoning_routes.py"""
 
     @pytest.fixture
-    def client(self):
-        from api.reasoning_routes import router
-        db = MagicMock()
-        # The /feedback idempotency guard queries AgentFeedback.first() —
-        # a truthy MagicMock reads as "duplicate" and short-circuits every
-        # submission before governance is ever called.
-        db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
-        return _auth_app(router, db=db, raise_exc=True)
+    def client(self, surfaces):
+        from core.models import AgentRegistry
+        world, client = surfaces
+        with world.Session() as db:
+            db.add(AgentRegistry(id='ag-1', name='Synthetic route subject', category='operations',
+                module_path='test', class_name='Test', status='student',
+                tenant_id='account-own', workspace_id='workspace-own'))
+            db.commit()
+        return client
 
     def test_all_endpoints_require_auth(self):
         from api.reasoning_routes import router
@@ -1169,7 +1170,7 @@ class TestReasoningRoutes:
         assert r.json()["data"] == {"id": "fb-1"}
         call_kwargs = svc.submit_feedback.await_args.kwargs
         assert call_kwargs["agent_id"] == "ag-1"
-        assert call_kwargs["user_id"] == "u-token-1"
+        assert call_kwargs["user_id"] == "reviewer"
         assert call_kwargs["original_output"] == '"think about X"'
         assert call_kwargs["user_correction"] == "wrong step"
 

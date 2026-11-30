@@ -788,3 +788,39 @@ tests in 15 suites; that partial run is retained, not presented as the
 full gate. The full command was extracted directly from CI for the final
 execution. The expanded real-browser thought/action normal/lost matrix
 is the remaining source-binding boundary check before a successor packet.
+
+The four original-subject browser episodes pass at 6c8cb8f83: thought and
+action-object subjects, each normal and lost-response/reload/GET recovery,
+4 passed in 61.52s with unchanged source fingerprints. Historical browser
+worlds and captures remain retained.
+
+The broader regression comparison must use accepted main, not only the
+previous draft. On the identical 13-file selection, the earlier draft and
+source-binding candidate both had 720 passed/110 failed; accepted main has
+735 passed/95 failed. Its baseline worktree differs from main in only three
+document-navigation files; all product/test/workflow source is identical.
+Thus the prior-draft comparison masked 15 introduced fixture failures.
+They are not reclassified as unrelated baseline failures.
+
+The affected legacy route fixtures now supply actual current User and
+scoped AgentRegistry rows, and concrete decision_verification dictionaries
+instead of MagicMock's dynamic children. Chat write-through controls use
+the real writer/receipt, an owned original execution and matching original
+step subject. The unknown-source control now explicitly requires 404 and
+no training instead of false best-effort success; it is renamed to state
+that contract. No production authority guard is bypassed or loosened. A
+missing json import in the first fixture run is retained; the corrected
+class selection passes 28 controls. The whole chat-trace file is admitted
+to the existing backend CI step; full gate/registration/regression checks
+for these test-only corrections are pending.
+
+The corrected full consumer gate now passes 150 controls on Python 3.11
+(44.59s) and 3.14 (46.85s); CI registration passes 67 controls with 625
+unchanged aggregate cases deselected (24.83s). The corrected 13-file
+affected selection is 735 passed/95 failed (176.07s), exactly the accepted
+main baseline's 735/95 (158.76s), with identical failure identities and
+zero introduced failures. This replaces, rather than relabels, the earlier
+720/110 regression result. The real chat controls no longer mock away
+the writer they assert has changed durable trace rows. All changes after
+the 6c8cb8f83 browser matrix are test/CI/documentation-only; qualified
+product bytes are unchanged, so no duplicate browser campaign is run.
