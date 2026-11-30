@@ -1,0 +1,51 @@
+{
+  "source": "58d08c96b",
+  "status": "combined_controlled_gate_not_family_acceptance",
+  "sources": {
+    "backend/core/canvas_correction_followthrough.py": "074b19fed980",
+    "backend/services/canvas_context_service.py": "a48d3b09a387",
+    "backend/core/student_learning_service.py": "e4060722dcbb",
+    "backend/core/agent_decision_write_service.py": "46f5fd37c2a7",
+    "backend/core/outbound_operation_claim.py": "bab7b0df5758",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e",
+    "backend/core/agent_access.py": "e3ce5a9ab173",
+    "backend/core/canvas_authority.py": "51495a725445",
+    "backend/core/llm_service.py": "7ab1b5cbdc7a",
+    "backend/core/contribution_credit.py": "9896be6cdec9",
+    "backend/api/canvas_routes.py": "888d368e1c8a",
+    "backend/api/agent_coordination_routes.py": "a02515dde880",
+    "backend/core/agent_coordination.py": "5e0385beac75",
+    "backend/api/agent_maturity_routes.py": "93090d67d59a",
+    "backend/tests/canvas_no_model_gate.py": "9e940bf18c26",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_canvas_context_source_material_contract.py": "26a7e88e467f",
+    "backend/tests/test_canvas_chat_binding_authority_contract.py": "5b1e36c226c0",
+    "backend/tests/test_canvas_correction_receipt_contract.py": "58a946bd5b76",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "2d42b0c0d33a",
+    "backend/tests/test_canvas_detachment_receipt_contract.py": "19f1d3ceb6cd",
+    "backend/tests/test_canvas_presence_helper_transactions.py": "c860acfc6e8f",
+    "backend/tests/test_canvas_attached_agent_read_authority.py": "7613f39b12d6",
+    "backend/tests/test_canvas_load_hire_authority.py": "1e0df766c898",
+    "backend/tests/test_canvas_training_current_authority.py": "f2ec6ef7a8a3",
+    "backend/tests/test_canvas_training_context.py": "e2db7b063bf2",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "1c67b707bede",
+    "backend/tests/test_canvas_correction_followthrough_authority.py": "7879dc46cbe9",
+    "backend/tests/test_correction_lesson_distillation.py": "0e4d1d8a8773",
+    "backend/tests/test_canvas_document_save_learning_consumer.py": "a47ca3b774ae",
+    "backend/tests/test_operation_transition_admission.py": "668ed73889c4",
+    "backend/tests/test_operation_transition_effect.py": "b084a86f2dd4"
+  },
+  "artifacts": {
+    "python-3.11.log": "383244b62e8a",
+    "python-3.11-verification.json": "e2105e93c032",
+    "python-3.14.log": "2f2aac4df5dd",
+    "python-3.14-verification.json": "985bdcf21734",
+    "commands.json": "4836f69774dd"
+  },
+  "results": {
+    "3.11": "185passed198.01s",
+    "3.14": "185passed197.19s"
+  },
+  "source_changes_during_runs": [],
+  "app_complete": false
+}
