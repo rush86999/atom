@@ -89,3 +89,9 @@ Expanded mounted UI, correction and real-interceptor selection passes88 controls
 ## Actual browser preparation
 
 An explicit opt-in browser fixture serves the unchanged Learning page and real mounted learning routes against owned scratch SQL, with a synthetic session and request-scoped DB sessions. It prepares normal and lost-confirmation twins, exact-candidate GET recovery, reload of confirmed/promoted state, one standing lesson and a declared typed2×7.50=15USD method result. Backend external socket connections are denied and counted. This fixture is prepared, not yet executed or accepted; no browser result is claimed from compilation.
+
+## Actual Learning-page consumer and CI admission
+
+At54633c590, the opt-in actual Next Learning page and real public-route browser twins pass2 controls in35.08s. All7208 monitored files remain unchanged. Normal and lost-confirmation episodes retain the same candidate, one confirmation event, explicit promotion to one standing lesson, reload persistence, and declared typed2×7.50=15USD application. The successful screenshot was inspected. Auth/session and source material are synthetic; no model competence or live identity claim. External backend socket attempts remain zero.
+
+New source controls are registered additively in backend-core-extra and the frontend job, preserving the existing commands and all four CI ledgers. A further public proposal commit-loss twin, including failed rollback cleanup, returns the exact durable candidate locator with safe503/effect unknown and one created event: confirmation plus proposal fault file4passed Python3.11 in4.67s. This does not close response-less proposal recovery when no locator reaches the browser. Final cross-version source-frozen gates and evidence publication remain required.

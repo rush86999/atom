@@ -48,6 +48,7 @@
     "Run native subscription target and private-error controls",
     "Run owned async workflow notification controls",
     "Run durable pre-work task approval continuation controls",
-    "Run web task approval acknowledgement and owner-locator controls"
+    "Run web task approval acknowledgement and owner-locator controls",
+    "Run conversation learning current-authority and caller-ownership controls"
   ]
 }
