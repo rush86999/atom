@@ -1834,26 +1834,23 @@ def save_candidate(
     kind: str = "learning_candidate_created",
     authority=None,
 ) -> LearningCandidate:
-    if authority is not None:
-        if caller_has_orm_writes(db):
-            raise ValueError('caller_transaction_pending')
-        identity = _learning_write_identity(candidate)
-        commit_attempted = False
-        try:
-            _begin_candidate_write_guard(db, candidate)
-            _claim_learning_authority(db, candidate, authority)
-            candidate = refresh_candidate(candidate)
-            _append_candidate_event(db, kind, candidate, commit=False)
-            commit_attempted = True
-            db.commit()
-        except Exception:
-            cleaned = _learning_write_cleanup(db)
-            if commit_attempted or not cleaned:
-                raise LearningWriteUnknown(identity) from None
-            raise
-    else:
+    # Trusted authorization never grants ownership of unrelated caller work.
+    if caller_has_orm_writes(db):
+        raise ValueError('caller_transaction_pending')
+    identity = _learning_write_identity(candidate)
+    commit_attempted = False
+    try:
+        _begin_candidate_write_guard(db, candidate)
+        _claim_learning_authority(db, candidate, authority)
         candidate = refresh_candidate(candidate)
-        _append_candidate_event(db, kind, candidate)
+        _append_candidate_event(db, kind, candidate, commit=False)
+        commit_attempted = True
+        db.commit()
+    except Exception:
+        cleaned = _learning_write_cleanup(db)
+        if commit_attempted or not cleaned:
+            raise LearningWriteUnknown(identity) from None
+        raise
     return candidate
 
 

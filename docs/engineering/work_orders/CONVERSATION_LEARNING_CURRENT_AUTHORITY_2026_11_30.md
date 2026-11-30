@@ -63,3 +63,9 @@ This is not final acceptance. Direct trusted save_candidate calls still need the
 ## Direct-save negative
 
 Atc0a33085a, direct trusted save_candidate commits unrelated caller work for all four tested styles: pending ORM, flushed ORM, Session.execute DML and direct-Connection SQL. Python3.11:4failed18.69s. Original log: /private/tmp/atom-learning-save-negative311-20261130.log. Trusted internal authorization must not imply transaction ownership; public and direct creation should share the existing caller guard and typed commit outcome.
+
+## Direct-save repair and ordinary transport negative
+
+Public and trusted direct saves now share the existing clean-caller guard and typed commit outcome; authority=None remains an internal authorization convention only. The direct-save/fault/current-authority/public-route selection passes41 controls Python3.11 in48.33s. Broader new-source qualification remains required.
+
+The real response-retry interceptor, wired to all seven production learning POST helpers with a controlled transport, retries an unknown503 write:7 failed Node22/Jest in1.592s, each observing2 attempts instead of1. Original log: /private/tmp/atom-learning-no-retry-negative-real-attempt-20261130.log. The first test preparation had no valid path; the first collected fixture lost its interceptor due global mock clearing; a later apparent7pass run did not exercise retries because Jest reset the retry stub. None is accepted behavior evidence. The final fixture captures the actual interceptor at module initialization and restores the controlled retry implementation per test. Opt out through the existing per-request retry:false mechanism; preserve global read/retry behavior and source/revision request contracts.
