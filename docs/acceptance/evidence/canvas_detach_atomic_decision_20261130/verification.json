@@ -1,0 +1,24 @@
+{
+  "source": "4e9011932",
+  "status": "intermediate_unaccepted",
+  "sources": {
+    "backend/services/canvas_context_service.py": "55306e12d112",
+    "backend/api/canvas_routes.py": "46216d5daf74",
+    "backend/core/agent_coordination.py": "5e0385beac75",
+    "backend/core/agent_decision_write_service.py": "c2a9e759f4b8",
+    "backend/tests/test_canvas_detachment_receipt_contract.py": "19f1d3ceb6cd",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "2d42b0c0d33a",
+    "backend/tests/test_canvas_presence_helper_transactions.py": "c860acfc6e8f"
+  },
+  "artifacts": {
+    "negative.log": "a4137c76c3c5",
+    "python-3.11.log": "322bae20e0cd",
+    "python-3.14.log": "b8dac2a4bf25"
+  },
+  "negative": "4 failed,19.28s",
+  "final": {
+    "3.11": "40passed50.94s",
+    "3.14": "40passed52.15s"
+  },
+  "app_complete": false
+}
