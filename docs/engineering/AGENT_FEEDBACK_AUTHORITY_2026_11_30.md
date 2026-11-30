@@ -121,3 +121,11 @@ correction path checks execution ownership, but ordinary feedback did not.
 The repair must authorize that same explicit execution before submission and
 move step stamping into the claimed local feedback transaction. A pre-read
 scope check alone does not qualify the later separate step commit.
+
+The public GLM advisory findings were independently reproduced before repair:
+2 failed in 16.39 seconds at `7e35e4b2b` (controlled local adjudication;
+all audit sessions redirected to the owned SQLite fixture). A correction with
+`comment=None` and `correction_reason` records two feedback rows on repeat;
+changing a trace's polarity without a new comment leaves the previous comment
+attached. Original log `atom-feedback-dedup-polarity-negative-20261130.log` is
+retained. No external model or live audit store was used by these tests.
