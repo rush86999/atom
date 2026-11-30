@@ -25,7 +25,7 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
     app.include_router(profile_router)
     @app.get('/api/auth/me')
     def current_session():
-        return {'id':'reviewer', 'email':'reviewer@example.invalid', 'role':'workspace_admin',
+        return {'id':'reviewer', 'email':'reviewer@example.invalid', 'role':'workspace_admin', 'status':'active',
                 'workspace_id':env['workspace'].id, 'tenant_id':env['tenant'].id,
                 'onboarding_completed':True}
     @app.get('/api/agents/')
@@ -46,15 +46,15 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
     server = uvicorn.Server(uvicorn.Config(served_app, log_level='warning', lifespan='off'))
     thread = threading.Thread(target=server.run, kwargs={'sockets': [backend_socket]}, daemon=True)
     thread.start()
-    env = {key: os.environ[key] for key in ('PATH', 'HOME', 'TMPDIR') if key in os.environ}
-    env.update(NODE_ENV='development', BACKEND_URL=backend, NEXT_PUBLIC_API_URL=backend,
+    frontend_env = {key: os.environ[key] for key in ('PATH', 'HOME', 'TMPDIR') if key in os.environ}
+    frontend_env.update(NODE_ENV='development', BACKEND_URL=backend, NEXT_PUBLIC_API_URL=backend,
         NEXT_PUBLIC_ALLOW_LOOPBACK='1', NEXTAUTH_URL=origin,
         NEXTAUTH_SECRET='synthetic-isolated-task-web-session', ATOM_PRODUCT_PROFILE='full',
         NEXT_PUBLIC_ATOM_PRODUCT_PROFILE='full', NEXT_TELEMETRY_DISABLED='1')
     log = (tmp_path / 'frontend.log').open('w')
     process = subprocess.Popen(['node', 'node_modules/next/dist/bin/next', 'dev',
         '--webpack', '-H', '127.0.0.1', '-p', str(frontend_port)], cwd=frontend,
-        env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        env=frontend_env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         deadline = time.monotonic() + 100
         while time.monotonic() < deadline:
@@ -69,7 +69,7 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
             pytest.fail('isolated frontend did not become healthy')
         encoded = subprocess.check_output(['node', '-e',
             "require('next-auth/jwt').encode({secret:process.env.NEXTAUTH_SECRET,token:{id:'reviewer',sub:'reviewer',backendToken:'synthetic-session'}}).then(v=>process.stdout.write(v))"],
-            cwd=frontend, env=env, text=True)
+            cwd=frontend, env=frontend_env, text=True)
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
