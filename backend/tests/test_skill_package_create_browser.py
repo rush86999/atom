@@ -140,7 +140,9 @@ def test_actual_skill_creation_and_original_recovery(scratch, tmp_path, monkeypa
                 for locator in [page.get_by_role('heading',name='Skill Builder',exact=True),
                                 page.get_by_placeholder('e.g., data-scraper',exact=True),
                                 page.get_by_text(name,exact=True),
-                                page.get_by_text('Security Check',exact=True)]:
+                                page.get_by_text('Security Check',exact=True),
+                                page.get_by_test_id('refresh-skill-packages'),
+                                page.get_by_text('manifest',exact=True)]:
                     color=locator.evaluate('(element) => getComputedStyle(element).color')
                     import re
                     values=[float(v)/255 for v in re.findall(r'[0-9.]+',color)[:3]]
