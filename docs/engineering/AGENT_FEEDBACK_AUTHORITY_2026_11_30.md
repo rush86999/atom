@@ -175,3 +175,14 @@ update. Default direct confidence callers retain their original immediate
 promotion behavior; additional freshness checks apply only to deferred feedback
 follow-through. Full caller comparison and other declared remaining work are
 still pending; no whole feedback/app or PostgreSQL qualification is claimed.
+
+## Canvas feedback mirror negative
+
+On `5248b22d3`, the neighboring set/clear mirror helpers still borrow the first
+CanvasContext when the current owner's lookup returns none. Two public tests
+fail in 16.43 seconds: ordinary own-agent feedback changes another user's
+foreign-account context, and the clear endpoint changes that same foreign map.
+The failure captures the persisted peer state and feedback row count, not just
+an HTTP status. The original `atom-feedback-canvas-mirror-negative-20261130.log`
+is retained. Both paths must share the authoritative context owner/scope claim;
+no generic feedback success may conceal an unauthorized mirror write.
