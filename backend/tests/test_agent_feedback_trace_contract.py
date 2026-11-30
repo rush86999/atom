@@ -26,6 +26,7 @@ def traced(surfaces,monkeypatch):
 def payload():
     p=body("reasoning","own-agent")
     p.update(run_id="own-execution",execution_id="own-execution",step_number=1)
+    p["step_content"]["thought"] = "Synthetic thought"
     return p
 
 def test_correction_reason_is_part_of_the_same_dedup_material(traced):
@@ -131,3 +132,98 @@ def test_reasoning_chain_read_writes_no_receipt_or_training(traced):
     with w.Session() as db:
         assert db.query(AgentFeedback).count() == 0
         assert db.query(AuditLog).count() == 1
+
+
+def test_linked_feedback_cannot_train_a_fabricated_original_subject(traced):
+    w, client = traced
+    p = payload()
+    p['step_content']['thought'] = 'Fabricated text never produced by this execution'
+    p['step_content']['subject_kind'] = 'correction_request'  # Cannot select an internal bypass from caller data.
+    response = client.post(path('reasoning'), json=p)
+    assert response.status_code == 422, response.text
+    assert 'FEEDBACK_SOURCE_MISMATCH' in response.text
+    assert '"effect":"none"' in response.text.replace(' ', '')
+    with w.Session() as db:
+        assert db.query(AgentFeedback).count() == 0
+        assert db.query(AuditLog).filter(AuditLog.action == 'agent_feedback_submitted').count() == 0
+        assert db.get(AgentReasoningStep, 'own-step').feedback_score == -1
+
+
+def test_linked_feedback_exact_original_subject_is_still_accepted(traced):
+    w, client = traced
+    p = payload()
+    p['step_content']['thought'] = 'Synthetic thought'
+    response = client.post(path('reasoning'), json=p)
+    assert response.status_code == 200, response.text
+    with w.Session() as db:
+        row = db.query(AgentFeedback).one()
+        assert json.loads(row.original_output) == 'Synthetic thought'
+        assert row.agent_execution_id == 'own-execution'
+        assert db.get(AgentReasoningStep, 'own-step').feedback_score == 1
+
+
+@pytest.mark.parametrize('material', [
+    {'thought': None, 'action': {'tool': 'synthetic-read', 'params': {'key': 'value'}}, 'observation': 'Later observation'},
+    {'thought': '', 'action': None, 'observation': 'Original observation'},
+])
+def test_linked_feedback_action_and_observation_subject_twins(traced, material):
+    from sqlalchemy import update
+    w, client = traced
+    with w.Session() as db:
+        db.execute(update(AgentReasoningStep).where(AgentReasoningStep.id == 'own-step').values(**material)); db.commit()
+    original = next(value for value in (material['thought'], material['action'], material['observation']) if value is not None and value != '')
+    p = payload(); p['step_content'] = {**material, 'thought': original}
+    response = client.post(path('reasoning'), json=p)
+    assert response.status_code == 200, response.text
+    with w.Session() as db:
+        assert json.loads(db.query(AgentFeedback).one().original_output) == original
+        assert db.get(AgentReasoningStep, 'own-step').feedback_score == 1
+
+
+def test_authorized_correction_request_keeps_its_audit_quote_contract(traced):
+    w, client = traced
+    p = payload()
+    p.update(correction_requested=True, subject_audit_id='owned-subject', correction_reason='Review the event decision')
+    p['step_content']['thought'] = 'Quoted audit event description, not ordinary step training'
+    response = client.post(path('reasoning'), json=p)
+    assert response.status_code == 200, response.text
+    data = response.json()['data']
+    assert data['correction_status'] == 'recorded'
+    assert data['applied'] is False and data['verified'] is False
+    with w.Session() as db:
+        assert db.query(AuditLog).filter(AuditLog.action == 'correction_requested').count() == 1
+
+
+def test_foreign_step_refusal_precedes_subject_comparison(traced):
+    from sqlalchemy import update
+    w, client = traced
+    with w.Session() as db:
+        db.execute(update(AgentReasoningStep).where(AgentReasoningStep.id == 'own-step').values(tenant_id='foreign-account', thought='Peer private source')); db.commit()
+    response = client.post(path('reasoning'), json=payload())
+    assert response.status_code == 404, response.text
+    assert 'FEEDBACK_SOURCE_MISMATCH' not in response.text
+
+
+def test_recovery_cannot_certify_an_old_receipt_with_a_wrong_original_quote(traced, monkeypatch):
+    import core.agent_decision_write_service as decisions
+    w, client = traced
+    original = decisions._feedback_original_matches_step
+    from api.agent_routes import router as agent_router
+    client.app.include_router(agent_router)
+    # Reproduce the earlier writer semantics without weakening authority/CAS,
+    # receipt sealing, transaction or result-state verification.
+    monkeypatch.setattr(decisions, '_feedback_original_matches_step', lambda *_: True)
+    p = payload(); p['step_content']['thought'] = 'Legacy fabricated original quote'
+    first = client.post(path('reasoning'), params={'operation_id': 'old-source'}, json=p)
+    assert first.status_code == 200, first.text
+    operation = first.json()['data']['operation_id']
+    monkeypatch.setattr(decisions, '_feedback_original_matches_step', original)
+    response = client.get('/api/agents/own-agent/feedback/operations/' + operation)
+    assert response.status_code == 503, response.text
+    assert response.json()['detail']['error']['code'] == 'AGENT_COMMITTED_UNVERIFIED'
+    assert response.json()['detail']['verification']['effect'] == 'committed'
+    assert response.json()['detail']['verification']['replay'] == 'do_not_repeat'
+    with w.Session() as db:
+        assert db.query(AgentFeedback).count() == 1
+        assert json.loads(db.query(AgentFeedback).one().original_output) == 'Legacy fabricated original quote'
+        assert db.query(AuditLog).filter(AuditLog.action == 'agent_feedback_submitted').count() == 1

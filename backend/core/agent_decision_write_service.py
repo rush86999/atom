@@ -2713,7 +2713,19 @@ def _feedback_proof_material(row):
     )}
 
 
-def _feedback_trace_source(db, authority, agent_id, trace):
+def _feedback_original_matches_step(original_output, step):
+    if step is None:
+        return False
+    subject = next((value for value in (step.thought, step.action, step.observation)
+                    if value is not None and value != ""), "")
+    try:
+        quoted = json.loads(original_output)
+    except (TypeError, ValueError):
+        quoted = original_output
+    return _state_digest(quoted) == _state_digest(subject)
+
+
+def _feedback_trace_source(db, authority, agent_id, trace, *, original_output):
     """Snapshot the authorized execution, owner witness and exact trace row."""
     from core.audit_access import (
         AuditAccessDenied, authorized_feedback_execution, scoped_event_query,
@@ -2750,6 +2762,14 @@ def _feedback_trace_source(db, authority, agent_id, trace):
                 step, raw_action = rows[0]
                 if step.tenant_id not in (None, "", "default", authority["tenant_id"]):
                     raise AuditAccessDenied(404, "FEEDBACK_STEP_NOT_FOUND", "Reasoning step not found in your current scope")
+                if trace.get("subject_kind") != "correction_request":
+                    # Ordinary training judges the material actually retained
+                    # on this step, not an arbitrary caller-supplied quote.
+                    # Correction requests retain their separately authorized
+                    # audit-subject/request-only contract.
+                    if not _feedback_original_matches_step(original_output, step):
+                        raise AuditAccessDenied(422, "FEEDBACK_SOURCE_MISMATCH",
+                            "The feedback text does not match the original reasoning step; no feedback was recorded")
         # Legacy audit-only executions can support an honest correction
         # request, but cannot fabricate a durable execution or trace stamp.
         return {"execution": execution, "proof": proof, "step": step,
@@ -2761,6 +2781,7 @@ def _feedback_trace_locator(snapshot):
         return None
     return {
         "execution_id": str(snapshot["request"]["execution_id"]),
+        "subject_kind": snapshot["request"].get("subject_kind", "step"),
         "durable_execution": snapshot["execution"] is not None,
         "step_id": str(snapshot["step"].id) if snapshot["step"] is not None else None,
         "step_number": snapshot["request"].get("step_number"),
@@ -2893,6 +2914,12 @@ def _feedback_readback(db, expected, authority):
             agent_reader_condition(_feedback_scope(authority)),
         ).first()
         row = fresh.get(AgentFeedback, expected["extra"]["feedback_id"])
+        trace = expected["extra"].get("trace") or {}
+        if trace.get("step_id") and trace.get("subject_kind", "step") == "step":
+            from core.models import AgentReasoningStep
+            if row is None or not _feedback_original_matches_step(
+                    row.original_output, fresh.get(AgentReasoningStep, trace["step_id"])):
+                return False
         return (agent is not None and row is not None
                 and row.user_id == authority["id"]
                 and row.agent_id == expected["target_id"]
@@ -3045,7 +3072,7 @@ async def submit_feedback_decision(
         return _refused("Agent not found", http_status=404, error_code="NOT_FOUND")
     from core.audit_access import AuditAccessDenied
     try:
-        trace_snapshot = _feedback_trace_source(db, authority, agent_id, feedback_trace)
+        trace_snapshot = _feedback_trace_source(db, authority, agent_id, feedback_trace, original_output=original_output)
         canvas_snapshot = None
         if feedback_canvas is not None:
             from services.canvas_context_service import chat_feedback_context_snapshot

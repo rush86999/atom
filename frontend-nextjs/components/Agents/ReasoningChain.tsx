@@ -46,6 +46,12 @@ interface ReasoningChainProps {
 
 
 
+/** The displayed substance and the submitted subject use one priority order. */
+export function reasoningStepSubject(step: ReasoningStep): unknown {
+    return [step.content, step.thought, step.action, step.observation, step.final_answer]
+        .find(value => value !== undefined && value !== null && value !== '') ?? '';
+}
+
 const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback, disabled }: { disabled?: boolean, step: ReasoningStep, idx: number, localFeedback?: { type: string, comment?: string }, onFeedback: (type: 'thumbs_up' | 'thumbs_down', comment?: string) => void }) => {
     const [showComment, setShowComment] = useState(false);
     const [comment, setComment] = useState(localFeedback?.comment || "");
@@ -60,7 +66,8 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback, disabled }: {
     };
 
     const displayType = step.type || (step.thought ? 'thought' : step.action ? 'action' : step.observation ? 'observation' : 'thought');
-    const displayContent = step.content || step.thought || (typeof step.action === 'string' ? step.action : JSON.stringify(step.action)) || step.observation || step.final_answer || "";
+    const subject = reasoningStepSubject(step);
+    const displayContent = typeof subject === 'string' ? subject : JSON.stringify(subject) ?? '';
     const displayTimestamp = step.timestamp ? new Date(step.timestamp) : new Date();
 
     return (
@@ -236,7 +243,7 @@ function VerifiedReasoningChain(props: ReasoningChainProps) {
     const intent = useFeedbackIntent(viewerId, props.agentId!, 'agent', `reasoning:${props.runId}`);
     const handleFeedback = async (idx: number, type: 'thumbs_up' | 'thumbs_down', comment?: string) => {
         const step = props.steps[idx];
-        const subject = step.content ?? step.thought ?? step.observation ?? step.action ?? step.final_answer ?? '';
+        const subject = reasoningStepSubject(step);
         const result = await intent.submit(operationId => submitVerifiedStepFeedback({
             agentId: props.agentId!, runId: props.runId!, stepIndex: idx,
             stepContent: { ...step, thought: subject }, feedbackType: type, comment,

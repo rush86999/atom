@@ -51,3 +51,15 @@ test('unknown subject identity cannot silently train the default agent', () => {
   expect(up()).toBeDisabled(); expect(post).not.toHaveBeenCalled();
   expect(screen.getByText('Feedback requires the original agent and run.')).toBeInTheDocument();
 });
+
+
+test.each([
+  { step: { type: 'action', thought: '', action: { tool: 'synthetic-read', params: { key: 'value' } }, observation: 'Later observation', step: 4 }, expected: { tool: 'synthetic-read', params: { key: 'value' } } },
+  { step: { type: 'observation', thought: '', observation: 'Original observation', step: 4 }, expected: 'Original observation' },
+])('display and training share the original action/observation subject: $step.type', async ({ step, expected }) => {
+  render(<ReasoningChain {...props} steps={[step]} />); expand();
+  expect(screen.getByText(typeof expected === 'string' ? expected : JSON.stringify(expected))).toBeInTheDocument();
+  await waitFor(() => expect(up()).not.toBeDisabled()); fireEvent.click(up());
+  await screen.findByText('Feedback recorded.');
+  expect(post.mock.calls[0][1].step_content.thought).toEqual(expected);
+});

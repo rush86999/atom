@@ -65,7 +65,8 @@ export default function AgentReasoningAudit({ agentId }: { agentId: string }) {
             agentId={agentId} runId={chain.execution_id}
             executionId={chain.source === 'durable' ? chain.execution_id : undefined}
             steps={chain.steps.map(step => ({ ...step, step: step.step_number,
-                thought: step.thought ?? step.description ?? JSON.stringify({ inputs: step.inputs, outputs: step.outputs }),
+                thought: chain.source === 'durable' ? step.thought
+                    : step.thought ?? step.description ?? JSON.stringify({ inputs: step.inputs, outputs: step.outputs }),
             }))} />}
     </div>;
 }

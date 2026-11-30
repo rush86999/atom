@@ -749,3 +749,42 @@ their previous qualification. Review packet assembled under
 controlled browser cases, source-object prefixes, retained baseline
 comparisons and sanitized captures. This remains a submission pending
 independent final review and exact-head hosted CI.
+
+### PR #1091 final-review finding: fabricated original step subject
+
+Do not accept the initial draft head 03b45f3e6. A root failure-first public
+probe found that an ordinary linked feedback request could supply invented
+original text while the writer CAS-bound a different real step. The negative
+failed and the valid twin passed before this repair. Authority and CAS alone
+did not prove the relationship between the quote and the retained source.
+
+Ordinary linked training now requires the exact typed retained subject
+(thought, then action, then observation) before any claim/effect. Current
+source scope is proven before quote comparison. The same relationship is
+checked during readback/recovery, so a valid old receipt with a fabricated
+quote cannot certify it or overwrite its recorded data. The source-kind
+selector is server-derived; a field in caller step_content cannot bypass it.
+Separately authorized audit correction requests keep their request-only
+quote contract, not an applied/verified repair claim.
+
+The UI uses one subject selector for display and submission, preserving
+action objects and skipping absent/empty thought strings. The agent audit
+no longer replaces a durable action with a synthesized description. Added
+negative/valid twins cover fabricated quote, matching thought, action,
+observation, foreign-source refusal ordering, correction-request
+compatibility and conservative recovery of the previous writer semantics.
+The first focused run exposed only new fixture issues (missing recovery
+router, recorded versus requested label, exact uppercase typed error code);
+those failed runs remain retained. Four UI suites pass 108 controls. Full
+gates and the expanded actual-browser thought/action matrix are pending.
+Historical evidence under agent_feedback_authority_20261130 remains frozen
+at its original declared source; a successor packet must record this repair.
+
+The final source-binding backend gate passes 139 controls on Python 3.11
+(37.85s) and 3.14 (38.73s). The exact registered frontend CI step passes
+302 tests in 16 suites (12.83s), plus TypeScript. An earlier hand-written
+command used a .tsx suffix for the .ts API-bridge suite and only ran 293
+tests in 15 suites; that partial run is retained, not presented as the
+full gate. The full command was extracted directly from CI for the final
+execution. The expanded real-browser thought/action normal/lost matrix
+is the remaining source-binding boundary check before a successor packet.

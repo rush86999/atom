@@ -657,6 +657,7 @@ async def submit_step_feedback(
             expected_actor_id=expected_actor_id,
             feedback_trace=({
                 "execution_id": trace_execution_id, "step_number": feedback.step_number,
+                "subject_kind": "correction_request" if correction_subject is not None else "step",
                 "score": 1 if feedback.feedback_type == "thumbs_up" else -1,
                 "comment": feedback.comment,
             } if trace_execution_id else None),

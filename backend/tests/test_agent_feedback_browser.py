@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(os.getenv('ATOM_FEEDBACK_BROWSER') != '1', reaso
 
 @pytest.mark.parametrize('auth_mode', ['nextauth', 'legacy_bearer', 'legacy_cookie'])
 @pytest.mark.parametrize('delivery', ['normal', 'lost'])
-def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_mode, delivery, surface="canvas"):
+def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_mode, delivery, surface="canvas", step_material="thought"):
     import uvicorn
     from playwright.sync_api import sync_playwright, expect
     from core.world_storage_guard import assert_worlds_root_usable
@@ -33,7 +33,9 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
             for table in [AgentExecution.__table__, AgentReasoningStep.__table__, TokenUsage.__table__]:
                 table.create(db.get_bind(), checkfirst=True)
             db.add(AgentExecution(id='own-execution', agent_id='own-agent', tenant_id='account-own', workspace_id='workspace-own', status='completed'))
-            db.add(AgentReasoningStep(id='opaque-step-not-agent-run', execution_id='own-execution', tenant_id='account-own', step_number=4, step_type='thought', thought='Synthetic retained thought'))
+            db.add(AgentReasoningStep(id='opaque-step-not-agent-run', execution_id='own-execution', tenant_id='account-own', step_number=4, step_type='thought' if step_material == 'thought' else 'action', thought='Synthetic retained thought' if step_material == 'thought' else None,
+                action=None if step_material == 'thought' else {'tool':'synthetic-read','params':{'key':'value'}},
+                observation=None if step_material == 'thought' else 'Later observation'))
             db.add(AuditLog(id='owned-execution-start', event_type='agent_action', action=EXECUTION_START,
                 security_level='low', threat_level='none', user_id='reviewer', tenant_id='account-own',
                 workspace_id='workspace-own', resource='own-agent', description='Synthetic original run',
@@ -123,10 +125,12 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                 if surface == 'audit':
                     page.goto(origin+'/agents',wait_until='domcontentloaded',timeout=90000)
                     page.get_by_title('View Reasoning Trace',exact=True).wait_for(timeout=60000)
+                    expected_subject = 'Synthetic retained thought' if step_material == 'thought' else {'tool':'synthetic-read','params':{'key':'value'}}
+                    rendered_subject = expected_subject if isinstance(expected_subject,str) else json.dumps(expected_subject,separators=(',',':'))
                     def open_audit():
                         page.get_by_title('View Reasoning Trace',exact=True).click()
                         page.get_by_role('button',name='Reasoning Process (1 steps)',exact=True).click(timeout=30000)
-                        page.get_by_text('Synthetic retained thought',exact=True).wait_for(timeout=15000)
+                        page.get_by_text(rendered_subject,exact=True).wait_for(timeout=15000)
                     open_audit()
                     up=page.get_by_role('button',name='Approve reasoning step 1',exact=True)
                     if delivery=='lost':
@@ -145,13 +149,13 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                     page.get_by_text('Feedback recorded.',exact=True).wait_for(timeout=20000)
                     with world.Session() as db:
                         row=db.query(AgentFeedback).one()
-                        assert json.loads(row.original_output)=='Synthetic retained thought'
+                        assert json.loads(row.original_output)==expected_subject
                         assert row.agent_execution_id=='own-execution'
                         assert db.get(AgentReasoningStep,'opaque-step-not-agent-run').feedback_score==1
                         assert db.query(AuditLog).filter(AuditLog.action=='agent_feedback_submitted').count()==1
                     assert len(writes)==1,writes
                     page.screenshot(path=str(tmp_path/'agent-audit-confirmed.png'))
-                    (tmp_path/'agent-audit-browser.json').write_text(json.dumps({'surface':'real agents page audit','auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'training_receipts':1,'stored_subject':'Synthetic retained thought','original_execution_id':'own-execution','original_step_number':4,'model_calls':0,'audit_list_and_source':'real SQL routes','identity_agent_list':'controlled','sdk_initial_without_legacy_token':auth_mode=='nextauth'},indent=2)+'\n')
+                    (tmp_path/'agent-audit-browser.json').write_text(json.dumps({'surface':'real agents page audit','auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'training_receipts':1,'stored_subject':expected_subject,'step_material':step_material,'original_execution_id':'own-execution','original_step_number':4,'model_calls':0,'audit_list_and_source':'real SQL routes','identity_agent_list':'controlled','sdk_initial_without_legacy_token':auth_mode=='nextauth'},indent=2)+'\n')
                 else:
                     page.goto(origin+'/canvas/own-canvas?agent_id=own-agent&session=feedback-session',wait_until='domcontentloaded',timeout=90000)
                     page.get_by_text('Synthetic answer',exact=True).wait_for(timeout=60000)
@@ -195,5 +199,6 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
 
 
 @pytest.mark.parametrize('delivery', ['normal', 'lost'])
-def test_actual_agent_audit_feedback(mirrors, tmp_path, monkeypatch, delivery):
-    test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, 'nextauth', delivery, surface='audit')
+@pytest.mark.parametrize('step_material', ['thought', 'action'])
+def test_actual_agent_audit_feedback(mirrors, tmp_path, monkeypatch, delivery, step_material):
+    test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, 'nextauth', delivery, surface='audit', step_material=step_material)
