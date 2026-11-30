@@ -128,3 +128,26 @@ actual file identities/count and bytes, not normalized text or guessed filename
 normalization. This also rejects filesystem filename aliases without rejecting a
 single valid Unicode filename. Both exact probes pass (2.82s). Expanded cross-version
 qualification is still required for this successor; prior38results keep their source.
+
+
+### Source-bound runtime and consumer negative
+
+At `c092b290cd30`, the expanded contract plus retained deletion file passes40
+on3.11 (41.81s) and40 on3.14 (42.66s). Six monitored backend/test sources were
+unchanged. Corrected affected selection53pass/32fail (24.94s), with exactly the
+same32 failure identities as accepted-main-equivalent baseline,0introduced and
+0resolved. The route-unit module's21 controls use real current users/files;
+the remaining coverage-file fixture failures stay named historical failures.
+
+One bounded public-source OpenCode Go GLM5.3Flash advisory was attempted only
+after unauthenticated GitHub reads matched the three source files to Git. Tools
+were denied and no fallback allowed. It timed out90seconds with only a step-start
+event: no findings or independent-verdict credit, no inferred quota exhaustion.
+
+The creation-page negative is now mounted and reproduced: HTTP200 with only
+success:true displays created-success and refreshes the catalogue. The selected
+new control fails; six existing cases were unselected, not newly skipped. The
+first wrong-CWD edit/selector attempt is retained as unqualified harness output.
+No browser, provider/model or script execution was used for this component check.
+The family remains open until receipt validation, persistent original identity
+and original-operation recovery are implemented and qualified at the consumer.

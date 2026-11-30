@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import NewSkillPage from "@/pages/admin/skills/new";
 import { useSession } from "next-auth/react";
 
@@ -215,4 +215,19 @@ describe("NewSkillPage", () => {
       });
     });
   });
+  it('does not announce creation from HTTP200 without a verified receipt', async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true }) });
+    render(<NewSkillPage />);
+    fireEvent.change(screen.getByPlaceholderText("e.g., data-scraper"), { target: { value: "unverified-skill" } });
+    fireEvent.change(screen.getByPlaceholderText("What does this skill do?"), { target: { value: "Synthetic" } });
+    fireEvent.change(screen.getByPlaceholderText("Tell the agent how to use this skill..."), { target: { value: "Read supplied data" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /create skill package/i }));
+      await Promise.resolve(); await Promise.resolve();
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Skill 'unverified-skill' created successfully")).not.toBeInTheDocument();
+    expect(screen.getByTestId("skill-package-list")).toHaveAttribute("data-refresh-signal", "0");
+  });
+
 });
