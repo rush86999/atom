@@ -398,3 +398,30 @@ include SDK-only identity and unavailable identity. These do not replace the
 remaining real browser auth/return/recovery campaign or establish mixed-account
 browser acceptance. Final affected regression, CI registration/evidence and
 independent delivery review remain open. No live credential/provider action.
+
+## CI admission and final affected comparison
+
+The eight backend contract files are registered as a complete isolated
+backend step, with additive step dictionaries, lane membership and order
+references synchronized. The seven frontend suites are registered as a
+complete frontend step. No existing command, environment, dependency,
+required aggregate or failure policy was relaxed.
+
+The first admission run found two preservation failures (the extra-lane
+order reference was missing) while all 625 real shell matrix cases passed.
+After correcting that reference, **67 preservation controls passed**, with
+the 625 matrix cases explicitly deselected in this second run and reused
+from the retained first run. Aggregate job and validator source are unchanged.
+This is not a claimed fresh all-692 passing run.
+
+Final ten-file Python 3.11 affected selection: **606 passed, 80 failed**
+(143.86s), with exactly the same 80 baseline failure identities and no new
+failures. Both original and final logs remain retained.
+
+Caller tracing found no production importer of AgentStudio at this checkpoint;
+its mounted component controls are not a public-page browser result. The
+served `/agents` page and shared ReasoningChain still have legacy feedback
+handlers that require assessment before a broader UI claim. Actual browser
+qualification will target the served Canvas route. Existing AgentStudio caller
+tests are also being checked rather than assuming the new focused suite
+proves their compatibility. Delivery and whole-app goals remain open.

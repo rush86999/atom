@@ -105,7 +105,8 @@
       "Run owned async workflow notification controls",
       "Run durable pre-work task approval continuation controls",
       "Run web task approval acknowledgement and owner-locator controls",
-      "Run reviewed skill current-applicant authority controls"
+      "Run reviewed skill current-applicant authority controls",
+      "Run current-authority atomic feedback and original-intent recovery controls"
     ],
     "backend-oracle": [
       "Run shared ORACLE registry verification controls"
@@ -219,7 +220,8 @@
       "Run owned async workflow notification controls",
       "Run durable pre-work task approval continuation controls",
       "Run web task approval acknowledgement and owner-locator controls",
-      "Run reviewed skill current-applicant authority controls"
+      "Run reviewed skill current-applicant authority controls",
+      "Run current-authority atomic feedback and original-intent recovery controls"
     ]
   },
   "lineage_owners": {
