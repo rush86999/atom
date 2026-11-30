@@ -1,0 +1,17 @@
+{
+  "product_source": "cabff3664",
+  "status": "confirmed_negative_unrepaired",
+  "result": "7 failed,3 passed in11.03s",
+  "fresh_peer_changes_verified": true,
+  "failed_ids": [
+    "backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-state]",
+    "backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-correction]",
+    "backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-state]",
+    "backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-correction]",
+    "backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-state]",
+    "backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-correction]",
+    "backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[peer-canvas]"
+  ],
+  "scope": "Real public routes, service and scratch SQL; controlled entry identity. No attached agent, model dispatch, live database, provider or deployment.",
+  "test_git_blob_prefix": "a3826daa1c5a"
+}

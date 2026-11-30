@@ -1,0 +1,173 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 13:52:50 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:52:50 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:52:50 [    INFO] EscalationManager initialized
+2026-11-30 13:52:50 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 13:52:50 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:52:50 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:52:50 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:52:50 [    INFO] EscalationManager initialized
+2026-11-30 13:52:50 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 13:52:50 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:52:50 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 13:52:51 [    INFO] MCP Service initialized
+
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-state] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 13:52:52 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:52 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+PASSED                                                                   [ 10%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:53 [    INFO] incident eval generated: canvas=own-canvas class=other property=changed
+2026-11-30 13:52:53 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 20%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:54 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+FAILED                                                                   [ 30%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:55 [    INFO] incident eval generated: canvas=own-canvas class=other property=changed
+2026-11-30 13:52:55 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+FAILED                                                                   [ 40%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:55 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+FAILED                                                                   [ 50%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:56 [    INFO] incident eval generated: canvas=own-canvas class=other property=changed
+2026-11-30 13:52:56 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+FAILED                                                                   [ 60%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:57 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+FAILED                                                                   [ 70%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:58 [    INFO] incident eval generated: canvas=own-canvas class=other property=changed
+2026-11-30 13:52:58 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+FAILED                                                                   [ 80%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[own-canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:58 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 200 OK"
+PASSED                                                                   [ 90%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[peer-canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:52:59 [    INFO] HTTP Request: POST http://testserver/api/canvas/peer-canvas/context "HTTP/1.1 200 OK"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+__ test_public_context_write_rechecks_authority_before_commit[change1-state] ___
+backend/tests/test_canvas_context_write_authority_contract.py:47: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'State updated', 'success': True, 'timestamp': '2026-11-30T18:52:54.150252+00:00'}, {'value': 'Unauthorized replacement'}, [])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+_ test_public_context_write_rechecks_authority_before_commit[change1-correction] _
+backend/tests/test_canvas_context_write_authority_contract.py:47: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'Correction recorded for learning', 'success': True, 'timestamp': '2026-11-30T18:52:55.134002+00:00'}, {'value': 'Original'}, [{'context': 'Synthetic manual correction', 'corrected': {'value': 'Unverified lesson'}, 'original': {'value': 'Original'}, 'timestamp': '2026-11-30T18:52:55.128404+00:00'}])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     core.incident_eval_service:incident_eval_service.py:70 incident eval generated: canvas=own-canvas class=other property=changed
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+__ test_public_context_write_rechecks_authority_before_commit[change2-state] ___
+backend/tests/test_canvas_context_write_authority_contract.py:47: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'State updated', 'success': True, 'timestamp': '2026-11-30T18:52:55.872979+00:00'}, {'value': 'Unauthorized replacement'}, [])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+_ test_public_context_write_rechecks_authority_before_commit[change2-correction] _
+backend/tests/test_canvas_context_write_authority_contract.py:47: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'Correction recorded for learning', 'success': True, 'timestamp': '2026-11-30T18:52:56.624566+00:00'}, {'value': 'Original'}, [{'context': 'Synthetic manual correction', 'corrected': {'value': 'Unverified lesson'}, 'original': {'value': 'Original'}, 'timestamp': '2026-11-30T18:52:56.619063+00:00'}])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     core.incident_eval_service:incident_eval_service.py:70 incident eval generated: canvas=own-canvas class=other property=changed
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+__ test_public_context_write_rechecks_authority_before_commit[change3-state] ___
+backend/tests/test_canvas_context_write_authority_contract.py:47: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'State updated', 'success': True, 'timestamp': '2026-11-30T18:52:57.450888+00:00'}, {'value': 'Unauthorized replacement'}, [])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+_ test_public_context_write_rechecks_authority_before_commit[change3-correction] _
+backend/tests/test_canvas_context_write_authority_contract.py:47: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'Correction recorded for learning', 'success': True, 'timestamp': '2026-11-30T18:52:58.286294+00:00'}, {'value': 'Original'}, [{'context': 'Synthetic manual correction', 'corrected': {'value': 'Unverified lesson'}, 'original': {'value': 'Original'}, 'timestamp': '2026-11-30T18:52:58.280796+00:00'}])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     core.incident_eval_service:incident_eval_service.py:70 incident eval generated: canvas=own-canvas class=other property=changed
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+____ test_public_context_creation_requires_its_durable_canvas[peer-canvas] _____
+backend/tests/test_canvas_context_write_authority_contract.py:61: in test_public_context_creation_requires_its_durable_canvas
+    assert response.status_code in (403,404),(response.status_code,response.json(),row.id if row else None)
+E   AssertionError: (200, {'data': {'canvas_id': 'peer-canvas', 'context_id': 'b781a67a-7642-4b43-b2ac-488b6ce2864b'}, 'message': 'Canvas context initialized', 'success': True, 'timestamp': '2026-11-30T18:52:59.635746+00:00'}, 'b781a67a-7642-4b43-b2ac-488b6ce2864b')
+E   assert 200 in (403, 404)
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/peer-canvas/context "HTTP/1.1 200 OK"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+backend/core/graphrag_engine.py:196
+  /Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-state]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-correction]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-state]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-correction]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-state]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-correction]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[peer-canvas]
+=================== 7 failed, 3 passed, 2 warnings in 11.03s ===================
