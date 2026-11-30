@@ -252,3 +252,32 @@ def test_feedback_receipt_records_the_actual_atomic_demotion(world):
     replay=post(world,correction="thumbs_down")
     assert replay.status_code==200,replay.text
     assert state(world)=={"feedback":1,"audits":1,"confidence":.62,"learning":[(1,0,1)]}
+
+
+@pytest.mark.parametrize("tamper", ["request_digest", "extra", "description", "timestamp", "missing_seal"])
+def test_feedback_receipt_authenticates_stored_intent_for_recovery(world, tamper):
+    import json
+    from datetime import timedelta
+    assert post(world).status_code == 200
+    with world.Session() as db:
+        audit = db.query(AuditLog).one()
+        metadata = json.loads(audit.metadata_json)
+        expected = decisions._expected_from_metadata(metadata, operation_id=audit.id)
+        assert decisions._verify_audit(db, expected)["status"] == "verified"
+        if tamper == "request_digest":
+            metadata["request_digest"] = "forged-intent"
+        elif tamper == "extra":
+            metadata["extra"]["new_feedback"] = False
+        elif tamper == "description":
+            audit.description = "Altered decision"
+        elif tamper == "timestamp":
+            audit.timestamp += timedelta(seconds=1)
+        else:
+            metadata.pop("receipt_seal")
+        audit.metadata_json = json.dumps(metadata)
+        db.commit()
+        # Even reconstructing expectations from altered stored metadata cannot
+        # authenticate that metadata as the original operation's intent.
+        expected = decisions._expected_from_metadata(metadata, operation_id=audit.id)
+        assert decisions._verify_audit(db, expected)["status"] == "refuted"
+    assert state(world)["feedback"] == 1

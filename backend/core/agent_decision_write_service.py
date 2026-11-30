@@ -534,6 +534,33 @@ def _audit_expected(
     return expected
 
 
+_SEALED_FEEDBACK_ACTIONS = frozenset({
+    "agent_feedback_submitted", "canvas_chat_feedback_cleared",
+})
+
+
+def _feedback_receipt_seal(row: AuditLog, metadata: Dict[str, Any]) -> str:
+    """Authenticate stored intent for read-only recovery of new feedback actions.
+
+    Existing agent decision receipt formats remain unchanged. SQLite returns
+    naive UTC timestamps; normalize both the precommit and readback forms.
+    """
+    timestamp = row.timestamp
+    if timestamp is not None:
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        timestamp = timestamp.astimezone(timezone.utc).isoformat()
+    material = {key: getattr(row, key) for key in (
+        "id", "event_type", "security_level", "threat_level", "user_id",
+        "user_email", "tenant_id", "workspace_id", "resource", "action",
+        "description", "success", "error_message", "ip_address", "user_agent",
+    )}
+    material["timestamp"] = timestamp
+    material["metadata"] = {key: value for key, value in metadata.items()
+                            if key != "receipt_seal"}
+    return _fingerprint("feedback-receipt-v1", _canonical(material))
+
+
 def _audit_row(
     *, expected: Dict[str, Any], actor: Dict[str, Any],
 ) -> AuditLog:
@@ -561,7 +588,7 @@ def _audit_row(
     # legacy agent receipts retain their exact existing metadata shape.
     if expected["resource"] != f"agent:{expected['target_id']}":
         metadata["resource"] = expected["resource"]
-    return AuditLog(
+    row = AuditLog(
         id=expected["operation_id"],
         event_type=expected["event_type"],
         security_level=SecurityLevel.HIGH.value,
@@ -576,6 +603,11 @@ def _audit_row(
         metadata_json=json.dumps(metadata, sort_keys=True),
         success=True,
     )
+    if expected["action"] in _SEALED_FEEDBACK_ACTIONS:
+        row.timestamp = datetime.now(timezone.utc)
+        metadata["receipt_seal"] = _feedback_receipt_seal(row, metadata)
+        row.metadata_json = json.dumps(metadata, sort_keys=True)
+    return row
 
 
 def _verify_audit(db: Session, expected: Dict[str, Any]) -> Dict[str, Any]:
@@ -608,6 +640,12 @@ def _verify_audit(db: Session, expected: Dict[str, Any]) -> Dict[str, Any]:
                 return {"status": "unavailable", "audit_id": audit_id}
             if not isinstance(metadata, dict):
                 return {"status": "unavailable", "audit_id": audit_id}
+            if expected["action"] in _SEALED_FEEDBACK_ACTIONS:
+                seal = metadata.get("receipt_seal")
+                if not isinstance(seal, str) or not hmac.compare_digest(
+                    seal, _feedback_receipt_seal(row, metadata),
+                ):
+                    return {"status": "refuted", "audit_id": audit_id}
             if metadata.get("resource", f"agent:{expected['target_id']}") != expected["resource"]:
                 return {"status": "refuted", "audit_id": audit_id}
             string_fields = (

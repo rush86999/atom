@@ -225,3 +225,22 @@ This remains an intermediate backend checkpoint: original-intent read-only
 recovery, frontend uncertainty handling, final CI registration, public-boundary
 qualification and complete source-bound evidence are still required. No
 feedback-family PR, acceptance, merge or deployment is claimed.
+
+## Receipt integrity prerequisite and missing recovery boundary
+
+New feedback and context-clear receipts now authenticate complete metadata
+and audit-row material with the existing keyed fingerprint mechanism. Explicit
+UTC timestamps normalize across SQLite readback. Existing agent decision
+receipt formats remain unchanged. Five adversarial controls alter stored
+intent, effect material, description, timestamp or remove the seal; even
+expectations rebuilt from the altered receipt cannot verify it.
+
+Full focused: **88 passed on Python 3.11 and 3.14**. Existing update/promote,
+replacement and stop contract selection: **67 passed on Python 3.11**.
+
+The next missing public boundary is recorded failure-first: after one verified
+feedback operation, GET `/api/agents/own-agent/feedback/operations/one` returns
+404 because no recovery endpoint exists. One supplied contract fails as
+expected (17.21s); the original log remains retained. Implementing the endpoint
+and frontend reconciliation is still required; the family is not ready for
+acceptance. A recovery check must never submit, train, cancel or stamp again.
