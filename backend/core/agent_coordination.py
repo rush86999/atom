@@ -57,7 +57,23 @@ def active_canvas_agents(db: Session, canvas_id: str, *, scope: Optional[Dict] =
     return agents
 
 
-def canvas_load_role(db: Session, canvas_id: str) -> Optional[str]:
+def current_canvas_agents(db: Session, canvas_id: str, user_id: str) -> List[Dict]:
+    """Reuse the public current-principal reader for authenticated consumers.
+
+    The local import avoids a module cycle; this adds no permission policy.
+    A typed refusal must reach the API before ingestion or dispatch starts.
+    """
+    from services.canvas_context_service import read_canvas_attached_agents
+    from core.canvas_authority import CanvasAuthorityError
+    result = read_canvas_attached_agents(db, user_id=str(user_id), canvas_id=str(canvas_id))
+    if result.get('status') != 'verified':
+        raise CanvasAuthorityError('Canvas hire selection could not be verified',
+            status_code=int(result.get('http_status') or 503),
+            code=result.get('error_code') or 'READBACK_UNAVAILABLE')
+    return result['data']['agents']
+
+
+def canvas_load_role(db: Session, canvas_id: str, *, user_id: Optional[str] = None) -> Optional[str]:
     """Role tag for a canvas-scoped data load: the newest attached hire's
     category (feeds the ingestion pipeline's role-aware recall tag).
 
@@ -65,7 +81,8 @@ def canvas_load_role(db: Session, canvas_id: str) -> Optional[str]:
     load path must refuse in that case (a canvas loads data only through its
     hire), with 409 NO_AGENT_ON_CANVAS at the API boundary.
     """
-    agents = active_canvas_agents(db, canvas_id)
+    agents = (current_canvas_agents(db, canvas_id, user_id) if user_id is not None
+              else active_canvas_agents(db, canvas_id))
     if not agents:
         return None
     return agents[0].get("category")

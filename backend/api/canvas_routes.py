@@ -449,20 +449,24 @@ async def upload_canvas_data(
     (POST /{canvas_id}/agents). The audit row makes every load visible on
     the canvas's journey timeline.
     """
-    from core.agent_coordination import active_canvas_agents, canvas_load_role
+    from core.agent_coordination import current_canvas_agents
 
     from core.models import CanvasAudit
 
     canvas = _get_owned_canvas(db, canvas_id, current_user)
 
-    agents = active_canvas_agents(db, canvas_id)
+    from core.canvas_authority import CanvasAuthorityError
+    try:
+        agents = current_canvas_agents(db, canvas_id, str(current_user.id))
+    except CanvasAuthorityError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={'error': exc.code}) from exc
     if not agents:
         raise router.error_response(
             error_code="NO_AGENT_ON_CANVAS",
             message="This canvas has no agent attached — add an agent before loading data.",
             status_code=409,
         )
-    role = canvas_load_role(db, canvas_id)
+    role = agents[0].get("category")
     hire_id = agents[0]["agent_id"]
 
     max_bytes = int(os.getenv("MAX_UPLOAD_BYTES", "52428800"))
