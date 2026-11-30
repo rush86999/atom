@@ -262,3 +262,22 @@ The original missing-route negative and the additional authority-during-readback
 negative remain retained. SQL observation verifies zero writes for successful
 recovery. This does not complete Canvas-clear recovery or frontend handling;
 combined regression/CI and public-boundary evidence remain pending.
+
+## Canvas-clear recovery and combined backend qualification
+
+GET `/api/canvas/{canvas_id}/chat-feedback/operations/{operation_id}`
+reconciles the original clear receipt. Shared internal decision checks serve
+both writer and reader; the reader has an explicit terminal path before any
+claim or mutation. Missing owned receipts remain unknown; foreign access is
+404; altered/deleted contexts or receipts remain committed unverified.
+A no-change clear can recover with effect none, but a later selected thumb
+cannot be cleared by inspection. Current authority is re-read before success.
+Caller pending edits remain caller-owned. No raw message body is required
+for recovery.
+
+The missing-route negative was retained first. Expanded Canvas tests include
+zero-DML success, lost confirmation, changed authority during readback and
+preservation of later choices. Combined eight-file backend gate: **121 passed
+on Python 3.11 (33.94s) and 3.14 (35.28s)**. This supersedes the earlier
+separate 88/17 gates for this source. Frontend pending-intent/retry handling,
+browser qualification, final regression/CI admission and evidence remain open.

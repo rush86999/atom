@@ -156,3 +156,143 @@ def test_changed_receipt_effect_flag_cannot_forge_no_change(canvas):
         row.metadata_json=json.dumps(metadata);db.commit()
     response=clear(canvas);assert response.status_code==503,response.text
     assert snapshot(canvas)[1:]==(1,1,1)
+
+
+def test_original_clear_operation_has_read_only_recovery(canvas):
+    assert submit(canvas).status_code == 200
+    response = clear(canvas)
+    assert response.status_code == 200, response.text
+    before = snapshot(canvas)
+    from sqlalchemy import event
+    writes = []
+    with canvas[0].Session() as db:
+        engine = db.get_bind()
+    def observe(connection, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().split(None, 1)[0].upper() in {"UPDATE", "INSERT", "DELETE", "REPLACE"}:
+            writes.append(statement.split(None, 1)[0])
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        recovered = canvas[2].get("/api/canvas/own-canvas/chat-feedback/operations/clear-one")
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["verification"]["status"] == "already_applied"
+    assert recovered.json()["cleared"] is True
+    assert snapshot(canvas) == before
+    assert writes == []
+
+
+def recover_clear(canvas, operation="clear-one", target="own-canvas"):
+    return canvas[2].get(f"/api/canvas/{target}/chat-feedback/operations/{operation}")
+
+
+def test_missing_clear_receipt_remains_unknown(canvas):
+    before = snapshot(canvas)
+    response = recover_clear(canvas)
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["verification"]["effect"] == "unknown"
+    assert response.json()["detail"]["verification"]["replay"] == "do_not_repeat"
+    assert snapshot(canvas) == before
+
+
+@pytest.mark.parametrize("target", ["foreign-canvas", "missing-canvas"])
+def test_foreign_clear_operation_not_disclosed(canvas, target):
+    assert recover_clear(canvas, target=target).status_code == 404
+
+
+def test_no_change_clear_recovery_reports_no_effect(canvas):
+    assert clear(canvas).status_code == 200
+    response = recover_clear(canvas)
+    assert response.status_code == 200, response.text
+    assert response.json()["cleared"] is False
+    assert response.json()["verification"]["effect"] == "none"
+    assert snapshot(canvas)[1:] == (0, 0, 1)
+
+
+def test_later_choice_cannot_be_cleared_by_recovery(canvas):
+    assert clear(canvas).status_code == 200
+    assert submit(canvas).status_code == 200
+    before = snapshot(canvas)
+    response = recover_clear(canvas)
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["verification"]["effect"] == "committed"
+    assert snapshot(canvas) == before
+
+
+@pytest.mark.parametrize("tamper", ["request", "effect", "delete_context", "other_actor"])
+def test_clear_recovery_requires_exact_owned_sealed_result(canvas, tamper):
+    assert clear(canvas).status_code == 200
+    with canvas[0].Session() as db:
+        row = db.query(AuditLog).filter_by(action="canvas_chat_feedback_cleared").one()
+        if tamper == "other_actor": row.user_id = "someone-else"
+        elif tamper == "delete_context": db.delete(db.get(CanvasContext, "own-context"))
+        else:
+            meta = json.loads(row.metadata_json)
+            if tamper == "request": meta["request_digest"] = "forged"
+            else: meta["extra"]["changed"] = True
+            row.metadata_json = json.dumps(meta)
+        db.commit()
+    response = recover_clear(canvas)
+    assert response.status_code == (404 if tamper == "other_actor" else 503), response.text
+
+
+def test_lost_clear_confirmation_recovers_without_second_write(canvas, monkeypatch):
+    assert submit(canvas).status_code == 200
+    original = SASession.commit
+    def lose(db):
+        pending = any(isinstance(row, AuditLog) and row.action == "canvas_chat_feedback_cleared" for row in db.new)
+        original(db)
+        if pending: raise RuntimeError("Synthetic private lost clear")
+    with monkeypatch.context() as scope:
+        scope.setattr(SASession, "commit", lose)
+        response = clear(canvas)
+    assert response.status_code == 503, response.text
+    operation = response.json()["detail"]["operation_id"]
+    before = snapshot(canvas)
+    recovered = recover_clear(canvas, operation=operation)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["cleared"] is True
+    assert snapshot(canvas) == before
+
+
+@pytest.mark.parametrize("change,expected_status", [
+    ({"is_active": False}, 403), ({"tenant_id": "moved-account"}, 404),
+    ({"workspace_id": "moved-workspace"}, 503),
+])
+def test_clear_recovery_requires_current_authority(canvas, change, expected_status):
+    assert clear(canvas).status_code == 200
+    with canvas[0].Session() as db:
+        db.execute(update(User).where(User.id == "reviewer").values(**change))
+        db.commit()
+    response = recover_clear(canvas)
+    assert response.status_code == expected_status, response.text
+
+
+def test_clear_recovery_does_not_certify_deactivation_during_readback(canvas, monkeypatch):
+    assert clear(canvas).status_code == 200
+    import services.canvas_context_service as contexts
+    original = contexts.chat_feedback_context_material
+    def changed(db, **kwargs):
+        with canvas[0].Session() as peer:
+            peer.execute(update(User).where(User.id == "reviewer").values(is_active=False))
+            peer.commit()
+        return original(db, **kwargs)
+    monkeypatch.setattr(contexts, "chat_feedback_context_material", changed)
+    response = recover_clear(canvas)
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["verification"]["effect"] == "committed"
+
+
+def test_clear_recovery_preserves_caller_pending_work(canvas):
+    assert clear(canvas).status_code == 200
+    from services.canvas_context_service import recover_chat_feedback_decision
+    with canvas[0].Session() as db:
+        actor = db.get(User, "reviewer")
+        actor.first_name = "Pending caller edit"
+        result = recover_chat_feedback_decision(db, user_id=actor.id,
+            canvas_id="own-canvas", operation_id="clear-one")
+        assert result["status"] == "already_applied"
+        assert actor in db.dirty
+        with canvas[0].Session() as peer:
+            assert peer.get(User, "reviewer").first_name != "Pending caller edit"
+        db.commit()

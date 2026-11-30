@@ -2787,6 +2787,26 @@ class ClearChatFeedbackRequest(BaseModel):
     input_summary: str
 
 
+def _chat_feedback_decision_response(result):
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503), detail={
+            "error": result.get("error_code"), "operation_id": result.get("operation_id"),
+            "verification": result.get("verification"),
+        })
+    return {"success": True, **result["data"]}
+
+
+@router.get("/{canvas_id}/chat-feedback/operations/{operation_id}")
+async def recover_canvas_chat_feedback(
+    canvas_id: str, operation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from services.canvas_context_service import recover_chat_feedback_decision
+    return _chat_feedback_decision_response(recover_chat_feedback_decision(
+        db, user_id=str(current_user.id), canvas_id=canvas_id, operation_id=operation_id))
+
+
 @router.post("/{canvas_id}/chat-feedback/clear")
 async def clear_canvas_chat_feedback(
     canvas_id: str,
@@ -2802,9 +2822,4 @@ async def clear_canvas_chat_feedback(
     from services.canvas_context_service import write_chat_feedback_decision
     result = write_chat_feedback_decision(db, user_id=str(current_user.id),
         canvas_id=canvas_id, input_summary=request.input_summary, operation_id=operation_id)
-    if result.get("status") not in ("verified", "already_applied"):
-        raise HTTPException(int(result.get("http_status") or 503), detail={
-            "error": result.get("error_code"), "operation_id": result.get("operation_id"),
-            "verification": result.get("verification"),
-        })
-    return {"success": True, **result["data"]}
+    return _chat_feedback_decision_response(result)
