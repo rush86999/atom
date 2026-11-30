@@ -1,0 +1,8 @@
+{
+  "qualified_runtime_source": "b61d2c54f",
+  "unchanged_backend_sources": 18,
+  "changed": [],
+  "backend_passed_per_version": 239,
+  "supplemental_passed_per_version": 8,
+  "reason": "auth follow-up changes only frontend identity/helper and isolated browser fixtures; the18 qualified backend sources and supplementary service controls retain their recorded source bindings"
+}

@@ -1,0 +1,13 @@
+{
+  "base_main": "aad7499f0",
+  "learning_runtime_source": "24af340e3",
+  "unchanged_learning_sources": 15,
+  "changed_learning_sources": [],
+  "ci_registration": {
+    "passed": 67,
+    "deselected": 625,
+    "seconds": 22.06,
+    "scope": "additive main/applicant and learning steps; unchanged shell invariant retained"
+  },
+  "status": "main merge validated locally; exact new-head hosted checks pending"
+}

@@ -1,0 +1,142 @@
+[
+  {
+    "path": ".github/workflows/ci.yml",
+    "source": "24af340e3",
+    "git_blob_prefix": "87ace61cfffd"
+  },
+  {
+    "path": "backend/api/conversation_learning_routes.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "e6121a878518"
+  },
+  {
+    "path": "backend/core/auto_dev/alpha_evolver_engine.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "09de148d730d"
+  },
+  {
+    "path": "backend/core/conversation_learning.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "beee765c0fa1"
+  },
+  {
+    "path": "backend/core/orm_transaction_ownership.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "f71b0f6f737e"
+  },
+  {
+    "path": "backend/tests/api/test_conversation_learning_native_chat.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "190c083f5290"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_additions.json",
+    "source": "24af340e3",
+    "git_blob_prefix": "b0ccf2dc9c5f"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_core_extra.json",
+    "source": "24af340e3",
+    "git_blob_prefix": "5cf9ca3738d5"
+  },
+  {
+    "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+    "source": "24af340e3",
+    "git_blob_prefix": "f95d183fee8e"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "d19e12304b51"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_authority_consumers.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "07fe19c484e4"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_authority_writers.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "3653211b1b3e"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_confirmation_faults.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "42450f2ea116"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_current_authority.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "9f22297c7fb3"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_routes.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "3763ed60d31f"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_save_ownership.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "40a63f77ed3b"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_web_browser.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "bd50cf5851f7"
+  },
+  {
+    "path": "backend/tests/test_evolution_caller_transaction_contract.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "afe63811aa75"
+  },
+  {
+    "path": "backend/tests/test_evolution_sandbox_parallel_contract.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "2e63bc26ae6b"
+  },
+  {
+    "path": "backend/tests/test_orm_transaction_ownership.py",
+    "source": "24af340e3",
+    "git_blob_prefix": "b8c6e1654a9b"
+  },
+  {
+    "path": "frontend-nextjs/components/learning/ConversationLearningReview.tsx",
+    "source": "24af340e3",
+    "git_blob_prefix": "7dfd868e770c"
+  },
+  {
+    "path": "frontend-nextjs/components/learning/__tests__/ConversationLearningReview.test.tsx",
+    "source": "24af340e3",
+    "git_blob_prefix": "ee8a1c5d365e"
+  },
+  {
+    "path": "frontend-nextjs/components/learning/__tests__/ConversationLearningReviewRecovery.test.tsx",
+    "source": "24af340e3",
+    "git_blob_prefix": "7f0a336c69cf"
+  },
+  {
+    "path": "frontend-nextjs/lib/__tests__/api-interceptors.test.ts",
+    "source": "24af340e3",
+    "git_blob_prefix": "53ea280f4c86"
+  },
+  {
+    "path": "frontend-nextjs/lib/conversation-learning-api.ts",
+    "source": "24af340e3",
+    "git_blob_prefix": "1095a722277e"
+  },
+  {
+    "path": "frontend-nextjs/tests/components/ConversationLearningReview.test.tsx",
+    "source": "24af340e3",
+    "git_blob_prefix": "e483e67eae65"
+  },
+  {
+    "path": "frontend-nextjs/tests/lib/conversation-learning-api-revise.test.ts",
+    "source": "24af340e3",
+    "git_blob_prefix": "61a6bdafa34f"
+  },
+  {
+    "path": "frontend-nextjs/tests/lib/conversation-learning-no-retry.test.ts",
+    "source": "24af340e3",
+    "git_blob_prefix": "a57108e557bb"
+  }
+]

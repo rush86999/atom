@@ -1,5 +1,7 @@
 import React from "react";
 import Head from "next/head";
+import { useSession } from "next-auth/react";
+import { useUserRole } from "@/lib/user-role";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { ConversationLearningReview } from "@/components/learning/ConversationLearningReview";
@@ -10,6 +12,12 @@ import {
 
 export default function LearningPage() {
   const router = useRouter();
+  const { data: session, status: sessionStatus } = useSession();
+  const { userId, loading: backendIdentityLoading } = useUserRole({ allowCookieAuth: true });
+  // API identity scopes recovery; the reauthorized SDK session also supports
+  // the cookie bridge while its browser token synchronization finishes.
+  const viewerId = userId || session?.user?.id || "";
+  const identityLoading = backendIdentityLoading || sessionStatus === "loading";
   const [threadId, setThreadId] = useState(
     typeof router.query.thread === "string" ? router.query.thread : ""
   );
@@ -110,11 +118,13 @@ export default function LearningPage() {
             })}
           </select>
         </label>
-        {threadId ? (
-          <ConversationLearningReview threadId={threadId} sourceKind={sourceKind} />
+        {threadId && viewerId ? (
+          <ConversationLearningReview threadId={threadId} sourceKind={sourceKind} viewerId={viewerId} />
         ) : (
           <p className="text-sm text-muted-foreground">
-            Select a persisted email thread to load its evidence.
+            {!threadId ? "Select a persisted email thread to load its evidence."
+              : identityLoading ? "Loading your account…"
+              : <>Your account could not be verified. <a href="/login" className="underline">Sign in again</a> or reload.</>}
           </p>
         )}
       </main>

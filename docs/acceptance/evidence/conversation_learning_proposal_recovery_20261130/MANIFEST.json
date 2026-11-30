@@ -1,0 +1,31 @@
+{
+  "source": "4ff7ee4d8",
+  "runtime_source": "b61d2c54f",
+  "status": "local qualification complete; hosted review pending",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "9f34c27c9979"
+    },
+    {
+      "path": "browser_cases.json",
+      "git_blob_prefix": "5e7b4077c8c2"
+    },
+    {
+      "path": "negative_history.json",
+      "git_blob_prefix": "c4bfacdfd8a5"
+    },
+    {
+      "path": "source_objects.json",
+      "git_blob_prefix": "d098a4a938d9"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "6a6faec5c787"
+    },
+    {
+      "path": "main_integration.json",
+      "git_blob_prefix": "481cd53e57d7"
+    }
+  ]
+}

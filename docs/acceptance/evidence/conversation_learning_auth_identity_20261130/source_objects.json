@@ -1,0 +1,172 @@
+[
+  {
+    "path": ".github/workflows/ci.yml",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "e6a83165e21a"
+  },
+  {
+    "path": "backend/api/conversation_learning_routes.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "8f34ff5b4211"
+  },
+  {
+    "path": "backend/core/auto_dev/alpha_evolver_engine.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "09de148d730d"
+  },
+  {
+    "path": "backend/core/conversation_learning.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "be92adac1059"
+  },
+  {
+    "path": "backend/core/orm_transaction_ownership.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "f71b0f6f737e"
+  },
+  {
+    "path": "backend/tests/api/test_conversation_learning_native_chat.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "190c083f5290"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "d19e12304b51"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_auth_browser.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "8476ade1c834"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_authority_consumers.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "07fe19c484e4"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_authority_writers.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "3653211b1b3e"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_confirmation_faults.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "42450f2ea116"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_current_authority.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "9f22297c7fb3"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_latest_projection.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "9d6e824d1dc2"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_durability.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "c3ae0f584c72"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_faults.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "763cf274311d"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_identity.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "4d65b8c12c2e"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_proposal_peer.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "db147bdcd396"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_routes.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "3763ed60d31f"
+  },
+  {
+    "path": "backend/tests/test_conversation_learning_save_ownership.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "40a63f77ed3b"
+  },
+  {
+    "path": "backend/tests/test_evolution_caller_transaction_contract.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "afe63811aa75"
+  },
+  {
+    "path": "backend/tests/test_evolution_sandbox_parallel_contract.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "2e63bc26ae6b"
+  },
+  {
+    "path": "backend/tests/test_orm_transaction_ownership.py",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "b8c6e1654a9b"
+  },
+  {
+    "path": "frontend-nextjs/components/learning/ConversationLearningReview.tsx",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "7fe4be4c0462"
+  },
+  {
+    "path": "frontend-nextjs/components/learning/__tests__/ConversationLearningReview.test.tsx",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "ee8a1c5d365e"
+  },
+  {
+    "path": "frontend-nextjs/components/learning/__tests__/ConversationLearningReviewRecovery.test.tsx",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "107f48689383"
+  },
+  {
+    "path": "frontend-nextjs/lib/__tests__/api-interceptors.test.ts",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "53ea280f4c86"
+  },
+  {
+    "path": "frontend-nextjs/lib/__tests__/user-role.test.ts",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "87def434e842"
+  },
+  {
+    "path": "frontend-nextjs/lib/conversation-learning-api.ts",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "cdaf9e38ad56"
+  },
+  {
+    "path": "frontend-nextjs/lib/user-role.ts",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "798f2d746c37"
+  },
+  {
+    "path": "frontend-nextjs/pages/learning.tsx",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "151701910310"
+  },
+  {
+    "path": "frontend-nextjs/tests/components/ConversationLearningReview.test.tsx",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "e483e67eae65"
+  },
+  {
+    "path": "frontend-nextjs/tests/lib/conversation-learning-api-revise.test.ts",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "61a6bdafa34f"
+  },
+  {
+    "path": "frontend-nextjs/tests/lib/conversation-learning-no-retry.test.ts",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "a57108e557bb"
+  },
+  {
+    "path": "frontend-nextjs/tests/pages/learning.test.tsx",
+    "source": "f9eed9c56",
+    "git_blob_prefix": "81fc5d88f291"
+  }
+]

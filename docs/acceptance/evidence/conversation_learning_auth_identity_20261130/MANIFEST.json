@@ -1,0 +1,39 @@
+{
+  "source": "f9eed9c56",
+  "production_identity_source": "8a5d0e9a7",
+  "status": "local qualification complete; hosted review pending",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "4af66ea74cb6"
+    },
+    {
+      "path": "backend_reuse.json",
+      "git_blob_prefix": "4563299cac10"
+    },
+    {
+      "path": "browser_cases.json",
+      "git_blob_prefix": "aa4d80f1df7c"
+    },
+    {
+      "path": "negative_and_fixture_history.json",
+      "git_blob_prefix": "c6cb9d6df581"
+    },
+    {
+      "path": "review_browser_cases.json",
+      "git_blob_prefix": "dbe156dd1849"
+    },
+    {
+      "path": "source_objects.json",
+      "git_blob_prefix": "a48eef991161"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "4c517861f27e"
+    },
+    {
+      "path": "reviewed_skill_main_integration.json",
+      "git_blob_prefix": "8dd1af0aed48"
+    }
+  ]
+}

@@ -18,10 +18,9 @@ Arbor Integration (2026-06-19):
 import ast
 import logging
 import uuid
-import weakref
 from typing import Any
 
-from sqlalchemy import event, update
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from core.auto_dev.base_engine import BaseLearningEngine, SandboxProtocol
@@ -29,23 +28,8 @@ from core.auto_dev.models import ToolMutation, WorkflowVariant
 
 logger = logging.getLogger(__name__)
 
-# Caller sessions that have emitted a flush in their current transaction. The
-# ORM's new/dirty/deleted collections cannot distinguish a clean read
-# transaction from an already-flushed write, so this public Session event gives
-# the sandbox writer a truthful "do not take ownership" signal. Entries clear
-# on commit, rollback or close.
-_FLUSHED_CALLER_SESSIONS: "weakref.WeakSet[Session]" = weakref.WeakSet()
-
-
-@event.listens_for(Session, "after_flush")
-def _mark_flushed_caller(session, flush_context):
-    _FLUSHED_CALLER_SESSIONS.add(session)
-
-
-@event.listens_for(Session, "after_commit")
-@event.listens_for(Session, "after_rollback")
-def _clear_flushed_caller(session):
-    _FLUSHED_CALLER_SESSIONS.discard(session)
+# Preserve the existing evolution caller-write signal; shared by learning writes.
+from core.orm_transaction_ownership import caller_has_emitted_writes
 
 
 class AlphaEvolverEngine(BaseLearningEngine):
@@ -307,7 +291,7 @@ class AlphaEvolverEngine(BaseLearningEngine):
         """True when the caller already emitted a flush in this transaction."""
         if not isinstance(self.db, Session):
             return False
-        return self.db in _FLUSHED_CALLER_SESSIONS
+        return caller_has_emitted_writes(self.db)
 
     def _caller_is_clean(self) -> bool:
         return (

@@ -1,0 +1,30 @@
+{
+  "base_main": "129a91fd9",
+  "prior_qualified_head": "f56853db2",
+  "prior_exact_head_hosted": {
+    "all_checks": 17,
+    "result": "success",
+    "ci_run": 46413401929,
+    "docker_run": 46413401933,
+    "scope": "historical head before this normal main merge"
+  },
+  "runtime_files_unchanged": [
+    "backend/api/conversation_learning_routes.py",
+    "backend/core/auto_dev/alpha_evolver_engine.py",
+    "backend/core/conversation_learning.py",
+    "backend/core/orm_transaction_ownership.py",
+    "frontend-nextjs/components/learning/ConversationLearningReview.tsx",
+    "frontend-nextjs/lib/conversation-learning-api.ts",
+    "frontend-nextjs/lib/user-role.ts",
+    "frontend-nextjs/pages/learning.tsx"
+  ],
+  "conflict_resolution": "Two additive CI step-name arrays; preserve every side and its relative order, use actual merged YAML order to break ties; reject removal or nonadditive scalar changes.",
+  "ci_registration": {
+    "passed": 67,
+    "deselected": 625,
+    "seconds": 22.05
+  },
+  "prior_shell_combinations_reused": "625-case verifier and complete aggregate backend job are byte-identical to qualified f56853db2; no new full 692-case run claimed.",
+  "new_head_status": "requires fresh exact-head hosted checks and final review; not merged",
+  "app_complete": false
+}

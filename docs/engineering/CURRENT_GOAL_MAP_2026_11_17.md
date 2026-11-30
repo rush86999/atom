@@ -1004,3 +1004,31 @@ Account deletion is a separately inferred possible improvement, not an original
   byte-identical; the 143 claim identities, 18 goal rows, status/counts,
   historical **111/123 (90.2%)**, earlier negatives and `app_complete: false`
   are unchanged.
+
+### November30 — conversation-learning authority and recovery qualification
+
+Unmerged source24af340e3 strengthens the existing learning candidate/event/lesson path: current actor and employee claims, caller-owned ORM/SQL transaction preservation, safe commit uncertainty, automatic mutation retry opt-out and exact-candidate read-only UI recovery. Additive CI layout qualification passes692 controls; mounted UI/transport selection passes88 in6 suites and TypeScript succeeds. An actual Learning-page normal/lost-confirmation pair passes2 controls with synthetic identity/source material and no provider/model/generated-code execution; explicit promotion and declared typed2×7.50=15USD application survive reload. Final backend source-frozen cross-version gates pass223 controls each on Python3.11/3.14, with all15 monitored sources unchanged.
+
+This earns no shipped-main, live model learning-quality, day-scale, PostgreSQL/multi-worker or graduation credit. Response-less proposal creation with no returned locator remains a documented recovery gap; a separate bounded work order requires exact request identity and authorized read-only recovery. Existing143 claim identities,18 goals, historical counts and app_complete:false remain unchanged. Evidence packet: docs/acceptance/evidence/conversation_learning_authority_20261130/ (local qualification complete; hosted review pending).
+
+### November30 — proposal intent and long-history recovery, unmerged
+
+Runtimeb61d2c54f / qualification4ff7ee4d8 extends the unmerged PR1089 learning path: opaque original proposal intent and exact material are bound in the existing creation event, with current actor/employee checks and read-only original-intent recovery after a lost response/reload. No new table/migration/engine. Exact and list readers no longer project only the oldest500 events. Revised/rejected/promoted state and committed peer winners are preserved.
+
+Full post-list backend selection passes239 controls each on Python3.11/3.14,18 sources unchanged; separate durability4 and peer4 pass each. Fresh OS-process public lookup, deactivated authority and overlapping single-process SQLite requests are controlled evidence. UI96 tests/TypeScript and actual browser2 normal/lost-creation cases pass; the latter records one original POST/event, reload and original GET despite a newer unrelated proposal. Synthetic identity/source only. Evidence: docs/acceptance/evidence/conversation_learning_proposal_recovery_20261130/.
+
+This is unmerged local qualification, not shipped-main, live identity/model learning quality, PostgreSQL/multi-worker/day-scale, unrestricted autonomy or whole-app acceptance. Parent PR1089 and hosted/final review remain pending. The143 original claim identities,18 goals, historical counts and app_complete:false remain unchanged.
+
+### November30 — one consolidated Learning delivery
+
+PR1089 now consolidates the current-authority/caller-ownership repair and original-proposal intent/current-state recovery. Both evidence bundles and all original source/negative checkpoints remain retained; no separate proposal PR is required. Mainaad7499f0 integration preserves the qualified successor runtime bytes and every CI lane. Exact consolidated-head hosted checks and the original review-browser recheck remain pending. This does not change143 claim identities,18 goals, historical completion counts or app_complete:false.
+
+Combined Learning source8b0d739be also passes the original review/promotion/method browser2-case gate (34.42s,7217 unchanged source files), including lost confirmation and reload. PR1089 consolidated hosted checks remain pending; no goal counts or broader acceptance change.
+
+### November30 — supported Learning identity follow-through
+
+The reproduced legacy-auth Learning dead end is repaired by reusing the existing current-user mechanism with an explicit protected-page cookie-read option; default role callers and backend gates are unchanged.107 UI controls/TypeScript and all six controlled auth/delivery browser cases are qualified across retained runs, plus the original review/promotion2-case pair.18 backend source files remain byte-identical to the239+8-per-version qualification. Packet:docs/acceptance/evidence/conversation_learning_auth_identity_20261130/. Replacement PR1089 hosted checks and final review remain pending;143 claim identities,18 goal states and app_complete:false remain unchanged.
+
+### November 30 reviewed-skill merge and Learning integration
+
+Reviewed-skill decision PR1088 merged as129a91fd9 after17 exact-head checks and final source/evidence review; post-merge main CI is tracked separately. Learning PR1089 priorf568 completed17 checks, then required a normal merge of that new main. Its8 product files are unchanged and additive CI registration passes67 controls; fresh integration-head CI/review remains required. These are bounded learning/review deliveries, not graduation or whole-app completion.
