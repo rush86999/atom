@@ -499,3 +499,31 @@ storage and only one transport call occurs.
 Three focused frontend suites pass **32 tests** (2.481s). The original
 failing regression remains retained. This client repair does not close the
 separately captured SDK-only bootstrap credential gap or browser acceptance.
+
+## Shared API client SDK credential repair — browser recheck pending
+
+The shared request interceptor now delegates credential selection to the
+existing auth-headers module. Explicit Authorization or Axios basic-auth
+configuration remains exact; it is never replaced by localStorage or SDK
+credentials. Without explicit credentials, a legacy bearer remains first.
+Otherwise browser requests may obtain the existing canonical SDK session
+through getSession and use its already server-reauthorized backendToken.
+No SDK token is decoded, persisted or cached by this path. SSR gains no
+implicit identity.
+
+Automatic credentials are limited to configured backend and same-origin
+`/api/` requests. Third-party absolute/protocol-relative URLs, overridden
+external bases, non-HTTP targets and URL user-info receive no automatic
+credential. This also removes the prior legacy-token injection into such
+URLs. These cross-cutting changes affect all shared Axios callers and its
+fetch adapter; no route authority, retry budget or permission floor changes.
+The repo search found no shared-client literal external HTTP calls or
+production defaults.baseURL mutations; dynamic external targets remain
+explicitly protected by the origin controls.
+
+Twelve complete frontend suites pass **214 tests** (9.852s); TypeScript
+passes. Real Axios adapter tests cover SDK-only, explicit bearer/basic auth,
+third-party confidentiality and fetch retry-policy preservation. SDK helper,
+existing auth-header and API error-path suites are included in CI. The
+previous SDK-only actual Canvas negative still requires a new browser pass
+against this source; no browser acceptance is inferred from these controls.
