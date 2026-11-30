@@ -28,6 +28,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Callable, Dict, Optional
 
 from sqlalchemy import null, text, update
@@ -2713,6 +2714,26 @@ def _feedback_proof_material(row):
     )}
 
 
+def _feedback_json_value_equal(left, right):
+    """Compare a browser JSON quote without changing physical-state digests."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        first, second = Decimal(str(left)), Decimal(str(right))
+        return first.is_finite() and second.is_finite() and first == second
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _feedback_json_value_equal(left[key], right[key]) for key in left
+        )
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _feedback_json_value_equal(a, b) for a, b in zip(left, right)
+        )
+    return left == right
+
+
 def _feedback_original_matches_step(original_output, step):
     if step is None:
         return False
@@ -2722,7 +2743,7 @@ def _feedback_original_matches_step(original_output, step):
         quoted = json.loads(original_output)
     except (TypeError, ValueError):
         quoted = original_output
-    return _state_digest(quoted) == _state_digest(subject)
+    return _feedback_json_value_equal(quoted, subject)
 
 
 def _feedback_trace_source(db, authority, agent_id, trace, *, original_output):

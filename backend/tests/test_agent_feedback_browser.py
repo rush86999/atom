@@ -34,7 +34,7 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                 table.create(db.get_bind(), checkfirst=True)
             db.add(AgentExecution(id='own-execution', agent_id='own-agent', tenant_id='account-own', workspace_id='workspace-own', status='completed'))
             db.add(AgentReasoningStep(id='opaque-step-not-agent-run', execution_id='own-execution', tenant_id='account-own', step_number=4, step_type='thought' if step_material == 'thought' else 'action', thought='Synthetic retained thought' if step_material == 'thought' else None,
-                action=None if step_material == 'thought' else {'tool':'synthetic-read','params':{'key':'value'}},
+                action=None if step_material == 'thought' else {'tool':'synthetic-read','params':{'key':'value','quantity':3.0}},
                 observation=None if step_material == 'thought' else 'Later observation'))
             db.add(AuditLog(id='owned-execution-start', event_type='agent_action', action=EXECUTION_START,
                 security_level='low', threat_level='none', user_id='reviewer', tenant_id='account-own',
@@ -125,8 +125,8 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                 if surface == 'audit':
                     page.goto(origin+'/agents',wait_until='domcontentloaded',timeout=90000)
                     page.get_by_title('View Reasoning Trace',exact=True).wait_for(timeout=60000)
-                    expected_subject = 'Synthetic retained thought' if step_material == 'thought' else {'tool':'synthetic-read','params':{'key':'value'}}
-                    rendered_subject = expected_subject if isinstance(expected_subject,str) else json.dumps(expected_subject,separators=(',',':'))
+                    expected_subject = 'Synthetic retained thought' if step_material == 'thought' else {'tool':'synthetic-read','params':{'key':'value','quantity':3.0}}
+                    rendered_subject = expected_subject if isinstance(expected_subject,str) else page.evaluate('(value) => JSON.stringify(value)', expected_subject)
                     def open_audit():
                         page.get_by_title('View Reasoning Trace',exact=True).click()
                         page.get_by_role('button',name='Reasoning Process (1 steps)',exact=True).click(timeout=30000)

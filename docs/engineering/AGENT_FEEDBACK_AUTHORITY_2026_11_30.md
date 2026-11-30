@@ -853,3 +853,21 @@ public API no-step-stamp twin; it is not represented as a new ordinary
 summary browser campaign. Original durable-step browser inputs do not
 carry a summary marker and retain the same locator/subject path. No
 duplicate browser campaign or unqualified model-quality claim is added.
+
+
+### Browser JSON number interoperability follow-through
+
+Failure-first public API probe: three valid number representations were refused
+(3.0/3, negative zero/zero, exponent/fixed notation), while boolean, string and
+precision-loss negatives remained refused. Retained negative log:
+`/private/tmp/atom-feedback-json-number-negative-20261130.log` (3 failed, 3 passed).
+Original-subject comparison now recursively compares JSON number values with
+finite Decimal values without float coercion or precision normalization; boolean
+and string types remain distinct. Physical-state CAS, receipt digests and seals
+remain unchanged. Existing authenticated action browser twins now carry quantity
+3.0, rendered through actual browser JSON.stringify rather than Python formatting.
+
+References: [RFC 8259 numbers](https://www.rfc-editor.org/rfc/rfc8259#section-6)
+and [ECMAScript JSON serialization](https://tc39.es/ecma262/multipage/structured-data.html#sec-serializejsonproperty).
+This is quote interoperability, not permission or source-material relaxation.
+Focused trace file: 23 passed on Python 3.11; Python 3.14 and complete gates pending.

@@ -242,3 +242,23 @@ def test_run_summary_feedback_does_not_invent_a_durable_step(traced):
         assert db.get(AgentReasoningStep, 'own-step').feedback_score == -1
         receipt = db.query(AuditLog).filter(AuditLog.action == 'agent_feedback_submitted').one()
         assert json.loads(receipt.metadata_json)['extra']['trace']['step_id'] is None
+
+
+@pytest.mark.parametrize('retained, quoted, expected', [
+    (3.0, 3, 200), (-0.0, 0, 200),
+    (1.2345678901234568e20, 123456789012345680000, 200),
+    (True, 1, 422), (3.0, '3', 422),
+    (9007199254740993, 9007199254740992, 422),
+])
+def test_original_action_quote_preserves_json_number_value_and_type(traced, retained, quoted, expected):
+    from sqlalchemy import update
+    w, client = traced
+    with w.Session() as db:
+        db.execute(update(AgentReasoningStep).where(AgentReasoningStep.id == 'own-step').values(
+            thought=None, action={'tool': 'synthetic-read', 'params': {'value': retained}}, observation=None)); db.commit()
+    p = payload(); p['step_content']['thought'] = {'tool': 'synthetic-read', 'params': {'value': quoted}}
+    response = client.post(path('reasoning'), json=p)
+    assert response.status_code == expected, response.text
+    with w.Session() as db:
+        assert db.query(AgentFeedback).count() == (1 if expected == 200 else 0)
+        assert db.get(AgentReasoningStep, 'own-step').feedback_score == (1 if expected == 200 else -1)
