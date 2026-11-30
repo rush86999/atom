@@ -1,6 +1,6 @@
 # Conversation-learning proposal identity recovery
 
-Prepared successor; no runtime implementation or acceptance yet. Parent authority/caller/uncertainty checkpoint24af340e3 remains under final qualification.
+Prepared successor; no runtime implementation or acceptance yet. Parent authority/caller/uncertainty checkpoint24af340e3 passed223 controls on each interpreter and is submitted as PR1089 atd19d6bdb6; hosted review remains pending.
 
 ## Observed gap
 
@@ -23,3 +23,9 @@ Retain a real lost-response negative. Add same-intent replay, changed body, chan
 AWS documents caller-provided request identity, atomic recording with effects and rejection when an identifier is reused for different parameters: [Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/). Atom will prefer explicit read-only recovery for an uncertain user write; the reference does not authorize automatic retries or waive current authority checks.
 
 No provider/model, generated-code execution, live account/source, send/spend/deployment or whole-app completion claim.
+
+## Retained proposal identity negative
+
+At parentd19d6bdb6, the real public route ignores operation_id and creates a second durable candidate for both an identical proposal and changed material under the same identifier. Python3.11:2failed17.92s; original log retained at /private/tmp/atom-proposal-identity-negative-20261130b.log. This models an unavailable first response while retaining the actual first server commit, not an actual browser abort. The decisive ordinary browser lost-response twin remains required. The first preparation used an incorrect path and collected no tests; it is not a behavior negative.
+
+ConversationEvent already has a primary-key uniqueness constraint. Investigate binding the proposal intent and exact frozen request material in its existing creation event inside the existing actor/agent write guard, with authorized lookup and advanced-state preservation. An optional candidate id alone is insufficient. No runtime change has been made at this checkpoint.
