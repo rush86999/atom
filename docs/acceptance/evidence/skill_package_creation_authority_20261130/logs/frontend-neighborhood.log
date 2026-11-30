@@ -1,0 +1,54 @@
+PASS tests/lib/skill-package-delete.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS tests/pages/__tests__/admin/skills/new.test.tsx
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS tests/components/admin/skills/SkillPackageList.test.tsx
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS tests/lib/api-sdk-session.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS tests/lib/api-request-authorization.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS tests/lib/skill-packages.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+
+Test Suites: 6 passed, 6 total
+Tests:       105 passed, 105 total
+Snapshots:   0 total
+Time:        2.63 s, estimated 5 s
+Ran all test suites matching tests/pages/__tests__/admin/skills/new.test.tsx|tests/lib/skill-packages.test.ts|tests/components/admin/skills/SkillPackageList.test.tsx|tests/lib/skill-package-delete.test.ts|tests/lib/api-sdk-session.test.ts|tests/lib/api-request-authorization.test.ts.

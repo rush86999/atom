@@ -1,0 +1,42 @@
+{
+  "common": {
+    "TESTING": "1",
+    "DATABASE_URL": "explicit unique owned scratch SQLite file",
+    "pytest_flags": [
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:rerunfailures",
+      "--tb=short"
+    ]
+  },
+  "backend_contract": [
+    "backend/tests/test_skill_package_create_authority_contract.py",
+    "backend/tests/test_skill_package_delete_truth.py"
+  ],
+  "frontend": [
+    "tests/pages/__tests__/admin/skills/new.test.tsx",
+    "tests/lib/skill-packages.test.ts",
+    "tests/components/admin/skills/SkillPackageList.test.tsx",
+    "tests/lib/skill-package-delete.test.ts",
+    "tests/lib/api-sdk-session.test.ts",
+    "tests/lib/api-request-authorization.test.ts"
+  ],
+  "frontend_flags": [
+    "--runInBand",
+    "--no-coverage",
+    "--watchman=false"
+  ],
+  "ci_ownership": {
+    "file": "backend/tests/test_ci_backend_lane_contract.py",
+    "selection": "not real_gate_shell_requires_all_successes and not new_lane_pair_product_subset"
+  },
+  "browser": {
+    "file": "backend/tests/test_skill_package_create_browser.py",
+    "opt_in": "ATOM_SKILL_CREATE_BROWSER=1",
+    "requires": "Owned world-storage preflight/config, Node22, installed Playwright; see test process/env setup. Never use live world or bypass a missing external volume."
+  },
+  "affected_guard": "legacy_leaf_guard.py, private leaf fixture only; add packet directory to PYTHONPATH and load -p legacy_leaf_guard. Same guard for baseline/candidate.",
+  "no_installs": true
+}

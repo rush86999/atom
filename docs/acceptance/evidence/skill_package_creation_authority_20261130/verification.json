@@ -1,0 +1,16 @@
+{
+  "source": "f94b85d583ac",
+  "base": "cabff3664",
+  "status": "local_controlled_submission_pending_exact_head_hosted_checks_and_review",
+  "app_complete": false,
+  "same_existing_builder_and_lifecycle": true,
+  "new_tables_or_migrations": false,
+  "cross_store_atomicity_claim": false,
+  "limits": [
+    "Core Governance remains deferred.",
+    "No script execution, live model/provider or deployment.",
+    "No PostgreSQL, multi-worker or soak qualification.",
+    "Native exclusive publication exercised locally on macOS; Linux hosted execution remains pending.",
+    "Completed real48h evidence is not rearmed by this work."
+  ]
+}

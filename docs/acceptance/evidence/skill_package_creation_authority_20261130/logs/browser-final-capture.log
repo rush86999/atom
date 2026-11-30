@@ -1,0 +1,18 @@
+
+backend/tests/test_skill_package_create_browser.py::test_actual_skill_creation_and_original_recovery[full-normal] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 13:44:53 [    INFO] EscalationManager initialized
+2026-11-30 13:44:53 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 13:44:53 [    INFO] EscalationManager initialized
+2026-11-30 13:44:53 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 13:44:53 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 13:44:53 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================= 1 passed, 2 deselected, 1 warning in 14.14s ==================

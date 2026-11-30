@@ -1,0 +1,25 @@
+.FFF                                                                     [100%]
+=================================== FAILURES ===================================
+__________ test_public_package_creation_claims_current_actor[change1] __________
+../agent-control/skill-package-create-current-authority-20261130/test_public_create_probe.py:32: in test_public_package_creation_claims_current_actor
+    assert response.status_code in (403,409), (response.status_code,response.json(),published.exists())
+E   AssertionError: (200, {'data': {'message': "Skill 'authority-probe' created successfully", 'name': 'authority-probe', 'path': '/privat......}, 'message': 'Skill created successfully', 'success': True, 'timestamp': '2026-11-30T17:03:53.705923+00:00'}, True)
+E   assert 200 in (403, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+__________ test_public_package_creation_claims_current_actor[change2] __________
+../agent-control/skill-package-create-current-authority-20261130/test_public_create_probe.py:32: in test_public_package_creation_claims_current_actor
+    assert response.status_code in (403,409), (response.status_code,response.json(),published.exists())
+E   AssertionError: (200, {'data': {'message': "Skill 'authority-probe' created successfully", 'name': 'authority-probe', 'path': '/privat......}, 'message': 'Skill created successfully', 'success': True, 'timestamp': '2026-11-30T17:03:54.453175+00:00'}, True)
+E   assert 200 in (403, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+__________ test_public_package_creation_claims_current_actor[change3] __________
+../agent-control/skill-package-create-current-authority-20261130/test_public_create_probe.py:32: in test_public_package_creation_claims_current_actor
+    assert response.status_code in (403,409), (response.status_code,response.json(),published.exists())
+E   AssertionError: (200, {'data': {'message': "Skill 'authority-probe' created successfully", 'name': 'authority-probe', 'path': '/privat......}, 'message': 'Skill created successfully', 'success': True, 'timestamp': '2026-11-30T17:03:55.182278+00:00'}, True)
+E   assert 200 in (403, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+=========================== short test summary info ============================
+FAILED ../agent-control/skill-package-create-current-authority-20261130/test_public_create_probe.py::test_public_package_creation_claims_current_actor[change1]
+FAILED ../agent-control/skill-package-create-current-authority-20261130/test_public_create_probe.py::test_public_package_creation_claims_current_actor[change2]
+FAILED ../agent-control/skill-package-create-current-authority-20261130/test_public_create_probe.py::test_public_package_creation_claims_current_actor[change3]
+3 failed, 1 passed in 4.72s

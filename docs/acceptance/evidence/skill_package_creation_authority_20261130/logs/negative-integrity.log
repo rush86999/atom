@@ -1,0 +1,51 @@
+
+backend/tests/test_skill_package_create_authority_contract.py::test_confirmed_initial_transaction_rollback_is_no_effect 
+-------------------------------- live log setup --------------------------------
+2026-11-30 12:31:14 [    INFO] EscalationManager initialized
+2026-11-30 12:31:14 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 12:31:14 [    INFO] EscalationManager initialized
+2026-11-30 12:31:14 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 12:31:14 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 12:31:14 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:31:15 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+FAILED                                                                   [ 50%]
+backend/tests/test_skill_package_create_authority_contract.py::test_integrity_error_after_publication_never_claims_none 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:31:16 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+___________ test_confirmed_initial_transaction_rollback_is_no_effect ___________
+backend/tests/test_skill_package_create_authority_contract.py:282: in test_confirmed_initial_transaction_rollback_is_no_effect
+    assert response.status_code == 409,response.text
+E   AssertionError: {"detail":{"error":{"code":"COMMIT_OUTCOME_UNKNOWN","message":"Skill package creation effect unknown"},"operation_id":"skill-package:create:one","audit_id":"skill-package:create:one","verification":{"status":"effect_unknown","effect":"unknown","replay":"do_not_repeat","audit_id":"skill-package:create:one"}}}
+E   assert 503 == 409
+E    +  where 503 = <Response [503 Service Unavailable]>.status_code
+------------------------------ Captured log setup ------------------------------
+INFO     core.llm.escalation_manager:escalation_manager.py:165 EscalationManager initialized
+INFO     core.llm.cognitive_tier_service:cognitive_tier_service.py:64 CognitiveTierService initialized for workspace: default
+INFO     core.llm.escalation_manager:escalation_manager.py:165 EscalationManager initialized
+INFO     core.llm.cognitive_tier_service:cognitive_tier_service.py:64 CognitiveTierService initialized for workspace: default
+INFO     core.embedding_service:embedding_service.py:131 Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+INFO     core.agent_task_registry:agent_task_registry.py:64 AgentTaskRegistry initialized
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+___________ test_integrity_error_after_publication_never_claims_none ___________
+backend/tests/test_skill_package_create_authority_contract.py:299: in test_integrity_error_after_publication_never_claims_none
+    assert response.status_code == 503,response.text
+E   AssertionError: {"detail":{"error":{"code":"OPERATION_CONFLICT","message":"Skill package creation conflict"},"operation_id":"skill-package:create:one","audit_id":"skill-package:create:one","verification":{"status":"conflict","effect":"none","replay":"do_not_repeat","audit_id":"skill-package:create:one"}}}
+E   assert 409 == 503
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_skill_package_create_authority_contract.py::test_confirmed_initial_transaction_rollback_is_no_effect
+FAILED backend/tests/test_skill_package_create_authority_contract.py::test_integrity_error_after_publication_never_claims_none
+================= 2 failed, 25 deselected, 1 warning in 3.52s ==================

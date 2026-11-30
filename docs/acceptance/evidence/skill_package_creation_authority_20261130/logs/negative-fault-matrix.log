@@ -1,0 +1,143 @@
+
+backend/tests/test_skill_package_create_authority_contract.py::test_public_package_creation_claims_current_actor[None] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 12:27:23 [    INFO] EscalationManager initialized
+2026-11-30 12:27:23 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 12:27:23 [    INFO] EscalationManager initialized
+2026-11-30 12:27:23 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 12:27:23 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 12:27:23 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [  5%]
+backend/tests/test_skill_package_create_authority_contract.py::test_public_package_creation_claims_current_actor[change1] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:25 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 11%]
+backend/tests/test_skill_package_create_authority_contract.py::test_public_package_creation_claims_current_actor[change2] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:25 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 16%]
+backend/tests/test_skill_package_create_authority_contract.py::test_public_package_creation_claims_current_actor[change3] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:26 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 22%]
+backend/tests/test_skill_package_create_authority_contract.py::test_create_receipt_and_exact_material_are_durable 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:27 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+PASSED                                                                   [ 27%]
+backend/tests/test_skill_package_create_authority_contract.py::test_same_operation_replay_never_rescans_or_republishes 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:27 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+2026-11-30 12:27:27 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+PASSED                                                                   [ 33%]
+backend/tests/test_skill_package_create_authority_contract.py::test_changed_material_operation_conflicts_without_overwriting 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:28 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+2026-11-30 12:27:28 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 38%]
+backend/tests/test_skill_package_create_authority_contract.py::test_copied_same_content_generation_is_not_original 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:29 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+2026-11-30 12:27:29 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 44%]
+backend/tests/test_skill_package_create_authority_contract.py::test_deleted_package_is_not_recreated_by_original_operation 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:30 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+2026-11-30 12:27:30 [    INFO] HTTP Request: DELETE http://testserver/api/admin/skills/authority-probe?operation_id=remove "HTTP/1.1 200 OK"
+2026-11-30 12:27:30 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 50%]
+backend/tests/test_skill_package_create_authority_contract.py::test_lost_confirmation_preserves_original_and_reconciles_without_republish[1-True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:30 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+2026-11-30 12:27:30 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 55%]
+backend/tests/test_skill_package_create_authority_contract.py::test_lost_confirmation_preserves_original_and_reconciles_without_republish[2-False] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:31 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+2026-11-30 12:27:31 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+PASSED                                                                   [ 61%]
+backend/tests/test_skill_package_create_authority_contract.py::test_lost_confirmation_preserves_original_and_reconciles_without_republish[2-True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:32 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+2026-11-30 12:27:32 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+PASSED                                                                   [ 66%]
+backend/tests/test_skill_package_create_authority_contract.py::test_postcommit_readback_failure_remains_committed 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:32 [ WARNING] skill package creation failed: error_class=RuntimeError
+2026-11-30 12:27:32 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+FAILED                                                                   [ 72%]
+backend/tests/test_skill_package_create_authority_contract.py::test_authority_changed_during_final_readback_cannot_certify 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:33 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+FAILED                                                                   [ 77%]
+backend/tests/test_skill_package_create_authority_contract.py::test_authority_change_immediately_before_publication_rolls_back_intent 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:34 [   ERROR] Skill package publication failed: error_class=ValueError
+2026-11-30 12:27:34 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 83%]
+backend/tests/test_skill_package_create_authority_contract.py::test_staging_failure_is_confirmed_no_effect_with_no_receipt 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:35 [   ERROR] Skill package publication failed: error_class=OSError
+2026-11-30 12:27:35 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 88%]
+backend/tests/test_skill_package_create_authority_contract.py::test_reserved_publication_marker_is_refused_before_effect 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:27:36 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 94%]
+backend/tests/test_skill_package_create_authority_contract.py::test_exclusive_publication_preserves_existing_empty_peer PASSED [100%]
+
+=================================== FAILURES ===================================
+______________ test_postcommit_readback_failure_remains_committed ______________
+backend/tests/test_skill_package_create_authority_contract.py:167: in test_postcommit_readback_failure_remains_committed
+    assert v["status"] == "committed_unverified" and v["effect"] == "committed"
+E   AssertionError: assert ('effect_unknown' == 'committed_unverified'
+E     
+E     - committed_unverified
+E     + effect_unknown)
+------------------------------ Captured log call -------------------------------
+WARNING  core.skill_package_delete_service:skill_package_delete_service.py:1158 skill package creation failed: error_class=RuntimeError
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 503 Service Unavailable"
+_________ test_authority_changed_during_final_readback_cannot_certify __________
+backend/tests/test_skill_package_create_authority_contract.py:182: in test_authority_changed_during_final_readback_cannot_certify
+    assert response.status_code == 503, response.text
+E   AssertionError: {"success":true,"data":{"success":true,"name":"authority-probe","path":"/private/var/folders/sq/kf_272b520nc5wnsp27hq1h00000gn/T/pytest-of-rushiparikh/pytest-6055/test_authority_changed_during_0/workspaces/t-a/skills/authority-probe","scripts":["read.py"],"message":"Skill 'authority-probe' created successfully","operation_id":"skill-package:create:one","audit_id":"skill-package:create:one","verification":{"status":"verified","effect":"committed","replay":"do_not_repeat","audit_id":"skill-package:create:one"}},"timestamp":"2026-11-30T17:27:33.798488+00:00","message":"Skill created successfully","metadata":{"operation_id":"skill-package:create:one","audit_id":"skill-package:create:one","verification":{"status":"verified","effect":"committed","replay":"do_not_repeat","audit_id":"skill-package:create:one"}}}
+E   assert 200 == 503
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 200 OK"
+____ test_authority_change_immediately_before_publication_rolls_back_intent ____
+backend/tests/test_skill_package_create_authority_contract.py:202: in test_authority_change_immediately_before_publication_rolls_back_intent
+    assert fresh.query(AuditLog).count() == 0
+E   assert 1 == 0
+E    +  where 1 = count()
+E    +    where count = <sqlalchemy.orm.query.Query object at 0x153f1bfd0>.count
+E    +      where <sqlalchemy.orm.query.Query object at 0x153f1bfd0> = query(AuditLog)
+E    +        where query = <sqlalchemy.orm.session.Session object at 0x153efe8d0>.query
+------------------------------ Captured log call -------------------------------
+ERROR    core.skill_builder_service:skill_builder_service.py:378 Skill package publication failed: error_class=ValueError
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+_________ test_staging_failure_is_confirmed_no_effect_with_no_receipt __________
+backend/tests/test_skill_package_create_authority_contract.py:215: in test_staging_failure_is_confirmed_no_effect_with_no_receipt
+    with Session(w.engine) as fresh: assert fresh.query(AuditLog).count() == 0
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   assert 1 == 0
+E    +  where 1 = count()
+E    +    where count = <sqlalchemy.orm.query.Query object at 0x153f9a190>.count
+E    +      where <sqlalchemy.orm.query.Query object at 0x153f9a190> = query(AuditLog)
+E    +        where query = <sqlalchemy.orm.session.Session object at 0x153f84e10>.query
+------------------------------ Captured log call -------------------------------
+ERROR    core.skill_builder_service:skill_builder_service.py:378 Skill package publication failed: error_class=OSError
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_skill_package_create_authority_contract.py::test_postcommit_readback_failure_remains_committed
+FAILED backend/tests/test_skill_package_create_authority_contract.py::test_authority_changed_during_final_readback_cannot_certify
+FAILED backend/tests/test_skill_package_create_authority_contract.py::test_authority_change_immediately_before_publication_rolls_back_intent
+FAILED backend/tests/test_skill_package_create_authority_contract.py::test_staging_failure_is_confirmed_no_effect_with_no_receipt
+=================== 4 failed, 14 passed, 1 warning in 13.95s ===================

@@ -1,0 +1,24 @@
+{
+  "source": "f94b85d583ac",
+  "backend": {
+    "executed_source": "eae91678b",
+    "python3.11": "50 passed in52.35s",
+    "python3.14": "50 passed in59.49s",
+    "runtime_unchanged_at_source": true
+  },
+  "frontend": {
+    "executed_source": "f656bfe9bc86",
+    "result": "105 passed in2.63s",
+    "current_catalogue_visual_test": "see catalogue-visual-neighborhood.log",
+    "subsequent_runtime_changes": "Only catalogue foreground and badge contrast; current browser and catalogue component twin retained."
+  },
+  "typescript": {
+    "executed_source": "eae91678b",
+    "exit_code": 0,
+    "subsequent_changes": "URL literal, foreground classes and documentation; no changed TypeScript signatures."
+  },
+  "ci_ownership": "42 passed,650 unchanged aggregate combinations deselected in6.16s",
+  "browser": "3-case scope plus current normal foreground/capture twin",
+  "hosted_checks": "not yet run for this submission",
+  "app_complete": false
+}

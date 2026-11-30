@@ -1,0 +1,30 @@
+  console.log
+    MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS tests/components/admin/skills/SkillPackageList.test.tsx
+  SkillPackageList catalogue
+    ✓ renders the tenant packages with manifest state and file counts (73 ms)
+    ✓ shows a truthful empty state only for a genuine empty catalogue (11 ms)
+    ✓ an unverified list is an error with a retry, never an empty catalogue (66 ms)
+    ✓ an explicit refresh reloads without fabricating a deletion notice (14 ms)
+  SkillPackageList verified deletion
+    ✓ asks for confirmation and removes only the confirmed package (16 ms)
+    ✓ a cancelled confirmation dispatches nothing (11 ms)
+    ✓ an already-applied receipt is not reported as a new deletion (16 ms)
+    ✓ a not_found refusal drops the stale row without claiming a deletion (15 ms)
+  SkillPackageList uncertain outcomes
+    ✓ a partial receipt keeps the row, disables a repeat and shows the stable operation id (16 ms)
+    ✓ an unknown outcome keeps the row disabled until an explicit refresh (16 ms)
+    ✓ after refresh, an uncertain deletion retries with the SAME operation id (22 ms)
+    ✓ an uncertain operation id survives a page reload and is reused (28 ms)
+    ✓ a not_applied refusal stays retryable with the same operation id (16 ms)
+    ✓ a refused deletion starts a new operation id on the next attempt (19 ms)
+    ✓ a successful create signal refreshes the catalogue (7 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       15 passed, 15 total
+Snapshots:   0 total
+Time:        1.265 s
+Ran all test suites matching tests/components/admin/skills/SkillPackageList.test.tsx.
