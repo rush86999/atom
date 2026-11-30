@@ -235,10 +235,10 @@ export function SkillPackageList({ refreshSignal = 0 }: SkillPackageListProps) {
     }, [deleting, rememberOperationId])
 
     return (
-        <Card className="bg-zinc-900 border-zinc-800" data-testid="skill-package-list">
+        <Card className="bg-zinc-900 border-zinc-800 text-zinc-100" data-testid="skill-package-list">
             <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
                 <div>
-                    <CardTitle className="text-gray-900 dark:text-white flex items-center gap-2">
+                    <CardTitle className="text-zinc-100 flex items-center gap-2">
                         <Package className="w-4 h-4 text-primary" />
                         Published packages
                     </CardTitle>
@@ -328,10 +328,10 @@ export function SkillPackageList({ refreshSignal = 0 }: SkillPackageListProps) {
                                 >
                                     <div className="min-w-0">
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <span className="truncate font-medium text-gray-900 dark:text-white">
+                                            <span className="truncate font-medium text-zinc-100">
                                                 {pkg.name}
                                             </span>
-                                            <Badge variant={pkg.hasManifest ? 'secondary' : 'outline'} className="text-xs">
+                                            <Badge variant={pkg.hasManifest ? 'secondary' : 'outline'} className="text-xs bg-zinc-800 text-zinc-100 border-zinc-700">
                                                 {pkg.hasManifest ? 'manifest' : 'no manifest'}
                                             </Badge>
                                         </div>

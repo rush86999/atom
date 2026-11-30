@@ -1,0 +1,43 @@
+  console.log
+    MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+FAIL tests/pages/__tests__/admin/skills/new.test.tsx
+  NewSkillPage
+    ✕ does not announce creation from HTTP200 without a verified receipt (133 ms)
+    Component Import/Export
+      ○ skipped should render the Skill Builder page
+    Capabilities input
+      ○ skipped should render capability badges as they are typed
+    Form submission
+      ○ skipped should POST skill payload with backend token and show success
+      ○ skipped should show backend error detail when creation fails
+      ○ skipped should show thrown error message on network failure
+    Security scan
+      ○ skipped should run a security scan and show safe results
+
+  ● NewSkillPage › does not announce creation from HTTP200 without a verified receipt
+
+    expect(element).not.toBeInTheDocument()
+
+    expected document not to contain element, found <div class="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-500 flex items-center gap-2"><svg aria-hidden="true" class="lucide lucide-circle-check-big w-5 h-5" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M21.801 10A10 10 0 1 1 17 3.335" /><path d="m9 11 3 3L22 4" /></svg>Skill 'unverified-skill' created successfully</div> instead
+
+      227 |     });
+      228 |     expect(mockFetch).toHaveBeenCalledTimes(1);
+    > 229 |     expect(screen.queryByText("Skill 'unverified-skill' created successfully")).not.toBeInTheDocument();
+          |                                                                                     ^
+      230 |     expect(screen.getByTestId("skill-package-list")).toHaveAttribute("data-refresh-signal", "0");
+      231 |   });
+      232 |
+
+      at tests/pages/__tests__/admin/skills/new.test.tsx:229:85
+      at step (tests/pages/__tests__/admin/skills/new.test.tsx:33:23)
+      at Object.next (tests/pages/__tests__/admin/skills/new.test.tsx:14:53)
+      at fulfilled (tests/pages/__tests__/admin/skills/new.test.tsx:5:58)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 6 skipped, 7 total
+Snapshots:   0 total
+Time:        1.017 s
+Ran all test suites matching tests/pages/__tests__/admin/skills/new.test.tsx with tests matching "HTTP200".

@@ -1,0 +1,65 @@
+{
+  "cases": [
+    {
+      "profile": "core",
+      "delivery": "deferred",
+      "creation_posts": 0,
+      "receipt_count": 0,
+      "model_calls": 0,
+      "script_executions": 0,
+      "executed_source": "f656bfe9bc86"
+    },
+    {
+      "delivery": "normal",
+      "original_operation": "skill-package:create:f8df30ca-3fbb-47da-b2ba-b5a9b1bd86ef",
+      "creation_posts": 1,
+      "original_recovery_reads": 0,
+      "scans": 1,
+      "receipt_count": 1,
+      "generation_preserved": true,
+      "profile": "full",
+      "identity_and_scan": "controlled",
+      "page_gateway_sql_files": "real",
+      "script_executions": 0,
+      "model_calls": 0,
+      "external_connect_attempts": 0,
+      "executed_source": "f656bfe9bc86"
+    },
+    {
+      "delivery": "lost",
+      "original_operation": "skill-package:create:6abda7ec-9fd3-4ea9-a137-829f236cdc3e",
+      "creation_posts": 1,
+      "original_recovery_reads": 1,
+      "scans": 1,
+      "receipt_count": 1,
+      "generation_preserved": true,
+      "profile": "full",
+      "identity_and_scan": "controlled",
+      "page_gateway_sql_files": "real",
+      "script_executions": 0,
+      "model_calls": 0,
+      "external_connect_attempts": 0,
+      "executed_source": "f656bfe9bc86"
+    },
+    {
+      "delivery": "normal",
+      "original_operation": "skill-package:create:2ec19870-bbe6-45e1-ba1c-ac0e080f4d3e",
+      "creation_posts": 1,
+      "original_recovery_reads": 0,
+      "scans": 1,
+      "receipt_count": 1,
+      "generation_preserved": true,
+      "profile": "full",
+      "identity_and_scan": "controlled",
+      "page_gateway_sql_files": "real",
+      "script_executions": 0,
+      "model_calls": 0,
+      "external_connect_attempts": 0,
+      "executed_source": "f94b85d583ac"
+    }
+  ],
+  "three_case_result": "3 passed in41.38s",
+  "current_capture_result": "see retained final browser log",
+  "runtime_reuse": "Core refusal and lost recovery retain source f656bfe9bc86. Final foreground-only catalogue changes and capture positioning do not change creation/recovery logic; normal current-source twin measures all visible foregrounds.",
+  "scope": "Real page, gateway, SQL and filesystem; synthetic identity/static scan. No script execution or model inference. Python network tripwire is not a whole-browser/network audit."
+}

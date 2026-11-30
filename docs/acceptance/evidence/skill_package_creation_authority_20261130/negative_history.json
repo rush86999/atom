@@ -1,0 +1,32 @@
+{
+  "authority": {
+    "base": "d2607c9ac",
+    "executed_equivalent": "59920a9af",
+    "result": "3 failed,1 passed in4.72s",
+    "fresh_peer_state_confirmed": true
+  },
+  "receiptless_ui": {
+    "source": "78cc0a4bc",
+    "result": "1 failed,6 unselected",
+    "defect": "HTTP200 without a verified receipt displayed success."
+  },
+  "slashless_catalogue": {
+    "source": "6871d5a84 plus added test",
+    "result": "1 failed,1 passed in3.05s",
+    "defect": "Next slash normalization reached POST-only slashless route; GET405."
+  },
+  "intermediate_product_faults": [
+    "Four authority/readback/staging controls initially failed before correction.",
+    "Two post-publication IntegrityError controls initially falsely classified the effect.",
+    "Two valid CRLF/unicode script probes initially failed byte-preservation checks.",
+    "Normal integrated browser first observed two POST requests through308 redirect; changed to canonical URL.",
+    "Visual inspection found dark foreground on fixed dark page/cards, then remaining refresh/badge contrast."
+  ],
+  "harness_limits": [
+    "Initial wrong working-directory/fixture/random-seed outputs are unqualified, retained privately.",
+    "First browser expectation incorrectly required the page in core; real guard correctly deferred it.",
+    "Frontend-only full profile left backend cache core; stopped own incomplete harness.",
+    "Pre-parent SDK auth race diagnosis is not a new accepted browser result."
+  ],
+  "originals": "Original private logs/worlds remain retained. Committed log copies preserve original bytes; no historical result was regenerated."
+}

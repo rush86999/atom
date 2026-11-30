@@ -53,6 +53,7 @@
     "Run conversation learning proposal intent and current-state recovery controls",
     "Run reviewed skill current-applicant authority controls",
     "Run current-authority atomic feedback and original-intent recovery controls",
-    "Run versioned reviewed skill decision recovery controls"
+    "Run versioned reviewed skill decision recovery controls",
+    "Run verified skill package creation and retained deletion controls"
   ]
 }

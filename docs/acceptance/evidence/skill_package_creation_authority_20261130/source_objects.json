@@ -1,0 +1,107 @@
+{
+  "source": "f94b85d583ac",
+  "base": "cabff3664",
+  "format": "12-character Git blob prefixes resolved at declared source",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "git_blob_prefix": "b51ca54b0b5a"
+    },
+    {
+      "path": "backend/api/admin/skill_routes.py",
+      "git_blob_prefix": "3152377f16db"
+    },
+    {
+      "path": "backend/core/admin_endpoints.py",
+      "git_blob_prefix": "f50a424d212f"
+    },
+    {
+      "path": "backend/core/orm_transaction_ownership.py",
+      "git_blob_prefix": "f71b0f6f737e"
+    },
+    {
+      "path": "backend/core/personal_scope.py",
+      "git_blob_prefix": "7c08656c17cf"
+    },
+    {
+      "path": "backend/core/skill_builder_service.py",
+      "git_blob_prefix": "8ac9c1f6ccc8"
+    },
+    {
+      "path": "backend/core/skill_package_delete_service.py",
+      "git_blob_prefix": "8fd2b1bf77c8"
+    },
+    {
+      "path": "backend/tests/api/test_admin_skill_routes.py",
+      "git_blob_prefix": "2b82e6bf9569"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "git_blob_prefix": "13c1a36a1b40"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_core_extra.json",
+      "git_blob_prefix": "2bbd1b029d50"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+      "git_blob_prefix": "f5edbd41fd87"
+    },
+    {
+      "path": "backend/tests/test_skill_package_create_authority_contract.py",
+      "git_blob_prefix": "12acc94ff311"
+    },
+    {
+      "path": "backend/tests/test_skill_package_create_browser.py",
+      "git_blob_prefix": "eddff26f6c8d"
+    },
+    {
+      "path": "backend/tests/test_skill_package_delete_truth.py",
+      "git_blob_prefix": "20920ed73256"
+    },
+    {
+      "path": "docs/architecture/API_REFERENCE.md",
+      "git_blob_prefix": "3573d1aba065"
+    },
+    {
+      "path": "docs/engineering/CURRENT_GOAL_MAP_2026_11_17.md",
+      "git_blob_prefix": "f1abdc4ce103"
+    },
+    {
+      "path": "docs/engineering/work_orders/SKILL_PACKAGE_CREATE_CURRENT_AUTHORITY_2026_11_30.md",
+      "git_blob_prefix": "6132d0021268"
+    },
+    {
+      "path": "frontend-nextjs/components/admin/skills/SkillPackageList.tsx",
+      "git_blob_prefix": "87ef1b48c630"
+    },
+    {
+      "path": "frontend-nextjs/components/ui/SecurityScanner.tsx",
+      "git_blob_prefix": "85009c4e995e"
+    },
+    {
+      "path": "frontend-nextjs/lib/api.ts",
+      "git_blob_prefix": "33cd9b023044"
+    },
+    {
+      "path": "frontend-nextjs/lib/auth-headers.ts",
+      "git_blob_prefix": "e285e0c3d827"
+    },
+    {
+      "path": "frontend-nextjs/lib/skill-package-create.ts",
+      "git_blob_prefix": "1fdb12208c9f"
+    },
+    {
+      "path": "frontend-nextjs/lib/skill-packages.ts",
+      "git_blob_prefix": "b3c3e7536ba6"
+    },
+    {
+      "path": "frontend-nextjs/pages/admin/skills/new.tsx",
+      "git_blob_prefix": "f214c3aa068a"
+    },
+    {
+      "path": "frontend-nextjs/tests/pages/__tests__/admin/skills/new.test.tsx",
+      "git_blob_prefix": "f46ea9dca837"
+    }
+  ]
+}

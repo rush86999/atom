@@ -30,19 +30,15 @@ from core.models import User
 # ============================================================================
 
 @pytest.fixture(scope="function")
-def test_db():
-    """Create in-memory SQLite database for testing.
-
-    Note: We use a mock session to avoid SQLAlchemy model relationship issues.
-    The admin skill routes don't actually use the database for skill creation,
-    they use the skill_builder_service which we mock.
-    """
-    from unittest.mock import MagicMock
-    from sqlalchemy.orm import Session
-
-    mock_db = MagicMock(spec=Session)
-
-    yield mock_db
+def test_db(tmp_path):
+    """The writer resolves real current authority and owns its transaction."""
+    from core.database import Base
+    engine = create_engine(f"sqlite:///{tmp_path / 'admin-skill-api.db'}", connect_args={"check_same_thread":False})
+    Base.metadata.create_all(engine)
+    db=sessionmaker(bind=engine)()
+    try: yield db
+    finally:
+        db.close();engine.dispose()
 
 
 @pytest.fixture(scope="function")
@@ -75,21 +71,11 @@ def client(test_app: FastAPI):
 
 
 @pytest.fixture(scope="function")
-def super_admin_user():
-    """Create mock super admin user for authorization tests."""
-    from unittest.mock import MagicMock
-
-    user = MagicMock()
-    user.id = str(uuid.uuid4())
-    user.email = "superadmin@test.com"
-    user.first_name = "Super"
-    user.last_name = "Admin"
-    user.name = "Super Admin"
-    user.role = "super_admin"
-    user.status = "active"
-    user.email_verified = True
-    user.tenant_id = "test_tenant"
-
+def super_admin_user(test_db):
+    user=User(id=str(uuid.uuid4()), email="superadmin@test.com", hashed_password="h",
+              first_name="Super",last_name="Admin",role="super_admin",status="active",
+              is_active=True,tenant_id="test_tenant",workspace_id="test-workspace")
+    test_db.add(user);test_db.commit()
     return user
 
 
@@ -145,41 +131,21 @@ def mock_static_analyzer():
 
 
 @pytest.fixture(scope="function")
-def mock_skill_builder():
-    """Create MagicMock for skill_builder_service with deterministic return values."""
-    mock = MagicMock()
-
-    # Default: successful skill creation
-    mock.create_skill_package.return_value = {
-        "success": True,
-        "message": "Skill package created successfully",
-        "skill_path": "/tmp/skills/test_skill",
-        "metadata": {
-            "name": "test_skill",
-            "description": "Test skill",
-            "version": "1.0.0"
-        }
-    }
-
-    return mock
+def mock_skill_builder(tmp_path, monkeypatch):
+    """Spy on the real staged builder; an invented success cannot prove files."""
+    from core.skill_builder_service import SkillBuilderService
+    monkeypatch.setenv("ATOM_WORKSPACE_SKILLS_ROOT", str(tmp_path / "packages"))
+    builder=SkillBuilderService()
+    builder.create_skill_package=MagicMock(wraps=builder.create_skill_package)
+    return builder
 
 
 @pytest.fixture(scope="function")
-def inactive_admin_user():
-    """Create mock inactive super admin user for testing."""
-    from unittest.mock import MagicMock
-
-    user = MagicMock()
-    user.id = str(uuid.uuid4())
-    user.email = "inactive_admin@test.com"
-    user.first_name = "Inactive"
-    user.last_name = "Admin"
-    user.name = "Inactive Admin"
-    user.role = "super_admin"
-    user.status = "inactive"
-    user.email_verified = True
-    user.tenant_id = "test_tenant"
-
+def inactive_admin_user(test_db):
+    user=User(id=str(uuid.uuid4()), email="inactive_admin@test.com", hashed_password="h",
+              first_name="Inactive",last_name="Admin",role="super_admin",status="inactive",
+              is_active=False,tenant_id="test_tenant",workspace_id="test-workspace")
+    test_db.add(user);test_db.commit()
     return user
 
 
@@ -218,7 +184,7 @@ class TestAdminSkillRoutesSuccess:
         assert data["success"] is True
         assert "data" in data
         assert data["data"]["success"] is True
-        assert "skill_path" in data["data"]
+        assert "path" in data["data"]
         assert "message" in data
 
     def test_create_skill_with_all_fields(
@@ -765,7 +731,8 @@ class TestAdminSkillRoutesError:
         # Mock skill builder to return failure
         mock_skill_builder.create_skill_package.return_value = {
             "success": False,
-            "message": "Failed to create skill package: Invalid skill structure"
+            "message": "Failed to create skill package: Invalid skill structure",
+            "publication_attempted": False
         }
 
         with patch('api.admin.skill_routes.StaticAnalyzer', return_value=mock_static_analyzer):
@@ -780,15 +747,17 @@ class TestAdminSkillRoutesError:
                     }
                 )
 
-        assert response.status_code == 422
+        assert response.status_code == 409
+        assert response.json()["detail"]["verification"]["effect"] == "none"
+        assert response.json()["detail"]["audit_id"] is None
 
     def test_create_skill_unhandled_exception(
         self,
         authenticated_admin_client: TestClient,
-        mock_static_analyzer: MagicMock
+        mock_static_analyzer: MagicMock,
+        mock_skill_builder
     ):
         """Test unhandled exception path."""
-        mock_skill_builder = MagicMock()
         mock_skill_builder.create_skill_package.side_effect = Exception("Unexpected error")
 
         with patch('api.admin.skill_routes.StaticAnalyzer', return_value=mock_static_analyzer):
@@ -803,7 +772,9 @@ class TestAdminSkillRoutesError:
                     }
                 )
 
-        assert response.status_code == 500
+        assert response.status_code == 503
+        assert response.json()["detail"]["verification"]["replay"] == "do_not_repeat"
+        assert "Unexpected error" not in response.text
 
     def test_create_skill_empty_name(
         self,
