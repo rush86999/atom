@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ReasoningChain } from '../../../components/Agents/ReasoningChain';
 import { apiClient } from '../../../lib/api-client';
+import { reasoningTextToStep } from '../../../components/GlobalChat/ChatMessage';
 jest.mock('../../../lib/api-client', () => ({ apiClient: { post: jest.fn(), get: jest.fn() } }));
 jest.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: { id: 'viewer-one' } } }) }));
 jest.mock('../../../lib/user-role', () => ({ useUserRole: () => ({ userId: 'viewer-one' }) }));
@@ -62,4 +63,16 @@ test.each([
   await waitFor(() => expect(up()).not.toBeDisabled()); fireEvent.click(up());
   await screen.findByText('Feedback recorded.');
   expect(post.mock.calls[0][1].step_content.thought).toEqual(expected);
+});
+
+
+test('a REST reasoning summary does not invent a durable step-one locator', async () => {
+  const summary = reasoningTextToStep('Aggregate reasoning summary')!;
+  render(<ReasoningChain {...props} steps={[summary]} />); expand();
+  await waitFor(() => expect(up()).not.toBeDisabled()); fireEvent.click(up());
+  await screen.findByText('Feedback recorded.');
+  const request = post.mock.calls[0][1];
+  expect(request.execution_id).toBe('opaque:run:id');
+  expect(request.step_number).toBeUndefined();
+  expect(request.step_content.thought).toBe('Aggregate reasoning summary');
 });

@@ -824,3 +824,32 @@ zero introduced failures. This replaces, rather than relabels, the earlier
 the writer they assert has changed durable trace rows. All changes after
 the 6c8cb8f83 browser matrix are test/CI/documentation-only; qualified
 product bytes are unchanged, so no duplicate browser campaign is run.
+
+Final adjacency review found a distinct producer issue: the shared
+reasoningTextToStep normalizer gives a REST summary display sequence 1;
+the new verified adapter had treated it as retained step number 1 when
+the turn carried an execution id. A mounted negative reproduced the
+false locator. Summaries now carry an explicit presentation marker and
+submit run-level feedback without an invented durable step locator. The
+UI labels this distinction; actual recorded steps keep their original
+locators. Global Chat, ChatInterface and Canvas share this normalizer,
+so one correction covers all three producers. The backend twin proves
+that such a run-level feedback receipt leaves the real step's score
+untouched. It does not claim the supplied aggregate text is a verified
+individual stored step. New exact frontend and consumer gates are pending.
+
+The summary-locator successor passes 151 backend consumers on 3.11
+(38.70s) and 3.14 (39.35s), the exact frontend CI step 303 tests in 16
+suites (12.47s), and TypeScript. The seven-file chat hook/widget consumer
+selection is 131 passed/9 failed; the accepted-main-equivalent worktree
+reproduces exactly those nine failure identities (131/9), with no new
+failures. The same three navigation-doc differences, and no product/test
+differences, apply to that main baseline source proof.
+
+The four served audit browser episodes remain bound to 6c8cb8f83 and actual
+recorded thought/action steps. The later summary-only producer change is
+qualified by the mounted actual normalizer/feedback component and the real
+public API no-step-stamp twin; it is not represented as a new ordinary
+summary browser campaign. Original durable-step browser inputs do not
+carry a summary marker and retain the same locator/subject path. No
+duplicate browser campaign or unqualified model-quality claim is added.

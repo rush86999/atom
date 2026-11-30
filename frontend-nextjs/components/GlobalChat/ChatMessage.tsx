@@ -104,8 +104,9 @@ export function reasoningTextToStep(text?: string | null): ReasoningStep | null 
     const t = (text || "").trim();
     if (!t) return null;
     return {
-        step: 1,
+        step: 1, // Display sequence only, never a durable step locator.
         type: "thought",
+        metadata: { source_kind: "reasoning_summary" },
         thought: t,
         content: t,
         timestamp: new Date().toISOString(),

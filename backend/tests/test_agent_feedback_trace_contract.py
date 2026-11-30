@@ -227,3 +227,18 @@ def test_recovery_cannot_certify_an_old_receipt_with_a_wrong_original_quote(trac
         assert db.query(AgentFeedback).count() == 1
         assert json.loads(db.query(AgentFeedback).one().original_output) == 'Legacy fabricated original quote'
         assert db.query(AuditLog).filter(AuditLog.action == 'agent_feedback_submitted').count() == 1
+
+
+def test_run_summary_feedback_does_not_invent_a_durable_step(traced):
+    w, client = traced
+    p = payload(); p['step_number'] = None
+    p['step_content'] = {'thought': 'Aggregate summary is not retained step one', 'metadata': {'source_kind': 'reasoning_summary'}}
+    response = client.post(path('reasoning'), json=p)
+    assert response.status_code == 200, response.text
+    with w.Session() as db:
+        row = db.query(AgentFeedback).one()
+        assert row.agent_execution_id == 'own-execution'
+        assert json.loads(row.original_output) == 'Aggregate summary is not retained step one'
+        assert db.get(AgentReasoningStep, 'own-step').feedback_score == -1
+        receipt = db.query(AuditLog).filter(AuditLog.action == 'agent_feedback_submitted').one()
+        assert json.loads(receipt.metadata_json)['extra']['trace']['step_id'] is None
