@@ -1,0 +1,12 @@
+{
+  "source": "7816452ee",
+  "result": "2 failed,1 passed in4.83s",
+  "sources": {
+    "backend/services/canvas_context_service.py": "e056850647ff"
+  },
+  "artifacts": {
+    "test_recall_authority.py": "15c09e56a6de",
+    "pytest.log": "b8c0e0149fba"
+  },
+  "status": "original_negative"
+}

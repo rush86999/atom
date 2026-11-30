@@ -1,0 +1,58 @@
+.FF                                                                      [100%]
+=================================== FAILURES ===================================
+____________ test_recall_respects_current_actor_and_source[revoked] ____________
+
+recall_world = (<starlette.testclient.TestClient object at 0x13d7d0d50>, Engine(sqlite:////private/tmp/canvas-recall-authority-negative-20261130/worlds/test_recall_respects_current_a1/skill-delete-truth.db), 'u-admin')
+mode = 'revoked'
+
+    @pytest.mark.parametrize('mode',['valid','revoked','deleted'])
+    def test_recall_respects_current_actor_and_source(recall_world,mode):
+     _,engine,user_id=recall_world
+     with Session(engine) as peer:
+      if mode=='revoked':peer.get(User,user_id).is_active=False
+      if mode=='deleted':peer.add(CanvasAudit(id='recall-delete',canvas_id='recall-source',tenant_id='t-a',user_id=user_id,canvas_type='document',action_type='delete',details_json={}))
+      peer.commit()
+     with Session(engine) as db:
+      service=CanvasContextService(db,tenant_id='t-a')
+      candidates=service.get_similar_canvas_candidates('own-canvas',user_id,'document')
+      patterns=service.get_correction_patterns(user_id,current_canvas_id='own-canvas')
+      if mode=='valid':assert len(candidates)==1 and patterns
+>     else:assert candidates==[] and patterns==[],(candidates,patterns)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     AssertionError: ([{'canvas_id': 'recall-source', 'canvas_type': 'document', 'corrections': [{'corrected': {'content': {...}}, 'origina...14, 167117, tzinfo=datetime.timezone.utc), ...}], [{'count': 2, 'pattern': "filled the empty 'to' field", 'total': 2}])
+E     assert ([{'canvas_id'...ne.utc), ...}] == []
+E       
+E       Left contains one more item: {'canvas_id': 'recall-source', 'canvas_type': 'document', 'corrections': [{'corrected': {'content': {'to': 'recipient@...t': {'to': ''}}}], 'latest_ts': datetime.datetime(2026, 11, 30, 23, 23, 14, 167117, tzinfo=datetime.timezone.utc), ...}
+E       Use -v to get more diff)
+
+/private/tmp/canvas-recall-authority-negative-20261130/test_recall_authority.py:28: AssertionError
+____________ test_recall_respects_current_actor_and_source[deleted] ____________
+
+recall_world = (<starlette.testclient.TestClient object at 0x14341d0d0>, Engine(sqlite:////private/tmp/canvas-recall-authority-negative-20261130/worlds/test_recall_respects_current_a2/skill-delete-truth.db), 'u-admin')
+mode = 'deleted'
+
+    @pytest.mark.parametrize('mode',['valid','revoked','deleted'])
+    def test_recall_respects_current_actor_and_source(recall_world,mode):
+     _,engine,user_id=recall_world
+     with Session(engine) as peer:
+      if mode=='revoked':peer.get(User,user_id).is_active=False
+      if mode=='deleted':peer.add(CanvasAudit(id='recall-delete',canvas_id='recall-source',tenant_id='t-a',user_id=user_id,canvas_type='document',action_type='delete',details_json={}))
+      peer.commit()
+     with Session(engine) as db:
+      service=CanvasContextService(db,tenant_id='t-a')
+      candidates=service.get_similar_canvas_candidates('own-canvas',user_id,'document')
+      patterns=service.get_correction_patterns(user_id,current_canvas_id='own-canvas')
+      if mode=='valid':assert len(candidates)==1 and patterns
+>     else:assert candidates==[] and patterns==[],(candidates,patterns)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     AssertionError: ([{'canvas_id': 'recall-source', 'canvas_type': 'document', 'corrections': [{'corrected': {'content': {...}}, 'origina...14, 995659, tzinfo=datetime.timezone.utc), ...}], [{'count': 2, 'pattern': "filled the empty 'to' field", 'total': 2}])
+E     assert ([{'canvas_id'...ne.utc), ...}] == []
+E       
+E       Left contains one more item: {'canvas_id': 'recall-source', 'canvas_type': 'document', 'corrections': [{'corrected': {'content': {'to': 'recipient@...t': {'to': ''}}}], 'latest_ts': datetime.datetime(2026, 11, 30, 23, 23, 14, 995659, tzinfo=datetime.timezone.utc), ...}
+E       Use -v to get more diff)
+
+/private/tmp/canvas-recall-authority-negative-20261130/test_recall_authority.py:28: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../../../../private/tmp/canvas-recall-authority-negative-20261130/test_recall_authority.py::test_recall_respects_current_actor_and_source[revoked]
+FAILED ../../../../../../../private/tmp/canvas-recall-authority-negative-20261130/test_recall_authority.py::test_recall_respects_current_actor_and_source[deleted]
+2 failed, 1 passed in 4.83s
