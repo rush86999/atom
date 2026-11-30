@@ -421,6 +421,7 @@ export default function CanvasDetailPage() {
     const feedbackAgentId = (typeof router.query.agent_id === 'string' ? router.query.agent_id : undefined) || trainingCtx?.agent?.id;
     const agentFeedbackIntent = useFeedbackIntent(feedbackViewerId, feedbackAgentId ?? null, 'agent', canvasId);
     const feedbackGestureLock = useRef<string | null>(null);
+    const [feedbackGestureBusy, setFeedbackGestureBusy] = useState<string | null>(null);
     const trainingFeedbackScope = useRef('');
     trainingFeedbackScope.current = JSON.stringify([feedbackViewerId, canvasId, feedbackAgentId]);
     // Playbook drafts awaiting review (Playbook Journey P1) — badges the
@@ -1196,6 +1197,18 @@ export default function CanvasDetailPage() {
         if (feedbackGestureLock.current === scope || clearFeedbackIntent.hasPending()
             || (feedbackAgentId && agentFeedbackIntent.hasPending())) return;
         feedbackGestureLock.current = scope;
+        setFeedbackGestureBusy(scope);
+        const recordRouterFeedback = async () => {
+            try {
+                const { apiClient } = await import("../../lib/api-client");
+                await apiClient.post("/api/chat/feedback", {
+                    message_id: msg.id, feedback: type, comment, model: msg.model ?? undefined,
+                    provider: msg.provider ?? undefined, session_id: chatSessionId ?? undefined,
+                    reasoning: msg.reasoning || undefined,
+                }, { retry: false });
+                return true;
+            } catch { return false; }
+        };
         try {
             if (!comment && msg.feedback === type) {
                 if (!canvasId) return;
@@ -1215,19 +1228,13 @@ export default function CanvasDetailPage() {
                 }, operationId, feedbackViewerId ?? undefined));
                 if (!result || trainingFeedbackScope.current !== scope) return;
                 setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: type } : m));
+                setFeedbackNotice("Agent feedback recorded.");
+                // This independent, best-effort observation must not keep a
+                // verified training choice locked or change its later UI.
+                void recordRouterFeedback();
+                return;
             }
-            let routingRecorded = false;
-            try {
-                const { apiClient } = await import("../../lib/api-client");
-                await apiClient.post("/api/chat/feedback", {
-                    message_id: msg.id, feedback: type, comment, model: msg.model ?? undefined,
-                    provider: msg.provider ?? undefined, session_id: chatSessionId ?? undefined,
-                    reasoning: msg.reasoning || undefined,
-                }, { retry: false });
-                routingRecorded = true;
-            } catch {
-                // Independent router feedback has no durable decision receipt.
-            }
+            const routingRecorded = await recordRouterFeedback();
             if (trainingFeedbackScope.current !== scope) return;
             if (!feedbackAgentId && routingRecorded)
                 setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: type } : m));
@@ -1235,7 +1242,10 @@ export default function CanvasDetailPage() {
                 : routingRecorded ? "Model-routing feedback recorded. No agent training feedback was submitted."
                   : "Model-routing confirmation is unavailable. No agent feedback was submitted.");
         } finally {
-            if (feedbackGestureLock.current === scope) feedbackGestureLock.current = null;
+            if (feedbackGestureLock.current === scope) {
+                feedbackGestureLock.current = null;
+                setFeedbackGestureBusy(current => current === scope ? null : current);
+            }
         }
     };
 
@@ -1733,7 +1743,8 @@ export default function CanvasDetailPage() {
                                             )}
                                             <ChatFeedbackControls
                                                 selected={msg.feedback ?? null}
-                                                disabled={clearFeedbackIntent.blocked || (!!feedbackAgentId && agentFeedbackIntent.blocked)}
+                                                disabled={clearFeedbackIntent.blocked || (!!feedbackAgentId && agentFeedbackIntent.blocked)
+                                                    || feedbackGestureBusy === trainingFeedbackScope.current}
                                                 onFeedback={(type, comment) => handleFeedback(msg, type, comment)}
                                             />
                                         </>

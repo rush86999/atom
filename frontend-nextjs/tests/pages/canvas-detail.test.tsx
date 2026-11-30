@@ -1379,6 +1379,29 @@ describe("CanvasDetailPage", () => {
     expect(mockGet).toHaveBeenCalledWith('/api/agents/agent-9/feedback/operations/agent%3Afeedback%3Asynthetic-canvas-clear', { retry: false, baseURL: '' });
   });
 
+  test("feedback: verified thumb can clear while optional router confirmation remains pending", async () => {
+    mockRouterState.query = { id: 'cv1', agent_id: 'agent-9' };
+    provideVerifiedAgentFeedback();
+    const fallback = mockPost.getMockImplementation();
+    mockPost.mockImplementation((url: string, body: any, config: any) => {
+      if (url === '/api/chat/feedback') return new Promise(() => {});
+      if (url.endsWith('/chat-feedback/clear')) return Promise.resolve({ data: {
+        success: true, changed: true, cleared: true,
+        operation_id: config.params.operation_id, audit_id: config.params.operation_id,
+        verification: { status: 'verified', effect: 'committed' },
+      } });
+      return fallback!(url, body, config);
+    });
+    render(<CanvasDetailPage />);
+    await waitFor(() => expect(screen.getByTestId('canvas-panel')).toBeInTheDocument());
+    await sendChatMessage('hi'); await screen.findByText('I added a row.');
+    fireEvent.click(screen.getByLabelText('Thumbs up'));
+    await waitFor(() => expect(screen.getByLabelText('Thumbs up').querySelector('svg')).toHaveClass('text-green-500'));
+    fireEvent.click(screen.getByLabelText('Thumbs up'));
+    await waitFor(() => expect(mockPost.mock.calls.filter(([url]: any[]) => url.endsWith('/chat-feedback/clear'))).toHaveLength(1));
+    await waitFor(() => expect(screen.getByLabelText('Thumbs up').querySelector('svg')).not.toHaveClass('text-green-500'));
+  });
+
   test("feedback: clicking the chosen thumb again clears it without re-sending", async () => {
     const fallback = mockPost.getMockImplementation();
     mockPost.mockImplementation((url: string, body: any, config: any) => {

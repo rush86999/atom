@@ -542,3 +542,25 @@ cookie, with no pre-seeded legacy bearer. Metadata separately discloses the
 app's subsequent legacy mirror. It does not claim SDK-exclusive transport
 through every request or after reload. No product code or authority was
 relaxed to correct this fixture. A fresh exact-source pass is still needed.
+
+## Verified-choice / optional-router timing repair
+
+The corrected SDK-input browser exposed a separate product race: a verified
+training thumb became visibly selected while an independent best-effort
+router POST still held the gesture lock. An immediate clear looked enabled
+but was ignored. Frozen SQL readback is one feedback row, one training
+receipt and zero clear receipts. The browser failure is retained.
+
+A deterministic mounted-page test holds router confirmation indefinitely
+and reproduces the ignored clear. The repair completes the verified training
+UI path immediately; router observation runs independently with retry false
+and cannot alter later selection/notice state. Non-agent router-only gestures
+show disabled controls while pending rather than silently ignoring clicks.
+
+Four focused frontend suites pass **98 tests** (6.63s); TypeScript passes.
+The failure-first single-case run and original browser world remain retained.
+A real browser recheck is still required; no accepted SDK browser result is
+claimed yet. Learning PR1089 separately merged as d2607c9ac after all17
+exact-head checks, both workflows and eight source/artifact integrity checks
+were independently reverified. Its controlled scope remains unchanged;
+post-merge CI is tracked read-only, not inherited.
