@@ -887,7 +887,7 @@ class InterventionService:
             }
 
     def _pending_intervention_view(
-        self, db: Session, action: HITLAction,
+        self, db: Session, action: HITLAction, *, viewer_id=None,
     ) -> Dict[str, Any]:
         """Serialize one pending row in the queue's established shape."""
         agent_name = "Unknown Agent"
@@ -897,7 +897,7 @@ class InterventionService:
             if agent:
                 agent_name = agent.name
 
-        return {
+        view = {
             "id": action.id,
             "agent_id": action.agent_id,
             "agent_name": agent_name,
@@ -911,6 +911,13 @@ class InterventionService:
                 if action.created_at else None),
             "status": action.status,
         }
+
+        if viewer_id is not None and action.action_type == 'never_autonomous_task':
+            from core.agent_task_admission_resume import task_admission_job_locator
+            locator = task_admission_job_locator(db, action, viewer_id=viewer_id)
+            if locator is not None:
+                view['task_job'] = locator
+        return view
 
     def _pending_interventions_query(
         self,
@@ -1052,7 +1059,7 @@ class InterventionService:
                     limit=limit,
                 ).all()
                 pending = [
-                    self._pending_intervention_view(session, action)
+                    self._pending_intervention_view(session, action, viewer_id=actor_id)
                     for action in actions
                 ]
             except SQLAlchemyError:

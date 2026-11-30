@@ -19,6 +19,8 @@ import { authHeaders } from "@/lib/auth-headers";
 import { fetchWithRetry } from "@/lib/retry";
 import { useActionProposals } from "@/hooks/useActionProposals";
 import { useUserRole } from "@/lib/user-role";
+import AgentJobWaitPanel from "@/components/Agents/AgentJobWaitPanel";
+import { loadLastAgentJob, rememberAgentJob, forgetAgentJobIfCurrent, type AgentJobRef } from "@/lib/agent-job-ref";
 
 interface GlobalChatWidgetProps {
     userId?: string;
@@ -51,7 +53,12 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     // must see THAT, not a welcome-only transcript that looks like an empty
     // account (2026-09-10: canvas chat looked wiped after a restart).
     const [historyError, setHistoryError] = useState(false);
-    const [pendingApproval, setPendingApproval] = useState<{ action_id: string; tool: string; reason: string } | null>(null);
+    const [pendingApproval, setPendingApproval] = useState<{ action_id: string; tool: string; reason: string; task_job?: { agent_id: string; job_id: string; execution_id: string } } | null>(null);
+    const [reviewJob, setReviewJob] = useState<(AgentJobRef & { principalId: string }) | null>(null);
+    const [decisionSubmitting, setDecisionSubmitting] = useState(false);
+    const [jobReadRevision, setJobReadRevision] = useState(0);
+    const [unconfirmedDecision, setUnconfirmedDecision] = useState<string | null>(null);
+    const decisionInFlightRef = useRef(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     // WS reasoning steps that arrive before this turn's assistant message
     // exists (see the agent_step_update handler).
@@ -66,7 +73,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     // The pending-approvals queue is TEAM_LEAD+ on the backend. Members were
     // polling it on every page and collecting a 403 (console noise, and the
     // widget treated "unknown" as an error). Only supervisors fetch it.
-    const { isSupervisor, loading: roleLoading } = useUserRole();
+    const { isSupervisor, loading: roleLoading, userId: principalId } = useUserRole();
     const actionProposalsQuery = useActionProposals({
         statusFilter: "pending_approval",
         limit: 10,
@@ -78,6 +85,13 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
             latest: actionProposalsQuery.pendingProposals?.[0]?.title ?? "",
         }
         : null;
+
+    // Persist only opaque locators, keyed by the current server-read user.
+    // AgentJobWaitPanel rechecks owner/scope against durable state on every GET.
+    useEffect(() => {
+        const ref = principalId ? loadLastAgentJob(principalId) : null;
+        setReviewJob(ref && principalId ? { ...ref, principalId } : null);
+    }, [principalId]);
 
     // Initialize session
     useEffect(() => {
@@ -101,7 +115,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
         if (isOpen) {
             messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
         }
-    }, [messages, isOpen]);
+    }, [messages, isOpen, reviewJob]);
 
     // Fetch existing pending approvals proactively (mount) and again whenever
     // the popover opens. The original bug was a cross-origin call to the
@@ -145,6 +159,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                         action_id: first.id,
                         tool: first.action_type,
                         reason: first.reason,
+                        task_job: first.task_job,
                     });
                 } else {
                     setPendingApproval(null);
@@ -531,20 +546,52 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     };
 
     const handleHITLDecision = async (actionId: string, decision: 'approved' | 'rejected') => {
+        if (decisionInFlightRef.current || unconfirmedDecision === actionId) return;
+        decisionInFlightRef.current = true;
+        setDecisionSubmitting(true);
+        // Save the original owner's locator BEFORE the decision request. A
+        // committed decision whose response is lost must remain inspectable.
+        const locator = pendingApproval?.action_id === actionId ? pendingApproval.task_job : null;
+        if (principalId && locator && typeof locator.agent_id === 'string'
+                && typeof locator.job_id === 'string' && locator.agent_id && locator.job_id) {
+            rememberAgentJob(principalId, locator.agent_id, locator.job_id);
+            setReviewJob({ principalId, agentId: locator.agent_id, jobId: locator.job_id });
+        }
         try {
             const { apiClient } = await import('../lib/api-client');
             const response = await apiClient.post(`/api/agents/approvals/${actionId}`, {
                 decision,
-            }) as any;
-            const data = response.data || response;
+            }, { retry: false }) as any;
+            const envelope = response.data || response;
+            // Axios wraps the body once; the legacy route also wraps its
+            // payload in data, while the alias returns the payload directly.
+            const data = envelope?.data && typeof envelope.data === 'object'
+                ? { ...envelope, ...envelope.data } : envelope;
             if (data.success) {
-                toast({ title: `Action ${decision}`, description: `Decision recorded.`, variant: "default" });
+                const resume = data.resume;
+                const continuing = resume?.kind === 'agent_job' && resume?.status === 'scheduled';
+                const unverified = resume?.handled && !resume?.resumed && !continuing
+                    && !['rejected', 'already_claimed_or_settled'].includes(resume?.status);
+                toast({ title: `Action ${decision}`, description: continuing
+                    ? 'Permission recorded. Your original task is continuing; completion is not yet confirmed.'
+                    : unverified
+                        ? 'Decision recorded. The task outcome is unverified; inspect the original run before retrying.'
+                        : 'Decision recorded.', variant: "default" });
                 setPendingApproval(null);
             } else {
                 throw new Error(data.error || "Failed to submit decision");
             }
-        } catch (e) {
-            toast({ title: "Error", description: String(e), variant: "error" });
+        } catch {
+            setUnconfirmedDecision(actionId);
+            toast({ title: "Decision confirmation unavailable",
+                description: 'Refresh approvals and inspect the original task before trying again.', variant: "error" });
+        } finally {
+            decisionInFlightRef.current = false;
+            setDecisionSubmitting(false);
+            // A GET begun before the decision may honestly show waiting.
+            // Re-read after ACK/unknown through the same authorized panel;
+            // this remount never re-sends a decision or starts an execution.
+            setJobReadRevision(revision => revision + 1);
         }
     };
 
@@ -695,6 +742,18 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                                     Thinking...
                                 </div>
                             )}
+                            {reviewJob && reviewJob.principalId === principalId && (
+                                <AgentJobWaitPanel
+                                    key={`${principalId}:${reviewJob.agentId}:${reviewJob.jobId}:${jobReadRevision}`}
+                                    agentId={reviewJob.agentId}
+                                    jobId={reviewJob.jobId}
+                                    onMessage={turn.socket.onMessage}
+                                    onForget={() => {
+                                        forgetAgentJobIfCurrent(reviewJob.principalId, reviewJob.agentId, reviewJob.jobId);
+                                        setReviewJob(null);
+                                    }}
+                                />
+                            )}
                             <div ref={messagesEndRef} />
                         </div>
 
@@ -709,11 +768,16 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                                     <strong>Action:</strong> {pendingApproval.tool}<br />
                                     <strong>Reason:</strong> {pendingApproval.reason}
                                 </p>
+                                {unconfirmedDecision === pendingApproval.action_id && (
+                                    <p className="text-xs text-yellow-800 mb-2" role="status">
+                                        Decision confirmation is unavailable. Inspect the original task and reload approvals before deciding again.
+                                    </p>
+                                )}
                                 <div className="flex gap-2">
-                                    <Button size="sm" onClick={() => handleHITLDecision(pendingApproval.action_id, 'approved')}>
+                                    <Button size="sm" disabled={decisionSubmitting || unconfirmedDecision === pendingApproval.action_id} onClick={() => handleHITLDecision(pendingApproval.action_id, 'approved')}>
                                         Approve
                                     </Button>
-                                    <Button size="sm" variant="destructive" onClick={() => handleHITLDecision(pendingApproval.action_id, 'rejected')}>
+                                    <Button size="sm" variant="destructive" disabled={decisionSubmitting || unconfirmedDecision === pendingApproval.action_id} onClick={() => handleHITLDecision(pendingApproval.action_id, 'rejected')}>
                                         Reject
                                     </Button>
                                 </div>

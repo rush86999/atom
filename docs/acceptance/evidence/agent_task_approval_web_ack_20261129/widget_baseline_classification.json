@@ -1,0 +1,24 @@
+{
+  "base": "0a867f2f3b7e",
+  "candidate": "7697d5b539d8",
+  "same_failure_ids": true,
+  "base_failed_ids": [
+    "GlobalChatWidget \u203a shows the pending approval banner from the API and approves it",
+    "GlobalChatWidget \u203a rejects the pending approval via the API",
+    "GlobalChatWidget (extended coverage) \u203a shows an error toast when the approval decision API fails",
+    "GlobalChatWidget (extended coverage) \u203a shows an error toast when the approval decision POST rejects",
+    "GlobalChatWidget (extended coverage) \u203a logs a warning \u2014 never console.error \u2014 when the approvals fetch fails",
+    "GlobalChatWidget (extended coverage) \u203a surfaces pending approvals proactively on mount via the collapsed-widget badge",
+    "GlobalChatWidget (extended coverage) \u203a clears a pending approval when the API reports an empty queue"
+  ],
+  "candidate_failed_ids": [
+    "GlobalChatWidget \u203a shows the pending approval banner from the API and approves it",
+    "GlobalChatWidget \u203a rejects the pending approval via the API",
+    "GlobalChatWidget (extended coverage) \u203a shows an error toast when the approval decision API fails",
+    "GlobalChatWidget (extended coverage) \u203a shows an error toast when the approval decision POST rejects",
+    "GlobalChatWidget (extended coverage) \u203a logs a warning \u2014 never console.error \u2014 when the approvals fetch fails",
+    "GlobalChatWidget (extended coverage) \u203a surfaces pending approvals proactively on mount via the collapsed-widget badge",
+    "GlobalChatWidget (extended coverage) \u203a clears a pending approval when the API reports an empty queue"
+  ],
+  "scope": "existing approval-name-filtered component selection"
+}
