@@ -281,3 +281,17 @@ preservation of later choices. Combined eight-file backend gate: **121 passed
 on Python 3.11 (33.94s) and 3.14 (35.28s)**. This supersedes the earlier
 separate 88/17 gates for this source. Frontend pending-intent/retry handling,
 browser qualification, final regression/CI admission and evidence remain open.
+
+## Frontend request helpers — integration pending
+
+`lib/agent-feedback-api.ts` uses the existing shared API client with
+`retry:false`, explicit operation IDs and GET-only original-operation recovery
+for direct agent feedback and Canvas clear. Bare 200s, different operation or
+audit IDs, unverified outcomes and contradictory clear/effect flags are
+uncertain rather than success. Only an explicit client-error response with
+verification.effect none confirms refusal; transport errors never authorize
+a new write. No raw server error is surfaced by this helper.
+
+Frontend request contracts: **16 passed** on Node 22 (1.476s), without installs.
+These helpers are not yet wired into Agent Studio or Canvas; no user-visible
+retry/uncertainty repair or browser qualification is claimed at this checkpoint.
