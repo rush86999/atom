@@ -172,3 +172,44 @@ def test_correction_cannot_commit_training_after_its_authority_transaction(conte
         final=fresh.query(AgentFeedback).filter(AgentFeedback.agent_id=='context-agent').count()
         assert final==1,'The ordinary correction must retain its real learning record, not drop training to pass.'
         assert commits and commits[0]==final,('Training escaped the admitted authority transaction',commits,final)
+
+@pytest.mark.parametrize('binding',['own-agent','foreign-agent','missing-agent'])
+def test_context_creation_requires_actual_agent_binding(context_world,binding):
+    from core.models import AgentRegistry,AgentFeedback
+    client,engine,actor_id=context_world;db=client.app.dependency_overrides[get_db]()
+    db.delete(db.get(CanvasContext,'own-context'))
+    db.add_all([AgentRegistry(id='own-agent',name='Own',category='operations',module_path='test',class_name='Test',status='student',tenant_id='t-a',workspace_id='ws-a'),
+        AgentRegistry(id='foreign-agent',name='Peer',category='operations',module_path='test',class_name='Test',status='student',tenant_id='t-b',workspace_id='ws-b')]);db.commit()
+    response=client.post('/api/canvas/own-canvas/context',json={'canvas_type':'document','agent_id':binding})
+    with Session(engine) as fresh:
+        rows=fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas',CanvasContext.user_id==actor_id).all()
+        if binding=='own-agent':
+            assert response.status_code==200,response.text
+            assert len(rows)==1 and rows[0].agent_id==binding
+        else:
+            assert response.status_code in (403,404),(response.status_code,response.json(),[(r.id,r.agent_id) for r in rows])
+            assert rows==[]
+        assert fresh.query(AgentFeedback).count()==0
+
+@pytest.mark.parametrize('peer_change',[{'workspace_id':'peer-workspace'},{'status':'paused'}])
+def test_agent_change_while_claiming_binding_preserves_peer(context_world,monkeypatch,peer_change):
+    from core.models import AgentRegistry
+    import core.agent_access as access
+    client,engine,actor_id=context_world;db=client.app.dependency_overrides[get_db]()
+    db.delete(db.get(CanvasContext,'own-context'))
+    db.add(AgentRegistry(id='own-agent',name='Own',category='operations',module_path='test',class_name='Test',status='student',tenant_id='t-a',workspace_id='ws-a'));db.commit()
+    original=access.scoped_agent_for_scope;changed=[]
+    def resolve_then_move(*args,**kwargs):
+        agent=original(*args,**kwargs)
+        if agent is not None and not changed:
+            with Session(engine) as peer:
+                peer.execute(update(AgentRegistry).where(AgentRegistry.id=='own-agent').values(**peer_change));peer.commit()
+            changed.append(True)
+        return agent
+    monkeypatch.setattr(access,'scoped_agent_for_scope',resolve_then_move)
+    response=client.post('/api/canvas/own-canvas/context',json={'canvas_type':'document','agent_id':'own-agent'})
+    assert response.status_code==409,response.text
+    assert response.json()['detail']['verification']['effect']=='none'
+    with Session(engine) as fresh:
+        row=fresh.get(AgentRegistry,'own-agent');assert all(getattr(row,k)==v for k,v in peer_change.items())
+        assert fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas',CanvasContext.user_id==actor_id).count()==0

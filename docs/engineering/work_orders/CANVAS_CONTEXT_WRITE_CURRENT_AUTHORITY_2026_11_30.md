@@ -109,3 +109,21 @@ writes and background distillation still have their legacy separate boundaries.
 They require current-authority/source-bound follow-through and honest receipt
 recovery before this family can be submitted or accepted. The current code must
 not be described as all learning effects atomic or as live model qualification.
+
+## Agent-binding scope checkpoint
+
+A further public initialization probe accepts a foreign agent and a missing agent:
+2failed/1valid passed (3.86s). Creation does not execute those agents, but the
+persisted binding is later consumed by correction learning. The writer now reuses
+`resolve_audit_scope` and `scoped_agent_for_scope`, the same current-scope Agent
+reader policy used by accepted feedback. A guarded no-op registry update freezes
+its exact id/raw account/workspace/status/owner before context writes. Shared/null
+Personal-Edition aliases retain the existing policy; no administrator-wide
+foreign-scope bypass is added. Peer scope/status changes win the claim.
+
+All22 controls pass on3.11 (23.92s) and3.14 (25.21s), including the primary SQL
+learning unit, valid/missing/foreign binding twins and two peer registry winners.
+This validates binding scope, not an execution permission or model competence.
+The receipt/recovery, derived-learning boundaries, direct binding callers,
+full-source material and served-UI requirements above remain open. No PR or
+acceptance is claimed for this intermediate branch.

@@ -233,10 +233,12 @@ class CanvasContextService:
             require_canvas_read(fresh, str(canvas_id), actor)
             require_canvas_active(fresh, str(canvas_id))
             snapshot = {key: actor[key] for key in ("id", "tenant_id", "workspace_id", "status", "is_active")}
+            from core.audit_access import resolve_audit_scope
+            snapshot["agent_scope"] = resolve_audit_scope(actor["user"])
         self._context_authority[(str(canvas_id), str(user_id))] = snapshot
         return snapshot
 
-    def _guard_context_write(self, canvas_id, user_id, context=None):
+    def _guard_context_write(self, canvas_id, user_id, context=None, agent_id=None):
         """Fence current authority, durable Canvas and exact context material.
 
         No caller work is flushed, committed or rolled back by a refusal of
@@ -251,8 +253,32 @@ class CanvasContextService:
         actor = self._context_authority.get((str(canvas_id), str(user_id)))
         if actor is None:
             actor = self._read_context_authority(canvas_id, user_id)
+        target_agent_id = context.agent_id if context is not None else agent_id
+        agent_material = None
+        if target_agent_id:
+            from core.agent_access import scoped_agent_for_scope
+            from core.agent_decision_write_service import _fresh_session
+            with _fresh_session(self.db) as fresh:
+                agent = scoped_agent_for_scope(fresh, actor["agent_scope"], str(target_agent_id))
+                if agent is None:
+                    raise CanvasAuthorityError("Context agent is not available in your current scope",
+                        status_code=404, code="CONTEXT_AGENT_NOT_FOUND")
+                agent_material = {name: getattr(agent, name) for name in
+                    ("id", "tenant_id", "workspace_id", "status", "user_id")}
         with self.db.no_autoflush:
             require_canvas_write(self.db, str(canvas_id), actor)
+            if agent_material is not None:
+                from core.models import AgentRegistry
+                predicates = []
+                for name, value in agent_material.items():
+                    column = getattr(AgentRegistry, name)
+                    predicates.append(column.is_(None) if value is None else column == value)
+                claimed = self.db.execute(update(AgentRegistry).where(*predicates)
+                    .values(updated_at=AgentRegistry.updated_at).execution_options(synchronize_session=False))
+                if claimed.rowcount != 1:
+                    self.db.rollback()
+                    raise CanvasAuthorityError("Context agent changed before write", status_code=409,
+                                               code="CONTEXT_AGENT_CHANGED")
             if context is not None:
                 snapshot = self._context_material.get(str(context.id))
                 if snapshot is None:
@@ -282,7 +308,7 @@ class CanvasContextService:
     ) -> CanvasContext:
         """Create a new canvas context."""
         self._read_context_authority(canvas_id, user_id)
-        self._guard_context_write(canvas_id, user_id)
+        self._guard_context_write(canvas_id, user_id, agent_id=agent_id)
         # The authority/Canvas claims serialize public creators. Recheck absence
         # after acquiring those claims rather than publishing a duplicate from
         # a pre-claim miss. Preserve the peer's row on a losing creation.
