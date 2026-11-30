@@ -10,8 +10,8 @@ The [acceptance record](acceptance/VERIFIER_ACCEPTANCE_2026-11-01.md) and
 are the authority for tested scope; the architecture catalog below is not a
 blanket qualification of every feature or connector.
 
-> **Navigation updated**: November 1, 2026
-> **Version**: v8.0.0 (main_api_app, 197 routers)
+> **Navigation checked**: November 30, 2026 (155 local file links resolve)
+> **Historical release label**: v8.0.0; router totals are not a current API census
 > **Purpose**: Comprehensive index of all Atom documentation with quick links and descriptions
 
 **📚 [Documentation Hub](../README.md)** — Browse by category (Getting Started, Security, Intelligence, Orchestration, Integrations, Development)
@@ -31,8 +31,8 @@ blanket qualification of every feature or connector.
 
 ## Current readiness and evidence
 
-- [Current goal map — 2026-11-17](engineering/CURRENT_GOAL_MAP_2026_11_17.md) — newest navigation/remaining-acceptance overlay for all 18 canonical goals plus DOCS-REF-01 at main `a7eccddb` (#990; application bytes include #990, #987, #988 and #991). It preserves the 143 original claim identities and historical 111/123 result and does not claim completion.
-- [Current readiness evidence index — 2026-11-14](engineering/CURRENT_READINESS_EVIDENCE_INDEX_2026_11_14.md) — detailed historical claim/evidence ledger through #943, all 18 goals and all 143 claims. Use the 2026-11-17 goal map for current release status; this index preserves the historical 111/123 result and does not claim app completion.
+- [Current goal map — 2026-11-17](engineering/CURRENT_GOAL_MAP_2026_11_17.md) — living navigation/remaining-acceptance overlay for all 18 canonical goals plus DOCS-REF-01, including dated November 30 delivery records. Each record retains its own source and qualification limits. It preserves the 143 original claim identities and historical 111/123 result and does not claim completion.
+- [Current readiness evidence index — 2026-11-14](engineering/CURRENT_READINESS_EVIDENCE_INDEX_2026_11_14.md) — historical claim/evidence ledger for all 18 goals and all 143 claims, with later dated delivery addenda. Use the 2026-11-17 goal map for current release status; this index preserves the historical 111/123 result and does not claim app completion.
 - [PostgreSQL document-lineage upgrade](engineering/POSTGRES_DOCUMENT_LINEAGE_UPGRADE_2026_11_17.md) — independently verified existing-table migration, restart and cleanup on PostgreSQL 14.24; broader upgrades remain open.
 - [Live fleet case 8](engineering/FLEET_LIVE_DELEGATION_2026_11_17.md) — compatibility recovered, but specialist delegation remained incomplete.
 - [Structured provider wire contracts](engineering/STRUCTURED_WIRE_CONTRACTS_2026_11_17.md) — exact route/endpoint compatibility and offline recovery evidence; no live quality claim.
