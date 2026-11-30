@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from core.orm_transaction_ownership import caller_has_orm_writes
 from core.assignment_plan import canonical_sha256
 from core.employee_money_terms import (
     ROLE_CURRENCY,
@@ -1657,12 +1658,10 @@ def _begin_candidate_write_guard(
         dialect = str(db.get_bind().dialect.name or "")
     except Exception:
         dialect = ""
-    # End the route's pre-guard transaction so the authoritative read below
-    # runs in a fresh, already-serialized transaction. ``commit`` (not
-    # rollback) preserves loaded ORM attributes on caller objects while still
-    # closing the read snapshot; every writer in this module commits its own
-    # work before returning, so there is no caller-owned pending write here.
-    db.commit()
+    # Release only a clean caller read snapshot; never take caller writes.
+    if caller_has_orm_writes(db):
+        raise ValueError("caller_transaction_pending")
+    db.rollback()
     if dialect == "sqlite":
         conn = db.connection()
         conn.exec_driver_sql("PRAGMA busy_timeout=30000")
@@ -1731,6 +1730,9 @@ def _guarded_candidate_mutation(func):
 
     @functools.wraps(func)
     def wrapper(db: Session, candidate: LearningCandidate, *args, **kwargs):
+        # Refuse before entering rollback ownership: caller edits remain theirs.
+        if caller_has_orm_writes(db):
+            raise ValueError('caller_transaction_pending')
         try:
             _begin_candidate_write_guard(db, candidate)
             latest = _authoritative_candidate(db, candidate)
