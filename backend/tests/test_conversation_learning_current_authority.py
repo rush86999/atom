@@ -64,13 +64,21 @@ def test_learning_guard_does_not_commit_unrelated_caller_edits(route_env, flushe
         assert fresh.get(User, env['user'].id).first_name == 'Caller-owned edit'
 
 
-def test_learning_guard_preserves_session_execute_caller_write(route_env):
-    from sqlalchemy import update, select
+@pytest.mark.parametrize('style', ['orm', 'text', 'connection'])
+def test_learning_guard_preserves_session_execute_caller_write(route_env, style):
+    from sqlalchemy import update, select, text
     from core.conversation_learning import load_candidate, confirm_candidate
     env = route_env
     raw = _create_candidate(env)['candidate']
     candidate = load_candidate(env['db'], 'thread-1', raw['candidate_id'])
-    env['db'].execute(update(User).where(User.id == 'user-1').values(first_name='SQL caller edit'))
+    if style == 'orm':
+        env['db'].execute(update(User).where(User.id == 'user-1').values(first_name='SQL caller edit'))
+    elif style == 'text':
+        env['db'].execute(text('UPDATE users SET first_name=:value WHERE id=:id'),
+                          {'value':'SQL caller edit','id':'user-1'})
+    else:
+        env['db'].connection().exec_driver_sql('UPDATE users SET first_name=? WHERE id=?',
+                                               ('SQL caller edit','user-1'))
     try:
         confirm_candidate(env['db'], candidate, reviewer=env['user'].email,
                           expected_revision=candidate.revision)

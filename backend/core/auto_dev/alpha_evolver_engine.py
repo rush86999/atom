@@ -29,7 +29,7 @@ from core.auto_dev.models import ToolMutation, WorkflowVariant
 logger = logging.getLogger(__name__)
 
 # Preserve the existing evolution caller-write signal; shared by learning writes.
-from core.orm_transaction_ownership import _FLUSHED_CALLER_SESSIONS
+from core.orm_transaction_ownership import caller_has_emitted_writes
 
 
 class AlphaEvolverEngine(BaseLearningEngine):
@@ -291,7 +291,7 @@ class AlphaEvolverEngine(BaseLearningEngine):
         """True when the caller already emitted a flush in this transaction."""
         if not isinstance(self.db, Session):
             return False
-        return self.db in _FLUSHED_CALLER_SESSIONS
+        return caller_has_emitted_writes(self.db)
 
     def _caller_is_clean(self) -> bool:
         return (
