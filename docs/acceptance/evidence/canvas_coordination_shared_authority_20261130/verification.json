@@ -1,0 +1,30 @@
+{
+  "source": "effa79c53",
+  "status": "intermediate_unaccepted",
+  "sources": {
+    "backend/api/agent_coordination_routes.py": "a02515dde880",
+    "backend/services/canvas_context_service.py": "3f6cd065d52f",
+    "backend/core/rbac_service.py": "274bba417445",
+    "backend/core/security_dependencies.py": "8ba9fc42b50c",
+    "backend/core/agent_decision_write_service.py": "c2a9e759f4b8",
+    "backend/core/agent_access.py": "e3ce5a9ab173",
+    "backend/core/canvas_authority.py": "51495a725445",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "1c67b707bede",
+    "backend/tests/test_canvas_detachment_receipt_contract.py": "19f1d3ceb6cd",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "2d42b0c0d33a",
+    "backend/tests/test_canvas_presence_helper_transactions.py": "c860acfc6e8f",
+    "backend/tests/test_canvas_attached_agent_read_authority.py": "7613f39b12d6"
+  },
+  "artifacts": {
+    "negative.log": "78ee2e64e50b",
+    "python-3.11.log": "78fd54f43039",
+    "python-3.14.log": "433a4f6e8ffe",
+    "helper-review.json": "c77fca323d13"
+  },
+  "negative": "6failed1passed21.82s",
+  "final": {
+    "3.11": "54passed78.35s",
+    "3.14": "54passed80.56s"
+  },
+  "app_complete": false
+}
