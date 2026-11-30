@@ -1988,5 +1988,5 @@ jobs:
         run: npx jest components/Audit/__tests__/AuditTrailExplorer.test.tsx components/Audit/__tests__/AuditTrailExplorer.scope-correction.test.tsx components/Audit/__tests__/AuditTrailExplorer.selection-race.test.tsx --runInBand --no-coverage --watchman=false
 
       - name: Run verified feedback intent, recovery and existing-auth UI controls
-        run: npx jest tests/pages/api/feedback-auth-bridge.test.ts tests/pages/canvas-detail.test.tsx tests/hooks/useFeedbackIntent.test.tsx tests/lib/agent-feedback-api.test.ts tests/lib/agent-trace-feedback-intent.test.ts tests/components/Agents/AgentStudioFeedback.test.tsx lib/__tests__/user-role.test.ts --runInBand --no-coverage --watchman=false
+        run: npx jest tests/agents/test-agent-studio.test.tsx tests/pages/api/feedback-auth-bridge.test.ts tests/pages/canvas-detail.test.tsx tests/hooks/useFeedbackIntent.test.tsx tests/lib/agent-feedback-api.test.ts tests/lib/agent-trace-feedback-intent.test.ts tests/components/Agents/AgentStudioFeedback.test.tsx lib/__tests__/user-role.test.ts --runInBand --no-coverage --watchman=false
 

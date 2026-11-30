@@ -425,3 +425,17 @@ handlers that require assessment before a broader UI claim. Actual browser
 qualification will target the served Canvas route. Existing AgentStudio caller
 tests are also being checked rather than assuming the new focused suite
 proves their compatibility. Delivery and whole-app goals remain open.
+
+## Existing Studio caller compatibility
+
+The older complete Studio suite initially failed all 43 cases because it
+mounted the newly session-aware component without an SDK provider. The
+fixture now supplies a complete controlled backend/SDK viewer and clears
+pending intent storage per case. Its submission test returns a real-shaped
+receipt; its uncertain-delivery assertion checks retained intent and disabled
+resubmission instead of the old definite-failure toast. No case was dropped.
+
+The original failing log is retained. The repaired complete suite passes
+43/43, and the full eight-suite frontend gate now passes **158 tests**
+(8.629s). The older suite is included in the same required frontend CI step.
+Public-page browser and remaining served feedback callers are still open.
