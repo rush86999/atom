@@ -351,10 +351,10 @@ async def attach_canvas_agent(
 @router.get("/{canvas_id}/agents/operations/{operation_id}")
 async def recover_canvas_attachment(canvas_id: str,operation_id: str,
     current_user: User = Depends(get_current_user),db: Session = Depends(get_db),
-    expected_actor_id: Optional[str] = None):
+    expected_actor_id: Optional[str] = None, expected_role: Optional[str] = None):
     from services.canvas_context_service import write_canvas_attachment_decision
     result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
-        canvas_id=canvas_id,operation_id=operation_id,read_only=True,expected_actor_id=expected_actor_id)
+        canvas_id=canvas_id,operation_id=operation_id,read_only=True,expected_actor_id=expected_actor_id,expected_role=expected_role)
     return _canvas_attachment_response(result,operation_id)
 
 

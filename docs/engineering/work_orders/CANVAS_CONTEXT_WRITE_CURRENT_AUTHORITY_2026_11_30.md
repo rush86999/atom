@@ -426,3 +426,7 @@ client cannot treat no-new-effect as proof its original intent was unused.
 27attachment controls pass on3.11 (30.38s) and3.14 (31.63s), source frozen after
 normal merge of accepted main748b3c09e as24cfaf40e. The UI transport/consumer is
 still being qualified and is not certified by this server-only gate.
+
+### Retained attachment UI and exact requested-role proof
+
+The modal retains actor/canvas/agent/role/original-operation before POST, disables transport retries, refuses receiptless success, and recovers with GET only. Current viewer changes cannot settle an earlier request. Recovery compares the expected requested role against the sealed original request digest; existing presence role is not substituted for requested role. No new receipt/table or permission grant. Local controls: Python 3.11 attachment 28 passed (42.64s); modal/helper 38 passed (1.408s); TypeScript noEmit clean. Logs retained privately under /private/tmp/canvas-role-proof-20261130.log and canvas-role-ui-20261130.log. Python 3.14 successor run, full source-bound packet and served UI proof remain open; this is not family acceptance.

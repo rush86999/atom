@@ -1,3 +1,4 @@
+import type { CanvasAttachmentIntent, CanvasAttachmentResult } from './canvas-attachment-intent';
 /**
  * Canvas journey API — blank-canvas creation, agent attachment, and
  * agent-gated data loading.
@@ -68,13 +69,14 @@ export async function attachCanvasAgent(
     canvasId: string,
     agentId: string,
     role = "collaborator",
-): Promise<{ agents: CanvasAgent[] }> {
-    const { apiClient } = await import("@/lib/api");
-    const res = await apiClient.post(`/api/canvas/${canvasId}/agents`, {
-        agent_id: agentId,
-        role,
-    });
-    return res.data;
+    intent?: CanvasAttachmentIntent,
+    token?: string,
+): Promise<CanvasAttachmentResult> {
+    const { submitCanvasAttachment, CanvasAttachmentError } = await import('./canvas-attachment-intent');
+    if (!intent || intent.canvasId !== canvasId || intent.agentId !== agentId || intent.role !== role) {
+        throw new CanvasAttachmentError('Retain the original attachment before submitting it.', 'none');
+    }
+    return submitCanvasAttachment(intent, token);
 }
 
 export async function detachCanvasAgent(

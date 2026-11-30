@@ -366,3 +366,18 @@ def test_pre_effect_refusal_keeps_original_identity_for_ui(attach_world):
     assert response.json()['detail']['verification']['effect']=='none'
     with Session(engine) as fresh:assert fresh.query(AuditLog).count()==0
     assert events==[]
+
+
+def test_recovery_proves_requested_role_without_repeating_attachment(attach_world):
+    client,engine,_,events=attach_world
+    first=request(client);assert first.status_code==200,first.text
+    assert first.json()['requested_role']=='collaborator'
+    url='/api/canvas/own-canvas/agents/operations/'+first.json()['operation_id']
+    wrong=client.get(url,params={'expected_role':'reviewer'})
+    assert wrong.status_code==409,wrong.text
+    assert wrong.json()['detail']['verification']['replay']=='do_not_repeat'
+    recovered=client.get(url,params={'expected_role':'collaborator'})
+    assert recovered.status_code==200,recovered.text
+    assert recovered.json()['requested_role']=='collaborator'
+    with Session(engine) as fresh:assert fresh.query(AuditLog).count()==1
+    assert len(events)==1

@@ -1,6 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
+import { beginCanvasAttachment, readCanvasAttachmentIntent, finishCanvasAttachment,
+  recoverCanvasAttachment, verifyCanvasAttachment, CanvasAttachmentError,
+  type CanvasAttachmentIntent } from "@/lib/canvas-attachment-intent";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -36,6 +40,18 @@ export function AgentAttachModal({
   onOpenChange: (open: boolean) => void;
   onAttached?: (agent: CanvasAgent) => void;
 }) {
+  const { data: session } = useSession() as any;
+  const actorId = typeof session?.user?.id === "string" ? session.user.id : "";
+  const identityKey = JSON.stringify([actorId,canvasId]);
+  const identity = useRef(identityKey); identity.current = identityKey;
+  const visible = useRef(open); visible.current = open;
+  const alive = useRef(true);
+  const active = useRef<symbol | null>(null);
+  const createFlight = useRef<symbol | null>(null);
+  const [pending, setPending] = useState<CanvasAttachmentIntent | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [loadedView, setLoadedView] = useState("");
+  useEffect(() => { alive.current=true; return () => { alive.current=false; }; }, []);
   const [agents, setAgents] = useState<AgentRegistryEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,50 +65,97 @@ export function AgentAttachModal({
   const [createError, setCreateError] = useState<string | null>(null);
 
   const loadAgents = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    setLoading(true); setAgents([]); setLoadedView("");
+    const view = identity.current;
     try {
-      setAgents(await listAttachableAgents());
+      const result = await listAttachableAgents();
+      if (!alive.current || identity.current !== view) return;
+      setAgents(result); setLoadedView(view);
     } catch (e: any) {
-      setError(e?.response?.data?.error?.message || e?.message || "Couldn't load your agents.");
+      if (alive.current && identity.current===view) setError("Couldn't load your current agents. Refresh your access before continuing.");
     } finally {
-      setLoading(false);
+      if (alive.current && identity.current===view) setLoading(false);
     }
-  }, []);
+  }, [identityKey]);
 
   useEffect(() => {
+    active.current=null; createFlight.current=null; setCreatingAgent(false); setAttachingId(null); setPending(null); setBlocked(false); setError(null);
     if (open) {
       setCreating(false);
       setGoal("");
       setCreateError(null);
+      if (!actorId) return;
+      try {
+        const original=readCanvasAttachmentIntent(actorId,canvasId);
+        setPending(original);
+        if (original) setError("A previous attachment needs confirmation. Check it before adding another hire.");
+      } catch {
+        setBlocked(true); setError("The previous attachment cannot be inspected. Nothing new will be submitted.");
+      }
       void loadAgents();
     }
-  }, [open, loadAgents]);
+  }, [open, actorId, canvasId, loadAgents]);
 
-  const attach = useCallback(async (agentId: string) => {
-    setAttachingId(agentId);
-    setError(null);
-    try {
-      const res = await attachCanvasAgent(canvasId, agentId);
-      const attached = res?.agents?.find(a => a.agent_id === agentId);
-      if (attached) onAttached?.(attached);
-      onOpenChange(false);
-    } catch (e: any) {
-      setError(e?.response?.data?.error?.message || e?.response?.data?.detail || e?.message || "Couldn't attach the agent.");
-    } finally {
-      setAttachingId(null);
+  const settle = (intent: CanvasAttachmentIntent, result: unknown) => {
+    const confirmed=verifyCanvasAttachment(result,intent);
+    finishCanvasAttachment(intent); setPending(null);
+    const attached=confirmed.agents.find(item => item.agent_id===intent.agentId)!;
+    onAttached?.(attached); onOpenChange(false);
+  };
+  const attach = async (agentId: string) => {
+    if (!actorId || active.current || pending || blocked) return;
+    let intent: CanvasAttachmentIntent;
+    try { intent=beginCanvasAttachment(actorId,canvasId,agentId); }
+    catch {
+      try { const original=readCanvasAttachmentIntent(actorId,canvasId); setPending(original); setBlocked(!original); }
+      catch { setBlocked(true); }
+      setError("Could not start another attachment. Check any previous attachment first."); return;
     }
-  }, [canvasId, onAttached, onOpenChange]);
+    const flight=Symbol(); const view=identity.current; active.current=flight;
+    setPending(intent); setAttachingId(agentId); setError(null);
+    try {
+      const result=await attachCanvasAgent(canvasId,agentId,intent.role,intent,session?.accessToken);
+      if (!alive.current || !visible.current || identity.current!==view || active.current!==flight) return;
+      settle(intent,result);
+    } catch (error) {
+      if (!alive.current || !visible.current || identity.current!==view || active.current!==flight) return;
+      if (error instanceof CanvasAttachmentError && error.effect==='none') {
+        try { finishCanvasAttachment(intent); setPending(null); } catch { /* Never erase a different intent. */ }
+      }
+      setError(error instanceof CanvasAttachmentError ? error.message : "The original attachment is unverified. Check it before continuing.");
+    } finally {
+      if (active.current===flight) { active.current=null; if (alive.current && identity.current===view) setAttachingId(null); }
+    }
+  };
+  const recover = async () => {
+    if (!pending || active.current || !actorId || pending.actorId!==actorId || pending.canvasId!==canvasId) return;
+    const intent=pending; const flight=Symbol(); const view=identity.current; active.current=flight;
+    setAttachingId(intent.agentId); setError(null);
+    try {
+      const result=await recoverCanvasAttachment(intent,session?.accessToken);
+      if (!alive.current || !visible.current || identity.current!==view || active.current!==flight) return;
+      settle(intent,result);
+    } catch (error) {
+      if (alive.current && visible.current && identity.current===view && active.current===flight)
+        setError(error instanceof CanvasAttachmentError ? error.message : "The original attachment is still unverified. Nothing was submitted again.");
+    } finally {
+      if (active.current===flight) { active.current=null; if (alive.current && identity.current===view) setAttachingId(null); }
+    }
+  };
+  const disabled = !actorId || blocked || pending!==null || attachingId!==null;
+  const displayedAgents = loadedView===identityKey ? agents : [];
 
   useEffect(() => {
     createOperationId.current = null;
   }, [goal, open]);
 
-  const handleCreate = useCallback(async () => {
+  const handleCreate = async () => {
+    if (disabled || active.current || createFlight.current || creatingAgent) return;
     if (goal.trim().length < 5) {
       setCreateError("Describe the job in a few more words so we can design the right agent.");
       return;
     }
+    const flight=Symbol(); const view=identity.current; createFlight.current=flight;
     setCreatingAgent(true);
     setCreateError(null);
     const operationId = createOperationId.current ?? newCreationOperationId();
@@ -100,6 +163,7 @@ export function AgentAttachModal({
     try {
       const res = await createGuidedAgent(
         goal.trim(), undefined, { operationId });
+      if (!alive.current || !visible.current || identity.current!==view || createFlight.current!==flight) return;
       if ("agent_id" in res && res.agent_id) {
         await attach(res.agent_id);
       } else {
@@ -108,6 +172,7 @@ export function AgentAttachModal({
         setCreateError("This agent needs approval before it can be attached — approve it from the Agents page, then attach it here.");
       }
     } catch (e: any) {
+      if (!alive.current || !visible.current || identity.current!==view || createFlight.current!==flight) return;
       const status = e?.response?.status;
       if (e?.code === "UNVERIFIED_CREATE") {
         setCreateError("The agent could not be verified. Refresh before retrying; the same intent will reconcile.");
@@ -117,9 +182,9 @@ export function AgentAttachModal({
         setCreateError(e?.response?.data?.error?.message || e?.message || "Failed to create the agent. Please try again.");
       }
     } finally {
-      setCreatingAgent(false);
+      if (createFlight.current===flight) { createFlight.current=null; if (alive.current && identity.current===view) setCreatingAgent(false); }
     }
-  }, [goal, attach]);
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -136,6 +201,13 @@ export function AgentAttachModal({
             {error}
           </p>
         )}
+
+        {pending && <div role="status" className="rounded border p-2 text-sm">
+          <p>The previous attachment must be checked before another is submitted.</p>
+          <Button variant="outline" size="sm" onClick={() => void recover()} disabled={attachingId!==null || !actorId}>
+            Check original attachment
+          </Button>
+        </div>}
 
         {creating ? (
           <div className="space-y-2">
@@ -154,10 +226,10 @@ export function AgentAttachModal({
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setCreating(false)} disabled={creatingAgent}>
+              <Button variant="ghost" size="sm" onClick={() => setCreating(false)} disabled={creatingAgent || disabled}>
                 Back to list
               </Button>
-              <Button size="sm" onClick={() => void handleCreate()} disabled={creatingAgent}>
+              <Button size="sm" onClick={() => void handleCreate()} disabled={creatingAgent || disabled}>
                 {creatingAgent ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Plus className="h-4 w-4 mr-1" />}
                 Create &amp; attach
               </Button>
@@ -169,18 +241,18 @@ export function AgentAttachModal({
               <div className="flex items-center justify-center py-6 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin mr-2" /> Loading your agents…
               </div>
-            ) : agents.length === 0 ? (
+            ) : displayedAgents.length === 0 ? (
               <p className="text-sm text-muted-foreground py-4 text-center">
                 You have no agents yet — create your first one below.
               </p>
             ) : (
               <ul className="max-h-64 overflow-y-auto space-y-1" data-testid="attach-agent-list">
-                {agents.map(a => (
+                {displayedAgents.map(a => (
                   <li key={a.id}>
                     <button
                       className="w-full flex items-center justify-between gap-2 text-left px-2.5 py-2 rounded-md border hover:bg-accent transition-colors disabled:opacity-50"
                       onClick={() => void attach(a.id)}
-                      disabled={attachingId !== null}
+                      disabled={disabled}
                       data-testid={`attach-agent-option-${a.id}`}
                     >
                       <span className="min-w-0">
@@ -198,7 +270,7 @@ export function AgentAttachModal({
               </ul>
             )}
             <div className="pt-1 border-t">
-              <Button variant="outline" size="sm" className="w-full mt-1" onClick={() => setCreating(true)}>
+              <Button variant="outline" size="sm" className="w-full mt-1" onClick={() => setCreating(true)} disabled={disabled}>
                 <UserPlus className="h-4 w-4 mr-1" />
                 Create a new agent
               </Button>

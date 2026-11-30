@@ -1518,7 +1518,7 @@ def canvas_agent_attachment_audit(canvas_id,tenant_id,user_id,canvas_type,action
 
 
 async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
-                                          role='collaborator',operation_id=None,read_only=False,expected_actor_id=None):
+                                          role='collaborator',operation_id=None,read_only=False,expected_actor_id=None,expected_role=None):
     """Atomically attach a scoped hire, context, Canvas audit and sealed receipt."""
     from types import SimpleNamespace
     from core.models import UserRole,AuditLog,AuditEventType,Canvas,AgentCanvasPresence
@@ -1574,7 +1574,7 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
             scope=decisions._feedback_scope(actor)
             visible=active_canvas_agents(reader,str(canvas_id),scope=scope,
                                          tenant_id=expected['target_tenant_id'])
-            return {'actor_id':actor['id'],'canvas_id':str(canvas_id),'agent_id':target,'join_status':extra['join_status'],'agents':visible}
+            return {'actor_id':actor['id'],'canvas_id':str(canvas_id),'agent_id':target,'requested_role':expected_role if read_only else role,'join_status':extra['join_status'],'agents':visible}
         if prepared:return read(db)
         with decisions._fresh_session(db) as fresh:return read(fresh)
     if read_only:
@@ -1589,6 +1589,13 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
                 metadata=json.loads(row.metadata_json or '{}')
                 if metadata.get('target_id')!=str(canvas_id):
                     return decisions._refused('Attachment operation not found',http_status=404,error_code='NOT_FOUND')
+                if expected_role is not None:
+                    locator=(metadata.get('extra') or {}).get('locator') or {}
+                    requested=decisions._request_digest(action,str(canvas_id),
+                        {'agent_id':locator.get('agent_id'),'role':expected_role})
+                    if requested!=metadata.get('request_digest'):
+                        return original_result(decisions._conflict(
+                            'Attachment role differs from the original operation',code='OPERATION_CONFLICT'))
                 base=decisions._expected_from_metadata(metadata,operation_id=operation_id)
             return original_result(decisions._replay(db,operation_id,base,authority=actor,target_check=check,
                 success_data=data,authority_check=authority_check,resource_check=resource_check)) or decisions._effect_unknown(operation_id,str(canvas_id))
