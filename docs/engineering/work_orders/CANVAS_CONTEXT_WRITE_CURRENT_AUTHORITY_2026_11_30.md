@@ -299,3 +299,38 @@ incomplete chat fixture compatibility and real served consumer verification.
 The public attach route still has separate presence/binding/audit commits; do
 not certify that path from the chat binder controls. Background distillation,
 other context-operation receipts and final affected comparisons also remain.
+
+
+## Existing presence service transaction preparation — intermediate
+
+A single tool-denied GLM proposal used2,848bytes of public
+core/agent_coordination.py at merged main748b3c09e; unauthenticated HTTP200 bytes
+matched Git. Requested opencode-go/glm-5.3-flash, one attempt, no fallback. Reported
+token fields input1110/output758/reasoning32 are not a billing total or proof of
+physical served model. No private/unmerged source or credential was attached.
+Root rejected its duplicate existing-presence query, required keyword-only
+commit=False compatibility, and strengthened the extracted notification helper.
+
+MultiAgentCanvasService.add_agent_to_canvas now prepares/flushes when commit=False
+and emits no WebSocket event. Default behavior still commits and broadcasts.
+The reusable broadcast helper independently reads actual durable presence,
+Canvas scope and registry name/category instead of trusting a precommit ORM echo.
+It refuses pending caller writes before readback, including shared-connection
+in-memory SQLite. This is a notification check, not a new authority grant.
+
+Initial3 real SQL controls pass on3.11 (5.63s) and3.14 (6.32s): caller commit or
+rollback retains ownership of both presence and unrelated edits, preparation
+emits nothing, postcommit notification uses actual stored hire data, and default
+return/persistence/notification behavior remains. An added shared-connection
+control exercises the uncommitted-echo refusal. Final focused gate recorded in
+the successor helper evidence packet. This primitive is not yet integrated into
+the public attachment writer; context/presence/audit/receipt assembly stays open.
+
+
+Final presence helper gate:4passed on3.11 (4.43s) and3.14 (4.90s), monitored
+source unchanged. The extra StaticPool case proves that a second Session's view
+of an uncommitted presence is not durable confirmation and emits nothing.
+An attempted in-memory *startup* URL had stopped conftest with exit4 because the
+app pool options require a file-backed scratch engine; no tests ran in that
+attempt. The successful runs used the established explicit scratch-file setup.
+No unrelated database engine configuration was changed to make the gate pass.

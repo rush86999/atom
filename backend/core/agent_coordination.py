@@ -341,10 +341,14 @@ class MultiAgentCanvasService:
         agent_id: str,
         canvas_id: str,
         tenant_id: str,
-        role: str = "collaborator"
+        role: str = "collaborator",
+        *, commit: bool = True,
     ) -> Dict:
         """
         Add an agent to a canvas collaboration session.
+
+        commit=False prepares SQL only; the caller commits/rolls back and may
+        invoke broadcast_agent_join_to_canvas after verified durable readback.
         """
         agent = self.db.query(AgentRegistry).filter(
             AgentRegistry.id == agent_id
@@ -379,9 +383,48 @@ class MultiAgentCanvasService:
         )
 
         self.db.add(presence)
-        self.db.commit()
+        if commit:
+            self.db.commit()
+            await self.broadcast_agent_join_to_canvas(agent_id, canvas_id, tenant_id, role)
+        else:
+            self.db.flush()
 
-        # Broadcast join
+        return {
+            "status": "joined",
+            "agent_id": agent_id,
+            "canvas_id": canvas_id,
+            "role": role
+        }
+
+    async def broadcast_agent_join_to_canvas(
+        self, agent_id: str, canvas_id: str, tenant_id: str, role: str,
+    ) -> bool:
+        """Notify only a durably present hire; preparation cannot emit a join.
+
+        Source names/roles come from fresh SQL, not an ORM identity captured
+        before commit. This is a notification helper, not an authority grant.
+        """
+        from core.agent_decision_write_service import _fresh_session
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        # A shared-connection in-memory store can echo uncommitted rows into a
+        # second Session. Refuse pending caller SQL before any readback so a
+        # notification cannot mistake that echo for a committed join.
+        if caller_has_orm_writes(self.db):
+            return False
+        with _fresh_session(self.db) as fresh:
+            presence = fresh.query(AgentCanvasPresence).filter(
+                AgentCanvasPresence.agent_id == str(agent_id),
+                AgentCanvasPresence.canvas_id == str(canvas_id),
+                AgentCanvasPresence.tenant_id == str(tenant_id),
+                AgentCanvasPresence.status == "active",
+                AgentCanvasPresence.role == role).first()
+            canvas = fresh.query(Canvas.id).filter(Canvas.id == str(canvas_id),
+                                                  Canvas.tenant_id == str(tenant_id)).first()
+            agent = fresh.get(AgentRegistry, str(agent_id))
+            if presence is None or canvas is None or agent is None:
+                return False
+            agent_name, agent_category = agent.name, agent.category
+        # Broadcast only after independent durable presence readback.
         from core.websockets import get_connection_manager
         manager = get_connection_manager()
 
@@ -390,20 +433,15 @@ class MultiAgentCanvasService:
             manager.AGENT_JOIN_CANVAS,
             {
                 "agent_id": agent_id,
-                "agent_name": agent.name,
-                "agent_role": agent.category,
+                "agent_name": agent_name,
+                "agent_role": agent_category,
                 "canvas_role": role,
                 "status": "active",
                 "timestamp": datetime.now(timezone.utc).isoformat()
             }
         )
 
-        return {
-            "status": "joined",
-            "agent_id": agent_id,
-            "canvas_id": canvas_id,
-            "role": role
-        }
+        return True
 
     async def remove_agent_from_canvas(
         self,

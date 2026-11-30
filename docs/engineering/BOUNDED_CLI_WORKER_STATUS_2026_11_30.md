@@ -67,3 +67,16 @@ review before execution because the copied runner/publication was unverified.
 The lead completed that small change locally. Do not retry such a rejection
 through a different launcher or indirect execution; use a safe local path, or
 establish the required source/runner proof before requesting review again.
+
+
+## Second bounded public-source proposal
+
+The presence preparation proposal completed through requested
+opencode-go/glm-5.3-flash using one2,848-byte excerpt from public merged main
+748b3c09e, verified unauthenticated HTTP200 and byte-identical to Git. Tools and
+other providers were denied, no fallback configured. Reported input1110,
+output758,reasoning32 are event fields, not a bill estimate or served-model
+attestation. Root removed an unnecessary duplicate query, enforced keyword-only
+compatibility and added independent notification confirmation plus pending-write
+refusal before applying a reviewed patch. Application helper controls remain
+separate from model output; the proposal itself confers no acceptance.
