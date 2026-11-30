@@ -321,3 +321,24 @@ qualification still require the general identity integration, not an assumed
 pass from injected test identities. Canvas UI wiring and browser/end-to-end
 qualification remain open. The tests control transport and do not certify
 live execution/model behavior or whole-app completion.
+
+## Canvas clear UI — controlled checkpoint
+
+Canvas no longer clears a selected thumb optimistically or silently swallows
+a clear failure. The shared minimal intent is persisted before dispatch;
+verified clear updates the choice, while uncertainty keeps it selected and
+blocks feedback controls. Original-clear recovery uses GET, then reads the
+current durable choice map instead of blindly clearing a later selection.
+Viewer/canvas scope is checked again before applying that map. If the
+choice-map refresh fails, the UI honestly asks for a reload.
+
+The ordinary Canvas page tests now include a real-shaped clear receipt and
+an uncertain clear followed by GET-only recovery, asserting one clear POST
+and disabled controls while pending. Existing training/router feedback is
+not dispatched by clear/recovery. A no-agent model-routing feedback response
+is no longer described as agent training.
+
+Four frontend suites: **90 passed** (Node 22, 6.254s); full frontend
+TypeScript no-emit check passes. Controlled transport and injected identities
+are used; modern-cookie/live account-transition qualification, ordinary
+new-thumb intent/recovery, browser evidence and final CI remain open.

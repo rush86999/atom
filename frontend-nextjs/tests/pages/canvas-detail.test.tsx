@@ -33,6 +33,7 @@ jest.mock("next/router", () => ({
 // explicitly instead of letting NextAuth attempt to discover a provider or
 // make an auth request. Individual tests may replace the state before render.
 let mockSessionState: any;
+jest.mock("@/lib/user-role", () => ({ useUserRole: () => ({ userId: mockSessionState?.data?.user?.id ?? null }) }));
 jest.mock("next-auth/react", () => ({
   useSession: () => mockSessionState,
   signIn: jest.fn(),
@@ -189,6 +190,8 @@ function authenticatedSession() {
 describe("CanvasDetailPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    sessionStorage.clear();
+    Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: () => 'synthetic-canvas-clear' });
     mockPanelFlush.mockResolvedValue(undefined);
     mockSessionState = authenticatedSession();
     wsState = { lastMessage: null, isConnected: true };
@@ -1330,6 +1333,15 @@ describe("CanvasDetailPage", () => {
   });
 
   test("feedback: clicking the chosen thumb again clears it without re-sending", async () => {
+    const fallback = mockPost.getMockImplementation();
+    mockPost.mockImplementation((url: string, body: any, config: any) => {
+      if (url.endsWith('/chat-feedback/clear')) return Promise.resolve({ data: {
+        success: true, changed: true, cleared: true,
+        operation_id: config.params.operation_id, audit_id: config.params.operation_id,
+        verification: { status: 'verified', effect: 'committed' },
+      } });
+      return fallback!(url, body, config);
+    });
     render(<CanvasDetailPage />);
     await waitFor(() => expect(screen.getByTestId("canvas-panel")).toBeInTheDocument());
 
@@ -1344,10 +1356,46 @@ describe("CanvasDetailPage", () => {
 
     const feedbackCalls = mockPost.mock.calls.filter((c: any[]) => c[0] === "/api/chat/feedback");
     fireEvent.click(screen.getByLabelText("Thumbs up"));
-    // Toggle-off is local only: no new feedback POST, chosen state cleared.
+    // Toggle-off is durably receipted: no second training/router feedback.
     await new Promise((r) => setTimeout(r, 50));
     expect(mockPost.mock.calls.filter((c: any[]) => c[0] === "/api/chat/feedback")).toHaveLength(feedbackCalls.length);
     expect(screen.getByLabelText("Thumbs up").querySelector("svg")).not.toHaveClass("text-green-500");
+    expect(mockPost).toHaveBeenCalledWith('/api/canvas/cv1/chat-feedback/clear',
+      { input_summary: 'I added a row.' },
+      { params: { operation_id: 'agent:canvas-feedback:synthetic-canvas-clear' }, retry: false });
+  });
+
+  test("feedback: uncertain clear keeps the choice and uses original GET recovery", async () => {
+    const fallback = mockPost.getMockImplementation();
+    mockPost.mockImplementation((url: string, body: any, config: any) => {
+      if (url.endsWith('/chat-feedback/clear')) return Promise.reject({ response: { status: 503,
+        data: { detail: { verification: { effect: 'unknown' } } } } });
+      return fallback!(url, body, config);
+    });
+    const originalGet = mockGet.getMockImplementation();
+    mockGet.mockImplementation((url: string, config: any) => {
+      if (url.includes('/chat-feedback/operations/')) return Promise.resolve({ data: {
+        operation_id: 'agent:canvas-feedback:synthetic-canvas-clear',
+        audit_id: 'agent:canvas-feedback:synthetic-canvas-clear', changed: true, cleared: true,
+        verification: { status: 'already_applied', effect: 'committed' },
+      } });
+      if (url.endsWith('/context')) return Promise.resolve({ data: { current_state: { chat_feedback: { 'I added a row.': null } } } });
+      return originalGet!(url, config);
+    });
+    render(<CanvasDetailPage />);
+    await waitFor(() => expect(screen.getByTestId('canvas-panel')).toBeInTheDocument());
+    await sendChatMessage('hi');
+    await screen.findByText('I added a row.');
+    fireEvent.click(screen.getByLabelText('Thumbs up'));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/chat/feedback', expect.anything()));
+    fireEvent.click(screen.getByLabelText('Thumbs up'));
+    const check = await screen.findByRole('button', { name: 'Check original feedback clear' });
+    expect(screen.getByLabelText('Thumbs up')).toBeDisabled();
+    expect(screen.getByLabelText('Thumbs up').querySelector('svg')).toHaveClass('text-green-500');
+    fireEvent.click(check);
+    await waitFor(() => expect(screen.getByLabelText('Thumbs up').querySelector('svg')).not.toHaveClass('text-green-500'));
+    expect(mockPost.mock.calls.filter(([url]: any[]) => url.endsWith('/chat-feedback/clear'))).toHaveLength(1);
+    expect(mockGet).toHaveBeenCalledWith('/api/canvas/cv1/chat-feedback/operations/agent%3Acanvas-feedback%3Asynthetic-canvas-clear', { retry: false });
   });
 });
 

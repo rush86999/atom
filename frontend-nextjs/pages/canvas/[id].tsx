@@ -28,6 +28,9 @@ import { useWebSocket } from "@/hooks/useWebSocket";
 import { ReasoningChain, type ReasoningStep } from "@/components/Agents/ReasoningChain";
 import { reasoningTextToStep } from "@/components/GlobalChat/ChatMessage";
 import { fetchSessionTrace, submitStepFeedback } from "@/lib/agent-trace-api";
+import { useUserRole } from "@/lib/user-role";
+import { useFeedbackIntent } from "@/hooks/useFeedbackIntent";
+import { clearCanvasFeedback, recoverCanvasFeedback } from "@/lib/agent-feedback-api";
 import { useCanvasStateRegistration } from "@/hooks/useCanvasStateRegistration";
 import { getCurrentUserId } from "@/lib/identity";
 import type { CanvasTrainingContext } from "@/lib/maturity-api";
@@ -82,6 +85,11 @@ export default function CanvasDetailPage() {
     useEffect(() => setMounted(true), []);
     const canvasId = (Array.isArray(routerId) ? routerId[0] : routerId)
         || (mounted ? window.location.pathname.split("/")[2] : undefined);
+    const { userId: feedbackViewerId } = useUserRole();
+    const clearFeedbackIntent = useFeedbackIntent(feedbackViewerId, canvasId ?? null, 'canvas-clear');
+    const feedbackScope = useRef('');
+    feedbackScope.current = JSON.stringify([feedbackViewerId, canvasId]);
+
     // Legacy identity for the existing chat/history/WS callers below. It is
     // NOT grading authority: grading identity comes only from the canonical
     // projected backend session (lib/backend-current-session.ts).
@@ -1181,19 +1189,13 @@ export default function CanvasDetailPage() {
     // reads the polarity; clicking the already-chosen thumb just clears it.
     const handleFeedback = async (msg: CanvasMessage, type: ChatFeedbackType, comment?: string) => {
         if (!comment && msg.feedback === type) {
-            setMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, feedback: null } : m)));
-            // Also clear the PERSISTED choice — otherwise the stale thumb
-            // reappears from the canvas context on the next refresh.
-            try {
-                const { apiClient } = await import("../../lib/api-client");
-                await apiClient.post(`/api/canvas/${canvasId}/chat-feedback/clear`, {
-                    input_summary: msg.content.slice(0, 200),
-                });
-            } catch {
-                // best-effort: local clear already happened
-            }
+            if (!canvasId) return;
+            const result = await clearFeedbackIntent.submit(operationId => clearCanvasFeedback(
+                canvasId, operationId, msg.content.slice(0, 200)));
+            if (result) setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: null } : m));
             return;
         }
+        if (clearFeedbackIntent.blocked) return;
         setMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, feedback: type } : m)));
         setFeedbackNotice(null);
         const agentId = (router.query.agent_id as string) || trainingCtx?.agent?.id || undefined;
@@ -1215,6 +1217,7 @@ export default function CanvasDetailPage() {
                     comment,
                 });
             }
+            let routingRecorded = false;
             try {
                 const { apiClient } = await import("../../lib/api-client");
                 await apiClient.post("/api/chat/feedback", {
@@ -1226,13 +1229,36 @@ export default function CanvasDetailPage() {
                     session_id: chatSessionId ?? undefined,
                     reasoning: msg.reasoning || undefined,
                 });
+                routingRecorded = true;
             } catch {
                 // router-learning feedback is best-effort by design
             }
-            setFeedbackNotice("✓ Feedback recorded — it feeds the agent's training.");
+            setFeedbackNotice(agentId ? "Agent feedback recorded."
+                : routingRecorded ? "Model-routing feedback recorded. No agent training feedback was submitted."
+                  : "Feedback confirmation is unavailable.");
             setTimeout(() => setFeedbackNotice(null), 4000);
         } catch {
             setFeedbackNotice("⚠️ Feedback could not be recorded — try again.");
+        }
+    };
+
+    const handleRecoverFeedbackClear = async () => {
+        if (!canvasId) return;
+        const result = await clearFeedbackIntent.recover(operationId => recoverCanvasFeedback(canvasId, operationId));
+        if (!result) return;
+        const scope = feedbackScope.current;
+        try {
+            const { apiClient } = await import("../../lib/api-client");
+            const response = await apiClient.get(`/api/canvas/${canvasId}/context`, { retry: false });
+            const body = response.data;
+            const state = body?.current_state ?? body?.data?.current_state;
+            if (!state || typeof state !== 'object') throw new Error('Current choice unavailable');
+            if (feedbackScope.current !== scope) return;
+            const choices = state.chat_feedback ?? {};
+            setMessages(prev => prev.map(message => ({ ...message,
+                feedback: choices[message.content.slice(0, 200)]?.feedback_type ?? null })));
+        } catch {
+            if (feedbackScope.current === scope) setFeedbackNotice("Original clear confirmed. Reload to refresh the current choice.");
         }
     };
 
@@ -1701,6 +1727,7 @@ export default function CanvasDetailPage() {
                                             )}
                                             <ChatFeedbackControls
                                                 selected={msg.feedback ?? null}
+                                                disabled={clearFeedbackIntent.blocked}
                                                 onFeedback={(type, comment) => handleFeedback(msg, type, comment)}
                                             />
                                         </>
@@ -1760,6 +1787,11 @@ export default function CanvasDetailPage() {
 
                         {/* Chat input */}
                         <div className="p-3 border-t shrink-0">
+                            {clearFeedbackIntent.notice && <div role="status" data-testid="canvas-clear-feedback-notice" className="text-xs pb-2">
+                                <p>{clearFeedbackIntent.notice}</p>
+                                {clearFeedbackIntent.pending && <Button variant="outline" disabled={clearFeedbackIntent.busy}
+                                    onClick={handleRecoverFeedbackClear}>Check original feedback clear</Button>}
+                            </div>}
                             {feedbackNotice && (
                                 <p role="status" data-testid="canvas-feedback-notice" className="text-[10px] text-green-600 dark:text-green-400 pb-1.5">
                                     {feedbackNotice}
