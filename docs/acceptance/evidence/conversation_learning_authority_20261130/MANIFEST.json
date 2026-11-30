@@ -21,6 +21,14 @@
     {
       "path": "verification.json",
       "git_blob_prefix": "87c9422da95e"
+    },
+    {
+      "path": "main_integration.json",
+      "git_blob_prefix": "3450e1411f0e"
+    },
+    {
+      "path": "combined_delivery.json",
+      "git_blob_prefix": "2f2f26c72874"
     }
   ]
 }

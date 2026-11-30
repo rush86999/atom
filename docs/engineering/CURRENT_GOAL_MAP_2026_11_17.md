@@ -17,6 +17,29 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## November30 task-continuation parent merged
+
+[PR1085](https://github.com/rush86999/atom/pull/1085) merged as bd36cd35f
+after all17 checks passed at exact0acd50b95. Main's merged tree is identical
+to that verified parent head. Post-merge CI46375553986 and Docker46375554041
+are observed in progress; no completed result is assumed. The dependent web
+recovery PR1086 is reconciled on that main with its entire tested runtime tree
+preserved. Its new exact-head checks remain required. These bounded repairs
+do not certify live/day-scale/multi-worker tasks or whole-goal completion.
+
+## November30 reviewed-skill application checkpoint (submitted scope)
+
+The [current-applicant work order](work_orders/REVIEWED_SKILL_APPLY_CURRENT_AUTHORITY_2026_11_29.md)
+closes two retained controlled negatives locally: a disabled applying user
+could still install a reviewed skill, and lost commit confirmation deleted an
+already-committed package. Product `b18ff3617` binds current applying authority
+inside promotion and preserves the original package under typed uncertainty.
+The [evidence packet](../acceptance/evidence/reviewed_skill_apply_authority_20261130/README.md)
+records148passes on each Python version and15 unchanged Git-matched sources.
+Hosted review remains pending. This does not qualify live learning transfer,
+PostgreSQL concurrency, arbitrary filesystem faults, agent graduation or an
+entire goal;143 original claim identities,18 goals and app_complete:false remain.
+
 ## November29 workflow-source checkpoint (merged)
 
 [PR1082](https://github.com/rush86999/atom/pull/1082) merged as `4904f170c119` after all17 PR-head checks passed and independent review. The merged tree is byte-identical to the verified head `a95453f72fcf`. Controlled source delivery now covers separate delegated legacy ownership verification, explicit from-now cutover, preserved original/pending work, canonical proof through renewal/transport/catch-up and no-repeat recovery after scoped grant refresh. The real editor exercised proof-only verification, separate consent, upgrade and reload with synthetic session/Graph transport. The [downstream evidence](../acceptance/evidence/workflow_legacy_ownership_downstream_20261129/README.md) records cross-version gates and the [editor packet](../acceptance/evidence/workflow_legacy_ownership_editor_20261129/README.md) preserves the actual served source.
@@ -984,3 +1007,7 @@ Runtimeb61d2c54f / qualification4ff7ee4d8 extends the unmerged PR1089 learning p
 Full post-list backend selection passes239 controls each on Python3.11/3.14,18 sources unchanged; separate durability4 and peer4 pass each. Fresh OS-process public lookup, deactivated authority and overlapping single-process SQLite requests are controlled evidence. UI96 tests/TypeScript and actual browser2 normal/lost-creation cases pass; the latter records one original POST/event, reload and original GET despite a newer unrelated proposal. Synthetic identity/source only. Evidence: docs/acceptance/evidence/conversation_learning_proposal_recovery_20261130/.
 
 This is unmerged local qualification, not shipped-main, live identity/model learning quality, PostgreSQL/multi-worker/day-scale, unrestricted autonomy or whole-app acceptance. Parent PR1089 and hosted/final review remain pending. The143 original claim identities,18 goals, historical counts and app_complete:false remain unchanged.
+
+### November30 — one consolidated Learning delivery
+
+PR1089 now consolidates the current-authority/caller-ownership repair and original-proposal intent/current-state recovery. Both evidence bundles and all original source/negative checkpoints remain retained; no separate proposal PR is required. Mainaad7499f0 integration preserves the qualified successor runtime bytes and every CI lane. Exact consolidated-head hosted checks and the original review-browser recheck remain pending. This does not change143 claim identities,18 goals, historical completion counts or app_complete:false.

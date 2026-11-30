@@ -99,3 +99,11 @@ New source controls are registered additively in backend-core-extra and the fron
 ## Final local qualification
 
 Source24af340e3 passes223 complete-file backend controls on each interpreter:334.34s Python3.11 and338.45s Python3.14. All15 monitored source files remain unchanged. Additive CI layout passes692 controls; frontend88 controls and TypeScript remain applicable because frontend bytes are unchanged. Actual browser2-case evidence remains applicable because only CI/test/documentation changed after54633c590. Bundle conversation_learning_authority_20261130 records28 exact Git source objects and five artifact hashes. Hosted checks and independent final review remain pending; proposal-without-locator successor and all broader goal boundaries remain open.
+
+## Main integration after reviewed-apply delivery
+
+Merged mainaad7499f0 normally. Only three additive CI JSON lists conflicted; their base prefixes and existing commands are preserved, with both accepted-main applicant and learning steps ordered as the auto-merged workflow. Registration67 controls pass22.06s (625 unchanged shell combinations retain their earlier full-run proof). All15 previously frozen learning sources are byte-identical, so the223-per-version/UI/browser results are retained at their recorded scope; no new browser or backend run is fabricated. Exact new-head hosted checks and final review remain pending.
+
+## Consolidated PR1089 delivery
+
+The fully qualified proposal/current-state successor is consolidated into PR1089 rather than opened as a second dependent PR. Normal parent-main integration preserves all18 final backend source files and the three Learning frontend runtime files exactly; all CI steps from both sides are retained with each side's order intact. Registration67 controls pass21.69s. Both source-bound evidence packets and original negatives remain retained. The239 full plus8 supplemental backend controls per interpreter and96 frontend controls remain at their recorded scopes. Original confirm/promote/method browser twins will be rechecked on the combined runtime; new exact-head hosted checks and final review remain pending. No separate parent merge or duplicate acceptance is claimed.

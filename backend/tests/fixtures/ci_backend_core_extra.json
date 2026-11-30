@@ -50,6 +50,7 @@
     "Run durable pre-work task approval continuation controls",
     "Run web task approval acknowledgement and owner-locator controls",
     "Run conversation learning current-authority and caller-ownership controls",
-    "Run conversation learning proposal intent and current-state recovery controls"
+    "Run conversation learning proposal intent and current-state recovery controls",
+    "Run reviewed skill current-applicant authority controls"
   ]
 }

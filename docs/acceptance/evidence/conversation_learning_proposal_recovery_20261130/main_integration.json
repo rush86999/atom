@@ -1,0 +1,16 @@
+{
+  "delivery_pr": 1089,
+  "base_main": "aad7499f0",
+  "integrated_parent": "c61e396be",
+  "qualified_proposal_head": "508386384",
+  "qualified_backend_sources_unchanged": 18,
+  "qualified_learning_frontend_runtime_files_unchanged": 3,
+  "ci_registration": {
+    "passed": 67,
+    "deselected": 625,
+    "seconds": 21.69
+  },
+  "reason": "one combined Learning authority/proposal-recovery/current-state delivery; retain both evidence packets and checkpoint history",
+  "original_review_browser_recheck": "pending",
+  "hosted_checks": "new consolidated head pending"
+}

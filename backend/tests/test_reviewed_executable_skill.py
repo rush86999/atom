@@ -170,7 +170,7 @@ def _autodev_client(env, role="team_lead", user=None, db=None):
     app.dependency_overrides[get_current_tenant] = lambda: env["tenant"]
     app.dependency_overrides[get_current_user] = lambda: (
         user or SimpleNamespace(
-            id="reviewer", role=role,
+            id=str(env["user"].id), role=role,
             workspace_id=env["workspace"].id,
             tenant_id=env["tenant"].id,
             email="reviewer@example.invalid"))
