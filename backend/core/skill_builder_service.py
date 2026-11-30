@@ -28,7 +28,7 @@ import os
 import shutil
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -50,6 +50,7 @@ SKILLS_DIR_NAME = "skills"
 TRASH_DIR_NAME = ".skill-trash"
 STAGING_PREFIX = ".staging-"
 MANIFEST_NAME = "SKILL.md"
+PUBLICATION_MARKER_NAME = ".atom-publication.json"
 _MAX_COUNTED_FILES = 5000
 
 
@@ -242,7 +243,7 @@ class SkillBuilderService:
                 continue
             scripts = sorted(
                 child.name for child in entry.iterdir()
-                if child.is_file() and not child.is_symlink())
+                if child.is_file() and not child.is_symlink() and child.name != PUBLICATION_MARKER_NAME)
             packages.append({
                 "name": entry.name,
                 "has_manifest": (entry / MANIFEST_NAME).is_file(),
@@ -285,7 +286,8 @@ class SkillBuilderService:
         self,
         tenant_id: str,
         metadata: SkillMetadata,
-        scripts: Dict[str, str]
+        scripts: Dict[str, str],
+        *, publication_guard: Optional[Callable[[Path, Path], None]] = None,
     ) -> Dict[str, Any]:
         """
         Create a new skill package.
@@ -299,6 +301,7 @@ class SkillBuilderService:
             Dict with success status and path
         """
         staging: Optional[Path] = None
+        publication_attempted = False
         try:
             # 1. Validate Safe Name
             safe_name = normalize_skill_name(metadata.name)
@@ -357,7 +360,14 @@ class SkillBuilderService:
             #    leaves our staging directory to be discarded below.
             if skill_dir.exists():
                 raise ValueError(f"Skill '{safe_name}' already exists")
-            os.replace(staging, skill_dir)
+            if publication_guard is not None:
+                publication_guard(staging, skill_dir)
+                if skill_dir.exists() or skill_dir.is_symlink():
+                    raise FileExistsError("Package destination is occupied")
+                publication_attempted = True
+                _publish_exclusive(staging, skill_dir)
+            else:
+                os.replace(staging, skill_dir)
             staging = None
 
             return {
@@ -369,10 +379,14 @@ class SkillBuilderService:
             }
 
         except Exception as e:
-            logger.error(f"Failed to create skill package: {e}")
+            if publication_guard is not None:
+                logger.error("Skill package publication failed: error_class=%s", type(e).__name__)
+            else:
+                logger.error(f"Failed to create skill package: {e}")
             return {
                 "success": False,
-                "message": str(e)
+                "message": "Skill package publication failed" if publication_guard else str(e),
+                **({"publication_attempted": publication_attempted} if publication_guard else {}),
             }
         finally:
             if staging is not None:
@@ -389,6 +403,39 @@ class SkillBuilderService:
         if ".." in name or "/" in name or "\\" in name or "\x00" in name:
             return False
         return Path(name).name == name
+
+
+def _publish_exclusive(staging: Path, destination: Path) -> None:
+    """Atomic no-replace publication, including an existing empty directory.
+
+    There is deliberately no check-then-os.replace fallback. Unsupported OS or
+    filesystem semantics refuse publication. The ordinary legacy builder caller
+    retains its interface; verified publication opts in through its guard.
+    """
+    import ctypes
+    import errno
+    import sys
+
+    if os.name == "nt":  # Windows rename refuses an existing destination.
+        os.rename(staging, destination)
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    source, target = os.fsencode(staging), os.fsencode(destination)
+    if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        rename = libc.renamex_np
+        rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+        result = rename(source, target, 0x4)  # SDK sys/stdio.h RENAME_EXCL
+    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        rename = libc.renameat2
+        rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+        result = rename(-100, source, -100, target, 1)  # AT_FDCWD, RENAME_NOREPLACE
+    else:
+        raise OSError(errno.ENOTSUP, "Exclusive package publication is unavailable")
+    if result != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
 
 
 skill_builder_service = SkillBuilderService()

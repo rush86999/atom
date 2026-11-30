@@ -53,6 +53,7 @@ from core.personal_scope import resolve_tenant_id, resolve_workspace_id
 from core.security.rbac import role_level
 from core.skill_builder_service import (
     SkillBuilderService,
+    PUBLICATION_MARKER_NAME,
     SkillPathError,
     normalize_skill_name,
 )
@@ -82,9 +83,9 @@ def _fingerprint(*parts: Any) -> str:
     ).hexdigest()
 
 
-def _operation_id(supplied: Optional[str]) -> str:
+def _operation_id(supplied: Optional[str], *, action: str = "delete") -> str:
     supplied = str(supplied or "").strip()
-    prefix = f"{_OPERATION_PREFIX}:delete:"
+    prefix = f"{_OPERATION_PREFIX}:{action}:"
     candidate = supplied or f"{prefix}{uuid.uuid4().hex}"
     if not candidate.startswith(prefix):
         candidate = f"{prefix}{candidate}"
@@ -238,7 +239,7 @@ def _actor_refusal(actor: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _resolve_actor(db: Session, actor: Any) -> Dict[str, Any]:
+def _resolve_actor(db: Session, actor: Any, *, action: str = "delete") -> Dict[str, Any]:
     """Resolve the authoritative User row before any effect.
 
     The request-entry ``User`` is a snapshot. A concurrent deactivation,
@@ -275,7 +276,7 @@ def _resolve_actor(db: Session, actor: Any) -> Dict[str, Any]:
                     "ok": False, "http_status": 403,
                     "error_code": "AUTHORITY_REQUIRED",
                     "message": (
-                        "workspace_admin+ authority is required to delete a "
+                        f"workspace_admin+ authority is required to {action} a "
                         "skill package"),
                 }
             return {
@@ -288,6 +289,7 @@ def _resolve_actor(db: Session, actor: Any) -> Dict[str, Any]:
                 "tenant_id": str(resolve_tenant_id(row)),
                 "workspace_id": str(resolve_workspace_id(row)),
                 "raw_tenant_id": row.tenant_id,
+                "raw_workspace_id": row.workspace_id,
             }
     except Exception as exc:  # noqa: BLE001 — unreadable authority fails closed
         logger.warning(
@@ -306,7 +308,7 @@ def _exact(column, value: Any):
     return column == value
 
 
-def _claim_actor(db: Session, actor: Dict[str, Any]) -> bool:
+def _claim_actor(db: Session, actor: Dict[str, Any], *, bind_workspace: bool = False) -> bool:
     """Bind the frozen principal in the intent transaction."""
     result = db.execute(
         update(User)
@@ -316,6 +318,7 @@ def _claim_actor(db: Session, actor: Dict[str, Any]) -> bool:
             User.status == actor["status"],
             User.role == actor["role"],
             _exact(User.tenant_id, actor["raw_tenant_id"]),
+            _exact(User.workspace_id, actor["raw_workspace_id"]) if bind_workspace else True,
         )
         .values(updated_at=User.updated_at)
     )
@@ -907,3 +910,322 @@ def delete_skill_package_verified(
     return _finalize(
         db, expected, intent_row, outcome=outcome, pre_files=pre_files,
         package_effect=package_effect, trash_effect=trash_effect)
+
+
+# Creation shares the existing package authority, ledger and builder lifecycle.
+# SQL and filesystem remain separate stores; no cross-store atomicity is claimed.
+_CREATE_SCHEMA = "atom-skill-package-create-1"
+_PUBLICATION_MARKER = PUBLICATION_MARKER_NAME
+
+
+def _creation_json(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _creation_seal(value):
+    return _fingerprint("skill-package-create-proof", _creation_json(
+        {key: item for key, item in value.items() if key != "seal"}))
+
+
+def _creation_files(path):
+    """Exact flat package bytes; links, directories and extra files refute it."""
+    from pathlib import Path
+    import stat
+    path = Path(path)
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("Package is not a plain directory")
+    files = {}
+    for child in path.iterdir():
+        if child.name == _PUBLICATION_MARKER:
+            continue
+        if not stat.S_ISREG(child.lstat().st_mode):
+            raise ValueError("Package contains a non-regular file")
+        files[child.name] = hashlib.sha256(child.read_bytes()).hexdigest()
+    return _fingerprint("skill-package-create-files", _creation_json(files))
+
+
+def _creation_owned(builder, expected):
+    """A copied same-name package is not the original publication generation."""
+    path = builder.package_dir(expected["tenant_id"], expected["package"])
+    try:
+        marker = path / _PUBLICATION_MARKER
+        if path.is_symlink() or marker.is_symlink():
+            return None
+        proof = json.loads(marker.read_text(encoding="utf-8"))
+        if not isinstance(proof, dict) or not hmac.compare_digest(
+                str(proof.get("seal") or ""), _creation_seal(proof)):
+            return None
+        observed = path.stat()
+        if (proof.get("operation_id") != expected["operation_id"]
+                or proof.get("request_digest") != expected["request_digest"]
+                or proof.get("target_digest") != expected["target_digest"]
+                or proof.get("device") != observed.st_dev
+                or proof.get("inode") != observed.st_ino
+                or proof.get("content_digest") != _creation_files(path)):
+            return None
+        return proof
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _creation_result(expected, status, *, effect, error=None, http_status=503, data=None):
+    audit_id = expected["operation_id"] if effect != "none" else None
+    return {
+        "status": status, "operation_id": expected["operation_id"],
+        "audit_id": audit_id, "target_id": expected["target_digest"],
+        "http_status": http_status, "error_code": error,
+        "message": "Skill package creation " + status.replace("_", " "),
+        "data": data,
+        "verification": {"status": status, "effect": effect,
+                         "replay": "do_not_repeat", "audit_id": audit_id},
+    }
+
+
+def _creation_record(expected, outcome, proof=None):
+    record = {"expected": expected, "outcome": outcome, "publication": proof}
+    record["seal"] = _creation_seal(record)
+    return _creation_json(record)
+
+
+def _creation_read_receipt(db, expected):
+    """Read exact signed intent and original actor/scope, without caller writes."""
+    with _fresh_session(db) as fresh:
+        row = fresh.get(AuditLog, expected["operation_id"])
+        if row is None:
+            return None
+        try:
+            record = json.loads(row.metadata_json or "")
+            valid = (isinstance(record, dict)
+                     and hmac.compare_digest(str(record.get("seal") or ""), _creation_seal(record))
+                     and row.action == "skill_package_created"
+                     and row.event_type == AuditEventType.CREATE.value
+                     and row.user_id == expected["actor"]["id"]
+                     and row.user_email == expected["actor"]["email"]
+                     and row.threat_level == "none"
+                     and row.tenant_id == expected["tenant_id"]
+                     and row.workspace_id == expected["workspace_id"]
+                     and row.resource == expected["resource"]
+                     and row.security_level == SecurityLevel.HIGH.value
+                     and bool(row.success) == (record.get("outcome") == "verified"))
+            return {"valid": valid, "record": record, "raw": row.metadata_json}
+        except (TypeError, ValueError):
+            return {"valid": False}
+
+
+def _creation_conditions(expected, raw):
+    return (
+        AuditLog.id == expected["operation_id"], AuditLog.metadata_json == raw,
+        AuditLog.action == "skill_package_created", AuditLog.event_type == AuditEventType.CREATE.value,
+        AuditLog.user_id == expected["actor"]["id"], AuditLog.user_email == expected["actor"]["email"], AuditLog.tenant_id == expected["tenant_id"],
+        AuditLog.workspace_id == expected["workspace_id"], AuditLog.resource == expected["resource"],
+        AuditLog.security_level == SecurityLevel.HIGH.value, AuditLog.threat_level == "none",
+        AuditLog.success.is_(False),
+    )
+
+
+def _creation_confirm(db, expected, builder, proof):
+    from types import SimpleNamespace
+    try:
+        receipt = _creation_read_receipt(db, expected)
+        current = _creation_owned(builder, expected)
+        authority = _resolve_actor(db, SimpleNamespace(id=expected["actor"]["id"]), action="create")
+        return bool(receipt and receipt["valid"] and current == proof
+                    and receipt["record"].get("outcome") == "verified"
+                    and receipt["record"].get("expected") == expected
+                    and receipt["record"].get("publication") == proof
+                    and authority == expected["actor"])
+    except Exception as exc:
+        logger.warning("skill package creation readback failed: error_class=%s", type(exc).__name__)
+        return False
+
+
+def _creation_discard_unpublished(db, expected, raw):
+    """Remove only this intent after a proven failure before rename was entered."""
+    from sqlalchemy import delete
+    try:
+        with _fresh_session(db) as owned:
+            count = owned.execute(delete(AuditLog).where(*_creation_conditions(expected, raw)),
+                execution_options={"synchronize_session": False}).rowcount
+            if count != 1:
+                return False
+            owned.commit()
+        with _fresh_session(db) as fresh:
+            return fresh.get(AuditLog, expected["operation_id"]) is None
+    except Exception as exc:
+        logger.warning("skill package unpublished intent reconciliation failed: error_class=%s", type(exc).__name__)
+        return False
+
+
+def _creation_finish(db, expected, old_record, proof, builder):
+    """Finalize only this exact intent; preserve a peer's receipt and package."""
+    try:
+        with _fresh_session(db) as owned:
+            if not _claim_actor(owned, expected["actor"], bind_workspace=True):
+                return _creation_result(expected, "committed_unverified", effect="committed", error="AUTHORITY_CHANGED")
+            count = owned.execute(update(AuditLog).where(
+                *_creation_conditions(expected, old_record),
+            ).values(metadata_json=_creation_record(expected, "verified", proof),
+                     success=True, error_message=None,
+                     description="Skill package creation (verified)"),
+                execution_options={"synchronize_session": False}).rowcount
+            if count != 1:
+                return _creation_result(expected, "committed_unverified", effect="committed", error="RECEIPT_CHANGED")
+            owned.commit()
+    except Exception as exc:
+        logger.warning("skill package creation finalize failed: error_class=%s", type(exc).__name__)
+        return _creation_result(expected, "effect_unknown", effect="unknown", error="COMMIT_OUTCOME_UNKNOWN")
+    if not _creation_confirm(db, expected, builder, proof):
+        return _creation_result(expected, "committed_unverified", effect="committed", error="READBACK_UNVERIFIED")
+    return None
+
+
+async def create_skill_package_verified(db, *, actor, metadata, scripts,
+                                       operation_id=None, scan=None, builder=None):
+    """Publish once under current authority; replay only reconciles original work.
+
+    A pending intent never starts another publication. An owned already-published
+    generation can be finalized after lost confirmation without rewriting files.
+    """
+    builder = builder or SkillBuilderService()
+    from core.orm_transaction_ownership import caller_has_emitted_writes
+    if caller_has_emitted_writes(db):
+        return _refused("Finish the caller-owned transaction before creating a package",
+                        http_status=409, error_code="CALLER_TRANSACTION_OWNED")
+    with db.no_autoflush:
+        authority = _resolve_actor(db, actor, action="create")
+    if not authority.get("ok"):
+        return _actor_refusal(authority)
+    try:
+        operation_id = _operation_id(operation_id, action="create")
+        package = normalize_skill_name(metadata.name)
+        if not package or any(not builder._is_safe_script_name(name) or name.casefold() == _PUBLICATION_MARKER.casefold() for name in scripts):
+            return _refused("Invalid skill or script name", field="skill_creation")
+        target = builder.package_dir(authority["tenant_id"], package)
+        material = {"metadata": metadata.model_dump(), "scripts": scripts}
+        expected = {
+            "schema": _CREATE_SCHEMA, "operation_id": operation_id,
+            "storage_root": str(builder.workspace_root),
+            "actor": authority, "package": package,
+            "tenant_id": authority["tenant_id"], "workspace_id": authority["workspace_id"],
+            "resource": f"skill-package:{authority['tenant_id']}:{package}",
+            "target_digest": _fingerprint("skill-package-create-target", str(builder.workspace_root), authority["tenant_id"], package),
+            "request_digest": _fingerprint("skill-package-create-request", _creation_json(material)),
+        }
+    except (TypeError, ValueError, SkillPathError):
+        return _refused("Invalid skill creation request", field="skill_creation")
+
+    def success(status):
+        data = {"success": True, "name": package, "path": str(target), "scripts": list(scripts),
+                "message": f"Skill '{metadata.name}' created successfully"}
+        result = _creation_result(expected, status, effect="committed", http_status=200, data=data)
+        data.update(operation_id=operation_id, audit_id=operation_id, verification=result["verification"])
+        return result
+
+    publication_seen = False
+    try:
+        receipt = _creation_read_receipt(db, expected)
+        if receipt is not None:
+            if not receipt["valid"]:
+                return _creation_result(expected, "committed_unverified", effect="unknown", error="RECEIPT_UNVERIFIED")
+            original = receipt["record"].get("expected") or {}
+            if original != expected:
+                return _creation_result(expected, "conflict", effect="none", error="OPERATION_CONFLICT", http_status=409)
+            proof = _creation_owned(builder, expected)
+            if not proof:
+                return _creation_result(expected, "committed_unverified", effect="unknown", error="ORIGINAL_PACKAGE_UNVERIFIED")
+            if receipt["record"].get("outcome") != "verified":
+                failed = _creation_finish(db, expected, receipt["raw"], proof, builder)
+                if failed:
+                    return failed
+            elif receipt["record"].get("publication") != proof:
+                return _creation_result(expected, "committed_unverified", effect="committed", error="PACKAGE_CHANGED")
+            if not _creation_confirm(db, expected, builder, proof):
+                return _creation_result(expected, "committed_unverified", effect="committed", error="READBACK_UNVERIFIED")
+            return success("already_applied")
+        if target.exists() or target.is_symlink():
+            return _creation_result(expected, "conflict", effect="none", error="TARGET_EXISTS", http_status=409)
+        if scan is not None:
+            await scan()
+
+        pending = _creation_record(expected, "pending")
+        with _fresh_session(db) as owned:
+            if not _claim_actor(owned, authority, bind_workspace=True):
+                return _creation_result(expected, "conflict", effect="none", error="AUTHORITY_CHANGED", http_status=409)
+            if target.exists() or target.is_symlink():
+                return _creation_result(expected, "conflict", effect="none", error="TARGET_EXISTS", http_status=409)
+            owned.add(AuditLog(id=operation_id, user_id=authority["id"], user_email=authority["email"],
+                tenant_id=authority["tenant_id"], workspace_id=authority["workspace_id"],
+                resource=expected["resource"], action="skill_package_created",
+                event_type=AuditEventType.CREATE.value, security_level=SecurityLevel.HIGH.value,
+                threat_level="none", success=False, description="Skill package creation (pending)",
+                error_message="outcome=pending", metadata_json=pending))
+            try:
+                owned.commit()
+            except IntegrityError:
+                owned.rollback()
+                original = _creation_read_receipt(db, expected)
+                return _creation_result(expected, "conflict" if original else "not_applied", effect="none",
+                    error="OPERATION_CONFLICT" if original else "TRANSACTION_ROLLED_BACK", http_status=409)
+            except Exception:
+                return _creation_result(expected, "effect_unknown", effect="unknown", error="COMMIT_OUTCOME_UNKNOWN")
+
+        with _fresh_session(db) as publisher:
+            refusal = [None]
+            def guard(staging, destination):
+                if destination != target or staging.parent != target.parent or str(builder.workspace_root) != expected["storage_root"]:
+                    refusal[0] = "STORAGE_CHANGED"
+                    raise ValueError("Package storage changed")
+                if not _claim_actor(publisher, authority, bind_workspace=True):
+                    refusal[0] = "AUTHORITY_CHANGED"
+                    raise ValueError("Authority changed before publication")
+                count = publisher.execute(update(AuditLog).where(*_creation_conditions(expected, pending)).values(metadata_json=pending),
+                    execution_options={"synchronize_session": False}).rowcount
+                if count != 1:
+                    refusal[0] = "RECEIPT_CHANGED"
+                    raise ValueError("Publication intent changed")
+                if {p.name for p in staging.iterdir()} != {"SKILL.md", *scripts} or any(
+                        (staging / name).read_text(encoding="utf-8") != content for name, content in scripts.items()):
+                    raise ValueError("Staged scripts differ from the request")
+                observed = staging.stat()
+                proof = {"operation_id": operation_id, "request_digest": expected["request_digest"],
+                         "target_digest": expected["target_digest"], "device": observed.st_dev,
+                         "inode": observed.st_ino, "content_digest": _creation_files(staging)}
+                proof["seal"] = _creation_seal(proof)
+                (staging / _PUBLICATION_MARKER).write_text(_creation_json(proof), encoding="utf-8")
+            result = builder.create_skill_package(tenant_id=authority["tenant_id"], metadata=metadata, scripts=scripts, publication_guard=guard)
+            proof = _creation_owned(builder, expected)
+            if not proof:
+                publisher.rollback()
+                if result.get("publication_attempted") is False and _creation_discard_unpublished(db, expected, pending):
+                    return _creation_result(expected, "not_applied", effect="none", error=refusal[0] or "PUBLICATION_REFUSED", http_status=409)
+                return _creation_result(expected, "effect_unknown", effect="unknown", error="PUBLICATION_UNVERIFIED")
+            publication_seen = True
+            # Release the original publication lock only after its receipt is
+            # settled. SQL commit loss preserves files and the original intent.
+            finalized = publisher.execute(update(AuditLog).where(*_creation_conditions(expected, pending)).values(
+                metadata_json=_creation_record(expected, "verified", proof), success=True,
+                error_message=None, description="Skill package creation (verified)"),
+                execution_options={"synchronize_session": False}).rowcount
+            if finalized != 1:
+                return _creation_result(expected, "committed_unverified", effect="committed", error="RECEIPT_CHANGED")
+            try:
+                publisher.commit()
+            except IntegrityError:
+                publisher.rollback()
+                return _creation_result(expected, "committed_unverified", effect="committed", error="TRANSACTION_ROLLED_BACK")
+            except Exception:
+                return _creation_result(expected, "effect_unknown", effect="unknown", error="COMMIT_OUTCOME_UNKNOWN")
+        if not _creation_confirm(db, expected, builder, proof):
+            return _creation_result(expected, "committed_unverified", effect="committed", error="READBACK_UNVERIFIED")
+        return success("verified")
+    except IntegrityError:
+        if publication_seen:
+            return _creation_result(expected, "committed_unverified", effect="committed", error="TRANSACTION_ROLLED_BACK")
+        return _creation_result(expected, "not_applied", effect="none", error="TRANSACTION_ROLLED_BACK", http_status=409)
+    except Exception as exc:
+        from fastapi import HTTPException
+        if isinstance(exc, HTTPException):
+            raise
+        logger.warning("skill package creation failed: error_class=%s", type(exc).__name__)
+        return _creation_result(expected, "committed_unverified" if publication_seen else "effect_unknown",
+                                effect="committed" if publication_seen else "unknown", error="CREATION_UNVERIFIED")

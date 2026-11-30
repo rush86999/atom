@@ -60,3 +60,60 @@ Single-tenant local app; preserve existing personal-scope compatibility without
 adding SaaS requirements. Scratch DB/files only. No provider/model, live credential,
 script execution, deployment or new elapsed-wait campaign. PR1091 remains separate
 at its exact remote head; do not mutate or replay its closed source-bound work.
+
+
+## Runtime checkpoint, not acceptance
+
+The existing package service now also owns creation: capture current authority
+before scanning, claim exact role/status/raw account/workspace, commit one sealed
+intent, and claim again before publication. The builder's optional guard uses
+native no-replace rename (Mac RENAME_EXCL / Linux RENAME_NOREPLACE / Windows
+rename); unsupported filesystem semantics refuse rather than fall back to an
+unsafe check-then-replace. The ordinary Memento builder interface is unchanged.
+A hidden signed publication proof binds original operation/material and actual
+directory generation. It is not listed as a user script. Reconciliation cannot
+republish after deletion or certify a copied same-content directory.
+
+SQL and filesystem remain separate. Confirmed failure before rename removes only
+the exact unpublished intent. Once publication is observed, later SQL failure
+cannot report effectnone. Lost confirmation preserves the original operation and
+package. Fresh final readback includes current actor authority, signed receipt
+and exact file generation. Caller dirty state is preserved; already-emitted
+caller transactions are refused without commit/rollback of that caller.
+
+Retained first implementation fault matrix:4failed/14passed. Post-commit readback,
+late authority, unpublished-intent cleanup and staging failure were repaired.
+A separate IntegrityError twin was2failed; confirmed initial rollback now reports
+not_applied/effectnone while failure after publication remains committed_unverified.
+The expanded create plus original delete gate is38passed on3.11 (27.63s) and3.14
+(30.93s). These are scratch API/filesystem controls, not PostgreSQL/multi-worker
+qualification. The native helper ran on this Mac; other OS runtime remains open.
+
+CI admission initially omitted the existing extra-lane name ledger (65pass/2fail);
+that ledger is now preserved and extended, and registration is67pass/625deselected.
+The625 unchanged aggregate combinations are not represented as a new full run.
+
+Older route-unit/Memento selection: accepted-main-equivalent baseline53pass/32fail;
+initial candidate39pass/46fail (14introduced fixture failures, not baseline).
+The first route-unit module's mock DB/user and invented builder success were
+replaced with real current User rows, scratch database and a spy on real staged
+files. An intermediate nonexistent email_verified fixture field was removed;
+those19setup errors remain retained, not qualification. That module now21pass.
+The broader selection used a private leaf model/network guard to prevent download
+or inference; this is not model-quality evidence. Full corrected comparison and
+source freeze remain pending. No test was deleted, skipped or xfailed.
+
+## Required consumer follow-through
+
+The existing `pages/admin/skills/new.tsx` submits without an operation identity,
+accepts HTTP200 without reading a receipt, and enables a new submit after an
+uncertain response. Close this same-family user-boundary gap before acceptance:
+retain one user/package operation across uncertainty/reload, verify the exact
+receipt, do not repeat publication, and inspect/reconcile only the original
+operation. Reuse existing credential and package lifecycle mechanisms; preserve
+core/full product-profile boundaries. The current runtime checkpoint is not a
+finished submission while this consumer and broader checks remain open.
+
+Native reference: [Linux no-replace rename](https://man7.org/linux/man-pages/man2/rename.2.html).
+Mac constants/signature were verified in the installed SDK `sys/stdio.h`:
+RENAME_EXCL0x4 and renamex_np; no guessed fallback is used.
