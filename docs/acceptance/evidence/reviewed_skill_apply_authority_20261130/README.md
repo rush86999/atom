@@ -53,7 +53,7 @@ at the new pushed head before acceptance. Raw failed CI logs remain retained.
 ## Merged-main integration
 
 Source6c16597dc incorporates task-continuation main bd36cd35f. The integrated
-gates finished154passed on EACH Python3.11 and3.14, with21 monitored paths
+gates finished153passed on EACH Python3.11 and3.14, with21 monitored paths
 unchanged and independently byte-matched to Git. Integrated result/source
 records are separate from the original148-pass source. Hosted current-head
 checks and final acceptance remain required. No whole-goal state changes.
