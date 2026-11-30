@@ -1619,10 +1619,12 @@ def _append_candidate_event(
     *,
     extra: Optional[Dict[str, Any]] = None,
     commit: bool = True,
+    event_id: Optional[str] = None,
 ) -> str:
     from core.models import ConversationEvent
 
     row = ConversationEvent(
+        **({"id": event_id} if event_id else {}),
         conversation_id=str(candidate.thread_id or ""),
         kind=kind,
         payload_json=json.dumps(
@@ -1827,12 +1829,53 @@ def _guarded_candidate_mutation(func):
     return wrapper
 
 
+def _proposal_event_id(actor_id: str, operation_id: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", operation_id):
+        raise ValueError("invalid_proposal_operation")
+    return "learning-proposal-" + canonical_sha256([actor_id, operation_id])
+
+
+def load_proposal_candidate(db, *, actor_id, operation_id, thread_id,
+                            source_kind, workspace_id, tenant_id, agent_id,
+                            material_digest=None):
+    """Read the original intent, then current candidate; never recreate it."""
+    from core.models import ConversationEvent
+    row = db.get(ConversationEvent, _proposal_event_id(actor_id, operation_id))
+    if row is None:
+        return None
+    try:
+        payload = json.loads(row.payload_json)
+        original = LearningCandidate.model_validate(payload['candidate'])
+        intent = payload['proposal_intent']
+    except (ValueError, TypeError, KeyError):
+        raise ValueError('proposal_state_unavailable') from None
+    if (row.kind != 'learning_candidate_created'
+            or original.created_by != actor_id
+            or original.thread_id != thread_id
+            or original.source_kind != source_kind
+            or original.workspace_id != workspace_id
+            or original.tenant_id != tenant_id
+            or original.agent_id != agent_id
+            or intent.get('actor_id') != actor_id
+            or intent.get('operation_id') != operation_id):
+        raise ValueError('proposal_intent_conflict')
+    if material_digest is not None and intent.get('material_digest') != material_digest:
+        raise ValueError('proposal_intent_conflict')
+    current = load_candidate(db, thread_id, original.candidate_id, source_kind)
+    if current is None or any(getattr(current, k) != getattr(original, k)
+                              for k in ('created_by', 'workspace_id', 'tenant_id', 'agent_id')):
+        raise LearningWriteUnknown(_learning_write_identity(original))
+    return current
+
+
 def save_candidate(
     db: Session,
     candidate: LearningCandidate,
     *,
     kind: str = "learning_candidate_created",
     authority=None,
+    operation_id: Optional[str] = None,
+    proposal_material: Optional[Dict[str, Any]] = None,
 ) -> LearningCandidate:
     # Trusted authorization never grants ownership of unrelated caller work.
     if caller_has_orm_writes(db):
@@ -1842,14 +1885,37 @@ def save_candidate(
     try:
         _begin_candidate_write_guard(db, candidate)
         _claim_learning_authority(db, candidate, authority)
+        extra = None
+        event_id = None
+        if operation_id is not None:
+            if authority is None or kind != 'learning_candidate_created' or proposal_material is None:
+                raise ValueError('proposal_intent_conflict')
+            actor_id = str(authority['id'])
+            material_digest = canonical_sha256(proposal_material)
+            existing = load_proposal_candidate(db, actor_id=actor_id,
+                operation_id=operation_id, thread_id=candidate.thread_id,
+                source_kind=candidate.source_kind, workspace_id=candidate.workspace_id,
+                tenant_id=candidate.tenant_id, agent_id=candidate.agent_id,
+                material_digest=material_digest)
+            if existing is not None:
+                identity = _learning_write_identity(existing)
+                db.rollback()  # release only this guard's no-op authority claims
+                return existing
+            event_id = _proposal_event_id(actor_id, operation_id)
+            extra = {'proposal_intent': {'actor_id': actor_id,
+                'operation_id': operation_id, 'material_digest': material_digest}}
         candidate = refresh_candidate(candidate)
-        _append_candidate_event(db, kind, candidate, commit=False)
+        _append_candidate_event(db, kind, candidate, extra=extra,
+                                event_id=event_id, commit=False)
         commit_attempted = True
         db.commit()
-    except Exception:
+    except Exception as exc:
         cleaned = _learning_write_cleanup(db)
         if commit_attempted or not cleaned:
             raise LearningWriteUnknown(identity) from None
+        from sqlalchemy.exc import IntegrityError
+        if operation_id is not None and isinstance(exc, IntegrityError):
+            raise ValueError('proposal_intent_conflict') from None
         raise
     return candidate
 

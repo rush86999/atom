@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from core.auth import User, get_current_user
@@ -32,6 +32,7 @@ from core.conversation_learning import (
     list_candidates,
     list_learning_threads,
     load_candidate,
+    load_proposal_candidate,
     normalize_source_kind,
     promote_candidate,
     reject_candidate,
@@ -56,6 +57,7 @@ class EvidenceRequest(BaseModel):
 
 
 class CandidateCreate(BaseModel):
+    operation_id: Optional[str] = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
     thread_id: str
     source_kind: str = SOURCE_KIND_EMAIL
     agent_id: str
@@ -196,7 +198,8 @@ def _learning_write(authority, function, *args, **kwargs):
             "verification": {"status": "refused", "effect": "none"}}) from exc
     except ValueError as exc:
         if str(exc) in {'caller_transaction_pending', 'candidate_revision_changed',
-                        'candidate_status_changed', 'candidate_identity_changed'}:
+                        'candidate_status_changed', 'candidate_identity_changed',
+                        'proposal_intent_conflict'}:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         raise
 
@@ -373,7 +376,31 @@ def create_candidate(request: CandidateCreate, db: Session = Depends(get_db),
             created_by=str(user.id))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _payload(_learning_write(authority, save_candidate, db, candidate))
+    return _payload(_learning_write(authority, save_candidate, db, candidate,
+        operation_id=request.operation_id,
+        proposal_material=request.model_dump(mode='json', exclude={'operation_id'})))
+
+
+@router.get("/proposal-intents/{operation_id}")
+def get_proposal_intent(operation_id: str, thread_id: str, agent_id: str,
+                        source_kind: str = SOURCE_KIND_EMAIL,
+                        db: Session = Depends(get_db),
+                        current_user: User = Depends(get_current_user)):
+    user, _ = _require_learning_authority(db, current_user, agent_id)
+    workspace_id, tenant_id = _scope(user)
+    try:
+        kind = normalize_source_kind(source_kind)
+        candidate = load_proposal_candidate(db, actor_id=str(user.id),
+            operation_id=operation_id, thread_id=thread_id, source_kind=kind,
+            workspace_id=workspace_id, tenant_id=tenant_id, agent_id=agent_id)
+    except LearningWriteUnknown as exc:
+        raise HTTPException(status_code=503, detail=exc.detail) from None
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Learning proposal not found") from None
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Learning proposal not found")
+    _require_candidate_access(user, candidate)
+    return _payload(candidate)
 
 
 @router.get("/candidates/{candidate_id}")
