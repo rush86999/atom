@@ -13,8 +13,8 @@ def test_confirm_rechecks_current_principal_at_durable_write(route_env, monkeypa
     with factory() as db: before = db.query(ConversationEvent).count()
     original = routes._revalidate_source
     called = []
-    def peer_change(db, user, value):
-        result = original(db, user, value)
+    def peer_change(db, user, value, **kwargs):
+        result = original(db, user, value, **kwargs)
         if not called:
             called.append(True)
             with factory() as peer:

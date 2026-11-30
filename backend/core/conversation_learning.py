@@ -1640,6 +1640,51 @@ def _append_candidate_event(
     return str(row.id)
 
 
+class LearningAuthorityChanged(ValueError):
+    def __init__(self):
+        super().__init__("authority_changed")
+
+
+def learning_actor_snapshot(user):
+    """Freeze server-read fields only; this DTO is never client authority."""
+    return {key: getattr(user, key, None) for key in
+            ('id', 'role', 'status', 'is_active', 'tenant_id', 'workspace_id')}
+
+
+def _claim_learning_authority(db, candidate, authority):
+    # Direct internal service calls retain their explicit trusted semantics.
+    # Every public writer passes a frozen server-read principal below.
+    if authority is None:
+        return
+    from sqlalchemy import update
+    from core.models import User, UserRole, AgentRegistry
+    from core.security.rbac import user_meets_role
+    actor = db.query(User).filter(User.id == authority['id']).populate_existing().first()
+    if (actor is None or learning_actor_snapshot(actor) != authority
+            or not actor.is_active or str(actor.status or '').strip().lower() != 'active'
+            or not user_meets_role(actor, UserRole.MEMBER)
+            or str(actor.workspace_id or 'default') != candidate.workspace_id
+            or str(actor.tenant_id or 'default') != candidate.tenant_id):
+        raise LearningAuthorityChanged()
+    def exact(column, value):
+        return column.is_(None) if value is None else column == value
+    predicates = [exact(getattr(User, key), value) for key, value in authority.items()]
+    claimed = db.execute(update(User).where(*predicates).values(updated_at=User.updated_at)
+                         .execution_options(synchronize_session=False))
+    if claimed.rowcount != 1:
+        raise LearningAuthorityChanged()
+    agent = db.query(AgentRegistry).filter(AgentRegistry.id == candidate.agent_id).populate_existing().first()
+    if (agent is None or str(agent.workspace_id or 'default') != candidate.workspace_id
+            or str(agent.tenant_id or 'default') != candidate.tenant_id):
+        raise LearningAuthorityChanged()
+    claimed = db.execute(update(AgentRegistry).where(AgentRegistry.id == candidate.agent_id,
+        exact(AgentRegistry.workspace_id, agent.workspace_id),
+        exact(AgentRegistry.tenant_id, agent.tenant_id)).values(updated_at=AgentRegistry.updated_at)
+        .execution_options(synchronize_session=False))
+    if claimed.rowcount != 1:
+        raise LearningAuthorityChanged()
+
+
 def _begin_candidate_write_guard(
     db: Session,
     candidate: LearningCandidate,
@@ -1733,12 +1778,16 @@ def _guarded_candidate_mutation(func):
         # Refuse before entering rollback ownership: caller edits remain theirs.
         if caller_has_orm_writes(db):
             raise ValueError('caller_transaction_pending')
+        authority = kwargs.pop('authority', None)
         try:
             _begin_candidate_write_guard(db, candidate)
+            _claim_learning_authority(db, candidate, authority)
             latest = _authoritative_candidate(db, candidate)
             # Any state transition since the caller's scoped read (a peer
             # confirmation, promotion, rejection or invalidation) is a
             # conflict even when the content revision did not change.
+            if int(latest.revision) != int(candidate.revision):
+                raise ValueError("candidate_revision_changed")
             if str(latest.status) != str(candidate.status):
                 raise ValueError("candidate_status_changed")
             _adopt_authoritative_candidate(candidate, latest)
@@ -1757,9 +1806,23 @@ def save_candidate(
     candidate: LearningCandidate,
     *,
     kind: str = "learning_candidate_created",
+    authority=None,
 ) -> LearningCandidate:
-    candidate = refresh_candidate(candidate)
-    _append_candidate_event(db, kind, candidate)
+    if authority is not None:
+        if caller_has_orm_writes(db):
+            raise ValueError('caller_transaction_pending')
+        try:
+            _begin_candidate_write_guard(db, candidate)
+            _claim_learning_authority(db, candidate, authority)
+            candidate = refresh_candidate(candidate)
+            _append_candidate_event(db, kind, candidate, commit=False)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    else:
+        candidate = refresh_candidate(candidate)
+        _append_candidate_event(db, kind, candidate)
     return candidate
 
 
@@ -2623,17 +2686,21 @@ def applicable_method_lessons(
     return {"status": status, "specificity": top, "lessons": top_items}
 
 
+@_guarded_candidate_mutation
 def invalidate_candidate(
     db: Session,
     candidate: LearningCandidate,
     *,
     reason: str,
+    mark_lesson_stale: bool = False,
 ) -> LearningCandidate:
+    if mark_lesson_stale:
+        _mark_promoted_lesson_stale(db, candidate, reason, commit=False, strict=True)
     candidate.status = "invalidated"
     candidate.invalidated_reason = _bounded(reason, 500)
     _append_candidate_event(
         db, "learning_candidate_invalidated", candidate,
-        extra={"reason": candidate.invalidated_reason})
+        extra={"reason": candidate.invalidated_reason}, commit=False)
     return candidate
 
 
@@ -2703,6 +2770,7 @@ def revalidate_source_candidate(
     candidate: LearningCandidate,
     *,
     reason: str,
+    authority=None,
 ) -> LearningCandidate:
     """Native source changed/deleted: invalidate review and mark lesson stale.
 
@@ -2710,15 +2778,15 @@ def revalidate_source_candidate(
     the normal get_agent_lessons consumer skips it while revalidation is
     required. This is the same staleness channel used by resource changes.
     """
-    if candidate.promoted_entry_id:
-        _mark_promoted_lesson_stale(db, candidate, reason)
-    return invalidate_candidate(db, candidate, reason=reason)
+    return invalidate_candidate(db, candidate, reason=reason,
+                                mark_lesson_stale=True, authority=authority)
 
 
 def revalidate_candidate(
     db: Session,
     candidate: LearningCandidate,
     catalog: Sequence[ResourceBinding | Dict[str, Any]],
+    *, authority=None,
 ) -> LearningCandidate:
     """Invalidate reuse when a governing resource changed; keep the lesson."""
     resources = [
@@ -2746,8 +2814,8 @@ def revalidate_candidate(
                     f"resource_{unavailable}:"
                     f"{edge.target_binding.resource_id}")
         if reason:
-            _mark_promoted_lesson_stale(db, candidate, reason)
-            return invalidate_candidate(db, candidate, reason=reason)
+            return invalidate_candidate(db, candidate, reason=reason,
+                                        mark_lesson_stale=True, authority=authority)
     return candidate
 
 

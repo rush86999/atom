@@ -18,6 +18,8 @@ from core.conversation_learning import (
     SOURCE_KIND_EMAIL,
     ConversationEvidence,
     LearningCandidate,
+    LearningAuthorityChanged,
+    learning_actor_snapshot,
     applicable_method_lessons,
     apply_lesson_method,
     build_candidate,
@@ -151,8 +153,9 @@ def _scope(user: User) -> tuple:
 
 
 def _authenticated_user(db: Session, current_user: User) -> UserModel:
-    user = db.query(UserModel).filter(UserModel.id == current_user.id).first()
-    if user is None or not bool(getattr(user, "is_active", False)):
+    user = db.query(UserModel).filter(UserModel.id == current_user.id).populate_existing().first()
+    if (user is None or not bool(getattr(user, "is_active", False))
+            or str(user.status or "").strip().lower() != "active"):
         raise HTTPException(status_code=403, detail="Authenticated user is not active")
     return user
 
@@ -182,6 +185,19 @@ def _require_learning_authority(
     return user, agent
 
 
+def _learning_write(authority, function, *args, **kwargs):
+    try:
+        return function(*args, authority=authority, **kwargs)
+    except LearningAuthorityChanged as exc:
+        raise HTTPException(status_code=403, detail={"error": "AUTHORITY_CHANGED",
+            "verification": {"status": "refused", "effect": "none"}}) from exc
+    except ValueError as exc:
+        if str(exc) in {'caller_transaction_pending', 'candidate_revision_changed',
+                        'candidate_status_changed', 'candidate_identity_changed'}:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise
+
+
 def _reviewer(user: User) -> str:
     return str(getattr(user, "email", "") or getattr(user, "id", "") or "")
 
@@ -205,7 +221,7 @@ def _require_candidate_access(user: User,
 
 
 def _revalidate_source(db: Session, user: User,
-                       candidate: LearningCandidate) -> LearningCandidate:
+                       candidate: LearningCandidate, *, authority=None) -> LearningCandidate:
     """Native source freshness: edit/delete/reorder invalidates review."""
     _require_candidate_access(user, candidate)
     if candidate.source_kind != "native_chat":
@@ -219,7 +235,7 @@ def _revalidate_source(db: Session, user: User,
             or evidence.source_revision != candidate.source_revision):
         reason = ("source_missing" if coverage.source_access != "available"
                   else "source_changed")
-        return revalidate_source_candidate(db, candidate, reason=reason)
+        return _learning_write(authority, revalidate_source_candidate, db, candidate, reason=reason)
     return candidate
 
 
@@ -261,6 +277,7 @@ def get_employees(
     current_user: User = Depends(get_current_user),
 ):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     workspace_id, tenant_id = _scope(user)
     rows = (
         db.query(AgentRegistry)
@@ -281,6 +298,7 @@ def get_employees(
 def get_threads(db: Session = Depends(get_db),
                 current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     return {"threads": list_learning_threads(db, user)}
 
 
@@ -288,6 +306,7 @@ def get_threads(db: Session = Depends(get_db),
 def build_evidence(request: EvidenceRequest, db: Session = Depends(get_db),
                    current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     return _evidence(db, user, request.thread_id,
                      request.source_kind).model_dump(mode="json")
 
@@ -297,6 +316,7 @@ def get_evidence(thread_id: str, source_kind: str = SOURCE_KIND_EMAIL,
                  db: Session = Depends(get_db),
                  current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     return _evidence(db, user, thread_id, source_kind).model_dump(mode="json")
 
 
@@ -305,6 +325,7 @@ def get_thread_candidates(thread_id: str, source_kind: str = SOURCE_KIND_EMAIL,
                           db: Session = Depends(get_db),
                           current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     workspace_id, tenant_id = _scope(user)
     candidates = list_candidates(db, thread_id, workspace_id=workspace_id,
                                  tenant_id=tenant_id, source_kind=source_kind)
@@ -318,8 +339,8 @@ def get_thread_candidates(thread_id: str, source_kind: str = SOURCE_KIND_EMAIL,
             _authorize_employee(db, user, candidate.agent_id)
         except HTTPException:
             continue
-        candidate = _revalidate_source(db, user, candidate)
-        candidate = revalidate_candidate(db, candidate, evidence.resources)
+        candidate = _revalidate_source(db, user, candidate, authority=authority)
+        candidate = _learning_write(authority, revalidate_candidate, db, candidate, evidence.resources)
         visible.append(_payload(candidate))
     return {"thread_id": thread_id, "source_kind": source_kind,
             "candidates": visible}
@@ -329,6 +350,7 @@ def get_thread_candidates(thread_id: str, source_kind: str = SOURCE_KIND_EMAIL,
 def create_candidate(request: CandidateCreate, db: Session = Depends(get_db),
                      current_user: User = Depends(get_current_user)):
     user, _agent = _require_learning_authority(db, current_user, request.agent_id)
+    authority = learning_actor_snapshot(user)
     workspace_id, tenant_id = _scope(user)
     evidence = _evidence(db, user, request.thread_id, request.source_kind)
     try:
@@ -348,7 +370,7 @@ def create_candidate(request: CandidateCreate, db: Session = Depends(get_db),
             created_by=str(user.id))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _payload(save_candidate(db, candidate))
+    return _payload(_learning_write(authority, save_candidate, db, candidate))
 
 
 @router.get("/candidates/{candidate_id}")
@@ -357,10 +379,11 @@ def get_candidate(candidate_id: str, thread_id: str,
                   db: Session = Depends(get_db),
                   current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     candidate = _load_scoped(db, user, thread_id, candidate_id, source_kind)
     evidence = _evidence(db, user, thread_id, source_kind)
-    candidate = _revalidate_source(db, user, candidate)
-    candidate = revalidate_candidate(db, candidate, evidence.resources)
+    candidate = _revalidate_source(db, user, candidate, authority=authority)
+    candidate = _learning_write(authority, revalidate_candidate, db, candidate, evidence.resources)
     return _payload(candidate)
 
 
@@ -379,6 +402,7 @@ def get_candidate_history(candidate_id: str, thread_id: str,
     from a re-verification of old evidence against current state.
     """
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     _load_scoped(db, user, thread_id, candidate_id, source_kind)
     workspace_id, tenant_id = _scope(user)
     return candidate_history(
@@ -392,17 +416,18 @@ def revise(candidate_id: str, request: CandidateRevise,
            db: Session = Depends(get_db),
            current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     candidate = _load_scoped(db, user, request.thread_id, candidate_id, request.source_kind)
     evidence = _evidence(db, user, request.thread_id, request.source_kind)
-    candidate = _revalidate_source(db, user, candidate)
-    candidate = revalidate_candidate(db, candidate, evidence.resources)
+    candidate = _revalidate_source(db, user, candidate, authority=authority)
+    candidate = _learning_write(authority, revalidate_candidate, db, candidate, evidence.resources)
     if candidate.status == "invalidated":
         raise HTTPException(status_code=409, detail="candidate_invalidated")
     if request.expected_revision is None:
         raise HTTPException(
             status_code=422, detail="expected_revision_required")
     try:
-        revised = revise_candidate(
+        revised = _learning_write(authority, revise_candidate,
             db, candidate, proposed_lesson=request.proposed_lesson,
             method=request.method, method_status=request.method_status,
             applies_to=request.applies_to, context=request.context,
@@ -431,13 +456,14 @@ def resolve(candidate_id: str, request: DependencyResolve,
             db: Session = Depends(get_db),
             current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     candidate = _load_scoped(db, user, request.thread_id, candidate_id, request.source_kind)
     if request.expected_revision is None:
         raise HTTPException(
             status_code=422, detail="expected_revision_required")
     evidence = _evidence(db, user, request.thread_id, request.source_kind)
     try:
-        resolved = resolve_dependency(
+        resolved = _learning_write(authority, resolve_dependency,
             db, candidate, request.dependency_id, catalog=evidence.resources,
             resource_id=request.resource_id, column=request.column,
             unit=request.unit, value=request.value,
@@ -459,12 +485,13 @@ def confirm(candidate_id: str, request: CandidateConfirm,
             db: Session = Depends(get_db),
             current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     candidate = _load_scoped(db, user, request.thread_id, candidate_id, request.source_kind)
-    candidate = _revalidate_source(db, user, candidate)
+    candidate = _revalidate_source(db, user, candidate, authority=authority)
     if candidate.status == "invalidated":
         raise HTTPException(status_code=409, detail="candidate_invalidated")
     try:
-        confirmed = confirm_candidate(
+        confirmed = _learning_write(authority, confirm_candidate,
             db, candidate, reviewer=_reviewer(user),
             expected_revision=request.expected_revision,
             expected_status=request.expected_status or None)
@@ -478,12 +505,13 @@ def promote(candidate_id: str, request: CandidatePromote,
             db: Session = Depends(get_db),
             current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     candidate = _load_scoped(db, user, request.thread_id, candidate_id, request.source_kind)
     evidence = _evidence(db, user, request.thread_id, request.source_kind)
-    candidate = _revalidate_source(db, user, candidate)
-    candidate = revalidate_candidate(db, candidate, evidence.resources)
+    candidate = _revalidate_source(db, user, candidate, authority=authority)
+    candidate = _learning_write(authority, revalidate_candidate, db, candidate, evidence.resources)
     try:
-        result = promote_candidate(
+        result = _learning_write(authority, promote_candidate,
             db, candidate, reviewer=_reviewer(user),
             expected_revision=request.expected_revision,
             expected_digest=request.expected_digest,
@@ -501,10 +529,11 @@ def apply_method(candidate_id: str, request: ApplyMethodRequest,
                  db: Session = Depends(get_db),
                  current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     candidate = _load_scoped(db, user, request.thread_id, candidate_id, request.source_kind)
     evidence = _evidence(db, user, request.thread_id, request.source_kind)
-    candidate = _revalidate_source(db, user, candidate)
-    candidate = revalidate_candidate(db, candidate, evidence.resources)
+    candidate = _revalidate_source(db, user, candidate, authority=authority)
+    candidate = _learning_write(authority, revalidate_candidate, db, candidate, evidence.resources)
     if candidate.status != "promoted" or not candidate.promoted_entry_id:
         raise HTTPException(status_code=409,
                             detail=f"candidate_{candidate.status}_not_promoted")
@@ -564,12 +593,13 @@ def reject(candidate_id: str, request: CandidateReject,
            db: Session = Depends(get_db),
            current_user: User = Depends(get_current_user)):
     user, _ = _require_learning_authority(db, current_user)
+    authority = learning_actor_snapshot(user)
     candidate = _load_scoped(db, user, request.thread_id, candidate_id, request.source_kind)
     if request.expected_revision is None:
         raise HTTPException(
             status_code=422, detail="expected_revision_required")
     try:
-        rejected = reject_candidate(
+        rejected = _learning_write(authority, reject_candidate,
             db, candidate, reviewer=_reviewer(user), reason=request.reason,
             expected_revision=request.expected_revision,
             expected_status=request.expected_status or None)
