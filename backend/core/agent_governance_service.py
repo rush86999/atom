@@ -459,6 +459,7 @@ class AgentGovernanceService:
         feedback_trace: Optional[Dict[str, Any]] = None,
         feedback_canvas: Optional[Dict[str, Any]] = None,
         deduplicate_content: bool = False,
+        expected_actor_id: Optional[str] = None,
     ) -> AgentFeedback:
         """Record one authorized, receipted feedback decision.
 
@@ -475,6 +476,7 @@ class AgentGovernanceService:
             input_context=input_context, operation_id=operation_id,
             feedback_trace=feedback_trace, feedback_tenant_id=feedback_tenant_id,
             feedback_canvas=feedback_canvas, deduplicate_content=deduplicate_content,
+            expected_actor_id=expected_actor_id,
         )
         if result.get("status") not in ("verified", "already_applied"):
             raise HTTPException(

@@ -80,3 +80,23 @@ def test_ordinary_reasoning_feedback_cannot_stamp_foreign_execution_step(surface
     with w.Session() as db:
         assert db.query(AgentFeedback).count()==0
         assert db.get(AgentReasoningStep,"foreign-step").feedback_score is None
+
+
+def test_reasoning_feedback_refuses_intent_for_a_different_viewer(surfaces):
+    world, client = surfaces
+    response = client.post(path('reasoning'), json=body('reasoning', 'own-agent'),
+        params={'operation_id': 'viewer-bound', 'expected_actor_id': 'previous-viewer'})
+    assert response.status_code == 403, response.text
+    with world.Session() as db:
+        assert db.query(AgentFeedback).count() == 0
+        assert db.query(AuditLog).count() == 0
+
+
+def test_reasoning_feedback_accepts_current_viewer_binding(surfaces):
+    world, client = surfaces
+    response = client.post(path('reasoning'), json=body('reasoning', 'own-agent'),
+        params={'operation_id': 'viewer-bound', 'expected_actor_id': 'reviewer'})
+    assert response.status_code == 200, response.text
+    with world.Session() as db:
+        assert db.query(AgentFeedback).count() == 1
+        assert db.query(AuditLog).count() == 1

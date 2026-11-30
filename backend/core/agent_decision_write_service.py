@@ -2987,7 +2987,7 @@ def recover_feedback_decision(db: Session, *, actor: Any, agent_id: str,
 async def submit_feedback_decision(
     db, *, governance, user_id, agent_id, original_output,
     user_correction, input_context=None, operation_id=None, feedback_trace=None,
-    feedback_tenant_id=None, feedback_canvas=None, deduplicate_content=False,
+    feedback_tenant_id=None, feedback_canvas=None, deduplicate_content=False, expected_actor_id=None,
 ):
     """One SQL transaction for the feedback, score, counters and receipt.
 
@@ -3009,6 +3009,9 @@ async def submit_feedback_decision(
     )
     if not authority.get("ok"):
         return _actor_refusal(authority)
+    if expected_actor_id is not None and str(expected_actor_id) != authority["id"]:
+        return _refused("Feedback viewer changed; refresh your account before submitting",
+                        http_status=403, error_code="ACTOR_CHANGED")
     if feedback_tenant_id is not None and str(feedback_tenant_id) != authority["tenant_id"]:
         return _conflict("Feedback authority changed; refresh and retry", code="AUTHORITY_CHANGED")
     try:

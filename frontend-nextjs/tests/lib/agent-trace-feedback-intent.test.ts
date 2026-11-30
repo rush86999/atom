@@ -13,7 +13,7 @@ test('verified ordinary feedback binds the explicit intent and existing step pay
   expect(await submitVerifiedStepFeedback(payload, 'one')).toEqual(data);
   expect(post).toHaveBeenCalledWith('/api/reasoning/feedback', expect.objectContaining({
     agent_id: 'agent-one', run_id: 'run-one', feedback_type: 'thumbs_down', step_index: 0,
-  }), { params: { operation_id: 'one' }, retry: false });
+  }), { params: { operation_id: 'one' }, retry: false, baseURL: '' });
 });
 
 test('legacy correction requests keep their honest request-only response shape', async () => {

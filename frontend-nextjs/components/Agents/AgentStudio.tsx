@@ -41,6 +41,7 @@ import {
     MessageSquare,
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
+import { useSession } from "next-auth/react";
 import { useUserRole } from "@/lib/user-role";
 import { useFeedbackIntent } from "@/hooks/useFeedbackIntent";
 import { submitAgentFeedback, recoverAgentFeedback } from "@/lib/agent-feedback-api";
@@ -82,7 +83,9 @@ const AgentStudio: React.FC = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
     const { toast } = useToast();
-    const { userId: feedbackViewerId } = useUserRole();
+    const { data: feedbackSession, status: feedbackSessionStatus } = useSession();
+    const { userId: backendFeedbackViewerId } = useUserRole({ allowCookieAuth: true });
+    const feedbackViewerId = backendFeedbackViewerId || (feedbackSessionStatus === 'authenticated' ? feedbackSession?.user?.id : null) || null;
     const feedbackIntent = useFeedbackIntent(feedbackViewerId, selectedAgent?.id ?? null, 'agent');
 
     // Form State
@@ -332,7 +335,7 @@ const AgentStudio: React.FC = () => {
             original_output: `Action: ${JSON.stringify(feedbackStep.action)}\nOutput: ${feedbackStep.output}`,
             user_correction: feedbackText,
             input_context: `Step: ${feedbackStep.step}\nThought: ${feedbackStep.thought}`,
-        }));
+        }, feedbackViewerId ?? undefined));
         if (result) {
             toast({ title: "Feedback recorded", description: result.adjudication === "pending"
                 ? "Your correction is recorded and awaiting review." : "Your correction and its decision were recorded.", variant: "success" });

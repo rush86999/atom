@@ -15,13 +15,13 @@ test('agent submit carries one operation and disables shared retries', async () 
   post.mockResolvedValue({ data: { data: agent } });
   expect(await submitAgentFeedback('agent/one', 'one', input)).toEqual(agent);
   expect(post).toHaveBeenCalledWith('/api/agents/agent%2Fone/feedback', input,
-    { params: { operation_id: 'one' }, retry: false });
+    { params: { operation_id: 'one' }, retry: false, baseURL: '' });
 });
 
 test('agent recovery is GET only with the original operation', async () => {
   get.mockResolvedValue({ data: { data: { ...agent, verification: { status: 'already_applied', effect: 'committed' } } } });
   await recoverAgentFeedback('agent-one', 'one');
-  expect(get).toHaveBeenCalledWith('/api/agents/agent-one/feedback/operations/one', { retry: false });
+  expect(get).toHaveBeenCalledWith('/api/agents/agent-one/feedback/operations/one', { retry: false, baseURL: '' });
   expect(post).not.toHaveBeenCalled();
 });
 
@@ -29,7 +29,7 @@ test('clear submit carries an operation with automatic retry disabled', async ()
   post.mockResolvedValue({ data: clear });
   await clearCanvasFeedback('canvas/one', 'one', 'Synthetic question');
   expect(post).toHaveBeenCalledWith('/api/canvas/canvas%2Fone/chat-feedback/clear',
-    { input_summary: 'Synthetic question' }, { params: { operation_id: 'one' }, retry: false });
+    { input_summary: 'Synthetic question' }, { params: { operation_id: 'one' }, retry: false, baseURL: '' });
 });
 
 test('no-change clear recovery is a verified GET with effect none', async () => {

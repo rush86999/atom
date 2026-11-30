@@ -1376,7 +1376,7 @@ describe("CanvasDetailPage", () => {
     await waitFor(() => expect(screen.getByLabelText('Thumbs down').querySelector('svg')).toHaveClass('text-red-500'));
     expect(mockPost.mock.calls.filter(([url]: any[]) => url === '/api/reasoning/feedback')).toHaveLength(1);
     expect(mockPost.mock.calls.filter(([url]: any[]) => url === '/api/chat/feedback')).toHaveLength(0);
-    expect(mockGet).toHaveBeenCalledWith('/api/agents/agent-9/feedback/operations/agent%3Afeedback%3Asynthetic-canvas-clear', { retry: false });
+    expect(mockGet).toHaveBeenCalledWith('/api/agents/agent-9/feedback/operations/agent%3Afeedback%3Asynthetic-canvas-clear', { retry: false, baseURL: '' });
   });
 
   test("feedback: clicking the chosen thumb again clears it without re-sending", async () => {
@@ -1409,7 +1409,7 @@ describe("CanvasDetailPage", () => {
     expect(screen.getByLabelText("Thumbs up").querySelector("svg")).not.toHaveClass("text-green-500");
     expect(mockPost).toHaveBeenCalledWith('/api/canvas/cv1/chat-feedback/clear',
       { input_summary: 'I added a row.' },
-      { params: { operation_id: 'agent:canvas-feedback:synthetic-canvas-clear' }, retry: false });
+      { params: { operation_id: 'agent:canvas-feedback:synthetic-canvas-clear', expected_actor_id: 'user-auth-1' }, retry: false, baseURL: '' });
   });
 
   test("feedback: uncertain clear keeps the choice and uses original GET recovery", async () => {
@@ -1442,7 +1442,7 @@ describe("CanvasDetailPage", () => {
     fireEvent.click(check);
     await waitFor(() => expect(screen.getByLabelText('Thumbs up').querySelector('svg')).not.toHaveClass('text-green-500'));
     expect(mockPost.mock.calls.filter(([url]: any[]) => url.endsWith('/chat-feedback/clear'))).toHaveLength(1);
-    expect(mockGet).toHaveBeenCalledWith('/api/canvas/cv1/chat-feedback/operations/agent%3Acanvas-feedback%3Asynthetic-canvas-clear', { retry: false });
+    expect(mockGet).toHaveBeenCalledWith('/api/canvas/cv1/chat-feedback/operations/agent%3Acanvas-feedback%3Asynthetic-canvas-clear', { retry: false, baseURL: '' });
   });
 });
 

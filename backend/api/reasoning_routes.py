@@ -479,6 +479,7 @@ def _write_correction_receipt(
 async def submit_step_feedback(
     feedback: ReasoningStepFeedback,
     operation_id: Optional[str] = None,
+    expected_actor_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -609,6 +610,7 @@ async def submit_step_feedback(
             input_context=input_context,
             feedback_canvas=feedback_canvas, deduplicate_content=True,
             operation_id=operation_id,
+            expected_actor_id=expected_actor_id,
             feedback_trace=({
                 "execution_id": trace_execution_id, "step_number": feedback.step_number,
                 "score": 1 if feedback.feedback_type == "thumbs_up" else -1,

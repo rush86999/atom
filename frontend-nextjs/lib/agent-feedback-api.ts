@@ -73,32 +73,32 @@ async function request(kind: FeedbackIntentKind, operationId: string,
   }
 }
 
-export function submitAgentFeedback(agentId: string, operationId: string, body: AgentFeedbackInput) {
+export function submitAgentFeedback(agentId: string, operationId: string, body: AgentFeedbackInput, viewerId?: string) {
   return request('agent', operationId, () => apiClient.post(
     `/api/agents/${encodeURIComponent(agentId)}/feedback`, body,
-    { params: { operation_id: operationId }, retry: false }));
+    { params: { operation_id: operationId, ...(viewerId ? { expected_actor_id: viewerId } : {}) }, retry: false, baseURL: '' }));
 }
 
 export function recoverAgentFeedback(agentId: string, operationId: string) {
   return request('agent', operationId, () => apiClient.get(
     `/api/agents/${encodeURIComponent(agentId)}/feedback/operations/${encodeURIComponent(operationId)}`,
-    { retry: false }), true);
+    { retry: false, baseURL: '' }), true);
 }
 
-export function clearCanvasFeedback(canvasId: string, operationId: string, inputSummary: string) {
+export function clearCanvasFeedback(canvasId: string, operationId: string, inputSummary: string, viewerId?: string) {
   return request('canvas-clear', operationId, () => apiClient.post(
     `/api/canvas/${encodeURIComponent(canvasId)}/chat-feedback/clear`, { input_summary: inputSummary },
-    { params: { operation_id: operationId }, retry: false }));
+    { params: { operation_id: operationId, ...(viewerId ? { expected_actor_id: viewerId } : {}) }, retry: false, baseURL: '' }));
 }
 
 export function recoverCanvasFeedback(canvasId: string, operationId: string) {
   return request('canvas-clear', operationId, () => apiClient.get(
     `/api/canvas/${encodeURIComponent(canvasId)}/chat-feedback/operations/${encodeURIComponent(operationId)}`,
-    { retry: false }), true);
+    { retry: false, baseURL: '' }), true);
 }
 
 
-export function submitReasoningFeedback(operationId: string, body: Record<string, unknown>) {
+export function submitReasoningFeedback(operationId: string, body: Record<string, unknown>, viewerId?: string) {
   return request('agent', operationId, () => apiClient.post('/api/reasoning/feedback', body,
-    { params: { operation_id: operationId }, retry: false }));
+    { params: { operation_id: operationId, ...(viewerId ? { expected_actor_id: viewerId } : {}) }, retry: false, baseURL: '' }));
 }

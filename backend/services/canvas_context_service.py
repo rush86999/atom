@@ -885,10 +885,10 @@ def claim_chat_feedback_context(db, snapshot, value):
 
 
 def write_chat_feedback_decision(db, *, user_id, canvas_id, input_summary,
-                                 operation_id=None):
+                                 operation_id=None, expected_actor_id=None):
     """Receipt one owner-scoped clear without changing training history."""
     return _chat_feedback_decision(db, user_id=user_id, canvas_id=canvas_id,
-        input_summary=input_summary, operation_id=operation_id, read_only=False)
+        input_summary=input_summary, operation_id=operation_id, read_only=False, expected_actor_id=expected_actor_id)
 
 
 def recover_chat_feedback_decision(db, *, user_id, canvas_id, operation_id):
@@ -898,7 +898,7 @@ def recover_chat_feedback_decision(db, *, user_id, canvas_id, operation_id):
 
 
 def _chat_feedback_decision(db, *, user_id, canvas_id, input_summary,
-                            operation_id, read_only):
+                            operation_id, read_only, expected_actor_id=None):
     value = None
     from types import SimpleNamespace
     from core.models import UserRole, AuditEventType
@@ -912,6 +912,9 @@ def _chat_feedback_decision(db, *, user_id, canvas_id, input_summary,
         minimum_role=UserRole.GUEST, authority_label="authenticated feedback")
     if not actor.get("ok"):
         return decisions._actor_refusal(actor)
+    if expected_actor_id is not None and str(expected_actor_id) != actor["id"]:
+        return decisions._refused("Feedback viewer changed; refresh your account before submitting",
+                                 http_status=403, error_code="ACTOR_CHANGED")
     if read_only and not str(operation_id or "").strip():
         return decisions._refused("operation_id is required", http_status=422, error_code="VALIDATION_ERROR")
     try:

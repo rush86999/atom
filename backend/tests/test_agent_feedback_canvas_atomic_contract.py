@@ -296,3 +296,20 @@ def test_clear_recovery_preserves_caller_pending_work(canvas):
         with canvas[0].Session() as peer:
             assert peer.get(User, "reviewer").first_name != "Pending caller edit"
         db.commit()
+
+
+def test_clear_refuses_intent_for_a_different_viewer(canvas):
+    before = snapshot(canvas)
+    response = canvas[2].post('/api/canvas/own-canvas/chat-feedback/clear',
+        params={'operation_id': 'viewer-bound', 'expected_actor_id': 'previous-viewer'},
+        json={'input_summary': 'Synthetic question'})
+    assert response.status_code == 403, response.text
+    assert snapshot(canvas) == before
+
+
+def test_clear_accepts_current_viewer_binding(canvas):
+    response = canvas[2].post('/api/canvas/own-canvas/chat-feedback/clear',
+        params={'operation_id': 'viewer-bound', 'expected_actor_id': 'reviewer'},
+        json={'input_summary': 'Synthetic question'})
+    assert response.status_code == 200, response.text
+    assert snapshot(canvas)[1:] == (0, 0, 1)

@@ -6,7 +6,10 @@ jest.mock('../../../lib/api', () => {
   const client = { get: jest.fn(), post: jest.fn() };
   return { __esModule: true, apiClient: client, default: client };
 });
-jest.mock('../../../lib/user-role', () => ({ useUserRole: () => ({ userId: 'user-one' }) }));
+let mockBackendViewerId: string | null = 'user-one';
+jest.mock('../../../lib/user-role', () => ({ useUserRole: () => ({ userId: mockBackendViewerId }) }));
+let mockFeedbackSession: any;
+jest.mock('next-auth/react', () => ({ useSession: () => mockFeedbackSession }));
 const mockToast = jest.fn();
 jest.mock('../../../components/ui/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
 const mockOnMessage = jest.fn(() => () => {});
@@ -28,6 +31,8 @@ const receipt = { operation_id: op, audit_id: op, feedback_id: 'feedback-one', a
   verification: { status: 'verified', effect: 'committed' } };
 beforeEach(() => {
   jest.clearAllMocks(); sessionStorage.clear();
+  mockBackendViewerId = 'user-one';
+  mockFeedbackSession = { status: 'authenticated', data: { user: { id: 'user-one' } } };
   Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: () => 'synthetic-operation' });
   get.mockImplementation((url: string) => Promise.resolve(url === '/api/agents/' ? { data: [agent] }
     : { data: { data: { ...receipt, verification: { status: 'already_applied', effect: 'committed' } } } }));
@@ -52,7 +57,7 @@ test('actual correction handler submits one stable intent and reports pending re
   })));
   const writes = post.mock.calls.filter(([url]) => url.endsWith('/feedback'));
   expect(writes).toHaveLength(1);
-  expect(writes[0][2]).toEqual({ params: { operation_id: op }, retry: false });
+  expect(writes[0][2]).toEqual({ params: { operation_id: op, expected_actor_id: 'user-one' }, retry: false, baseURL: '' });
   expect(sessionStorage.length).toBe(0);
 });
 
@@ -71,5 +76,27 @@ test('lost confirmation survives actual component remount and offers GET recover
   fireEvent.click(await screen.findByRole('button', { name: 'Check original feedback' }));
   await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Original feedback found' })));
   expect(post.mock.calls.filter(([url]) => url.endsWith('/feedback'))).toHaveLength(1);
-  expect(get).toHaveBeenCalledWith(`/api/agents/agent-one/feedback/operations/${encodeURIComponent(op)}`, { retry: false });
+  expect(get).toHaveBeenCalledWith(`/api/agents/agent-one/feedback/operations/${encodeURIComponent(op)}`, { retry: false, baseURL: '' });
+});
+
+
+test('SDK-only canonical identity binds the feedback intent without a legacy token identity', async () => {
+  mockBackendViewerId = null;
+  mockFeedbackSession = { status: 'authenticated', data: { user: { id: 'sdk-viewer' } } };
+  render(<AgentStudio />);
+  await openFeedback();
+  fireEvent.click(screen.getByRole('button', { name: 'Submit Correction' }));
+  await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Feedback recorded' })));
+  const writes = post.mock.calls.filter(([url]) => url.endsWith('/feedback'));
+  expect(writes[0][2]).toEqual({ params: { operation_id: op, expected_actor_id: 'sdk-viewer' }, retry: false, baseURL: '' });
+});
+
+test('unavailable backend and SDK identity cannot dispatch feedback', async () => {
+  mockBackendViewerId = null;
+  mockFeedbackSession = { status: 'unauthenticated', data: null };
+  render(<AgentStudio />);
+  await openFeedback();
+  expect(screen.getByRole('button', { name: 'Submit Correction' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Submit Correction' }));
+  expect(post.mock.calls.filter(([url]) => url.endsWith('/feedback'))).toHaveLength(0);
 });

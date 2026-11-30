@@ -107,9 +107,9 @@ function stepFeedbackBody(payload: StepFeedbackPayload): Record<string, unknown>
 }
 
 /** Ordinary training feedback only; correction requests retain their separate audit contract. */
-export function submitVerifiedStepFeedback(payload: StepFeedbackPayload, operationId: string) {
+export function submitVerifiedStepFeedback(payload: StepFeedbackPayload, operationId: string, viewerId?: string) {
   if (payload.correctionRequested) throw new FeedbackOutcomeError(operationId, true);
-  return submitReasoningFeedback(operationId, stepFeedbackBody(payload));
+  return submitReasoningFeedback(operationId, stepFeedbackBody(payload), viewerId);
 }
 
 export async function submitStepFeedback(

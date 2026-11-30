@@ -367,3 +367,34 @@ Modern-cookie and real account-transition qualification remain open, along
 with browser verification, final CI admission and evidence. Existing trace
 feedback controls outside this Canvas message path retain their previous
 helper contract; no broad qualification of every feedback UI is claimed.
+
+## Credential/intent coherence and existing web bridge
+
+Three public mismatch probes established that an old UI viewer intent could
+be submitted under a different authenticated actor: direct feedback, reasoning
+feedback and Canvas clear all accepted it. Their original three-failure log
+is retained. An optional expected_actor_id now compares only against the
+fresh authoritative User id before any effect; it grants no authority. The
+existing actor claim still binds active status, role and scope in the write
+transaction. Matching-viewer positives and legacy/default callers remain.
+
+Feedback uses five thin same-origin Next API handlers, delegating credential
+forwarding to the existing forwardBackendApi. The existing SDK cookie bridge
+and exact bearer precedence remain the only transport mechanism. Explicit
+invalid authorization never falls back to a cookie, dot-segment paths are
+refused, and transport loss never retries a mutation. The shared API client
+uses an empty per-request baseURL for these protected calls.
+
+The general opt-in cookie-aware current-user helper is reused byte-for-byte
+from Learning's submitted source; default no-token behavior is preserved.
+Feedback falls back to the canonical reauthorized SDK session identity when
+needed, sends that viewer binding on writes and never uses a browser-local
+UUID as feedback authority. This is reuse, not a second authentication engine.
+
+Full backend contracts: **127 passed on Python 3.11 (35.68s) and 3.14
+(36.77s)**. Seven frontend suites: **115 passed** (7.173s); TypeScript passes.
+The gateway tests control SDK decoding and backend transport; component tests
+include SDK-only identity and unavailable identity. These do not replace the
+remaining real browser auth/return/recovery campaign or establish mixed-account
+browser acceptance. Final affected regression, CI registration/evidence and
+independent delivery review remain open. No live credential/provider action.

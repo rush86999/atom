@@ -890,6 +890,7 @@ async def submit_agent_feedback(
     agent_id: str,
     feedback: AgentFeedbackRequest,
     operation_id: Optional[str] = None,
+    expected_actor_id: Optional[str] = None,
     user: User = Depends(require_permission(Permission.AGENT_RUN)), # Members can submit feedback
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -903,6 +904,7 @@ async def submit_agent_feedback(
         user_correction=feedback.user_correction,
         input_context=feedback.input_context,
         operation_id=operation_id,
+        expected_actor_id=expected_actor_id,
     )
     return router.success_response(
         data={

@@ -85,7 +85,8 @@ export default function CanvasDetailPage() {
     useEffect(() => setMounted(true), []);
     const canvasId = (Array.isArray(routerId) ? routerId[0] : routerId)
         || (mounted ? window.location.pathname.split("/")[2] : undefined);
-    const { userId: feedbackViewerId } = useUserRole();
+    const { userId: backendFeedbackViewerId } = useUserRole({ allowCookieAuth: true });
+    const feedbackViewerId = backendFeedbackViewerId || (sessionStatus === 'authenticated' ? session?.user?.id : null) || null;
     const clearFeedbackIntent = useFeedbackIntent(feedbackViewerId, canvasId ?? null, 'canvas-clear');
 
     // Legacy identity for the existing chat/history/WS callers below. It is
@@ -1199,7 +1200,7 @@ export default function CanvasDetailPage() {
             if (!comment && msg.feedback === type) {
                 if (!canvasId) return;
                 const result = await clearFeedbackIntent.submit(operationId => clearCanvasFeedback(
-                    canvasId, operationId, msg.content.slice(0, 200)));
+                    canvasId, operationId, msg.content.slice(0, 200), feedbackViewerId ?? undefined));
                 if (result && trainingFeedbackScope.current === scope)
                     setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: null } : m));
                 return;
@@ -1211,7 +1212,7 @@ export default function CanvasDetailPage() {
                     agentId: feedbackAgentId, runId: chatSessionId || "canvas", stepIndex: -1,
                     stepContent: { input_summary: msg.content.slice(0, 200), canvas_id: canvasId,
                         source: "canvas_chat", thought: msg.reasoning }, feedbackType: type, comment,
-                }, operationId));
+                }, operationId, feedbackViewerId ?? undefined));
                 if (!result || trainingFeedbackScope.current !== scope) return;
                 setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: type } : m));
             }

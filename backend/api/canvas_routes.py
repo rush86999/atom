@@ -2812,6 +2812,7 @@ async def clear_canvas_chat_feedback(
     canvas_id: str,
     request: ClearChatFeedbackRequest,
     operation_id: Optional[str] = None,
+    expected_actor_id: Optional[str] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -2821,5 +2822,6 @@ async def clear_canvas_chat_feedback(
     """
     from services.canvas_context_service import write_chat_feedback_decision
     result = write_chat_feedback_decision(db, user_id=str(current_user.id),
-        canvas_id=canvas_id, input_summary=request.input_summary, operation_id=operation_id)
+        canvas_id=canvas_id, input_summary=request.input_summary, operation_id=operation_id,
+        expected_actor_id=expected_actor_id)
     return _chat_feedback_decision_response(result)

@@ -89,3 +89,23 @@ def test_current_workspace_move_keeps_authorized_shared_registry_visible(feedbac
     with feedback_world.Session() as db:
         row = db.query(AgentFeedback).one()
         assert row.tenant_id == "account-own"
+
+
+def test_direct_feedback_refuses_intent_for_a_different_viewer(feedback_world):
+    response = feedback_world.client.post('/api/agents/own-agent/feedback',
+        params={'operation_id': 'viewer-bound', 'expected_actor_id': 'previous-viewer'},
+        json={'original_output': 'Synthetic output', 'user_correction': 'thumbs_up'})
+    assert response.status_code == 403, response.text
+    with feedback_world.Session() as db:
+        assert db.query(AgentFeedback).count() == 0
+        assert db.query(AuditLog).count() == 0
+
+
+def test_direct_feedback_accepts_current_viewer_binding(feedback_world):
+    response = feedback_world.client.post('/api/agents/own-agent/feedback',
+        params={'operation_id': 'viewer-bound', 'expected_actor_id': 'reviewer'},
+        json={'original_output': 'Synthetic output', 'user_correction': 'thumbs_up'})
+    assert response.status_code == 200, response.text
+    with feedback_world.Session() as db:
+        assert db.query(AgentFeedback).count() == 1
+        assert db.query(AuditLog).count() == 1
