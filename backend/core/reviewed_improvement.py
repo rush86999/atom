@@ -734,3 +734,214 @@ async def apply_reviewed_skill(
         if created:
             shutil.rmtree(final_dir, ignore_errors=True)
         raise
+
+
+class ReviewedSkillDecisionError(ValueError):
+    """Safe typed refusal/uncertainty for the existing decision surface."""
+
+    def __init__(self, http_status, code, *, effect="none", operation_id=None,
+                 candidate_id=None):
+        super().__init__(code)
+        self.http_status = http_status
+        self.detail = {
+            "error": {"code": code, "message": "Refresh and reconcile the original reviewed-skill decision."},
+            "operation_id": operation_id, "candidate_id": candidate_id,
+            "verification": {
+                "effect": effect,
+                "status": ("refused" if effect == "none" else
+                           "effect_unknown" if effect == "unknown" else "committed_unverified"),
+                "do_not_repeat": effect != "none",
+            },
+        }
+
+
+def _skill_review_fingerprint(*parts):
+    # Reuse the established keyed review receipt primitive, not a new key/store.
+    from core.evolution_review_write_service import _fingerprint
+    return _fingerprint("reviewed-skill-decision", *parts)
+
+
+def _skill_review_state_digest(candidate):
+    def stamp(value):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat()
+    return _skill_review_fingerprint(json.dumps({
+        "material": candidate_material(candidate),
+        "tenant_id": candidate.tenant_id,
+        "status": candidate.validation_status,
+        "validation_result": candidate.validation_result,
+        "validated_at": stamp(candidate.validated_at),
+        "promoted_at": stamp(candidate.promoted_at),
+    }, sort_keys=True, separators=(",", ":")))
+
+
+def _skill_review_receipt_seal(metadata):
+    return _skill_review_fingerprint(json.dumps(
+        {k: v for k, v in metadata.items() if k != "seal"},
+        sort_keys=True, separators=(",", ":")))
+
+
+def _inspect_skill_review_receipt(db, operation_id, intent):
+    """Independently read the exact audit and target; no repair on failure."""
+    import hmac
+    from sqlalchemy.orm import sessionmaker
+    from core.models import AuditLog, AgentRegistry
+    try:
+        with sessionmaker(bind=db.get_bind(), expire_on_commit=False)() as fresh:
+            audit = fresh.get(AuditLog, operation_id)
+            if audit is None:
+                return "unavailable", None
+            metadata = json.loads(audit.metadata_json or "null")
+            if not isinstance(metadata, dict):
+                return "refuted", None
+            strings = ("schema", "operation_id", "decision", "actor_id", "actor_role",
+                       "tenant_id", "workspace_id", "agent_id", "candidate_id",
+                       "request_digest", "result_digest", "result_status", "review_digest", "seal")
+            if any(type(metadata.get(k)) is not str for k in strings):
+                return "refuted", None
+            if type(metadata.get("review_revision")) is not int:
+                return "refuted", None
+            if metadata["schema"] != "atom-reviewed-skill-decision-1":
+                return "refuted", None
+            if not hmac.compare_digest(metadata["seal"], _skill_review_receipt_seal(metadata)):
+                return "refuted", None
+            if any(metadata.get(k) != v for k, v in intent.items()):
+                return "conflict", None
+            if (audit.id != operation_id or audit.user_id != metadata["actor_id"]
+                    or audit.tenant_id != metadata["tenant_id"]
+                    or audit.workspace_id != metadata["workspace_id"]
+                    or audit.resource != "skill_candidate:" + metadata["candidate_id"]
+                    or audit.action != "skill_candidate_" + metadata["decision"]
+                    or audit.event_type != "update" or audit.security_level != "high"
+                    or audit.success is not True):
+                return "refuted", None
+            candidate = fresh.get(SkillCandidate, metadata["candidate_id"])
+            agent = fresh.get(AgentRegistry, metadata["agent_id"])
+            if (candidate is None or agent is None
+                    or candidate.tenant_id != metadata["tenant_id"]
+                    or candidate.agent_id != metadata["agent_id"]
+                    or agent.tenant_id != metadata["tenant_id"]
+                    or agent.workspace_id != metadata["workspace_id"]
+                    or _skill_review_state_digest(candidate) != metadata["result_digest"]):
+                return "refuted", None
+            return "verified", {
+                "id": metadata["candidate_id"], "status": metadata["result_status"],
+                "review_revision": metadata["review_revision"],
+                "review_digest": metadata["review_digest"],
+                "operation_id": operation_id, "audit_id": audit.id,
+                "verification": {"effect": "committed", "status": "verified"},
+            }
+    except Exception:
+        return "unavailable", None
+
+
+def review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
+                                   workspace_id, observed_material, decision,
+                                   operation_id=None):
+    """Existing skill review, with one atomic AuditLog receipt and exact replay."""
+    from types import SimpleNamespace
+    from sqlalchemy.exc import IntegrityError
+    from core.models import AuditLog, User
+
+    if decision not in ("approve", "reject"):
+        raise ValueError("candidate_state_conflict: unsupported review decision")
+    candidate_id = observed_material["id"]
+    prefix = "reviewed-skill-decision:"
+    operation = str(operation_id) if operation_id is not None else uuid.uuid4().hex
+    if not operation.startswith(prefix):
+        operation = prefix + operation
+    if not re.fullmatch(r"[A-Za-z0-9:_-]{1,180}", operation):
+        raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_OPERATION")
+    observed = SimpleNamespace(**observed_material)
+    intent = {
+        "operation_id": operation, "decision": decision, "actor_id": str(actor_id),
+        "tenant_id": str(tenant_id), "workspace_id": str(workspace_id),
+        "candidate_id": str(candidate_id), "agent_id": str(observed.agent_id),
+        "request_digest": _skill_review_fingerprint(
+            decision, actor_id, _binding_digest(observed, tenant_id=tenant_id,
+                workspace_id=workspace_id, agent_id=observed.agent_id)),
+    }
+    def failure(status, code, effect="none"):
+        return ReviewedSkillDecisionError(status, code, effect=effect,
+                                           operation_id=operation, candidate_id=candidate_id)
+    _claim_applying_user(db, str(actor_id), tenant_id=tenant_id, workspace_id=workspace_id)
+    existing = db.get(AuditLog, operation)
+    if existing is not None:
+        state, data = _inspect_skill_review_receipt(db, operation, intent)
+        if state == "conflict":
+            raise failure(409, "REVIEW_OPERATION_CONFLICT")
+        if state != "verified":
+            raise failure(503, "REVIEW_COMMITTED_UNVERIFIED", "committed")
+        return {**data, "already_applied": True}
+    if observed.validation_status not in ("pending", "validated"):
+        raise failure(409, "REVIEW_STATE_CONFLICT")
+    commit_started = False
+    try:
+        predicates = claim_skill_review_snapshot(
+            db, candidate, actor_id=actor_id, tenant_id=tenant_id,
+            workspace_id=workspace_id, expected_material=observed_material)
+        revision = review_revision(observed)
+        values = {"validation_status": "rejected"}
+        if decision == "approve":
+            review = review_binding(observed, tenant_id=tenant_id,
+                workspace_id=workspace_id, agent_id=observed.agent_id,
+                reviewer_id=actor_id, review_revision=revision + 1)
+            values = {"validation_status": "validated",
+                      "validated_at": datetime.now(timezone.utc),
+                      "validation_result": {**(observed.validation_result or {}), "review": review}}
+        changed = db.query(SkillCandidate).filter(*predicates,
+            SkillCandidate.validation_status.in_(("pending", "validated")),
+            review_revision_predicate(db, revision)).update(values, synchronize_session=False)
+        if changed != 1:
+            db.rollback()
+            raise failure(409, "STALE_REVIEW_MATERIAL")
+        db.flush()
+        saved = db.query(SkillCandidate).filter(SkillCandidate.id == candidate_id).populate_existing().one()
+        actor = db.get(User, actor_id)
+        metadata = {
+            **intent, "schema": "atom-reviewed-skill-decision-1",
+            "actor_role": str(actor.role), "result_status": saved.validation_status,
+            "review_revision": review_revision(saved),
+            "review_digest": str(_review_snapshot(saved).get("digest") or ""),
+            "result_digest": _skill_review_state_digest(saved),
+        }
+        metadata["seal"] = _skill_review_receipt_seal(metadata)
+        db.add(AuditLog(id=operation, event_type="update", security_level="high",
+            threat_level="none", user_id=str(actor_id), tenant_id=str(tenant_id),
+            workspace_id=str(workspace_id), resource="skill_candidate:" + candidate_id,
+            action="skill_candidate_" + decision, description="Reviewed skill candidate decision",
+            metadata_json=json.dumps(metadata, sort_keys=True), success=True))
+        db.flush()
+        commit_started = True
+        db.commit()
+    except ReviewedSkillDecisionError:
+        db.rollback()
+        raise
+    except ValueError as exc:
+        db.rollback()
+        if commit_started:
+            raise failure(503, "REVIEW_COMMIT_OUTCOME_UNKNOWN", "unknown") from None
+        if str(exc).startswith(("applying_authority_changed", "workspace_mismatch", "stale_review")):
+            raise
+        raise failure(503, "REVIEW_TRANSACTION_UNAVAILABLE") from None
+    except IntegrityError:
+        db.rollback()
+        state, data = _inspect_skill_review_receipt(db, operation, intent)
+        if state == "verified":
+            return {**data, "already_applied": True}
+        raise failure(409, "REVIEW_TRANSACTION_ROLLED_BACK") from None
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            raise failure(503, "REVIEW_COMMIT_OUTCOME_UNKNOWN", "unknown") from None
+        if commit_started:
+            raise failure(503, "REVIEW_COMMIT_OUTCOME_UNKNOWN", "unknown") from None
+        raise failure(503, "REVIEW_TRANSACTION_UNAVAILABLE") from None
+    state, data = _inspect_skill_review_receipt(db, operation, intent)
+    if state != "verified":
+        raise failure(503, "REVIEW_COMMITTED_UNVERIFIED", "committed")
+    return {**data, "already_applied": False}

@@ -47,6 +47,8 @@ from core.models import (
 )
 from core.reviewed_improvement import (
     ReviewedSkillCommitUnknown,
+    ReviewedSkillDecisionError,
+    review_skill_candidate_decision,
     apply_reviewed_skill,
     claim_skill_review_snapshot,
     skill_review_material_snapshot,
@@ -286,6 +288,7 @@ async def list_candidates(
 @router.post("/skills/{candidate_id}/approve")
 async def approve_skill_candidate(
     candidate_id: str,
+    operation_id: Optional[str] = None,
     tenant: Tenant = Depends(get_current_tenant),
     current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     db: Session = Depends(get_db),
@@ -306,63 +309,18 @@ async def approve_skill_candidate(
         db.rollback()
         raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
     agent = _candidate_agent(db, tenant, current_user, candidate)
-    if candidate.validation_status in ("applying", "promoted"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="candidate is already being applied or promoted")
     try:
-        material_claim = claim_skill_review_snapshot(
-            db, candidate, actor_id=actor_id,
-            tenant_id=str(tenant.id), workspace_id=str(agent.workspace_id),
-            expected_material=observed_material)
+        data = review_skill_candidate_decision(
+            db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
+            workspace_id=str(agent.workspace_id), observed_material=observed_material,
+            decision="approve", operation_id=operation_id)
+    except ReviewedSkillDecisionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
     except ValueError as exc:
         db.rollback()
-        raise HTTPException(status_code=_apply_error_status(exc),
-                            detail=str(exc)) from None
-    revision = review_revision(candidate)
-    review = review_binding(
-        candidate, tenant_id=str(tenant.id),
-        workspace_id=str(agent.workspace_id),
-        agent_id=str(agent.id), reviewer_id=actor_id,
-        review_revision=revision + 1)
-    updated = (
-        db.query(SkillCandidate)
-        .filter(
-            *material_claim,
-            SkillCandidate.validation_status.in_(["pending", "validated"]),
-            review_revision_predicate(db, revision),
-        )
-        .update(
-            {
-                "validation_status": "validated",
-                "validated_at": datetime.now(timezone.utc),
-                "validation_result": {
-                    **(candidate.validation_result or {}),
-                    "review": review,
-                },
-            },
-            synchronize_session=False,
-        )
-    )
-    if updated != 1:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "candidate changed while reviewing; reload and review the "
-                "current snapshot"))
-    db.commit()
-    return router.success_response(
-        data={
-            "id": candidate_id,
-            "status": "validated",
-            "review_digest": review["digest"],
-            "review_revision": review["review_revision"],
-        },
-        message=(
-            "Skill candidate reviewed and validated; application is a "
-            "separate explicit step"),
-    )
+        raise HTTPException(status_code=_apply_error_status(exc), detail=str(exc)) from None
+    return router.success_response(data=data, message="Skill candidate reviewed and validated; application is a separate explicit step")
 
 
 @router.post("/skills/{candidate_id}/apply")
@@ -453,6 +411,7 @@ async def apply_executable_skill_candidate(
 @router.post("/skills/{candidate_id}/reject")
 async def reject_skill_candidate(
     candidate_id: str,
+    operation_id: Optional[str] = None,
     tenant: Tenant = Depends(get_current_tenant),
     current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     db: Session = Depends(get_db),
@@ -468,41 +427,18 @@ async def reject_skill_candidate(
         db.rollback()
         raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
     agent = _candidate_agent(db, tenant, current_user, candidate)
-    if candidate.validation_status in ("applying", "promoted"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="candidate is already being applied or promoted")
     try:
-        material_claim = claim_skill_review_snapshot(
-            db, candidate, actor_id=actor_id,
-            tenant_id=str(tenant.id), workspace_id=str(agent.workspace_id),
-            expected_material=observed_material)
+        data = review_skill_candidate_decision(
+            db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
+            workspace_id=str(agent.workspace_id), observed_material=observed_material,
+            decision="reject", operation_id=operation_id)
+    except ReviewedSkillDecisionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
     except ValueError as exc:
         db.rollback()
-        raise HTTPException(status_code=_apply_error_status(exc),
-                            detail=str(exc)) from None
-    updated = (
-        db.query(SkillCandidate)
-        .filter(
-            *material_claim,
-            SkillCandidate.validation_status.in_(["pending", "validated"]),
-            review_revision_predicate(db, review_revision(candidate)),
-        )
-        .update(
-            {"validation_status": "rejected"},
-            synchronize_session=False,
-        )
-    )
-    if updated != 1:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="candidate changed while rejecting; reload")
-    db.commit()
-    return router.success_response(
-        data={"id": candidate_id, "status": "rejected"},
-        message="Skill candidate rejected",
-    )
+        raise HTTPException(status_code=_apply_error_status(exc), detail=str(exc)) from None
+    return router.success_response(data=data, message="Skill candidate rejected")
 
 
 @router.post("/mutations/{mutation_id}/approve")

@@ -85,3 +85,14 @@ approve/reject expose no operation/audit identity; repeating one supplied
 operation does not reconcile the original decision/revision. Raw log retained
 privately at /private/tmp/atom-review-receipt-negative311-20261130.log.
 These are independent of the68-pass authority/material qualification.
+
+## First receipt implementation and withheld faults
+
+Shared review_skill_candidate_decision now uses the existing AuditLog row and
+existing keyed review fingerprint primitive. Operation identity, actor/scope,
+request digest and exact result digest commit with the decision, followed by a
+fresh-session audit/target verification. Initial38 controls pass Python3.11.
+The subsequent public fault matrix finishes12passed/4failed: missing audit
+can recreate the review, and a later target change is misclassified as a new
+request conflict. These four failures are retained before correction in
+/private/tmp/atom-review-ledger-fault311-20261130.log. Do not accept this draft.
