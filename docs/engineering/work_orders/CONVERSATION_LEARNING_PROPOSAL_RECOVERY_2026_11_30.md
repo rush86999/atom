@@ -81,3 +81,7 @@ A single tool-denied public-source-only GLM Flash advisory completed. Its duplic
 ## Consolidated PR1089 delivery
 
 The fully qualified proposal/current-state successor is consolidated into PR1089 rather than opened as a second dependent PR. Normal parent-main integration preserves all18 final backend source files and the three Learning frontend runtime files exactly; all CI steps from both sides are retained with each side's order intact. Registration67 controls pass21.69s. Both source-bound evidence packets and original negatives remain retained. The239 full plus8 supplemental backend controls per interpreter and96 frontend controls remain at their recorded scopes. Original confirm/promote/method browser twins will be rechecked on the combined runtime; new exact-head hosted checks and final review remain pending. No separate parent merge or duplicate acceptance is claimed.
+
+## Combined runtime review-browser result
+
+At8b0d739be both original normal/lost-confirmation browser twins pass34.42s, all7217 monitored files unchanged. Exact readback, one confirmation event, explicit promotion, reload and declared15USD calculation remain intact. The successful final screenshot was inspected. This joins the prior exact-proposal creation/reload browser twins and239 full plus8 supplemental backend controls per interpreter; no whole-app or live model claim. Combined PR1089 exact-head hosted checks remain pending.

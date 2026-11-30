@@ -28,7 +28,11 @@
     },
     {
       "path": "combined_delivery.json",
-      "git_blob_prefix": "2f2f26c72874"
+      "git_blob_prefix": "481cd53e57d7"
+    },
+    {
+      "path": "combined_review_browser.json",
+      "git_blob_prefix": "c1d863d87562"
     }
   ]
 }

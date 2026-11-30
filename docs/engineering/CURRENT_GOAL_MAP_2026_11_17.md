@@ -1011,3 +1011,5 @@ This is unmerged local qualification, not shipped-main, live identity/model lear
 ### November30 — one consolidated Learning delivery
 
 PR1089 now consolidates the current-authority/caller-ownership repair and original-proposal intent/current-state recovery. Both evidence bundles and all original source/negative checkpoints remain retained; no separate proposal PR is required. Mainaad7499f0 integration preserves the qualified successor runtime bytes and every CI lane. Exact consolidated-head hosted checks and the original review-browser recheck remain pending. This does not change143 claim identities,18 goals, historical completion counts or app_complete:false.
+
+Combined Learning source8b0d739be also passes the original review/promotion/method browser2-case gate (34.42s,7217 unchanged source files), including lost confirmation and reload. PR1089 consolidated hosted checks remain pending; no goal counts or broader acceptance change.

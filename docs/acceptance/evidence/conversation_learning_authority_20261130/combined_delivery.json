@@ -11,6 +11,12 @@
     "seconds": 21.69
   },
   "reason": "one combined Learning authority/proposal-recovery/current-state delivery; retain both evidence packets and checkpoint history",
-  "original_review_browser_recheck": "pending",
+  "original_review_browser_recheck": {
+    "source": "8b0d739be",
+    "passed": 2,
+    "seconds": 34.42,
+    "source_files": 7217,
+    "changed": []
+  },
   "hosted_checks": "new consolidated head pending"
 }
