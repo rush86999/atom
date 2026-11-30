@@ -1,0 +1,90 @@
+
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[commit-incident] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 14:41:41 [    INFO] EscalationManager initialized
+2026-11-30 14:41:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 14:41:41 [    INFO] EscalationManager initialized
+2026-11-30 14:41:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 14:41:41 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 14:41:41 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:41 [    INFO] incident eval prepared: canvas=helper-canvas class=tone property=changed
+PASSED                                                                   [  4%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[commit-reflection] PASSED [  9%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[commit-playbook] PASSED [ 13%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[rollback-incident] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:44 [    INFO] incident eval prepared: canvas=helper-canvas class=tone property=changed
+PASSED                                                                   [ 18%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[rollback-reflection] PASSED [ 22%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[rollback-playbook] PASSED [ 27%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_default_helper_still_persists_and_keeps_default_embedding[incident] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:46 [    INFO] incident eval generated: canvas=helper-canvas class=tone property=changed
+PASSED                                                                   [ 31%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_default_helper_still_persists_and_keeps_default_embedding[reflection] PASSED [ 36%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_default_helper_still_persists_and_keeps_default_embedding[playbook] PASSED [ 40%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_existing_update_remains_rollbackable[incident-occurrences] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:49 [    INFO] incident eval generated: canvas=helper-canvas class=tone property=changed
+PASSED                                                                   [ 45%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_existing_update_remains_rollbackable[reflection-version] PASSED [ 50%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_correction_epoch_preserves_caller_and_verified_history[commit-capability] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:51 [    INFO] Prepared reset of maturity for epoch-agent:canvas_edit to STUDENT. Reason: manual correction
+PASSED                                                                   [ 54%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_correction_epoch_preserves_caller_and_verified_history[commit-autonomy] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:52 [    INFO] Prepared reset of maturity for epoch-agent:canvas_edit to STUDENT. Reason: manual correction
+2026-11-30 14:41:52 [    INFO] autonomy cycle reset prepared: epoch-agent lost earned canvas_edit autonomy (manual correction)
+PASSED                                                                   [ 59%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_correction_epoch_preserves_caller_and_verified_history[rollback-capability] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:53 [    INFO] Prepared reset of maturity for epoch-agent:canvas_edit to STUDENT. Reason: manual correction
+PASSED                                                                   [ 63%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_correction_epoch_preserves_caller_and_verified_history[rollback-autonomy] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:54 [    INFO] Prepared reset of maturity for epoch-agent:canvas_edit to STUDENT. Reason: manual correction
+2026-11-30 14:41:54 [    INFO] autonomy cycle reset prepared: epoch-agent lost earned canvas_edit autonomy (manual correction)
+PASSED                                                                   [ 68%]
+backend/tests/test_capability_correction_epoch.py::test_human_correction_does_not_reuse_lifetime_credit 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:55 [    INFO] Reset maturity for agent-revocation-1:canvas_edit to STUDENT. Reason: owner corrected the business rule
+2026-11-30 14:41:55 [    INFO] autonomy cycle reset: agent-revocation-1 lost earned canvas_edit autonomy (owner corrected the business rule)
+PASSED                                                                   [ 72%]
+backend/tests/test_capability_correction_epoch.py::test_correction_epoch_survives_restart_and_follows_fresh_ladder 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:56 [    INFO] Reset maturity for agent-revocation-1:canvas_edit to STUDENT. Reason: human correction
+2026-11-30 14:41:56 [    INFO] autonomy cycle reset: agent-revocation-1 lost earned canvas_edit autonomy (human correction)
+PASSED                                                                   [ 77%]
+backend/tests/test_capability_correction_epoch.py::test_repeated_correction_rebinds_the_baseline_and_keeps_history 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:57 [    INFO] Reset maturity for agent-revocation-1:canvas_edit to STUDENT. Reason: human correction
+2026-11-30 14:41:57 [    INFO] autonomy cycle reset: agent-revocation-1 lost earned canvas_edit autonomy (human correction)
+2026-11-30 14:41:57 [    INFO] Reset maturity for agent-revocation-1:canvas_edit to STUDENT. Reason: human correction
+2026-11-30 14:41:57 [    INFO] autonomy cycle reset: agent-revocation-1 lost earned canvas_edit autonomy (human correction)
+PASSED                                                                   [ 81%]
+backend/tests/test_capability_correction_epoch.py::test_correction_leaves_other_capabilities_untouched 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:58 [    INFO] Reset maturity for agent-revocation-1:canvas_edit to STUDENT. Reason: human correction
+2026-11-30 14:41:58 [    INFO] autonomy cycle reset: agent-revocation-1 lost earned canvas_edit autonomy (human correction)
+PASSED                                                                   [ 86%]
+backend/tests/test_capability_correction_epoch.py::test_correction_from_zero_keeps_the_existing_policy_fixture_compatible 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:41:59 [    INFO] Reset maturity for agent-revocation-1:canvas_edit to STUDENT. Reason: human correction
+2026-11-30 14:41:59 [    INFO] autonomy cycle reset: agent-revocation-1 lost earned canvas_edit autonomy (human correction)
+PASSED                                                                   [ 90%]
+backend/tests/test_capability_correction_epoch.py::test_unknown_identity_or_topic_reset_is_reported_truthfully PASSED [ 95%]
+backend/tests/test_capability_correction_independent.py::test_human_correction_does_not_reuse_lifetime_credit 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:42:01 [    INFO] Reset maturity for agent-revocation-1:canvas_edit to STUDENT. Reason: owner corrected the business rule
+2026-11-30 14:42:01 [    INFO] autonomy cycle reset: agent-revocation-1 lost earned canvas_edit autonomy (owner corrected the business rule)
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 22 passed, 1 warning in 23.66s ========================
