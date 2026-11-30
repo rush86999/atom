@@ -1,0 +1,32 @@
+[
+  {
+    "source": "522ed72af",
+    "failed": 2,
+    "scope": "identical and changed proposal intent append a second creation",
+    "python": "3.11",
+    "seconds": 17.92
+  },
+  {
+    "source": "bfece668c",
+    "failed": 1,
+    "deselected": 7,
+    "scope": "exact current lookup revives older status beyond first500 events",
+    "python": "3.11",
+    "seconds": 16.78
+  },
+  {
+    "source": "ee2c2c506",
+    "failed": 2,
+    "passed": 6,
+    "scope": "mounted UI lacks proposal intent and forgets uncertainty on remount",
+    "runtime": "Node22/Jest",
+    "seconds": 3.431
+  },
+  {
+    "source": "f86d1fbc4",
+    "failed": 1,
+    "scope": "public list projects superseded state beyond first500 events",
+    "python": "3.11",
+    "seconds": 22.57
+  }
+]

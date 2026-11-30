@@ -1,6 +1,6 @@
 # Conversation-learning proposal identity recovery
 
-Prepared successor; no runtime implementation or acceptance yet. Parent authority/caller/uncertainty checkpoint24af340e3 passed223 controls on each interpreter and is submitted as PR1089 atd19d6bdb6; hosted review remains pending.
+Implemented successor; local qualification complete, hosted and independent final review pending. Parent authority/caller/uncertainty checkpoint24af340e3 passed223 controls on each interpreter and is submitted as PR1089 atd19d6bdb6; hosted review remains pending.
 
 ## Observed gap
 

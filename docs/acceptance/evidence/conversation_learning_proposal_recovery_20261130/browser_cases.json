@@ -1,0 +1,28 @@
+[
+  {
+    "source": "b61d2c54f6c1",
+    "case": "normal",
+    "creation_posts": 1,
+    "original_created_events": 1,
+    "reload": true,
+    "original_intent_get": false,
+    "newer_unrelated_candidate_ignored": false,
+    "identity_transport": "synthetic",
+    "model_provider_calls": 0,
+    "generated_code_execution": false,
+    "external_connect_attempts": 0
+  },
+  {
+    "source": "b61d2c54f6c1",
+    "case": "lost",
+    "creation_posts": 1,
+    "original_created_events": 1,
+    "reload": true,
+    "original_intent_get": true,
+    "newer_unrelated_candidate_ignored": true,
+    "identity_transport": "synthetic",
+    "model_provider_calls": 0,
+    "generated_code_execution": false,
+    "external_connect_attempts": 0
+  }
+]

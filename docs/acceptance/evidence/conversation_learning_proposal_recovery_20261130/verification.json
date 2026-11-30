@@ -1,0 +1,84 @@
+{
+  "source": "4ff7ee4d8",
+  "status": "local qualification complete; parent PR1089 delivery, hosted checks and final review pending",
+  "runtime_source": "b61d2c54f",
+  "backend": {
+    "source": "b61d2c54f",
+    "python311": {
+      "passed": 239,
+      "seconds": 422.43
+    },
+    "python314": {
+      "passed": 239,
+      "seconds": 430.32
+    },
+    "monitored_sources": 18,
+    "changed": [],
+    "complete_files": 14
+  },
+  "supplemental": {
+    "durability": {
+      "python311": {
+        "passed": 4,
+        "seconds": 35.04
+      },
+      "python314": {
+        "passed": 4,
+        "seconds": 38.86
+      }
+    },
+    "committed_peer": {
+      "python311": {
+        "passed": 4,
+        "seconds": 20.25
+      },
+      "python314": {
+        "passed": 4,
+        "seconds": 20.83
+      },
+      "scope": "sequenced peers and overlapping single-process SQLite requests; not PostgreSQL/multi-worker"
+    },
+    "scope": "sequenced committed peer and fresh OS-process public lookup, no simultaneous multi-worker claim"
+  },
+  "frontend": {
+    "source": "946b852ac",
+    "passed": 96,
+    "suites": 7,
+    "seconds": 3.912,
+    "typescript": "pass",
+    "runtime_unchanged_through": "c1d467733"
+  },
+  "browser": {
+    "source": "b61d2c54f",
+    "passed": 2,
+    "seconds": 38.55,
+    "monitored_sources": 7212,
+    "changed": [],
+    "runtime_unchanged_through": "c1d467733"
+  },
+  "ci": {
+    "source": "b61d2c54f",
+    "full_lane_contract_passed": 692,
+    "seconds": 83.41,
+    "supplement_after_two_test_files": {
+      "passed": 67,
+      "deselected": 625,
+      "seconds": 24.75,
+      "reason": "registration checks rerun; unchanged shell-combination invariant reused, not a claimed new full692 run"
+    }
+  },
+  "boundaries": [
+    "Synthetic identity and source material",
+    "No live model/provider or generated-code execution",
+    "No PostgreSQL/multi-worker/day-scale qualification",
+    "No whole-app or graduation completion claim"
+  ],
+  "advisory": {
+    "provider": "OpenCode Go GLM5.3Flash",
+    "calls": 1,
+    "tools_used": 0,
+    "private_source_sent": false,
+    "patch_applied": false,
+    "assessment": "Root rejected unsupported excerpt-only claims after source inspection and actual guard twins"
+  }
+}
