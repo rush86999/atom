@@ -1,0 +1,41 @@
+{
+  "source": "68a756183f99",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "363e47b88a5b"
+    },
+    {
+      "path": "action-feedback-confirmed.png",
+      "git_blob_prefix": "37560e237dea"
+    },
+    {
+      "path": "browser_cases.json",
+      "git_blob_prefix": "1de99c8f4a4d"
+    },
+    {
+      "path": "negative_history.json",
+      "git_blob_prefix": "5560519340a8"
+    },
+    {
+      "path": "regression_comparisons.json",
+      "git_blob_prefix": "75ebf3ff350d"
+    },
+    {
+      "path": "source_objects.json",
+      "git_blob_prefix": "b9611e133b4c"
+    },
+    {
+      "path": "test_results.json",
+      "git_blob_prefix": "1160e3e06b6d"
+    },
+    {
+      "path": "thought-feedback-confirmed.png",
+      "git_blob_prefix": "08d95b739ac3"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "afa829c54699"
+    }
+  ]
+}

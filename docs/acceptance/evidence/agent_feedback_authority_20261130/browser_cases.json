@@ -1,0 +1,178 @@
+{
+  "cases": [
+    {
+      "source": "3de4dec8b",
+      "retained_world_label": "visible-subject-matrix",
+      "source_unchanged": true,
+      "result": "passed",
+      "case": {
+        "auth_mode": "nextauth",
+        "delivery": "lost",
+        "training_posts": 1,
+        "clear_posts": 1,
+        "feedback_rows": 1,
+        "visible_training_subject_verified": true,
+        "training_receipts": 1,
+        "clear_receipts": 1,
+        "sdk_cookie_only_initial_input": true,
+        "existing_legacy_mirror_after_session": true,
+        "model_calls": 0,
+        "external_connect_attempts": 0,
+        "document_history_identity_transport": "controlled",
+        "feedback_sql_and_gateway": "real"
+      }
+    },
+    {
+      "source": "3de4dec8b",
+      "retained_world_label": "visible-subject-matrix",
+      "source_unchanged": true,
+      "result": "passed",
+      "case": {
+        "auth_mode": "legacy_bearer",
+        "delivery": "lost",
+        "training_posts": 1,
+        "clear_posts": 1,
+        "feedback_rows": 1,
+        "visible_training_subject_verified": true,
+        "training_receipts": 1,
+        "clear_receipts": 1,
+        "sdk_cookie_only_initial_input": false,
+        "existing_legacy_mirror_after_session": true,
+        "model_calls": 0,
+        "external_connect_attempts": 0,
+        "document_history_identity_transport": "controlled",
+        "feedback_sql_and_gateway": "real"
+      }
+    },
+    {
+      "source": "3de4dec8b",
+      "retained_world_label": "visible-subject-matrix",
+      "source_unchanged": true,
+      "result": "passed",
+      "case": {
+        "auth_mode": "legacy_cookie",
+        "delivery": "lost",
+        "training_posts": 1,
+        "clear_posts": 1,
+        "feedback_rows": 1,
+        "visible_training_subject_verified": true,
+        "training_receipts": 1,
+        "clear_receipts": 1,
+        "sdk_cookie_only_initial_input": false,
+        "existing_legacy_mirror_after_session": false,
+        "model_calls": 0,
+        "external_connect_attempts": 0,
+        "document_history_identity_transport": "controlled",
+        "feedback_sql_and_gateway": "real"
+      }
+    },
+    {
+      "source": "3de4dec8b",
+      "retained_world_label": "visible-subject-matrix",
+      "source_unchanged": true,
+      "result": "passed",
+      "case": {
+        "auth_mode": "legacy_cookie",
+        "delivery": "normal",
+        "training_posts": 1,
+        "clear_posts": 1,
+        "feedback_rows": 1,
+        "visible_training_subject_verified": true,
+        "training_receipts": 1,
+        "clear_receipts": 1,
+        "sdk_cookie_only_initial_input": false,
+        "existing_legacy_mirror_after_session": false,
+        "model_calls": 0,
+        "external_connect_attempts": 0,
+        "document_history_identity_transport": "controlled",
+        "feedback_sql_and_gateway": "real"
+      }
+    },
+    {
+      "source": "3de4dec8b",
+      "retained_world_label": "visible-subject-matrix",
+      "source_unchanged": true,
+      "result": "passed",
+      "case": {
+        "auth_mode": "nextauth",
+        "delivery": "normal",
+        "training_posts": 1,
+        "clear_posts": 1,
+        "feedback_rows": 1,
+        "visible_training_subject_verified": true,
+        "training_receipts": 1,
+        "clear_receipts": 1,
+        "sdk_cookie_only_initial_input": true,
+        "existing_legacy_mirror_after_session": true,
+        "model_calls": 0,
+        "external_connect_attempts": 0,
+        "document_history_identity_transport": "controlled",
+        "feedback_sql_and_gateway": "real"
+      }
+    },
+    {
+      "source": "3de4dec8b",
+      "retained_world_label": "visible-subject-matrix",
+      "source_unchanged": true,
+      "result": "passed",
+      "case": {
+        "auth_mode": "legacy_bearer",
+        "delivery": "normal",
+        "training_posts": 1,
+        "clear_posts": 1,
+        "feedback_rows": 1,
+        "visible_training_subject_verified": true,
+        "training_receipts": 1,
+        "clear_receipts": 1,
+        "sdk_cookie_only_initial_input": false,
+        "existing_legacy_mirror_after_session": true,
+        "model_calls": 0,
+        "external_connect_attempts": 0,
+        "document_history_identity_transport": "controlled",
+        "feedback_sql_and_gateway": "real"
+      }
+    },
+    {
+      "source": "c3dad932b",
+      "retained_world_label": "audit-sdk-outcome-fixed",
+      "source_unchanged": true,
+      "result": "passed",
+      "case": {
+        "surface": "real agents page audit",
+        "auth_mode": "nextauth",
+        "delivery": "lost",
+        "training_posts": 1,
+        "training_receipts": 1,
+        "stored_subject": "Synthetic retained thought",
+        "original_execution_id": "own-execution",
+        "original_step_number": 4,
+        "model_calls": 0,
+        "audit_list_and_source": "real SQL routes",
+        "identity_agent_list": "controlled",
+        "sdk_initial_without_legacy_token": true
+      }
+    },
+    {
+      "source": "c3dad932b",
+      "retained_world_label": "audit-sdk-outcome-fixed",
+      "source_unchanged": true,
+      "result": "passed",
+      "case": {
+        "surface": "real agents page audit",
+        "auth_mode": "nextauth",
+        "delivery": "normal",
+        "training_posts": 1,
+        "training_receipts": 1,
+        "stored_subject": "Synthetic retained thought",
+        "original_execution_id": "own-execution",
+        "original_step_number": 4,
+        "model_calls": 0,
+        "audit_list_and_source": "real SQL routes",
+        "identity_agent_list": "controlled",
+        "sdk_initial_without_legacy_token": true
+      }
+    }
+  ],
+  "scope": "Controlled synthetic identities and surrounding document/history or agent-list transport; real feedback SQL/gateway and audit-list/source routes. No live model/provider. SDK is cookie-only initially; the existing app may mirror canonical backend credentials later.",
+  "visual_inspection": "Normal SDK Canvas and agent-audit captures inspected; other captures retained in scratch."
+}

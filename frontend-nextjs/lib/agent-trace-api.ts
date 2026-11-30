@@ -1,4 +1,5 @@
 import { apiClient } from './api-client';
+import { submitReasoningFeedback, FeedbackOutcomeError } from './agent-feedback-api';
 
 // Agent trace API for the Agent Workspace panel (chat right pane).
 // - GET /api/chat/trace/{session_id} — persisted runs + reasoning steps for
@@ -86,10 +87,8 @@ export interface StepFeedbackResult {
   duplicate?: boolean;
 }
 
-export async function submitStepFeedback(
-  payload: StepFeedbackPayload
-): Promise<StepFeedbackResult | undefined> {
-  const res = await apiClient.post('/api/reasoning/feedback', {
+function stepFeedbackBody(payload: StepFeedbackPayload): Record<string, unknown> {
+  return {
     agent_id: payload.agentId,
     run_id: payload.runId,
     step_index: payload.stepIndex,
@@ -104,7 +103,19 @@ export async function submitStepFeedback(
     correction_channel: payload.correctionChannel,
     correction_target_id: payload.correctionTargetId,
     correction_reason: payload.correctionReason,
-  }, {
+  };
+}
+
+/** Ordinary training feedback only; correction requests retain their separate audit contract. */
+export function submitVerifiedStepFeedback(payload: StepFeedbackPayload, operationId: string, viewerId?: string) {
+  if (payload.correctionRequested) throw new FeedbackOutcomeError(operationId, true);
+  return submitReasoningFeedback(operationId, stepFeedbackBody(payload), viewerId);
+}
+
+export async function submitStepFeedback(
+  payload: StepFeedbackPayload
+): Promise<StepFeedbackResult | undefined> {
+  const res = await apiClient.post('/api/reasoning/feedback', stepFeedbackBody(payload), {
     // No silent retry storm: the shared interceptor retries timeouts up to
     // 4×, so a stalled backend held the UI ~47s before the error notice —
     // and a late 200 arriving after the client had aborted recorded

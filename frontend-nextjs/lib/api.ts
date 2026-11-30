@@ -8,7 +8,7 @@ import {
   isRetryableError,
   enhanceError,
 } from "./error-mapping";
-import { loginCallbackPath } from "./auth-headers";
+import { loginCallbackPath, apiRequestAuthorization } from "./auth-headers";
 import { retry } from "@lifeomic/attempt";
 
 // The response interceptor below honors a per-request `retry: false` opt-out
@@ -48,14 +48,10 @@ export const apiClient = axios.create({
 
 // Request interceptor for adding auth tokens if available
 apiClient.interceptors.request.use(
-  (config) => {
-    // Add auth token if available (check both auth_token and token)
-    const token = typeof window !== "undefined"
-      ? (localStorage.getItem("auth_token") || localStorage.getItem("token"))
-      : null;
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
+  async (config) => {
+    const explicit = config.auth !== undefined || Object.keys(config.headers || {}).some(key => key.toLowerCase() === 'authorization');
+    const authorization = await apiRequestAuthorization(config.url, config.baseURL, API_BASE_URL, explicit);
+    if (authorization) config.headers.Authorization = authorization;
 
     // Add request ID for tracking
     config.headers["X-Request-ID"] = generateRequestId();

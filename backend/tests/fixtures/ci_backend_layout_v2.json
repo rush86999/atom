@@ -108,6 +108,7 @@
       "Run conversation learning current-authority and caller-ownership controls",
       "Run conversation learning proposal intent and current-state recovery controls",
       "Run reviewed skill current-applicant authority controls",
+      "Run current-authority atomic feedback and original-intent recovery controls",
       "Run versioned reviewed skill decision recovery controls"
     ],
     "backend-oracle": [
@@ -225,6 +226,7 @@
       "Run conversation learning current-authority and caller-ownership controls",
       "Run conversation learning proposal intent and current-state recovery controls",
       "Run reviewed skill current-applicant authority controls",
+      "Run current-authority atomic feedback and original-intent recovery controls",
       "Run versioned reviewed skill decision recovery controls"
     ]
   },

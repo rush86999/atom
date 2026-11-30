@@ -1,0 +1,45 @@
+{
+  "declared_source": "f21fec338",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "d40fad91ef96"
+    },
+    {
+      "path": "affected_comparisons.json",
+      "git_blob_prefix": "9bf08354cd01"
+    },
+    {
+      "path": "agent-audit-confirmed.png",
+      "git_blob_prefix": "4ffbcf8b2182"
+    },
+    {
+      "path": "browser_cases.json",
+      "git_blob_prefix": "efd9690b653b"
+    },
+    {
+      "path": "canvas-feedback-confirmed.png",
+      "git_blob_prefix": "cc8c8d47639f"
+    },
+    {
+      "path": "main_integration.json",
+      "git_blob_prefix": "354164a9ac93"
+    },
+    {
+      "path": "negative_history.json",
+      "git_blob_prefix": "c6b7a7e52a82"
+    },
+    {
+      "path": "source_objects.json",
+      "git_blob_prefix": "72943556d734"
+    },
+    {
+      "path": "test_results.json",
+      "git_blob_prefix": "2a9a49f806e8"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "79f7765ea186"
+    }
+  ]
+}

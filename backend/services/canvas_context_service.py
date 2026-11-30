@@ -821,3 +821,238 @@ class CanvasContextService:
         
         self.db.commit()
         return True
+
+# Feedback mirrors are personal context state, not permission to borrow the
+# first context attached to a canvas. Set and clear share these exact claims.
+def chat_feedback_context_snapshot(db, *, user_id, tenant_id, canvas_id, input_summary):
+    from sqlalchemy import Text, cast
+    from core.audit_access import AuditAccessDenied
+    key = str(input_summary or "")[:200]
+    if not key:
+        raise AuditAccessDenied(422, "FEEDBACK_CONTEXT_KEY_REQUIRED", "The reviewed message is required")
+    rows = db.query(CanvasContext, cast(CanvasContext.current_state, Text)).filter(
+        CanvasContext.canvas_id == str(canvas_id),
+        CanvasContext.user_id == str(user_id),
+        CanvasContext.tenant_id == str(tenant_id),
+    ).all()
+    if len(rows) != 1:
+        raise AuditAccessDenied(404 if not rows else 409,
+            "FEEDBACK_CONTEXT_NOT_FOUND" if not rows else "FEEDBACK_CONTEXT_AMBIGUOUS",
+            "The message context is not available in your current account")
+    context, raw_state = rows[0]
+    if context.current_state is not None and not isinstance(context.current_state, dict):
+        raise AuditAccessDenied(409, "FEEDBACK_CONTEXT_MALFORMED", "Refresh the message context before reviewing")
+    state = context.current_state or {}
+    if state.get("chat_feedback") is not None and not isinstance(state["chat_feedback"], dict):
+        raise AuditAccessDenied(409, "FEEDBACK_CONTEXT_MALFORMED", "Refresh the message context before reviewing")
+    return {"row": context, "raw_state": raw_state, "key": key}
+
+
+def chat_feedback_context_material(db, *, context_id, user_id, tenant_id):
+    from sqlalchemy import Text, cast
+    row = db.query(CanvasContext, cast(CanvasContext.current_state, Text)).filter(
+        CanvasContext.id == str(context_id), CanvasContext.user_id == str(user_id),
+        CanvasContext.tenant_id == str(tenant_id),
+    ).populate_existing().first()
+    if row is None:
+        return None
+    context, raw_state = row
+    return {"id": context.id, "canvas_id": context.canvas_id,
+            "tenant_id": context.tenant_id, "user_id": context.user_id,
+            "agent_id": context.agent_id, "canvas_type": context.canvas_type,
+            "current_state": context.current_state, "physical_state": raw_state}
+
+
+def claim_chat_feedback_context(db, snapshot, value):
+    """Apply one message choice, preserving all peer context fields by CAS."""
+    import copy
+    from sqlalchemy import Text, cast, update
+    context, raw = snapshot["row"], snapshot["raw_state"]
+    state = copy.deepcopy(context.current_state or {})
+    choices = copy.deepcopy(state.get("chat_feedback") or {})
+    changed = choices.get(snapshot["key"]) != value
+    if changed:
+        choices[snapshot["key"]] = value
+        state["chat_feedback"] = choices
+    predicates = [getattr(CanvasContext, name) == getattr(context, name) for name in (
+        "id", "canvas_id", "tenant_id", "user_id", "agent_id", "canvas_type")]
+    predicates.append(CanvasContext.current_state.is_(None) if raw is None
+                      else cast(CanvasContext.current_state, Text) == raw)
+    values = ({"current_state": state} if changed else
+              {"current_state": CanvasContext.current_state, "updated_at": CanvasContext.updated_at})
+    claimed = db.execute(update(CanvasContext).where(*predicates).values(**values))
+    return claimed.rowcount == 1, changed
+
+
+def write_chat_feedback_decision(db, *, user_id, canvas_id, input_summary,
+                                 operation_id=None, expected_actor_id=None):
+    """Receipt one owner-scoped clear without changing training history."""
+    return _chat_feedback_decision(db, user_id=user_id, canvas_id=canvas_id,
+        input_summary=input_summary, operation_id=operation_id, read_only=False, expected_actor_id=expected_actor_id)
+
+
+def recover_chat_feedback_decision(db, *, user_id, canvas_id, operation_id):
+    """Inspect an original clear intent; never clear or restore a choice."""
+    return _chat_feedback_decision(db, user_id=user_id, canvas_id=canvas_id,
+        input_summary=None, operation_id=operation_id, read_only=True)
+
+
+def _chat_feedback_decision(db, *, user_id, canvas_id, input_summary,
+                            operation_id, read_only, expected_actor_id=None):
+    value = None
+    from types import SimpleNamespace
+    from core.models import UserRole, AuditEventType
+    from core.audit_access import AuditAccessDenied
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    import core.agent_decision_write_service as decisions
+
+    if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
+        return decisions._not_applied("The caller owns unrelated work; no message feedback was changed")
+    actor = decisions._resolve_actor(db, SimpleNamespace(id=str(user_id)),
+        minimum_role=UserRole.GUEST, authority_label="authenticated feedback")
+    if not actor.get("ok"):
+        return decisions._actor_refusal(actor)
+    if expected_actor_id is not None and str(expected_actor_id) != actor["id"]:
+        return decisions._refused("Feedback viewer changed; refresh your account before submitting",
+                                 http_status=403, error_code="ACTOR_CHANGED")
+    if read_only and not str(operation_id or "").strip():
+        return decisions._refused("operation_id is required", http_status=422, error_code="VALIDATION_ERROR")
+    try:
+        operation_id = decisions._operation_id("canvas-feedback", operation_id)
+    except ValueError:
+        return decisions._refused("operation_id is malformed", http_status=422,
+                                  error_code="VALIDATION_ERROR")
+    action = "canvas_chat_feedback_cleared" if value is None else "canvas_chat_feedback_changed"
+    digest = decisions._request_digest(action, str(canvas_id), {
+        "input_summary": str(input_summary or ""), "value": value})
+    base = {"operation_id": operation_id, "schema": decisions.REVIEW_SCHEMA,
+            "action": action, "event_type": AuditEventType.UPDATE.value,
+            "target_id": str(canvas_id), "request_digest": digest, "actor_id": actor["id"]}
+    def resource_check(metadata):
+        extra = metadata.get("extra") or {}
+        return (type(extra.get("context_id")) is str
+                and metadata.get("resource") == "canvas_context:" + extra["context_id"])
+    def authority_check(expected):
+        return (decisions._feedback_authority_matches(expected, actor)
+                and expected["extra"].get("actor_role") == actor["role"])
+    def check(expected):
+        extra = expected.get("extra") or {}
+        if type(extra.get("changed")) is not bool:
+            return False
+        with decisions._fresh_session(db) as fresh:
+            current = chat_feedback_context_material(fresh, context_id=extra["context_id"],
+                user_id=actor["id"], tenant_id=actor["tenant_id"])
+            return (current is not None and current["canvas_id"] == str(canvas_id)
+                    and decisions._state_digest({"context": current, "decision": extra}) == expected["result_digest"])
+    def data(expected):
+        changed = expected["extra"]["changed"]
+        return {"canvas_id": str(canvas_id), "changed": changed,
+                "cleared": changed and value is None}
+    if read_only:
+        from core.models import AuditLog
+        observed_receipt = False
+        not_found = lambda: decisions._refused("Feedback operation not found", http_status=404,
+                                              error_code="NOT_FOUND")
+        uncertain = lambda: decisions._committed_unverified(operation_id,
+            {"status": "refuted", "audit_id": operation_id}, target_id=str(canvas_id))
+        try:
+            with decisions._fresh_session(db) as fresh:
+                row = fresh.get(AuditLog, operation_id)
+                if row is None:
+                    own = fresh.query(CanvasContext.id).filter(
+                        CanvasContext.canvas_id == str(canvas_id),
+                        CanvasContext.user_id == actor["id"],
+                        CanvasContext.tenant_id == actor["tenant_id"]).first()
+                    return (decisions._effect_unknown(operation_id, str(canvas_id))
+                            if own is not None else not_found())
+                if (row.user_id != actor["id"] or row.tenant_id != actor["tenant_id"]
+                        or row.action != action):
+                    return not_found()
+                observed_receipt = True
+                try:
+                    metadata = json.loads(row.metadata_json or "{}")
+                except (TypeError, ValueError):
+                    metadata = None
+                if not isinstance(metadata, dict):
+                    return uncertain()
+                if metadata.get("target_id") != str(canvas_id):
+                    return not_found()
+                expected = decisions._expected_from_metadata(metadata, operation_id=operation_id)
+                if (expected["schema"] != decisions.REVIEW_SCHEMA or expected["action"] != action
+                        or decisions._verify_audit(fresh, expected)["status"] != "verified"
+                        or not resource_check(metadata) or not authority_check(expected)):
+                    return uncertain()
+                result = decisions._replay(fresh, operation_id, expected, authority=actor,
+                    target_check=check, success_data=data, authority_check=authority_check,
+                    resource_check=resource_check)
+                if result is None:
+                    return uncertain()
+                if result.get("status") == "already_applied":
+                    current = decisions._resolve_actor(fresh, SimpleNamespace(id=str(user_id)),
+                        minimum_role=UserRole.GUEST, authority_label="authenticated feedback")
+                    binding = ("id", "role", "status", "raw_tenant_id", "raw_workspace_id")
+                    if not current.get("ok") or any(current.get(key) != actor.get(key) for key in binding):
+                        return uncertain()
+                if result.get("data") and not result["data"].get("changed"):
+                    result["data"]["verification"]["effect"] = "none"
+                return result
+        except Exception as exc:
+            logger.warning("Message feedback recovery unavailable: operation_id=%s error_class=%s",
+                           operation_id, type(exc).__name__)
+            return (uncertain() if observed_receipt
+                    else decisions._effect_unknown(operation_id, str(canvas_id)))
+    replay = decisions._replay(db, operation_id, base, authority=actor,
+        target_check=check, success_data=data, authority_check=authority_check,
+        resource_check=resource_check)
+    if replay is not None:
+        if replay.get("data") and not replay["data"].get("changed"):
+            replay["data"]["verification"]["effect"] = "none"
+        return replay
+    try:
+        with decisions._fresh_session(db) as fresh:
+            snapshot = chat_feedback_context_snapshot(fresh, user_id=actor["id"],
+                tenant_id=actor["tenant_id"], canvas_id=canvas_id, input_summary=input_summary)
+        context = snapshot["row"]
+        prior = {"id": context.id, "canvas_id": context.canvas_id, "user_id": context.user_id,
+                 "tenant_id": context.tenant_id, "state": context.current_state,
+                 "physical_state": snapshot["raw_state"]}
+        if not decisions._claim_actor(db, actor):
+            db.rollback()
+            return decisions._conflict("Message feedback authority changed", code="AUTHORITY_CHANGED")
+        claimed, changed = claim_chat_feedback_context(db, snapshot, value)
+        if not claimed:
+            db.rollback()
+            return decisions._conflict("Message feedback context changed", code="STALE_CONTEXT")
+        extra = {"context_id": str(context.id), "actor_workspace_id": actor["raw_workspace_id"],
+                 "actor_tenant_id": actor["raw_tenant_id"], "actor_status": actor["status"],
+                 "actor_role": actor["role"], "changed": changed}
+        material = chat_feedback_context_material(db, context_id=context.id,
+            user_id=actor["id"], tenant_id=actor["tenant_id"])
+        expected = {**base, "target_tenant_id": context.tenant_id, "target_workspace_id": None,
+            "agent_name": "Canvas feedback", "prior_status": "present",
+            "result_status": "changed" if changed else "no_change",
+            "prior_digest": decisions._state_digest(prior),
+            "result_digest": decisions._state_digest({"context": material, "decision": extra}),
+            "actor_role": actor["role"], "tenant_id": actor["tenant_id"],
+            "resource": "canvas_context:" + str(context.id), "extra": extra}
+    except AuditAccessDenied as exc:
+        db.rollback()
+        return decisions._refused(exc.message, http_status=exc.status_code, error_code=exc.code)
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            return decisions._effect_unknown(operation_id, str(canvas_id))
+        logger.warning("Message feedback preparation failed: error_class=%s", type(exc).__name__)
+        return decisions._not_applied("Message feedback was rolled back; no choice was changed")
+    try:
+        result = decisions._commit_and_verify(db, expected=expected,
+            audit_row=decisions._audit_row(expected=expected, actor=actor),
+            target_check=lambda: check(expected), success_data=data(expected), authority=actor,
+            replay_check=check, replay_data=data, authority_check=authority_check,
+            resource_check=resource_check)
+    except Exception:
+        return decisions._effect_unknown(operation_id, str(canvas_id))
+    if result.get("data") and not result["data"].get("changed"):
+        result["data"]["verification"]["effect"] = "none"
+    return result

@@ -650,6 +650,7 @@ class TestAgentFeedbackEndpoint:
         agent = test_agent_factory(name="Feedback Agent")
 
         mock_feedback = Mock()
+        mock_feedback.decision_verification = {"verification": {"status": "verified", "effect": "committed"}}
         mock_feedback.id = "feedback-123"
         mock_feedback.status = "pending"
         mock_feedback.ai_reasoning = "AI reasoning here"
@@ -675,6 +676,7 @@ class TestAgentFeedbackEndpoint:
         agent = test_agent_factory(name="Minimal Agent")
 
         mock_feedback = Mock()
+        mock_feedback.decision_verification = {"verification": {"status": "verified", "effect": "committed"}}
         mock_feedback.id = "feedback-456"
         mock_feedback.status = "accepted"
         mock_feedback.ai_reasoning = None

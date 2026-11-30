@@ -1,0 +1,204 @@
+{
+  "source": "9775385d6370",
+  "verification": {
+    "jest_commands": 26,
+    "failed": 0,
+    "source_unchanged": true,
+    "changed": [],
+    "excluded": "Install, typecheck and Node/Python contract commands are not included in this Jest-only run"
+  },
+  "commands": [
+    {
+      "name": "Tasks and Projects authority and confirmation controls",
+      "exit_code": 0,
+      "seconds": 5.4,
+      "log": "4-0.log",
+      "test_summary": "Tests:       127 passed, 127 total"
+    },
+    {
+      "name": "Password recovery receipt and proxy controls",
+      "exit_code": 0,
+      "seconds": 5.53,
+      "log": "5-0.log",
+      "test_summary": "Tests:       175 passed, 175 total"
+    },
+    {
+      "name": "Authenticated skills catalogue and shared proxy contracts",
+      "exit_code": 0,
+      "seconds": 2.51,
+      "log": "7-1.log",
+      "test_summary": "Tests:       29 passed, 29 total"
+    },
+    {
+      "name": "Auth redirect regression tests",
+      "exit_code": 0,
+      "seconds": 5.66,
+      "log": "11-0.log",
+      "test_summary": "Tests:       105 passed, 105 total"
+    },
+    {
+      "name": "RPC failure-consumer regression tests",
+      "exit_code": 0,
+      "seconds": 1.78,
+      "log": "12-0.log",
+      "test_summary": "Tests:       10 passed, 10 total"
+    },
+    {
+      "name": "Run agent information question UI controls",
+      "exit_code": 0,
+      "seconds": 5.13,
+      "log": "13-0.log",
+      "test_summary": "Tests:       100 passed, 100 total"
+    },
+    {
+      "name": "Graduation outcome and client retry regression tests",
+      "exit_code": 0,
+      "seconds": 3.63,
+      "log": "14-0.log",
+      "test_summary": "Tests:       152 passed, 152 total"
+    },
+    {
+      "name": "Goal utility surface regression tests",
+      "exit_code": 0,
+      "seconds": 1.99,
+      "log": "15-0.log",
+      "test_summary": "Tests:       27 passed, 27 total"
+    },
+    {
+      "name": "Deferred-link regression tests",
+      "exit_code": 0,
+      "seconds": 1.67,
+      "log": "16-0.log",
+      "test_summary": "Tests:       7 passed, 7 total"
+    },
+    {
+      "name": "Assignment source-answer regression tests",
+      "exit_code": 0,
+      "seconds": 1.82,
+      "log": "17-0.log",
+      "test_summary": "Tests:       11 passed, 11 total"
+    },
+    {
+      "name": "Agents release-surface regression tests",
+      "exit_code": 0,
+      "seconds": 4.0,
+      "log": "18-0.log",
+      "test_summary": "Tests:       64 passed, 64 total"
+    },
+    {
+      "name": "Run reviewed skill decision web recovery controls",
+      "exit_code": 0,
+      "seconds": 2.4,
+      "log": "19-0.log",
+      "test_summary": "Tests:       31 passed, 31 total"
+    },
+    {
+      "name": "Release-surface regression tests",
+      "exit_code": 0,
+      "seconds": 2.46,
+      "log": "20-0.log",
+      "test_summary": "Tests:       32 passed, 32 total"
+    },
+    {
+      "name": "Native canvas save and uncertain-outcome controls",
+      "exit_code": 0,
+      "seconds": 20.0,
+      "log": "21-0.log",
+      "test_summary": "Tests:       295 passed, 295 total"
+    },
+    {
+      "name": "PDF canvas upload, preview and download controls",
+      "exit_code": 0,
+      "seconds": 5.94,
+      "log": "22-0.log",
+      "test_summary": "Tests:       28 passed, 28 total"
+    },
+    {
+      "name": "Generated workflow parent-child and schedule controls",
+      "exit_code": 0,
+      "seconds": 4.48,
+      "log": "26-0.log",
+      "test_summary": "Tests:       118 passed, 118 total"
+    },
+    {
+      "name": "Native-chat learning selection and review controls",
+      "exit_code": 0,
+      "seconds": 1.83,
+      "log": "27-0.log",
+      "test_summary": "Tests:       8 passed, 8 total"
+    },
+    {
+      "name": "Conversation learning uncertain-change recovery controls",
+      "exit_code": 0,
+      "seconds": 2.23,
+      "log": "28-0.log",
+      "test_summary": "Tests:       28 passed, 28 total"
+    },
+    {
+      "name": "Workflow result download consumer controls",
+      "exit_code": 0,
+      "seconds": 8.88,
+      "log": "29-0.log",
+      "test_summary": "Tests:       69 passed, 69 total"
+    },
+    {
+      "name": "Presence override outcome UI controls",
+      "exit_code": 0,
+      "seconds": 1.75,
+      "log": "30-0.log",
+      "test_summary": "Tests:       39 passed, 39 total"
+    },
+    {
+      "name": "Activity utility ranking and stale-response controls",
+      "exit_code": 0,
+      "seconds": 1.83,
+      "log": "31-0.log",
+      "test_summary": "Tests:       23 passed, 23 total"
+    },
+    {
+      "name": "Goal-run checkpoint API and index regression tests",
+      "exit_code": 0,
+      "seconds": 2.06,
+      "log": "32-0.log",
+      "test_summary": "Tests:       41 passed, 41 total"
+    },
+    {
+      "name": "Run reviewed lesson correction learning UI controls",
+      "exit_code": 0,
+      "seconds": 2.48,
+      "log": "33-0.log",
+      "test_summary": "Tests:       33 passed, 33 total"
+    },
+    {
+      "name": "Run never-autonomous task basket UI controls",
+      "exit_code": 0,
+      "seconds": 2.14,
+      "log": "34-0.log",
+      "test_summary": "Tests:       24 passed, 24 total"
+    },
+    {
+      "name": "Run audit trail selection identity UI controls",
+      "exit_code": 0,
+      "seconds": 2.77,
+      "log": "35-0.log",
+      "test_summary": "Tests:       30 passed, 30 total"
+    },
+    {
+      "name": "Run verified feedback intent, recovery and existing-auth UI controls",
+      "exit_code": 0,
+      "seconds": 10.43,
+      "log": "36-0.log",
+      "test_summary": "Tests:       303 passed, 303 total"
+    }
+  ],
+  "typescript": {
+    "exit_code": 0,
+    "retained_log": "atom-feedback-fixture-final-tsc-20261130.log"
+  },
+  "tasks_skills_multiline_contracts": {
+    "commands": 4,
+    "all_passed": true,
+    "retained_results": "atom-feedback-frontend-multiline-20261130/results.json"
+  },
+  "counts_are_command_executions_not_unique_tests": true
+}

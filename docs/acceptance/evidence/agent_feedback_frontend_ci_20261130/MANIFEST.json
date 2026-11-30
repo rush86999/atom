@@ -1,0 +1,21 @@
+{
+  "source": "9775385d6370",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "65009bbae591"
+    },
+    {
+      "path": "results.json",
+      "git_blob_prefix": "2b3062d1c560"
+    },
+    {
+      "path": "source_objects.json",
+      "git_blob_prefix": "797d8c5cb9fc"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "65bd3ad97536"
+    }
+  ]
+}

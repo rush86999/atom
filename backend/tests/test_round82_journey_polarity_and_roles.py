@@ -60,9 +60,14 @@ class TestFeedbackPolarity:
         """A trusted reviewer's thumbs_up must INCREASE confidence (+0.05)."""
         agent = InternAgentFactory(_session=db_session, confidence_score=0.55)
         admin = UserFactory(
-            _session=db_session, role=UserRole.WORKSPACE_ADMIN.value
+            _session=db_session, role=UserRole.WORKSPACE_ADMIN.value,
+            status="active", is_active=True, tenant_id="feedback-account", workspace_id="default"
         )
 
+        agent.tenant_id = "feedback-account"
+        agent.workspace_id = "default"
+        # Factory setup belongs to the caller; finish it before the atomic writer.
+        db_session.commit()
         service = AgentGovernanceService(db_session)
         await service.submit_feedback(
             agent_id=agent.id,
@@ -79,9 +84,14 @@ class TestFeedbackPolarity:
         """A trusted reviewer's thumbs_down must DECREASE confidence (-0.10)."""
         agent = InternAgentFactory(_session=db_session, confidence_score=0.55)
         admin = UserFactory(
-            _session=db_session, role=UserRole.WORKSPACE_ADMIN.value
+            _session=db_session, role=UserRole.WORKSPACE_ADMIN.value,
+            status="active", is_active=True, tenant_id="feedback-account", workspace_id="default"
         )
 
+        agent.tenant_id = "feedback-account"
+        agent.workspace_id = "default"
+        # Factory setup belongs to the caller; finish it before the atomic writer.
+        db_session.commit()
         service = AgentGovernanceService(db_session)
         feedback = await service.submit_feedback(
             agent_id=agent.id,
@@ -98,8 +108,13 @@ class TestFeedbackPolarity:
     async def test_untrusted_thumbs_up_does_not_penalize(self, db_session):
         """An untrusted member's thumbs_up stays pending WITHOUT penalizing."""
         agent = InternAgentFactory(_session=db_session, confidence_score=0.55)
-        member = UserFactory(_session=db_session, role=UserRole.MEMBER.value)
+        member = UserFactory(_session=db_session, role=UserRole.MEMBER.value,
+                             status="active", is_active=True, tenant_id="feedback-account", workspace_id="default")
 
+        agent.tenant_id = "feedback-account"
+        agent.workspace_id = "default"
+        # Factory setup belongs to the caller; finish it before the atomic writer.
+        db_session.commit()
         service = AgentGovernanceService(db_session)
         feedback = await service.submit_feedback(
             agent_id=agent.id,

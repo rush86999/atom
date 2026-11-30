@@ -87,29 +87,29 @@ describe('API client request interceptor', () => {
     (mockLocalStorage.getItem as jest.Mock).mockReset();
   });
 
-  it('adds Bearer Authorization from localStorage auth_token', () => {
+  it('adds Bearer Authorization from localStorage auth_token', async () => {
     (mockLocalStorage.getItem as jest.Mock).mockImplementation((key: string) =>
       key === 'auth_token' ? 'token-abc' : null,
     );
     const config: any = { headers: {}, url: '/api/agents' };
-    const result = requestFulfilled(config);
+    const result = await requestFulfilled(config);
     expect(result.headers.Authorization).toBe('Bearer token-abc');
     expect(result.headers['X-Request-ID']).toMatch(/^req_\d+_[a-z0-9]+$/);
   });
 
-  it('falls back to the "token" key when auth_token is missing', () => {
+  it('falls back to the "token" key when auth_token is missing', async () => {
     (mockLocalStorage.getItem as jest.Mock).mockImplementation((key: string) =>
       key === 'token' ? 'legacy-token' : null,
     );
-    const config: any = { headers: {} };
-    const result = requestFulfilled(config);
+    const config: any = { headers: {}, url: "/api/agents" };
+    const result = await requestFulfilled(config);
     expect(result.headers.Authorization).toBe('Bearer legacy-token');
   });
 
-  it('adds no Authorization header when no token is stored', () => {
+  it('adds no Authorization header when no token is stored', async () => {
     (mockLocalStorage.getItem as jest.Mock).mockReturnValue(null);
-    const config: any = { headers: {} };
-    const result = requestFulfilled(config);
+    const config: any = { headers: {}, url: "/api/agents" };
+    const result = await requestFulfilled(config);
     expect(result.headers.Authorization).toBeUndefined();
     expect(result.headers['X-Request-ID']).toBeDefined();
   });

@@ -1,0 +1,11 @@
+{
+  "main": "d2607c9ac",
+  "merge": "f21fec338011",
+  "tested_feedback_runtime_files": 26,
+  "changed": [],
+  "registration": {
+    "retained_log": "atom-feedback-main-registration-20261130.log",
+    "terminal_summary": "67 passed, 625 deselected, 5 warnings in 22.04s"
+  },
+  "browser_reuse": "All 26 feedback runtime objects remain byte-identical across accepted-main integration; no duplicate browser campaign."
+}

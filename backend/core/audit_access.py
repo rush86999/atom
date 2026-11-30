@@ -258,6 +258,23 @@ def execution_visible_to_scope(
     return False
 
 
+def authorized_feedback_execution(db, scope, execution_id, agent_id):
+    """Resolve the existing execution-owner rule for every feedback surface."""
+    if (not execution_identifier_valid(execution_id)
+            or not execution_visible_to_scope(db, scope, execution_id)):
+        raise AuditAccessDenied(404, "AUDIT_SUBJECT_NOT_FOUND",
+            "That execution is not in your authorized audit scope; no correction was recorded.")
+    execution = db.query(AgentExecution).filter(AgentExecution.id == execution_id).first()
+    if execution is not None:
+        if execution.tenant_id not in (None, "", "default", scope["tenant_id"]):
+            raise AuditAccessDenied(404, "AUDIT_SUBJECT_NOT_FOUND",
+                "That execution is not in your authorized audit scope; no correction was recorded.")
+        if execution.agent_id and str(execution.agent_id) != str(agent_id):
+            raise AuditAccessDenied(422, "CORRECTION_SUBJECT_MISMATCH",
+                "The agent id does not match the execution.")
+    return execution
+
+
 def load_visible_audit_row(
     db: Session,
     scope: Dict[str, Any],

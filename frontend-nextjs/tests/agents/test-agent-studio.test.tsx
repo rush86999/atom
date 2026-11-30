@@ -4,6 +4,18 @@ import userEvent from '@testing-library/user-event';
 import { wsMock } from '../../tests/helpers/wsMock';
 import AgentStudio from '@/components/Agents/AgentStudio';
 
+// This suite mounts the component outside _app's providers. Keep a complete
+// controlled authenticated identity instead of invoking the SDK without one.
+jest.mock('next-auth/react', () => ({ useSession: () => ({ status: 'authenticated',
+  data: { user: { id: 'studio-viewer' } } }) }));
+jest.mock('@/lib/user-role', () => ({ useUserRole: () => ({ userId: 'studio-viewer' }) }));
+beforeEach(() => {
+  sessionStorage.clear();
+  Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true,
+    value: () => 'synthetic-studio-operation' });
+});
+
+
 // Mock axios. Must provide a factory: the automock returns `undefined` from
 // axios.create(), so lib/api.ts's `apiClient.interceptors.request.use(...)`
 // threw "Cannot read properties of undefined (reading 'interceptors')" at
@@ -1209,7 +1221,7 @@ describe('AgentStudio (extended coverage)', () => {
     view.unmount();
   });
 
-  test('submits feedback corrections and reports submission failures', async () => {
+  test('submits feedback corrections and preserves uncertain confirmation', async () => {
     axios.post.mockResolvedValue({
       data: {
         status: 'completed',
@@ -1225,6 +1237,12 @@ describe('AgentStudio (extended coverage)', () => {
 
     await runTask();
     await screen.findByText('Step 1');
+    axios.post.mockImplementation((_url: string, _body: any, config: any) => Promise.resolve({ data: { data: {
+      feedback_id: 'feedback-one', operation_id: config.params.operation_id,
+      audit_id: config.params.operation_id, adjudication: 'pending',
+      verification: { status: 'verified', effect: 'committed' },
+    } } }));
+
 
     fireEvent.click(
       screen.getAllByRole('button').filter((b) => b.querySelector('.lucide-thumbs-down'))[0]
@@ -1240,22 +1258,25 @@ describe('AgentStudio (extended coverage)', () => {
     await waitFor(() => {
       expect(axios.post).toHaveBeenCalledWith(
         '/api/agents/agent-1/feedback',
-        expect.objectContaining({ user_correction: 'Do it correctly' })
+        expect.objectContaining({ user_correction: 'Do it correctly' }),
+        { params: { operation_id: 'agent:feedback:synthetic-studio-operation', expected_actor_id: 'studio-viewer' }, retry: false, baseURL: '' }
       );
     });
 
-    // failure path
+    await waitFor(() => expect(screen.queryByText('Provide Feedback')).not.toBeInTheDocument());
+    // Lost confirmation is not a known failure or permission to send again.
     axios.post.mockRejectedValue(new Error('feedback down'));
     fireEvent.click(
       screen.getAllByRole('button').filter((b) => b.querySelector('.lucide-thumbs-down'))[0]
     );
-    await screen.findByPlaceholderText(/explain what the agent should have done/i);
+    const correction = await screen.findByPlaceholderText(/explain what the agent should have done/i);
+    fireEvent.change(correction, { target: { value: 'Another synthetic correction' } });
     fireEvent.click(screen.getByRole('button', { name: /submit correction/i }));
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ description: 'Failed to submit feedback' })
-      );
-    });
+    await screen.findByRole('button', { name: 'Check original feedback' });
+    expect(screen.getByRole('button', { name: /submit correction/i })).toBeDisabled();
+    const feedbackWrites = axios.post.mock.calls.filter(([url]: any[]) => url.endsWith('/feedback'));
+    expect(feedbackWrites).toHaveLength(2);
+    expect(sessionStorage.length).toBe(1);
 
     // cancel closes the dialog (the edit dialog also has a Cancel button —
     // the feedback dialog is portaled later, so take the last match)

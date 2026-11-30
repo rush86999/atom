@@ -32,6 +32,19 @@ jest.mock("@/hooks/useWebSocket", () => ({
   }),
 }));
 
+// Keep the page's ordinary fetch-shaped transport double after the page moved
+// to the shared credential-aware client. Client credentials have separate real
+// adapter tests; this suite checks returned job identity and scoped recovery.
+jest.mock("@/lib/api", () => ({ apiClient: {
+  fetch: async (path: string, options: any) => {
+    const { apiRequestAuthorization } = jest.requireActual("@/lib/auth-headers");
+    const authorization = await apiRequestAuthorization(path, undefined, "http://127.0.0.1:8000", false);
+    return global.fetch(path, { ...options, headers: {
+      ...options?.headers, ...(authorization ? { Authorization: authorization } : {}),
+    } });
+  },
+} }));
+
 jest.mock("@/hooks/useProviderStatus", () => ({
   useProviderStatus: () => ({ configured: true }),
 }));
@@ -45,6 +58,7 @@ jest.mock("@/components/ui/use-toast", () => ({
 }));
 
 jest.mock("@/lib/auth-headers", () => ({
+  ...jest.requireActual("@/lib/auth-headers"),
   handleSessionExpired: jest.fn(),
 }));
 

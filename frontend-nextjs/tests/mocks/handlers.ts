@@ -105,6 +105,11 @@ interface DeviceSession {
 // ============================================================================
 
 export const commonHandlers = [
+  // The shared credential resolver may ask the existing SDK for its session.
+  // Ordinary fixtures start signed out; authenticated suites override this
+  // endpoint or mock the SDK explicitly. Never fall through to a dev server.
+  rest.get('*/api/auth/session', (_req, res, ctx) => res(ctx.status(200), ctx.json({}))),
+  rest.post('*/api/auth/_log', (_req, res, ctx) => res(ctx.status(200), ctx.json({}))),
   // Per-integration ingestion status (IngestionStatusPanel) — default
   // connected+syncing payload; suites can override with server.use().
   rest.get('/api/integrations/:integrationId/ingestion-status', (req, res, ctx) => {

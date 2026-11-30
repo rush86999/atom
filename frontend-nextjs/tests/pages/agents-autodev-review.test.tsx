@@ -50,6 +50,7 @@ jest.mock("@/lib/auth-headers", () => ({
 jest.mock("@/lib/api", () => ({
   __esModule: true,
   apiClient: {
+    fetch: (path: string, options: any) => global.fetch(path, options),
     get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
   },

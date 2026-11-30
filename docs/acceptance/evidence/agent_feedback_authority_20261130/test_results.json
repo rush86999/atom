@@ -1,0 +1,36 @@
+{
+  "backend311": {
+    "retained_log": "atom-feedback-audit-gate311-20261130.log",
+    "terminal_summary": "132 passed, 5 warnings in 33.78s"
+  },
+  "backend314": {
+    "retained_log": "atom-feedback-audit-gate314-20261130.log",
+    "terminal_summary": "132 passed, 6 warnings in 33.98s"
+  },
+  "legacy_reader_fixtures": {
+    "retained_log": "atom-reasoning-read-fixtures-qualified-20261130.log",
+    "terminal_summary": "5 passed, 128 deselected, 13 warnings in 21.28s"
+  },
+  "registration": {
+    "retained_log": "atom-feedback-main-registration-20261130.log",
+    "terminal_summary": "67 passed, 625 deselected, 5 warnings in 22.04s"
+  },
+  "reasoning_neighborhood_candidate": {
+    "retained_log": "atom-feedback-reasoning-neighborhood-candidate-20261130.log",
+    "terminal_summary": "26 failed, 107 passed, 14 warnings in 28.51s"
+  },
+  "reasoning_neighborhood_baseline": {
+    "retained_log": "atom-feedback-reasoning-neighborhood-baseline-20261130.log",
+    "terminal_summary": "26 failed, 107 passed, 14 warnings in 25.99s"
+  },
+  "frontend": {
+    "retained_log": "atom-feedback-final-ui-sdk-audit-20261130.log",
+    "suites": 16,
+    "passed": 298,
+    "seconds": 12.945
+  },
+  "typescript": {
+    "retained_log": "atom-feedback-final-ui-sdk-audit-tsc-20261130.log",
+    "exit_code": 0
+  }
+}

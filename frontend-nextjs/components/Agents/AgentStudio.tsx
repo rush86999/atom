@@ -41,6 +41,10 @@ import {
     MessageSquare,
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
+import { useSession } from "next-auth/react";
+import { useUserRole } from "@/lib/user-role";
+import { useFeedbackIntent } from "@/hooks/useFeedbackIntent";
+import { submitAgentFeedback, recoverAgentFeedback } from "@/lib/agent-feedback-api";
 import { AutoDevReviewPanel } from "./AutoDevReviewPanel";
 import { useWebSocket } from "../../hooks/useWebSocket";
 
@@ -79,6 +83,10 @@ const AgentStudio: React.FC = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
     const { toast } = useToast();
+    const { data: feedbackSession, status: feedbackSessionStatus } = useSession();
+    const { userId: backendFeedbackViewerId } = useUserRole({ allowCookieAuth: true });
+    const feedbackViewerId = backendFeedbackViewerId || (feedbackSessionStatus === 'authenticated' ? feedbackSession?.user?.id : null) || null;
+    const feedbackIntent = useFeedbackIntent(feedbackViewerId, selectedAgent?.id ?? null, 'agent');
 
     // Form State
     const [formData, setFormData] = useState({
@@ -322,17 +330,24 @@ const AgentStudio: React.FC = () => {
     };
 
     const handleSubmitFeedback = async () => {
-        if (!selectedAgent || !feedbackStep) return;
-        try {
-            await apiClient.post(`/api/agents/${selectedAgent.id}/feedback`, {
-                original_output: `Action: ${JSON.stringify(feedbackStep.action)}\nOutput: ${feedbackStep.output}`,
-                user_correction: feedbackText,
-                input_context: `Step: ${feedbackStep.step}\nThought: ${feedbackStep.thought}`
-            });
-            toast({ title: "Feedback Submitted", description: "Agent will learn from this correction.", variant: "success" });
+        if (!selectedAgent || !feedbackStep || !feedbackText.trim()) return;
+        const result = await feedbackIntent.submit(operationId => submitAgentFeedback(selectedAgent.id, operationId, {
+            original_output: `Action: ${JSON.stringify(feedbackStep.action)}\nOutput: ${feedbackStep.output}`,
+            user_correction: feedbackText,
+            input_context: `Step: ${feedbackStep.step}\nThought: ${feedbackStep.thought}`,
+        }, feedbackViewerId ?? undefined));
+        if (result) {
+            toast({ title: "Feedback recorded", description: result.adjudication === "pending"
+                ? "Your correction is recorded and awaiting review." : "Your correction and its decision were recorded.", variant: "success" });
             setIsFeedbackOpen(false);
-        } catch (err) {
-            toast({ title: "Error", description: "Failed to submit feedback", variant: "error" });
+        }
+    };
+    const handleRecoverFeedback = async () => {
+        if (!selectedAgent) return;
+        const result = await feedbackIntent.recover(operationId => recoverAgentFeedback(selectedAgent.id, operationId));
+        if (result) {
+            toast({ title: "Original feedback found", description: "The original operation was reconciled without submitting it again.", variant: "success" });
+            setIsFeedbackOpen(false);
         }
     };
     const handleHITLDecision = async (actionId: string, decision: 'approved' | 'rejected') => {
@@ -357,6 +372,12 @@ const AgentStudio: React.FC = () => {
                     Create New Agent
                 </Button>
             </div>
+
+            {feedbackIntent.notice && <div role="status" className="rounded border p-3 text-sm">
+                <p>{feedbackIntent.notice}</p>
+                {feedbackIntent.pending && <Button variant="outline" disabled={feedbackIntent.busy}
+                    onClick={handleRecoverFeedback}>Check original feedback</Button>}
+            </div>}
 
             {/* Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -510,7 +531,7 @@ const AgentStudio: React.FC = () => {
                                         value={runInput}
                                         onChange={e => setRunInput(e.target.value)}
                                     />
-                                    <Button onClick={() => handleTestRun(selectedAgent.id)} disabled={isRunning}>
+                                    <Button aria-label="Run test task" onClick={() => handleTestRun(selectedAgent.id)} disabled={isRunning}>
                                         <Play className="w-4 h-4" />
                                     </Button>
                                 </div>
@@ -547,7 +568,7 @@ const AgentStudio: React.FC = () => {
                                                     <div className="p-3 border rounded bg-white dark:bg-gray-900 text-sm space-y-2">
                                                         <div className="flex justify-between items-start">
                                                             <span className="font-bold text-xs bg-gray-200 dark:bg-gray-800 px-2 py-0.5 rounded">Step {step.step}</span>
-                                                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => handleOpenFeedback(step)}>
+                                                            <Button aria-label={`Give feedback on step ${step.step}`} variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => handleOpenFeedback(step)}>
                                                                 <ThumbsDown className="w-3 h-3 text-gray-400 hover:text-red-500" />
                                                             </Button>
                                                         </div>
@@ -607,6 +628,7 @@ const AgentStudio: React.FC = () => {
                         <div className="space-y-2">
                             <Label>Correct Logic / Behavior</Label>
                             <Textarea
+                                disabled={feedbackIntent.busy || !!feedbackIntent.pending}
                                 value={feedbackText}
                                 onChange={e => setFeedbackText(e.target.value)}
                                 placeholder="Explain what the agent should have done..."
@@ -616,7 +638,7 @@ const AgentStudio: React.FC = () => {
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsFeedbackOpen(false)}>Cancel</Button>
-                        <Button onClick={handleSubmitFeedback}>Submit Correction</Button>
+                        <Button disabled={feedbackIntent.blocked || !feedbackText.trim()} onClick={handleSubmitFeedback}>Submit Correction</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

@@ -1,0 +1,27 @@
+{
+  "source": "f21fec338",
+  "status": "submitted_evidence_pending_independent_review_and_hosted_checks",
+  "app_complete": false,
+  "qualification": {
+    "feedback_backend": "132 passed on Python3.11 and3.14",
+    "frontend": "298 passed; TypeScript clean",
+    "browsers": "6 Canvas +2 agent-audit controlled cases",
+    "ci_registration": "67 passed;625 unchanged aggregate cases reused"
+  },
+  "claims": [
+    "Fresh active User and scoped agent claimed with exact target material in the existing transaction",
+    "Feedback, adjudication, confidence/learning aggregate, exact trace stamp, owner Canvas mirror and sealed AuditLog receipt are atomic",
+    "Stable intent persists through uncertainty; GET-only recovery does not retrain or clear later work",
+    "Rollback reports no effect; post-commit readback and lost confirmation remain explicit unverified/unknown",
+    "Real agent-audit page reads original owner-scoped executions and retained steps; opaque ids are not parsed",
+    "Canonical SDK and legacy transport reused; 403 does not discard a valid session"
+  ],
+  "boundaries": [
+    "No live model/provider adjudication or model quality qualification",
+    "No PostgreSQL/soak/multiworker or unrestricted autonomy acceptance",
+    "Controlled browser identity and surrounding list/document/history transport, not full production deployment",
+    "Existing baseline failures remain explicit in affected comparisons",
+    "CLI advisory timed out with no findings, tools or paid fallback; no independent verdict inferred",
+    "Whole-app goal remains open; no merge/deployment of this family yet"
+  ]
+}
