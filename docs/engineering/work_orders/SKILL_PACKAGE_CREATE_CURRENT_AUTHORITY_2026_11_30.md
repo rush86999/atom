@@ -229,3 +229,21 @@ light foregrounds on those fixed dark surfaces. Final browser qualification
 measures rendered text luminance and captures the complete page; this successor
 has not yet been represented as visually accepted. No profile/role changes,
 model calls, script execution or cross-store atomicity claims are introduced.
+
+
+### Source-frozen readable browser result
+
+At f656bfe9bc86 the complete three-case browser run passes3 in41.38s, with
+monitored source unchanged: core remains deferred with zero creation/audit; full
+normal and full lost-confirmation each produce one creation request, one scan and
+one signed receipt. Lost confirmation survives a reload, checks the original once
+and preserves the package generation. Rendered heading/form/catalogue/scanner
+contrast passes the measured threshold. Final frontend neighborhood105passed
+(2.63s). These are controlled identity/static-scan worlds using real page, gateway,
+SQLite and files; no scripts or models were executed. A capture-only follow-up
+scrolls the inner app container to show success/catalogue in the normal screenshot;
+it does not change any runtime behavior or reinterpret earlier negatives.
+
+API_REFERENCE.md now documents the existing guard, canonical URL, original-only
+recovery and separate SQL/filesystem durability boundaries. Global goals remain
+open; this family still needs source-bound evidence and exact-head hosted checks.

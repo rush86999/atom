@@ -147,7 +147,7 @@ def test_actual_skill_creation_and_original_recovery(scratch, tmp_path, monkeypa
                     channels=[v/12.92 if v<=0.04045 else ((v+0.055)/1.055)**2.4 for v in values]
                     luminance=sum(v*w for v,w in zip(channels,(0.2126,0.7152,0.0722)))
                     assert (luminance+0.05)/0.061>=4.5, color  # darkest card RGB27 background
-                page.evaluate('window.scrollTo(0,0)')
+                page.get_by_role('heading',name='Skill Builder',exact=True).scroll_into_view_if_needed()
                 page.screenshot(path=str(tmp_path/'creation-confirmed.png'),full_page=True)
                 (tmp_path/'creation-browser.json').write_text(json.dumps({'delivery':delivery,'original_operation':operation,
                     'creation_posts':len(writes),'original_recovery_reads':sum('/operations/' in v for v in reads),

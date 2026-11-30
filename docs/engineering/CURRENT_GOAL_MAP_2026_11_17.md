@@ -17,6 +17,28 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## November30 feedback merge and package-creation follow-through
+
+[PR1091](https://github.com/rush86999/atom/pull/1091) merged as `cabff3664`
+after all17 checks passed at exact `75cb761e5`. The merged tree is identical
+to that verified head. Its three packets resolve to their declared Git objects;
+production code is unchanged from the recorded browser qualification. Post-merge
+CI is observed separately. This is bounded current-authority feedback and original
+intent recovery, not live learning transfer or whole-goal acceptance.
+
+The [Skill Builder creation work order](work_orders/SKILL_PACKAGE_CREATE_CURRENT_AUTHORITY_2026_11_30.md)
+is an independent successor on that main. It binds current authority and the
+original publication, retains a minimal browser intent across uncertainty and
+reconciles only the original receipt. Local controls cover50 backend cases on
+both Python versions,105 frontend neighborhood cases and served core-deferred /
+full normal / full lost-confirmation twins. Final evidence and hosted review are
+required before acceptance. It executes no scripts or models and does not enable
+the deferred core Governance surface. See the [API contract](../architecture/API_REFERENCE.md).
+
+Earlier dated pending observations below remain history; this checkpoint does not
+change143 claim identities,18 canonical goals,111/123 historical functional result
+or `app_complete:false`.
+
 ## November30 reviewed decisions and web continuation checkpoint
 
 PR1086 merged as e4124610f after17 exact-head checks passed at96534f7aa; its post-merge CI remains separately observed. ParentPR1085 post-merge CI46375553986 and Docker46375554041 both completed successfully. Earlier dated pending observations below are retained as history.
