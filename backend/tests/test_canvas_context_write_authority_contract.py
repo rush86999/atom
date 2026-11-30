@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 from tests.test_skill_package_delete_truth import scratch
-from core.models import Canvas, CanvasContext, User
+from core.models import Canvas, CanvasAudit, CanvasContext, User
 from core.auth import get_current_user
 from core.database import get_db
 from services.canvas_context_service import CanvasContextService
@@ -17,6 +17,8 @@ def context_world(scratch):
     db.add_all([
         Canvas(id='own-canvas',tenant_id='t-a',workspace_id='ws-a',created_by=actor.id,name='Own',canvas_type='document',status='active',content={'value':'Original'}),
         Canvas(id='peer-canvas',tenant_id='t-b',workspace_id='ws-b',created_by=peer.id,name='Peer',canvas_type='document',status='active',content={'value':'Peer'}),
+        CanvasAudit(id='own-create',canvas_id='own-canvas',tenant_id='t-a',user_id=actor.id,canvas_type='document',action_type='create',details_json={'content':{'value':'Original'}}),
+        CanvasAudit(id='peer-create',canvas_id='peer-canvas',tenant_id='t-b',user_id=peer.id,canvas_type='document',action_type='create',details_json={'content':{'value':'Peer'}}),
         CanvasContext(id='own-context',canvas_id='own-canvas',tenant_id='t-a',canvas_type='document',user_id=actor.id,agent_id=None,current_state={'value':'Original'},user_corrections=[]),
     ]);db.commit()
     app=FastAPI();app.include_router(canvas_routes.router)
@@ -61,3 +63,75 @@ def test_public_context_creation_requires_its_durable_canvas(context_world,canva
             assert response.status_code in (403,404),(response.status_code,response.json(),row.id if row else None)
             assert row is None
         else:assert response.status_code==200,response.text
+
+@pytest.mark.parametrize('kind',['state','correction'])
+def test_peer_context_edit_wins_the_exact_material_claim(context_world,monkeypatch,kind):
+    client,engine,_=context_world
+    original=CanvasContextService.get_context;changed=[]
+    def resolve_then_edit(self,*args,**kwargs):
+        context=original(self,*args,**kwargs)
+        if not changed:
+            with Session(engine) as peer:
+                peer.execute(update(CanvasContext).where(CanvasContext.id=='own-context').values(current_state={'peer':'winner'}));peer.commit()
+            changed.append(True)
+        return context
+    monkeypatch.setattr(CanvasContextService,'get_context',resolve_then_edit)
+    response=(client.put('/api/canvas/own-canvas/context/state',json={'state_update':{'value':'loser'}}) if kind=='state'
+        else client.post('/api/canvas/own-canvas/context/correction',json={'original_action':{'value':'Original'},'corrected_action':{'value':'loser'}}))
+    assert response.status_code==409,response.text
+    assert response.json()['detail']['verification']['effect']=='none'
+    with Session(engine) as fresh:
+        row=fresh.get(CanvasContext,'own-context')
+        assert row.current_state=={'peer':'winner'} and row.user_corrections==[]
+
+@pytest.mark.parametrize('flushed',[False,True])
+def test_caller_work_is_not_committed_or_rolled_back(context_world,flushed):
+    client,engine,actor_id=context_world
+    db=client.app.dependency_overrides[get_db]()
+    actor=db.get(User,actor_id);actor.first_name='Caller-owned edit'
+    if flushed:db.flush()
+    response=client.put('/api/canvas/own-canvas/context/state',json={'state_update':{'value':'Must not commit'}})
+    assert response.status_code==409,response.text
+    assert actor.first_name=='Caller-owned edit'
+    if not flushed:assert actor in db.dirty
+    with Session(engine) as fresh:assert fresh.get(User,actor_id).first_name=='Ada'
+    db.commit()
+    with Session(engine) as fresh:
+        assert fresh.get(User,actor_id).first_name=='Caller-owned edit'
+        assert fresh.get(CanvasContext,'own-context').current_state=={'value':'Original'}
+
+
+def test_new_context_and_initial_state_have_one_commit(context_world):
+    from sqlalchemy import event
+    client,engine,_=context_world;db=client.app.dependency_overrides[get_db]()
+    db.delete(db.get(CanvasContext,'own-context'));db.commit()
+    commits=[]
+    def committed(session):commits.append(True)
+    event.listen(db,'after_commit',committed)
+    try:
+        response=client.post('/api/canvas/own-canvas/context',json={'canvas_type':'document','initial_state':{'value':'Initial'}})
+        assert response.status_code==200,response.text
+        assert len(commits)==1
+    finally:event.remove(db,'after_commit',committed)
+    with Session(engine) as fresh:
+        rows=fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas').all()
+        assert len(rows)==1 and rows[0].current_state=={'value':'Initial'}
+
+
+def test_context_appearing_before_creation_claim_is_preserved(context_world,monkeypatch):
+    client,engine,actor_id=context_world;db=client.app.dependency_overrides[get_db]()
+    db.delete(db.get(CanvasContext,'own-context'));db.commit()
+    original=CanvasContextService.get_context;appeared=[]
+    def miss_then_peer(self,*args,**kwargs):
+        context=original(self,*args,**kwargs)
+        if context is None and not appeared:
+            with Session(engine) as peer:
+                peer.add(CanvasContext(id='peer-won-context',canvas_id='own-canvas',tenant_id='t-a',canvas_type='document',user_id=actor_id,current_state={'peer':'winner'}));peer.commit()
+            appeared.append(True)
+        return context
+    monkeypatch.setattr(CanvasContextService,'get_context',miss_then_peer)
+    response=client.post('/api/canvas/own-canvas/context',json={'canvas_type':'document','initial_state':{'value':'loser'}})
+    assert response.status_code==409,response.text
+    with Session(engine) as fresh:
+        rows=fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas').all()
+        assert len(rows)==1 and rows[0].id=='peer-won-context' and rows[0].current_state=={'peer':'winner'}

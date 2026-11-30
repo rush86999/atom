@@ -50,3 +50,43 @@ negative, not a new acceptance or a permission to discard the route contracts.
 Raw log: docs/acceptance/evidence/canvas_context_write_baseline_20261130/.
 No runtime file has been edited. Additional training/incident-evaluation side
 effects and internal draft-correction callers must be traced before repair.
+
+## Intermediate shared guard checkpoint — not a finished submission
+
+The service now reuses the existing Canvas creator/co-editor scope policy,
+active-actor claim and durable Canvas fence. Context reads resolve the current
+User in a fresh session; scope labels from entry are not authority. State,
+correction, history and reset writers bind exact raw context identity and all
+four physical JSON documents before mutation. A peer edit causes a no-effect
+conflict; pending/flushed caller work is refused without committing, flushing or
+rolling it back. New-context initialization applies its initial state in the
+same commit and rechecks absence after acquiring the existing authority/Canvas
+claims. No table, migration or parallel permission engine was introduced.
+
+The first integration run had9 failures/1 pass because the initial fixture had
+Canvas mirrors without the authoritative CanvasAudit source required by the
+existing lifecycle policy. That intermediate output is retained; it is not a
+baseline or a reason to bypass the policy. The fixture now seeds real creation
+audits. Replaying the same ten public controls on accepted-main-equivalent
+runtime still yields7 failures/3 passes (14.04s). The candidate passes all16
+expanded controls on3.11 (13.54s) and3.14 (16.55s), including exact-peer-state,
+unflushed/flushed caller preservation, one-commit initialization and a winning
+peer context appearing after the first miss.
+
+Shared-caller behavior changes are intentional and still require qualification:
+`get_context` and existing mutators now refuse unverified/deleted/foreign Canvas
+sources and inactive users instead of serving orphan context alone as authority.
+Chat binding and agent attachment currently stamp `context.agent_id` directly
+outside those mutators; migrate their actual writes to the same claim rather than
+assuming this checkpoint certifies them. Document save calls manual correction
+from a real preceding agent-authored CanvasAudit. Preserve that distinction;
+a free-form manual correction must not invent an audited execution source.
+
+Still open before submission/acceptance: one original receipt and replay/readback
+recovery, truthful handling of all correction/lesson/incident-evaluation effects,
+agent-binding authority, full Canvas source-material binding, read consistency,
+legacy compatibility/affected comparisons and the served consuming boundary.
+The legacy correction pipeline still has separate commits and background model
+distillation; this checkpoint does not claim atomic learning or qualify any model.
+No new PR, merge, deployment or live provider operation is authorized by these
+local passing controls alone.

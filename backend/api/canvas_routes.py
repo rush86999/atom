@@ -2083,6 +2083,18 @@ async def list_user_canvases(
 # Context Management (Memory & Learning)
 # ============================================================================
 
+def _call_canvas_context(method, **kwargs):
+    """Translate the existing Canvas authority refusal for public context APIs."""
+    from core.canvas_authority import CanvasAuthorityError
+    try:
+        return method(**kwargs)
+    except CanvasAuthorityError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={
+            "error": {"code": exc.code, "message": str(exc)},
+            "verification": {"status": "refused", "effect": "none"},
+        }) from None
+
+
 @router.post("/{canvas_id}/context")
 async def create_context(
     canvas_id: str,
@@ -2093,19 +2105,13 @@ async def create_context(
     """Create or get canvas context for agent memory."""
     service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
     
-    context = service.get_or_create_context(
+    context = _call_canvas_context(service.get_or_create_context,
         canvas_id=canvas_id,
         canvas_type=request.canvas_type,
         user_id=current_user.id,
-        agent_id=request.agent_id
+        agent_id=request.agent_id,
+        initial_state=request.initial_state
     )
-    
-    if request.initial_state:
-        service.update_state(
-            canvas_id=canvas_id,
-            user_id=current_user.id,
-            state_update=request.initial_state
-        )
     
     return router.success_response(
         data={"context_id": context.id, "canvas_id": canvas_id},
@@ -2122,7 +2128,7 @@ async def get_context(
     """Get canvas context snapshot for agent memory."""
     service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
     
-    snapshot = service.get_context_snapshot(
+    snapshot = _call_canvas_context(service.get_context_snapshot,
         canvas_id=canvas_id,
         user_id=current_user.id
     )
@@ -2151,7 +2157,7 @@ async def update_context_state(
     # This would involve calling get_canvas_schema(request.canvas_type) and
     # validating the state_update against that schema
 
-    success = service.update_state(
+    success = _call_canvas_context(service.update_state,
         canvas_id=canvas_id,
         user_id=current_user.id,
         state_update=request.state_update
@@ -2173,7 +2179,7 @@ async def record_correction(
     """Record user correction for agent learning."""
     service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
     
-    success = service.record_user_correction(
+    success = _call_canvas_context(service.record_user_correction,
         canvas_id=canvas_id,
         user_id=current_user.id,
         original_action=request.original_action,

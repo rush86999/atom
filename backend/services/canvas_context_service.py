@@ -213,6 +213,64 @@ class CanvasContextService:
         """
         self.db = db
         self.tenant_id = tenant_id or "default"
+        self._context_authority = {}
+        self._context_material = {}
+
+    def _read_context_authority(self, canvas_id, user_id):
+        """Reuse current Canvas owner/co-editor policy, never entry scope."""
+        from core.agent_decision_write_service import _fresh_session
+        from core.canvas_authority import CanvasAuthorityError, require_canvas_read, require_canvas_active
+        from core.personal_scope import resolve_tenant_id
+        from tools.canvas_crud_tool import active_canvas_actor
+        with _fresh_session(self.db) as fresh:
+            actor = active_canvas_actor(fresh, str(user_id))
+            if not actor.get("ok"):
+                raise CanvasAuthorityError(str(actor.get("error") or "Current user unavailable"),
+                    status_code=int(actor.get("http_status") or 403), code="CANVAS_ACTOR_REFUSED")
+            if str(resolve_tenant_id(actor["user"])) != str(self.tenant_id):
+                raise CanvasAuthorityError("Current context scope changed", status_code=403,
+                                           code="CANVAS_AUTHORITY_CHANGED")
+            require_canvas_read(fresh, str(canvas_id), actor)
+            require_canvas_active(fresh, str(canvas_id))
+            snapshot = {key: actor[key] for key in ("id", "tenant_id", "workspace_id", "status", "is_active")}
+        self._context_authority[(str(canvas_id), str(user_id))] = snapshot
+        return snapshot
+
+    def _guard_context_write(self, canvas_id, user_id, context=None):
+        """Fence current authority, durable Canvas and exact context material.
+
+        No caller work is flushed, committed or rolled back by a refusal of
+        transaction ownership. Receipt/recovery follow-through is separate.
+        """
+        from sqlalchemy import Text, cast, update
+        from core.canvas_authority import CanvasAuthorityError, require_canvas_write
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        if caller_has_orm_writes(self.db):
+            raise CanvasAuthorityError("Finish the caller-owned transaction before changing context",
+                status_code=409, code="CALLER_TRANSACTION_OWNED")
+        actor = self._context_authority.get((str(canvas_id), str(user_id)))
+        if actor is None:
+            actor = self._read_context_authority(canvas_id, user_id)
+        with self.db.no_autoflush:
+            require_canvas_write(self.db, str(canvas_id), actor)
+            if context is not None:
+                snapshot = self._context_material.get(str(context.id))
+                if snapshot is None:
+                    self.db.rollback()
+                    raise CanvasAuthorityError("Context snapshot unavailable", status_code=409, code="STALE_CONTEXT")
+                predicates = []
+                for name, value in snapshot["identity"].items():
+                    column = getattr(CanvasContext, name)
+                    predicates.append(column.is_(None) if value is None else column == value)
+                for name, value in snapshot["physical"].items():
+                    column = getattr(CanvasContext, name)
+                    predicates.append(column.is_(None) if value is None else cast(column, Text) == value)
+                claimed = self.db.execute(update(CanvasContext).where(*predicates)
+                    .values(updated_at=CanvasContext.updated_at).execution_options(synchronize_session=False))
+                if claimed.rowcount != 1:
+                    self.db.rollback()
+                    raise CanvasAuthorityError("Context changed before write", status_code=409, code="STALE_CONTEXT")
+
     
     def create_context(
         self,
@@ -223,6 +281,19 @@ class CanvasContextService:
         initial_state: Optional[dict] = None
     ) -> CanvasContext:
         """Create a new canvas context."""
+        self._read_context_authority(canvas_id, user_id)
+        self._guard_context_write(canvas_id, user_id)
+        # The authority/Canvas claims serialize public creators. Recheck absence
+        # after acquiring those claims rather than publishing a duplicate from
+        # a pre-claim miss. Preserve the peer's row on a losing creation.
+        with self.db.no_autoflush:
+            appeared = self.db.query(CanvasContext.id).filter(
+                CanvasContext.canvas_id == str(canvas_id), CanvasContext.user_id == str(user_id),
+                CanvasContext.tenant_id == str(self.tenant_id)).first()
+        if appeared is not None:
+            from core.canvas_authority import CanvasAuthorityError
+            self.db.rollback()
+            raise CanvasAuthorityError("Context appeared before creation", status_code=409, code="STALE_CONTEXT")
         context = CanvasContext(
             canvas_id=canvas_id,
             tenant_id=self.tenant_id,
@@ -244,21 +315,38 @@ class CanvasContextService:
         user_id: str
     ) -> Optional[CanvasContext]:
         """Get existing context for a canvas."""
-        query = self.db.query(CanvasContext).filter(
-            CanvasContext.canvas_id == canvas_id,
-            CanvasContext.user_id == user_id
-        )
-        if self.tenant_id:
-            query = query.filter(CanvasContext.tenant_id == self.tenant_id)
-        
-        return query.first()
-    
+        from sqlalchemy import Text, cast
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        self._read_context_authority(canvas_id, user_id)
+        fields = ("current_state", "user_corrections", "session_history", "user_preferences")
+        with self.db.no_autoflush:
+            query = self.db.query(CanvasContext, *[cast(getattr(CanvasContext, name), Text) for name in fields]).filter(
+                CanvasContext.canvas_id == str(canvas_id), CanvasContext.user_id == str(user_id),
+                CanvasContext.tenant_id == str(self.tenant_id))
+            # Refresh clean identities without discarding unrelated caller edits.
+            if not caller_has_orm_writes(self.db):
+                query = query.populate_existing()
+            rows = query.all()
+        if len(rows) > 1:
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError("Context is ambiguous", status_code=409, code="CONTEXT_AMBIGUOUS")
+        if not rows:
+            return None
+        context, *raw = rows[0]
+        self._context_material[str(context.id)] = {
+            "identity": {name: getattr(context, name) for name in
+                ("id", "canvas_id", "tenant_id", "user_id", "agent_id", "canvas_type")},
+            "physical": dict(zip(fields, raw)),
+        }
+        return context
+
     def get_or_create_context(
         self,
         canvas_id: str,
         canvas_type: str,
         user_id: str,
-        agent_id: Optional[str] = None
+        agent_id: Optional[str] = None,
+        initial_state: Optional[dict] = None
     ) -> CanvasContext:
         """Get existing context or create new one."""
         context = self.get_context(canvas_id, user_id)
@@ -268,9 +356,11 @@ class CanvasContextService:
                 canvas_id=canvas_id,
                 canvas_type=canvas_type,
                 user_id=user_id,
-                agent_id=agent_id
+                agent_id=agent_id,
+                initial_state=initial_state
             )
-        
+        elif initial_state:
+            self.update_state(canvas_id, user_id, initial_state)
         return context
     
     def update_state(
@@ -284,6 +374,8 @@ class CanvasContextService:
         
         if not context:
             return False
+
+        self._guard_context_write(canvas_id, user_id, context)
         
         # Merge state update
         context.current_state = {**(context.current_state or {}), **state_update}
@@ -303,6 +395,8 @@ class CanvasContextService:
         
         if not context:
             return False
+
+        self._guard_context_write(canvas_id, user_id, context)
         
         history = list(context.session_history or [])
         history.append({
@@ -331,6 +425,8 @@ class CanvasContextService:
 
         if not context:
             return False
+
+        self._guard_context_write(canvas_id, user_id, context)
 
         correction_data = {
             "original": original_action,
@@ -811,6 +907,8 @@ class CanvasContextService:
         
         if not context:
             return False
+
+        self._guard_context_write(canvas_id, user_id, context)
         
         # Clear all session data
         context.session_history = []
