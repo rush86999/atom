@@ -715,3 +715,37 @@ while busy). Correct the mapped-column assertion and wait for the recovery
 control to become enabled. This run is retained as failed, not qualified;
 no production change is inferred from these fixture errors. Raw scratch
 logs include synthetic session material and must not be uploaded verbatim.
+
+### Served agent-audit qualification and accepted-main integration
+
+At c3dad932b the actual Agents page audit passes both controlled SDK-initial
+browser episodes: normal and lost response, 2 passed in 30.80 seconds, source
+fingerprints unchanged. The latter reloads and uses GET recovery. Each
+stores one feedback/receipt against own-execution/step 4 and the exact
+retained thought. The normal rendered capture was visually inspected.
+Identity and the agent-list transport are controlled; the audit list,
+original-source reader, feedback SQL and shared gateway are real. No model
+execution is used, and SDK credentials may subsequently be mirrored by the
+existing app bridge; this is not SDK-exclusive steady-state qualification.
+
+The final frontend selection passes 298 tests in 16 suites (12.945s), plus
+TypeScript. Full legacy reasoning-route neighborhood: candidate 107 passed
+/26 failed; the pre-reader source ddd8dd6ea reproduces exactly the same
+26 failure identities and 107 passes. Candidate source bytes were restored
+and verified. Those failures are not waived, hidden or called passing.
+
+Accepted main d2607c9ac was merged normally as f21fec338. The before/after
+Git-object comparison confirms all 26 qualified feedback runtime files
+are unchanged. Additive CI ledgers merged automatically; their registration
+gate is running. The optional tool-denied public GLM advisory (public source
+HTTP200 and exact-Git provenance independently checked after initial
+automatic review rejection) timed out at 90 seconds with no output/tools
+or paid fallback. It supplies no independent review verdict.
+
+The accepted-main CI registration gate is now complete: 67 passed, 625
+deselected in 22.04 seconds. The unchanged aggregate shell cases retain
+their previous qualification. Review packet assembled under
+`docs/acceptance/evidence/agent_feedback_authority_20261130/`: eight
+controlled browser cases, source-object prefixes, retained baseline
+comparisons and sanitized captures. This remains a submission pending
+independent final review and exact-head hosted CI.
