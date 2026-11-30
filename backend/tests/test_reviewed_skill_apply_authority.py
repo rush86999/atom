@@ -6,10 +6,39 @@ candidate, DB rows and package generation; no generated skill execution.
 import pytest
 
 from core.models import Skill, SkillExecution, User
-from tests.test_reviewed_improvement_apply import env as _reviewed_env
+from tests.test_reviewed_improvement_apply import env as memory_env
 from tests.test_reviewed_executable_skill import (
     review_env, _autodev_client, _pending_candidate,
 )
+
+
+@pytest.fixture()
+def _reviewed_env(memory_env, tmp_path):
+    """Own file-backed world: peer sessions use independent connections."""
+    import copy
+    from sqlalchemy import create_engine, inspect
+    from sqlalchemy.orm import sessionmaker
+    from core.database import Base
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "apply-authority.db"),
+                           connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    db = factory()
+    env = {**memory_env, "engine": engine, "factory": factory, "db": db}
+    for name in ("tenant", "workspace", "agent", "user"):
+        original = memory_env[name]
+        row = type(original)(**{
+            col.key: copy.deepcopy(getattr(original, col.key))
+            for col in inspect(type(original)).column_attrs})
+        db.add(row)
+        env[name] = row
+    db.commit()
+    try:
+        yield env
+    finally:
+        db.close()
+        engine.dispose()
 
 
 @pytest.mark.parametrize("surface", ["apply", "apply-executable"])

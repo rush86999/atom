@@ -59,3 +59,26 @@ real principal, without bypassing the new check.
 Checkpoint only: wider reviewed callers, ADMIN+ policy twins, file-backed
 independent-session qualification, package/commit-uncertainty behavior, CI
 registration, source-bound public evidence and final review remain open.
+
+## Independent file-backed and recovery follow-through
+
+The authority controls now use an owned file-backed SQLite world with separate
+peer connections. Added ADMIN versus workspace-admin/team-lead cross-workspace
+policy twins and an explicit applying user different from the original reviewer.
+The first broader run was78passed/1failed on each interpreter: hostile-model
+fixture setup itself used a reviewer outside the destination workspace. That
+fixture now installs the foreign artifact using a real destination reviewer;
+the unauthorized original caller and all hostile-dispatch assertions remain.
+Corrected broader gates are tracked separately; no green result is assumed.
+All four CI registration ledgers are updated; preservation gate67passed with
+625deselected (real shell matrix excluded from this local check).
+
+A separate real-commit/lost-confirmation negative now fails on both apply
+surfaces (2failed Python3.11,17.87s). The actual commit succeeds, fresh sessions
+find promoted candidate plus one Skill and one registry row, but exception
+cleanup removes SKILL.md. Raw log remains private at
+`/private/tmp/atom-reviewed-commit-negative311-20261130.log`. This family remains
+WITHHELD until cleanup distinguishes pre-effect rollback from lost confirmation,
+preserves committed/uncertain packages and reports safe typed uncertainty with
+original candidate/review identity. Do not delete or regenerate the negative.
+No new registry/credential/receipt engine is authorized or needed.
