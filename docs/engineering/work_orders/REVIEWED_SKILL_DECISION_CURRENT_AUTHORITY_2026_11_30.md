@@ -280,3 +280,7 @@ Draft PR1088 includes applicant PR1087 and targets main so branch-filtered hoste
 ## Hosted producer-fixture follow-up
 
 Atad9626d68, hosted backend-core had1051passed/1skipped/1failed. The real Memento lifecycle test supplied only current_user.id to the direct list route; the new fail-closed missing-workspace filter correctly returnedzero. Its fixture now creates an active scoped team_lead User and uses it, with an additional missing-workspace zero-row twin.17 focused producer/read-boundary controls pass on each interpreter (28.35s/29.01s). No product scope or runtime changes, no tests waived. The new pushed head requires fresh hosted checks.
+
+## Main integration after parent apply merge
+
+Parent PR1087 merged as aad7499f0. Normal main merge preserves the versioned-decision and sealed-review claims; its nested snapshot claim invokes the accepted applying-user guard. All backend/core, backend/api and frontend bytes exactly match qualified reviewer head51f0d6354. Additive CI registration67 controls pass21.99s (625 unchanged shell combinations retain prior proof). Existing local236-per-version, hosted fixture17-per-version, UI31/TypeScript and actual browser2 results remain at their recorded scopes; no new run is fabricated. Exact new-head hosted checks remain pending.

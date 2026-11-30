@@ -25,6 +25,10 @@
     {
       "path": "hosted_fixture_followup.json",
       "git_blob_prefix": "80791f5558d3"
+    },
+    {
+      "path": "main_integration.json",
+      "git_blob_prefix": "89ae9a1975ee"
     }
   ]
 }
