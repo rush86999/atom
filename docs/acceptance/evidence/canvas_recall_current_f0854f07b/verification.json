@@ -1,0 +1,24 @@
+{
+  "source": "f0854f07b",
+  "sources": {
+    "backend/services/canvas_context_service.py": "6781c9e66356",
+    "backend/tests/test_cross_canvas_learning.py": "defcf33cff35",
+    "backend/tests/test_canvas_recall_current_authority.py": "60f05223f057",
+    "backend/core/canvas_authority.py": "51495a725445",
+    "backend/core/agent_access.py": "e3ce5a9ab173",
+    "backend/core/personal_scope.py": "7c08656c17cf",
+    "backend/core/audit_access.py": "8fa607971bcb"
+  },
+  "artifacts": {
+    "python-3.11-original17.log": "5724f66beca4",
+    "python-3.11-extra4.log": "aad51f7523b8",
+    "python-3.14.log": "7ee521910d1d",
+    "python-3.14-verification.json": "267599ae66ac"
+  },
+  "results": {
+    "3.11": "17passed21.05s +4passed19.61s split runs",
+    "3.14": "21passed25.66s"
+  },
+  "source_changes_during_314": [],
+  "app_complete": false
+}

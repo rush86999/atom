@@ -1,0 +1,110 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 18:25:27 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 18:25:27 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 18:25:27 [    INFO] EscalationManager initialized
+2026-11-30 18:25:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 18:25:27 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 18:25:27 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 18:25:27 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 18:25:27 [    INFO] EscalationManager initialized
+2026-11-30 18:25:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 18:25:27 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 18:25:27 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 18:25:27 [    INFO] MCP Service initialized
+
+tests/test_canvas_recall_current_authority.py::test_recall_respects_current_actor_and_source[valid] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 18:25:28 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [  5%]
+tests/test_canvas_recall_current_authority.py::test_recall_respects_current_actor_and_source[revoked] PASSED [ 11%]
+tests/test_canvas_recall_current_authority.py::test_recall_respects_current_actor_and_source[deleted] PASSED [ 17%]
+tests/test_cross_canvas_learning.py::test_similarity_high_for_same_kind_of_task PASSED [ 23%]
+tests/test_cross_canvas_learning.py::test_similarity_low_for_unrelated_tasks PASSED [ 29%]
+tests/test_cross_canvas_learning.py::test_similarity_handles_empty_profiles PASSED [ 35%]
+tests/test_cross_canvas_learning.py::test_similar_canvas_corrections_ranks_semantically_similar_first PASSED [ 41%]
+tests/test_cross_canvas_learning.py::test_similar_recall_prefers_recent_over_stale_at_equal_relevance PASSED [ 47%]
+tests/test_cross_canvas_learning.py::test_similar_recall_empty_when_nothing_matches PASSED [ 52%]
+tests/test_cross_canvas_learning.py::test_correction_patterns_aggregate_across_canvases PASSED [ 58%]
+tests/test_cross_canvas_learning.py::test_correction_patterns_empty_without_repetition PASSED [ 64%]
+tests/test_cross_canvas_learning.py::test_similar_lessons_section_renders_both_channels PASSED [ 70%]
+tests/test_cross_canvas_learning.py::test_similar_lessons_section_empty_when_no_channels PASSED [ 76%]
+tests/test_cross_canvas_learning.py::test_plan_prompt_includes_cross_canvas_channels 
+-------------------------------- live log call ---------------------------------
+2026-11-30 18:25:31 [    INFO] [plan-prompt] eid=- sections=[{"section": "instructions", "size": 1012, "included": true, "truncated": false}, {"section": "app", "size": 1161, "included": true, "truncated": false}, {"section": "canvas", "size": 46, "included": true, "truncated": false}, {"section": "history", "size": 69, "included": true, "truncated": false}, {"section": "scope", "size": 0, "included": false, "truncated": false}, {"section": "corrections", "size": 0, "included": false, "truncated": false}, {"section": "versions", "size": 0, "included": false, "truncated": false}, {"section": "fresh", "size": 0, "included": false, "truncated": false}, {"section": "findings", "size": 0, "included": false, "truncated": false}, {"section": "lessons", "size": 0, "included": false, "truncated": false}, {"section": "cross", "size": 863, "included": true, "
+2026-11-30 18:25:31 [    INFO] [plan-stage] eid=- stage=canvas_edit_plan outcome=declined attempts=1 contract=violation detail=served decline
+2026-11-30 18:25:31 [    INFO] canvas edit: plan DECLINED | wants_edit=False ops=0 replacement=True restore=True contract_violation=wants_edit=false but updated_content_json=<set> AND restore_audit_id=<set> (legal forms: decline with all three empty, or wants_edit=true with the work)
+2026-11-30 18:25:31 [    INFO] canvas edit: decline reply | shape="MagicMock()"
+2026-11-30 18:25:31 [    INFO] canvas edit: planner input identity | prompt_chars=3292 canvas_type='email' history_msgs=0 canvas_body_sha256_12=2d711642b726 request_sha256_12=9b03a8b52a32 request_value_occurrences_in_body=0
+2026-11-30 18:25:31 [    INFO] canvas edit: SCHEMA-BOUNDARY contract violation: wants_edit=false but updated_content_json=<set> AND restore_audit_id=<set> (legal forms: decline with all three empty, or wants_edit=true with the work)
+2026-11-30 18:25:31 [    INFO] [plan-stage] eid=- stage=canvas_edit_plan outcome=repair attempts=2 contract=violation detail=attempt 1 invalid: wants_edit=false but updated_content_json=<set> AND restore_audit_id=<set> (legal forms: decline with all three empty, or wants_edit=true wit
+2026-11-30 18:25:31 [    INFO] canvas edit: repair exchange | original=wants_edit=False edit_mode=<MagicMock name='mock.edit_mode' id='5716594768'> ops=0[] replacement=set restore=set violation=wants_edit=false but updated_content_json=<set> AND restore_audit_id=<set> (legal forms: decline with all three empty, or wants_edit=true with the work) | repair=wants_edit=False edit_mode=<MagicMock name='mock.edit_mode' id='5716594768'> ops=0[] replacement=set restore=set violation=wants_edit=false but updated_content_json=<set> AND restore_audit_id=<set> (legal forms: decline with all three empty, or wants_edit=true with the work)
+2026-11-30 18:25:31 [    INFO] canvas edit: consistency repair ALSO violated the contract (wants_edit=false but updated_content_json=<set> AND restore_audit_id=<set> (legal forms: decline with all three empty, or wants_edit=true with the work)) -- treating the turn as not-an-edit
+2026-11-30 18:25:31 [    INFO] [plan-stage] eid=- stage=canvas_edit_plan outcome=declined attempts=2 contract=violation detail=repair also violated
+PASSED                                                                   [ 82%]
+tests/test_cross_canvas_learning.py::test_semantic_ranking_orders_by_embedding_cosine PASSED [ 88%]
+tests/test_cross_canvas_learning.py::test_semantic_ranking_falls_back_to_lexical_without_embeddings PASSED [ 94%]
+tests/test_cross_canvas_learning.py::test_logic_get_returns_empty_default_when_nothing_saved 
+-------------------------------- live log call ---------------------------------
+2026-11-30 18:25:31 [    INFO] HTTP Request: GET http://testserver/api/canvas/c-logic/logic "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 17 passed, 5 warnings in 21.05s ========================

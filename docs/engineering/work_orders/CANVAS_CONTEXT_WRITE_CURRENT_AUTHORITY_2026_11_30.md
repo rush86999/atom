@@ -512,3 +512,5 @@ At7816452ee a real SQL matrix gives2fail/1pass in4.83s: inactive user and delete
 The initial integration3fail/14pass was missing legacy fixture authority; the subsequent5fail/12pass was a fixture NOT NULL users.first_name error. Both intermediate logs are retained. The fixture now creates real active User, canonical Canvas creation audits and scoped registry rows; no runtime authority check was loosened. Final original recall/ranking/pattern selection17passed21.05s on3.11. Four added foreign/cached-authority controls are being finalized; broader and dual-runtime qualification remain open.
 
 Original binding packet `canvas_binding_original_7816452ee` is pushed inb6ee151ec:35pass3.11/3.14,9source/2artifact Git bindings verified. The packet discloses its pre/post-freeze capture timing.
+
+Recall checkpointf0854f07b:3.11 passes17+4 controls in separate runs21.05s/19.61s;3.14 passesall21 in25.66s, seven source hashes unchanged. Packet `canvas_recall_current_f0854f07b` retains these distinctions and original-negative linkage. Full-family affected comparison and served UI remain open.
