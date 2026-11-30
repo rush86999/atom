@@ -871,3 +871,21 @@ References: [RFC 8259 numbers](https://www.rfc-editor.org/rfc/rfc8259#section-6)
 and [ECMAScript JSON serialization](https://tc39.es/ecma262/multipage/structured-data.html#sec-serializejsonproperty).
 This is quote interoperability, not permission or source-material relaxation.
 Focused trace file: 23 passed on Python 3.11; Python 3.14 and complete gates pending.
+
+
+Final numeric successor gates: 157 passed on Python 3.11 (23.03s) and 3.14
+(25.01s). Actual audit browser thought/action × normal/lost: 4 passed in64.30s
+at c1887dd97f22, source unchanged; action quantity3.0 visibly serialized to3
+and recorded once. Normal action capture visually inspected. Broad backend:
+735 passed /95 failed in146.98s, exact accepted-main failure identities after
+normalizing only the launch-directory backend/ prefix. Zero introduced failures.
+
+Hosted prior-head CI exposed an additional information-question fixture gap:
+its auth-module mock removed the new resolver, then its global-fetch double
+missed the shared axios fetch adapter. The fixture now retains actual auth exports
+and delegates its page transport through the actual credential resolver, preserving
+the Bearer and job-identity assertions. Exact six-suite hosted selection now
+100 passed (6.103s). Retained intermediate missing-export/transport negatives,
+local wrong-cwd edit attempt and watchman sandbox initialization failure remain
+private logs, not passing evidence. No production behavior changed in this fixture repair.
+Accepted main CI46444223837 completed success; PR1091 needs its own final-head checks.
