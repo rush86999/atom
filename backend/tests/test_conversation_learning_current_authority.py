@@ -62,3 +62,23 @@ def test_learning_guard_does_not_commit_unrelated_caller_edits(route_env, flushe
     env['db'].commit()
     with factory() as fresh:
         assert fresh.get(User, env['user'].id).first_name == 'Caller-owned edit'
+
+
+def test_learning_guard_preserves_session_execute_caller_write(route_env):
+    from sqlalchemy import update, select
+    from core.conversation_learning import load_candidate, confirm_candidate
+    env = route_env
+    raw = _create_candidate(env)['candidate']
+    candidate = load_candidate(env['db'], 'thread-1', raw['candidate_id'])
+    env['db'].execute(update(User).where(User.id == 'user-1').values(first_name='SQL caller edit'))
+    try:
+        confirm_candidate(env['db'], candidate, reviewer=env['user'].email,
+                          expected_revision=candidate.revision)
+    except ValueError as exc:
+        assert str(exc) == 'caller_transaction_pending'
+    assert env['db'].execute(select(User.first_name).where(User.id == 'user-1')).scalar_one() == 'SQL caller edit'
+    with sessionmaker(bind=env['db'].get_bind())() as fresh:
+        assert fresh.get(User, 'user-1').first_name == 'M'
+    env['db'].commit()
+    with sessionmaker(bind=env['db'].get_bind())() as fresh:
+        assert fresh.get(User, 'user-1').first_name == 'SQL caller edit'

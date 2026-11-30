@@ -2061,7 +2061,10 @@ def test_write_guard_uses_dialect_specific_serialization():
             return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
 
         def commit(self):
-            calls.append("commit")
+            raise AssertionError("A read guard must never commit caller work")
+
+        def rollback(self):
+            calls.append("rollback")
 
         def query(self, model):
             calls.append("agent_query")
@@ -2069,7 +2072,7 @@ def test_write_guard_uses_dialect_specific_serialization():
 
     _begin_candidate_write_guard(
         _FakePostgres(), SimpleNamespace(agent_id="agent-1"))
-    assert calls == ["commit", "agent_query", "for_update"]
+    assert calls == ["rollback", "agent_query", "for_update"]
 
     calls.clear()
 
@@ -2082,7 +2085,10 @@ def test_write_guard_uses_dialect_specific_serialization():
             return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
 
         def commit(self):
-            calls.append("commit")
+            raise AssertionError("A read guard must never commit caller work")
+
+        def rollback(self):
+            calls.append("rollback")
 
         def connection(self):
             return _FakeConnection()
@@ -2090,7 +2096,7 @@ def test_write_guard_uses_dialect_specific_serialization():
     _begin_candidate_write_guard(
         _FakeSqlite(), SimpleNamespace(agent_id="agent-1"))
     assert calls == [
-        "commit", "PRAGMA busy_timeout=30000", "BEGIN IMMEDIATE"]
+        "rollback", "PRAGMA busy_timeout=30000", "BEGIN IMMEDIATE"]
 
 
 def test_rejecting_a_proposal_has_no_governing_effect(db):
