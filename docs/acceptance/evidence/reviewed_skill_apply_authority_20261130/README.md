@@ -38,3 +38,22 @@ foreign artifact setup used a reviewer outside that workspace. The fixture now
 uses a real destination reviewer; hostile caller scope/assertions are unchanged.
 The initial authority route fixture similarly identified a nonexistent admin;
 it now creates a real principal. No test was deleted, skipped or xfailed.
+
+## Hosted Goal6 fixture identity follow-up
+
+Original exact-head CI found three ordinary/maturity controls using a helper
+that always authenticated id `reviewer`, even when its real world principal had
+another id. The shared helper now identifies env.user.id; production authority
+checks remain unchanged. The exact hosted three-file dispatch/ordinary/maturity
+selection passes20 controls on EACH Python3.11 and3.14. The148-pass frozen
+packet above remains bound to its declared source; this fixture-only successor
+is additional evidence, not a rewrite of that run. Full hosted checks must pass
+at the new pushed head before acceptance. Raw failed CI logs remain retained.
+
+## Merged-main integration
+
+Source6c16597dc incorporates task-continuation main bd36cd35f. The integrated
+gates finished153passed on EACH Python3.11 and3.14, with21 monitored paths
+unchanged and independently byte-matched to Git. Integrated result/source
+records are separate from the original148-pass source. Hosted current-head
+checks and final acceptance remain required. No whole-goal state changes.

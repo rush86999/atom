@@ -887,10 +887,11 @@ def test_execution_exception_is_failed_without_public_leak(env):
         operation_id="error-op",
         parameters={"sync": True, "task_input": "work"},
     )
-    assert response.status_code == 409, response.text
+    assert response.status_code == 503, response.text
     jobs = _jobs(env)
     assert len(jobs) == 1
     assert jobs[0].status == "failed"
+    assert json.loads(jobs[0].result_summary)["requires_reconciliation"] is True
     assert secret not in response.text
     assert secret not in (jobs[0].result_summary or "")
     assert secret not in json.dumps(env.ws.calls, default=str)

@@ -1,0 +1,146 @@
+{
+  "product_source": "83036f6ce814",
+  "sources": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "blob_prefix": "2a2fa047e103"
+    },
+    {
+      "path": "backend/api/agent_governance_routes.py",
+      "blob_prefix": "2b24bd7921d0"
+    },
+    {
+      "path": "backend/api/agent_routes.py",
+      "blob_prefix": "3bf52ac2e234"
+    },
+    {
+      "path": "backend/api/approvals_routes.py",
+      "blob_prefix": "b75a5ca479f2"
+    },
+    {
+      "path": "backend/core/agent_decision_write_service.py",
+      "blob_prefix": "3b2ec0cf1ed2"
+    },
+    {
+      "path": "backend/core/agent_task_admission_resume.py",
+      "blob_prefix": "7928b81b6e64"
+    },
+    {
+      "path": "backend/core/agent_task_registry.py",
+      "blob_prefix": "73a59222c2d2"
+    },
+    {
+      "path": "backend/core/execution_ownership.py",
+      "blob_prefix": "a7ec00ccef1c"
+    },
+    {
+      "path": "backend/core/generic_agent.py",
+      "blob_prefix": "d679124537db"
+    },
+    {
+      "path": "backend/core/hitl_resume.py",
+      "blob_prefix": "5c90195ef4d7"
+    },
+    {
+      "path": "backend/core/information_wait.py",
+      "blob_prefix": "e109d42a50ee"
+    },
+    {
+      "path": "backend/core/intervention_service.py",
+      "blob_prefix": "27c81415e7f9"
+    },
+    {
+      "path": "backend/core/messaging_action_dispatcher.py",
+      "blob_prefix": "dabcbfa38845"
+    },
+    {
+      "path": "backend/core/review_decision_authority.py",
+      "blob_prefix": "9b99d3e1ca03"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "blob_prefix": "cc3146efe55a"
+    },
+    {
+      "path": "backend/tests/process_support/generic_information_wait_process_worker.py",
+      "blob_prefix": "349289cfe0f3"
+    },
+    {
+      "path": "backend/tests/test_agent_generic_information_wait_process.py",
+      "blob_prefix": "4575c37c13ce"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_admission_memory.py",
+      "blob_prefix": "3a3f122a53d2"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_confirmation.py",
+      "blob_prefix": "26666614063a"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_continuation.py",
+      "blob_prefix": "6a3f1b434dd3"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_decision_followthrough.py",
+      "blob_prefix": "c866eb9a7b7e"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_decision_triggers.py",
+      "blob_prefix": "dd35f0b8d1ac"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_legacy_claims.py",
+      "blob_prefix": "5044c8ef57be"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_legacy_execution.py",
+      "blob_prefix": "512f91f589c8"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_personal.py",
+      "blob_prefix": "8947a8ffdfc0"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_process.py",
+      "blob_prefix": "4b03a6e348bf"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_receipt_claim.py",
+      "blob_prefix": "7ed3556e351e"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_recovery.py",
+      "blob_prefix": "64708d2e1fca"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_recovery_faults.py",
+      "blob_prefix": "9fdb27219ef4"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_surfaces.py",
+      "blob_prefix": "0e6d8f69253b"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_approval_terminal_claims.py",
+      "blob_prefix": "47c3901ae050"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_execution_claim.py",
+      "blob_prefix": "020b0ad36f15"
+    },
+    {
+      "path": "backend/tests/test_agent_job_task_resume_error_privacy.py",
+      "blob_prefix": "d6864e98980d"
+    },
+    {
+      "path": "backend/tests/test_agent_stop_scope_contract.py",
+      "blob_prefix": "a0094b24504f"
+    },
+    {
+      "path": "backend/tests/test_hitl_parameter_history.py",
+      "blob_prefix": "64e9a07bf00b"
+    }
+  ],
+  "note": "Git blob prefixes resolve against the declared immutable source checkpoint. Every monitored Python source was also compared to Git privately."
+}

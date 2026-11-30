@@ -1,0 +1,21 @@
+# Durable pre-work task approval continuation — controlled evidence
+
+Product checkpoint: `83036f6ce814`. This packet records local controlled qualification, not live model/provider operation, day-scale operation, PostgreSQL/multi-worker qualification or completion of Goal10/the app.
+
+## Observed repair
+
+The original public run returned 202 with one durable waiting job/execution and one pending task-level review. A later approval persisted its decision but fell through the workflow consumer and did not wake that job. The repair routes only the exact pre-work task-admission kind to its original job, full saved task, authority, policy and admission receipt. It uses existing conditional claims, registry ownership and finalization; it creates no second runner, table or execution identity.
+
+Shared service, governance, both UI decision surfaces and messaging reach the typed consumer. Approval remains permission, not success. Rejection/expiry settle the original wait without dispatch; changed authority/material and peer winners remain protected. Same-decision replay retains the original receipt. Messaging acknowledges registered admission without waiting for model completion. Caller cancellation does not cancel owned work; explicit local stop records cancellation with uncertainty for potentially in-flight effects. Lost stop receipt or lost final confirmation is reconciled without re-dispatch, using exact process/task ownership rather than process liveness alone. Live, foreign and legacy owners remain protected.
+
+The existing guarded claim registers its candidate synchronously before commit, publishes readiness only after winning commit, and removes a losing/ended candidate. The typed consumer closes its own database sessions before transport awaits and does not commit unrelated caller transactions. Optional notifications cannot block durable settlement. The owned wrapper and real GenericAgent diagnostic paths retain safe classes/opaque identities without incidental task/SQL/provider text; actual input, model-failure and optional governance-SQL controls exercise these paths. Arbitrary third-party tool error payloads and whole-app privacy remain unqualified. Pending review does no memory recall/learning; approved work uses the canonical scoped GenericAgent owner once.
+
+## Qualification and provenance
+
+**441 controls pass on each interpreter**, with all **5,534 monitored Python sources unchanged and matched to Git**. Quickstart Python-version policy is unchanged; the Python 3.14 result is a controlled backend gate, not a new production-install support claim.
+
+`verification.json` records separate Python 3.11/3.14 summaries, normalized invocations, unchanged source monitoring and Git-object readback. These are not an aggregate product score. Actual child-process controls cover decision-before-wake, interrupted claimed work, competing startup consumers and legacy missing-execution recovery; neighboring information-wait process controls are retained. 625 generated CI-shell combinations are deliberately left to hosted qualification and are disclosed as deselected locally.
+
+Original negatives are preserved in Git: `2dda26ca4` (late public approval), `0821aafb3` (decision channels/notification/caller loss), `c86c2e86b` (replay/messaging/stop), `955ad169a` (cancellation receipt loss), `6c0af9187` (peer-material finalizer certification), `ce4708fb6` (real agent input/error diagnostics), `aa27344d2` (optional governance SQL diagnostics). Intermediate private failing runs are retained rather than regenerated. The earlier wider API selection's five failures reproduced at exact baseline `28e155370` (the retained comparison is an earlier working-tree selection, not the latest checkpoint gate); no production guard was weakened for those stale expectations. The latest focused gate is reported independently.
+
+Raw logs/worlds and native worker output stay private. Native public-only Go GLM review timed out without a verdict; it is not independent acceptance. Hosted exact-head checks and final review remain pending when this packet is first written. No live model/provider/account, deployment, PostgreSQL soak or general mid-tool restart claim is made. 143 original claim identities, 18 goals and app_complete:false remain unchanged.

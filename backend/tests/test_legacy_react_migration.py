@@ -8,8 +8,13 @@ from core.models import AgentRegistry
 
 @pytest.fixture
 def mock_db_session():
-    with patch("api.agent_routes.SessionLocal") as MockSession:
-        yield MockSession.return_value
+    # The wrapper consumes get_db_session, not the old unused SessionLocal
+    # import. Inject the actual context seam so both legacy rows are exercised.
+    with patch("api.agent_routes.get_db_session") as session_context:
+        db = MagicMock()
+        session_context.return_value.__enter__.return_value = db
+        session_context.return_value.__exit__.return_value = False
+        yield db
 
 @pytest.mark.asyncio
 async def test_legacy_agent_uses_react_loop(mock_db_session):

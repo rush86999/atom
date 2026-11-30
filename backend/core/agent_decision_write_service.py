@@ -2312,7 +2312,7 @@ def _active_task_state(agent_id: str) -> Dict[str, Any]:
     try:
         from core.agent_task_registry import agent_task_registry
         tasks = agent_task_registry.get_agent_tasks(str(agent_id))
-        return {"status": "available", "count": len(tasks)}
+        return {"status": "available", "count": len(tasks), "tasks": list(tasks)}
     except Exception as exc:  # noqa: BLE001 — unreadable is not empty
         logger.warning(
             "agent stop task-state read failed: target=%s error_class=%s",
@@ -2425,6 +2425,15 @@ async def stop_agent(
         return _no_change(
             {"agent_id": agent_id, "cancelled_tasks": 0},
             "No running tasks found for this agent")
+
+    try:
+        from core.agent_task_admission_resume import settle_cancelled_task_admissions
+        settle_cancelled_task_admissions(db, task_state.get("tasks") or [])
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Cancelled task settlement unverified: operation_id=%s error_class=%s",
+            operation_id, type(exc).__name__)
+        return _effect_unknown(operation_id, agent_id)
 
     expected = _audit_expected(
         operation_id=operation_id, action=_ACTION_STOP,

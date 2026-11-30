@@ -1,0 +1,13 @@
+{
+  "baseline_source": "28e155370",
+  "candidate_scope": "Working-tree diagnostic successor; exact content committed unchanged after targeted gates",
+  "baseline": "2 failed, 94 deselected",
+  "candidate": "2 failed, 94 deselected",
+  "failure_nodes": [
+    "tests/test_covpush_genericagent.py::TestExecuteLoop::test_loop_exception_returns_failed",
+    "tests/test_covpush_genericagent.py::TestExecuteComplexityBug::test_handler_unavailable_returns_failed_dict"
+  ],
+  "same_assertion": "blocked == failed",
+  "new_failures": [],
+  "meaning": "Constructor-only legacy doubles are refused before model entry under existing governance. Real public approved-loop failure is separately covered. No production guard relaxed, no tests deleted/skipped/xfailed."
+}

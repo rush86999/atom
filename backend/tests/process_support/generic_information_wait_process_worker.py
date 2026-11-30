@@ -36,6 +36,7 @@ PHASE_FILE = SCRATCH / "phase.json"
 BOARD_ID = os.environ["GENERIC_WAIT_BOARD_ID"]
 COLUMN_ID = os.environ["GENERIC_WAIT_COLUMN_ID"]
 ANSWER = os.environ["GENERIC_WAIT_ANSWER"]
+TASK_ADMISSION_MODE = os.environ.get("GENERIC_WAIT_TASK_ADMISSION") == "1"
 SOURCE_MODE = str(os.environ.get("GENERIC_WAIT_SOURCE_MODE") or "").strip()
 SOURCE_MARKER = str(os.environ.get("GENERIC_WAIT_SOURCE_MARKER") or "")
 
@@ -150,6 +151,23 @@ def _seed() -> None:
 
 _seed()
 
+if TASK_ADMISSION_MODE:
+    # The task permission variant reuses this actual-process harness. Only
+    # elapsed interactive waiting/model transport is controlled, never the
+    # public reviewer, immutable permission receipt or startup consumer.
+    from core.autonomy_policy import create_never_rule
+    from core.models import ActionAutonomyRule
+    from core.generic_agent import GenericAgent
+    with SessionLocal() as db:
+        db.get(User, "member-1").role = "workspace_admin"
+        if db.query(ActionAutonomyRule).filter_by(name="Process finance review").first() is None:
+            create_never_rule(db, "member-1", name="Process finance review",
+                match={"domain": ["finance"]}, tenant_id="t1", workspace_id="ws1")
+        db.commit()
+    async def _elapsed_interactive_wait(*args, **kwargs):
+        return False
+    GenericAgent._wait_for_approval = _elapsed_interactive_wait
+
 
 def _read_phase() -> dict:
     try:
@@ -177,6 +195,11 @@ async def _controlled_structured(
     phase.setdefault("prompts", []).append(prompt[:8000])
     _write_phase(phase)
 
+    if TASK_ADMISSION_MODE:
+        return response_model.model_validate({
+            "thought": "The original finance task received durable permission.",
+            "final_answer": "Reviewed the synthetic finance records and completed the requested summary.",
+        })
     if step == 0:
         if SOURCE_MODE:
             payload = {

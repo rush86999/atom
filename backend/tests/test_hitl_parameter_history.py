@@ -1499,11 +1499,23 @@ def test_claim_fence_traces_semantic_postgresql_jsonb_cas():
     )
     stmt = update(HITLAction).where(
         *pending_decision_conditions(action)).values(status="approved")
-    sql = str(stmt.compile(dialect=postgresql.dialect())).upper()
+    dialect = postgresql.dialect()
+    compiled = stmt.compile(dialect=dialect)
+    sql = str(compiled).upper()
 
     assert "HITL_ACTIONS.STATUS = " in sql
-    assert "HITL_ACTIONS.PARAMS = " in sql and "::JSONB" in sql
-    assert "HITL_ACTIONS.CONTEXT_SNAPSHOT = " in sql and "::JSONB" in sql
+    # The allowed SQLAlchemy2.0.23 types these binds as JSONB without an
+    # explicit cast;2.0.45 renders the cast. Pin the semantic type in both,
+    # and retain the exact cast check whenever the dialect requests it.
+    # https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#sqlalchemy.dialects.postgresql.JSON.render_bind_cast
+    for column, parameter in (("PARAMS", "params_1"),
+            ("CONTEXT_SNAPSHOT", "context_snapshot_1")):
+        predicate = f"HITL_ACTIONS.{column} = %({parameter.upper()})S"
+        assert predicate in sql
+        implementation = compiled.binds[parameter].type.dialect_impl(dialect).impl
+        assert isinstance(implementation, postgresql.JSONB)
+        if implementation.render_bind_cast:
+            assert predicate + "::JSONB" in sql
     assert "CAST(HITL_ACTIONS.PARAMS AS VARCHAR)" not in sql
 
     action.context_snapshot = None

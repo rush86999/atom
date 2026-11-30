@@ -1,0 +1,17 @@
+{
+  "candidate_source": "c26c0fba9",
+  "baseline_source": "28e155370",
+  "node": "tests/test_hitl_parameter_history.py::test_claim_fence_traces_semantic_postgresql_jsonb_cas",
+  "candidate_311": "431 passed, 1 failed, 625 deselected",
+  "candidate_314": "432 passed, 625 deselected",
+  "baseline_311": "1 failed",
+  "source_monitored_files": 5534,
+  "source_unchanged": true,
+  "installed_sqlalchemy": {
+    "3.11": "2.0.23",
+    "3.14": "2.0.45"
+  },
+  "declared_dependency": "sqlalchemy>=2.0.0,<3.0.0",
+  "diagnosis": "The older dialect binds JSONB but does not render an explicit cast. Production predicates and model types are unchanged. The successor test verifies actual JSONB bind type and retains explicit cast checks where render_bind_cast is true.",
+  "runtime_postgresql_qualified": false
+}
