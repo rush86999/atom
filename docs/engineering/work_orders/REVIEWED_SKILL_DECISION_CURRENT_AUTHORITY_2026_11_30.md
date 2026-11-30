@@ -144,3 +144,36 @@ finishes6failed/2passed Python3.11,23.31s. Valid prompt/executable twins pass.
 Original log retained privately at /private/tmp/atom-apply-review-negative311-20261130.log.
 This directly confirms the downstream witness requirement; no review family
 acceptance may omit it.
+
+## Application receipt witness checkpoint
+
+The one strict audit metadata verifier is now shared by decision readback and
+application. New reviews bind their operation inside the review and document,
+and the sealed existing AuditLog receipt includes the reviewed material digest.
+Apply verifies exact original actor/revision/digest/scope/seal/result, claims
+that audit row conditionally and binds the complete candidate snapshot in the
+same transaction. Promotion replay reconstructs the signed prior review state
+without trusting an erased receipt. Explicit legacy/direct trusted reviews stay
+modeled; removing new locators cannot fall into legacy while its audit exists.
+No second review engine, receipt table, migration or credential store is added.
+
+First prototype refused valid receipts because SQLite CURRENT_TIMESTAMP lacks
+fractional seconds while ORM binding adds them. Read-only scratch measurement
+found physical timestamp predicate1match versus ORM-formatted0matches. Audit
+claim now freezes its physical timestamp representation without weakening the
+remaining row predicates. Original prototype13failed/55passed log retained
+privately; corrected narrower68pass gates and expanded104pass gates follow.
+
+Expanded gates finish104passed EACH Python3.11/3.14 (126.57s/130.18s), including
+missing/wrong/malformed/erased receipt, injected losing audit CAS, promoted
+replay, authority/material, commit/rollback/readback and existing prompt and
+executable lifecycle controls. Injected CAS0 is not PostgreSQL concurrency.
+All local gates are terminal; public/source-monitored final evidence remains
+separate from these intermediate logs. UI/current-view operation recovery,
+rollback-failure diagnostics, parent integration and CI registration remain open.
+
+The bounded public-only Go GLM Flash CLI proposal completed0 with zero tool
+events, but root rejected its wrong body-vs-query operation placement, blanket
+409-as-success and reload-unsafe last-ref design. No generated patch was applied.
+Reuse only the synchronous duplicate guard and retry:false ideas after ordinary
+API/component/browser tests. Root remains final verifier and product owner.

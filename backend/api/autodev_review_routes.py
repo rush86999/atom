@@ -176,7 +176,7 @@ def _apply_error_status(exc: ValueError) -> int:
     if message.startswith("executable_policy_rejected"):
         return 422
     if message.startswith(
-            ("candidate_not_reviewed", "stale_review",
+            ("reviewed_receipt_unverified", "candidate_not_reviewed", "stale_review",
              "candidate_state_conflict", "package_conflict",
              "reviewed_executable_not_approved",
              "reviewed_executable_artifact_changed",

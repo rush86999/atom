@@ -415,6 +415,78 @@ def claim_skill_review_snapshot(db, candidate, *, actor_id, tenant_id,
     return predicates
 
 
+def _claim_review_application_receipt(db, candidate, *, tenant_id, workspace_id):
+    """Claim the original sealed review before application or applied replay."""
+    import copy
+    from types import SimpleNamespace
+    from sqlalchemy import inspect, Text, cast
+    from core.models import AuditLog
+
+    document = candidate.validation_result if isinstance(candidate.validation_result, dict) else {}
+    review = _review_snapshot(candidate)
+    marked = "review_decision_operation" in document or "decision_operation_id" in review
+    try:
+        if not marked:
+            # Explicit trusted legacy/direct reviews have no operation marker.
+            # An existing new receipt must not disappear into that legacy lane.
+            prior = db.query(AuditLog.id).filter(
+                AuditLog.resource == "skill_candidate:" + str(candidate.id),
+                AuditLog.action == "skill_candidate_approve").first()
+            if prior is not None:
+                raise ValueError("reviewed_receipt_unverified: operation locator missing")
+            return
+        operation = document.get("review_decision_operation")
+        if (type(operation) is not str or not operation
+                or review.get("decision_operation_id") != operation):
+            raise ValueError("reviewed_receipt_unverified: operation locator mismatch")
+        audit = db.query(AuditLog).filter(AuditLog.id == operation).populate_existing().first()
+        state, metadata = _skill_review_audit_metadata(audit, operation)
+        if state != "verified":
+            raise ValueError("reviewed_receipt_unverified: original review audit unavailable")
+        if (metadata["decision"] != "approve"
+                or metadata["candidate_id"] != str(candidate.id)
+                or metadata["tenant_id"] != str(tenant_id)
+                or metadata["workspace_id"] != str(workspace_id)
+                or metadata["agent_id"] != str(candidate.agent_id)
+                or metadata["actor_id"] != review.get("reviewed_by")
+                or metadata["review_revision"] != review_revision(candidate)
+                or metadata["review_digest"] != review.get("digest")
+                or metadata["material_digest"] != _binding_digest(candidate,
+                    tenant_id=tenant_id, workspace_id=workspace_id,
+                    agent_id=str(candidate.agent_id))):
+            raise ValueError("reviewed_receipt_unverified: original review binding refuted")
+        # Promotion adds only its applied receipt and promoted timestamp. Rebuild
+        # the signed review state for an already-applied reconciliation.
+        original = skill_review_material_snapshot(candidate)
+        if candidate.validation_status == "promoted":
+            original["validation_status"] = "validated"
+            original["promoted_at"] = None
+            original["validation_result"] = copy.deepcopy(document)
+            original["validation_result"].pop("applied", None)
+        if _skill_review_state_digest(SimpleNamespace(**original)) != metadata["result_digest"]:
+            raise ValueError("reviewed_receipt_unverified: signed review result changed")
+        frozen = {c.key: getattr(audit, c.key) for c in inspect(AuditLog).column_attrs
+                  if c.key != "timestamp"}
+        # SQLite CURRENT_TIMESTAMP omits fractional seconds. ORM DateTime
+        # binding adds them, so freeze the physical timestamp representation.
+        raw_time = db.query(cast(AuditLog.timestamp, Text)).filter(
+            AuditLog.id == operation).scalar()
+        predicates = [getattr(AuditLog, name) == value
+                      for name, value in frozen.items()]
+        predicates.append(AuditLog.timestamp.is_(None) if raw_time is None
+                          else cast(AuditLog.timestamp, Text) == raw_time)
+        claimed = db.query(AuditLog).filter(*predicates).update(
+            {"id": operation}, synchronize_session=False)
+        if claimed != 1:
+            raise ValueError("reviewed_receipt_unverified: review audit changed before claim")
+    except ValueError:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise ValueError("reviewed_receipt_unverified: review audit unavailable") from None
+
+
 async def apply_reviewed_skill(
     db: Session,
     candidate: Any,
@@ -474,9 +546,18 @@ async def apply_reviewed_skill(
     # saved human reviewer against current durable authority, never a bypass.
     actor_id = str(reviewer_id if reviewer_id is not None
                    else review.get("reviewed_by") or "")
-    _claim_applying_user(db, actor_id, tenant_id=tenant_id,
-                         workspace_id=workspace_id)
+    application_material = skill_review_material_snapshot(current, db)
+    application_claim = claim_skill_review_snapshot(
+        db, current, actor_id=actor_id, tenant_id=tenant_id,
+        workspace_id=workspace_id, expected_material=application_material)
+    _claim_review_application_receipt(
+        db, current, tenant_id=tenant_id, workspace_id=workspace_id)
     if current.validation_status == "promoted":
+        replay_claimed = db.query(type(current)).filter(*application_claim).update(
+            {"id": candidate_id}, synchronize_session=False)
+        if replay_claimed != 1:
+            db.rollback()
+            raise ValueError("candidate_state_conflict: applied state changed before replay")
         applied_result = _applied_result(current)
         if (executable
                 and applied_result.get("execution_kind")
@@ -525,8 +606,7 @@ async def apply_reviewed_skill(
     claimed = (
         db.query(type(current))
         .filter(
-            type(current).id == candidate_id,
-            type(current).tenant_id == tenant_id,
+            *application_claim,
             type(current).validation_status == "validated",
             type(current).validated_at == current.validated_at,
             review_revision_predicate(db, reviewed_revision),
@@ -784,6 +864,42 @@ def _skill_review_receipt_seal(metadata):
         sort_keys=True, separators=(",", ":")))
 
 
+def _skill_review_audit_metadata(audit, operation_id, intent=None):
+    """One strict verifier shared by decision readback and apply witnesses."""
+    import hmac
+    if audit is None:
+        return "unavailable", None
+    try:
+        metadata = json.loads(audit.metadata_json or "null")
+        if not isinstance(metadata, dict):
+            return "refuted", None
+        strings = ("schema", "operation_id", "decision", "actor_id", "actor_role",
+                   "tenant_id", "workspace_id", "agent_id", "candidate_id",
+                   "request_digest", "material_digest", "result_digest", "result_status", "review_digest", "seal")
+        if any(type(metadata.get(k)) is not str for k in strings):
+            return "refuted", None
+        if type(metadata.get("review_revision")) is not int:
+            return "refuted", None
+        if metadata["schema"] != "atom-reviewed-skill-decision-1":
+            return "refuted", None
+        if not hmac.compare_digest(metadata["seal"], _skill_review_receipt_seal(metadata)):
+            return "refuted", None
+        if any(metadata.get(k) != v for k, v in (intent or {}).items()):
+            return "conflict", None
+        if (metadata["operation_id"] != operation_id or audit.id != operation_id or audit.user_id != metadata["actor_id"]
+                or audit.tenant_id != metadata["tenant_id"]
+                or audit.workspace_id != metadata["workspace_id"]
+                or audit.resource != "skill_candidate:" + metadata["candidate_id"]
+                or audit.action != "skill_candidate_" + metadata["decision"]
+                or audit.event_type != "update" or audit.security_level != "high"
+                or audit.success is not True or audit.threat_level != "none"
+                or audit.error_message is not None):
+            return "refuted", None
+        return "verified", metadata
+    except Exception:
+        return "unavailable", None
+
+
 def _inspect_skill_review_receipt(db, operation_id, intent):
     """Independently read the exact audit and target; no repair on failure."""
     import hmac
@@ -794,30 +910,9 @@ def _inspect_skill_review_receipt(db, operation_id, intent):
             audit = fresh.get(AuditLog, operation_id)
             if audit is None:
                 return "unavailable", None
-            metadata = json.loads(audit.metadata_json or "null")
-            if not isinstance(metadata, dict):
-                return "refuted", None
-            strings = ("schema", "operation_id", "decision", "actor_id", "actor_role",
-                       "tenant_id", "workspace_id", "agent_id", "candidate_id",
-                       "request_digest", "result_digest", "result_status", "review_digest", "seal")
-            if any(type(metadata.get(k)) is not str for k in strings):
-                return "refuted", None
-            if type(metadata.get("review_revision")) is not int:
-                return "refuted", None
-            if metadata["schema"] != "atom-reviewed-skill-decision-1":
-                return "refuted", None
-            if not hmac.compare_digest(metadata["seal"], _skill_review_receipt_seal(metadata)):
-                return "refuted", None
-            if any(metadata.get(k) != v for k, v in intent.items()):
-                return "conflict", None
-            if (audit.id != operation_id or audit.user_id != metadata["actor_id"]
-                    or audit.tenant_id != metadata["tenant_id"]
-                    or audit.workspace_id != metadata["workspace_id"]
-                    or audit.resource != "skill_candidate:" + metadata["candidate_id"]
-                    or audit.action != "skill_candidate_" + metadata["decision"]
-                    or audit.event_type != "update" or audit.security_level != "high"
-                    or audit.success is not True):
-                return "refuted", None
+            audit_state, metadata = _skill_review_audit_metadata(audit, operation_id, intent)
+            if audit_state != "verified":
+                return audit_state, None
             candidate = fresh.get(SkillCandidate, metadata["candidate_id"])
             agent = fresh.get(AgentRegistry, metadata["agent_id"])
             if (candidate is None or agent is None
@@ -906,6 +1001,7 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
             review = review_binding(observed, tenant_id=tenant_id,
                 workspace_id=workspace_id, agent_id=observed.agent_id,
                 reviewer_id=actor_id, review_revision=revision + 1)
+            review["decision_operation_id"] = operation
             values = {"validation_status": "validated",
                       "validated_at": datetime.now(timezone.utc),
                       "validation_result": {**(observed.validation_result or {}),
@@ -924,6 +1020,8 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
             **intent, "schema": "atom-reviewed-skill-decision-1",
             "workspace_id": str(workspace_id), "agent_id": str(observed.agent_id),
             "actor_role": str(actor.role), "result_status": saved.validation_status,
+            "material_digest": _binding_digest(observed, tenant_id=tenant_id,
+                workspace_id=workspace_id, agent_id=observed.agent_id),
             "review_revision": review_revision(saved),
             "review_digest": str(_review_snapshot(saved).get("digest") or ""),
             "result_digest": _skill_review_state_digest(saved),
