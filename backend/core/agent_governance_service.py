@@ -452,54 +452,45 @@ class AgentGovernanceService:
         return agent
 
     async def submit_feedback(
-        self,
-        agent_id: str,
-        user_id: str,
-        original_output: str,
-        user_correction: str,
-        input_context: Optional[str] = None,
+        self, agent_id: str, user_id: str, original_output: str,
+        user_correction: str, input_context: Optional[str] = None,
         feedback_tenant_id: Optional[str] = None,
+        operation_id: Optional[str] = None,
     ) -> AgentFeedback:
-        """Submit feedback and trigger continuous learning"""
-        agent = self.db.query(AgentRegistry).filter(
-            AgentRegistry.id == agent_id,
-            self._workspace_scope_condition()
-        ).first()
-        if not agent:
-            raise handle_not_found("Agent", agent_id)
+        """Record one authorized, receipted feedback decision.
 
-        # Continuous learning keys the agent_learning row on
-        # feedback.tenant_id; leaving it NULL failed the NOT NULL insert
-        # on EVERY submission, so learning counters never persisted.
-        # ``tenant_id`` is a separate ACCOUNT key from the workspace used for
-        # the agent lookup above. A caller that already resolved the durable
-        # account (the audit correction writer) passes it explicitly; legacy
-        # callers keep the historical workspace/default value so existing
-        # learning rows are not split.
-        # Polarity mirrors into the dedicated columns for the same reason:
-        # update_from_feedback counts positive/negative via feedback_type
-        # ("approval"/"correction"), and the route only carries the raw
-        # thumbs token in user_correction.
-        correction_token = (user_correction or "").strip().lower()
-        feedback = AgentFeedback(
-            agent_id=agent_id,
-            tenant_id=feedback_tenant_id or self.workspace_id or "default",
-            user_id=user_id,
-            original_output=original_output,
-            user_correction=user_correction,
-            input_context=input_context,
-            feedback_type={
-                "thumbs_up": "approval",
-                "thumbs_down": "correction",
-            }.get(correction_token),
-            thumbs_up_down={"thumbs_up": True, "thumbs_down": False}.get(correction_token),
-            status=FeedbackStatus.PENDING.value
+        Current User/Agent scope is resolved by the shared decision writer,
+        not by this service's legacy default constructor. Local adjudication,
+        confidence and counters belong to the same transaction as the row and
+        receipt; callbacks run only after the first verified commit.
+        """
+        from core.agent_decision_write_service import submit_feedback_decision
+
+        result = await submit_feedback_decision(
+            self.db, governance=self, user_id=user_id, agent_id=agent_id,
+            original_output=original_output, user_correction=user_correction,
+            input_context=input_context, operation_id=operation_id,
         )
-        self.db.add(feedback)
-        self.db.commit()
-        
-        await self._adjudicate_feedback(feedback)
-        return feedback
+        if result.get("status") not in ("verified", "already_applied"):
+            raise HTTPException(
+                status_code=int(result.get("http_status") or 503),
+                detail={
+                    "success": False,
+                    "error_code": result.get("error_code") or "FEEDBACK_UNVERIFIED",
+                    "message": result.get("error") or result.get("message") or "Feedback could not be verified",
+                    "operation_id": result.get("operation_id"),
+                    "verification": result.get("verification"),
+                },
+            )
+        try:
+            self.db.expire_all()
+            row = self.db.get(AgentFeedback, result["data"]["feedback_id"])
+        except Exception:
+            row = None
+        if row is None:
+            raise HTTPException(503, detail={"error_code": "FEEDBACK_UNVERIFIED", "operation_id": result.get("operation_id"), "verification": {"effect": "committed", "status": "unavailable", "replay": "do_not_repeat"}})
+        row.decision_verification = result["data"]
+        return row
 
     # R82: approval tokens for polarity-aware adjudication. A thumbs-up (or
     # equivalent) from a reviewer is POSITIVE evidence; anything else
@@ -524,7 +515,9 @@ class AgentGovernanceService:
             pass
         return False
 
-    async def _adjudicate_feedback(self, feedback: AgentFeedback) -> None:
+    async def _adjudicate_feedback(
+        self, feedback: AgentFeedback, *, commit: bool = True, after_commit=None,
+    ) -> None:
         """Judge the validity of user feedback and update agent readiness"""
         user = self.db.query(User).filter(User.id == feedback.user_id).first()
         agent = self.db.query(AgentRegistry).filter(
@@ -548,11 +541,16 @@ class AgentGovernanceService:
             feedback.ai_reasoning = f"Accepted by trusted {user.role}."
             # R82: respect polarity — a trusted reviewer's thumbs_up RAISES
             # confidence; corrections/thumbs_down lower it (prior behavior).
-            self._update_confidence_score(agent.id, positive=is_approval, impact_level="high", source="feedback")
+            self._update_confidence_score(agent.id, positive=is_approval, impact_level="high", source="feedback", commit=commit, after_commit=after_commit)
 
             try:
-                self.continuous_learning.update_from_feedback(feedback)
+                if commit:
+                    self.continuous_learning.update_from_feedback(feedback)
+                else:
+                    self.continuous_learning.update_from_feedback(feedback, commit=False)
             except Exception as e:
+                if not commit:
+                    raise
                 logger.warning(f"Continuous learning update failed: {e}")
 
             # Trust bridge (BPE): an accepted human correction is the one
@@ -560,18 +558,22 @@ class AgentGovernanceService:
             # gate, holds evolution application, and de-inflates Experience
             # entries that overlap the rejected output. Never breaks
             # adjudication on failure.
-            try:
-                from core.bpe.trust_bridge import record_adjudication
+            def trust_bridge():
+                try:
+                    from core.bpe.trust_bridge import record_adjudication
+                    record_adjudication(
+                        str(feedback.agent_id), accepted=True,
+                        is_correction=not is_approval,
+                        original_output=feedback.original_output or "",
+                        user_correction=feedback.user_correction or "",
+                    )
+                except Exception as exc:
+                    logger.debug("BPE trust bridge update skipped: error_class=%s", type(exc).__name__)
+            if after_commit is not None:
+                after_commit.append(trust_bridge)
+            else:
+                trust_bridge()
 
-                record_adjudication(
-                    agent.id,
-                    accepted=True,
-                    is_correction=not is_approval,
-                    original_output=feedback.original_output or "",
-                    user_correction=feedback.user_correction or "",
-                )
-            except Exception as e:
-                logger.debug(f"BPE trust bridge update skipped: {e}")
         else:
             feedback.status = FeedbackStatus.PENDING.value
             feedback.ai_reasoning = "Pending specialty review."
@@ -579,10 +581,11 @@ class AgentGovernanceService:
             # corrections/thumbs_down carry the low-impact penalty while
             # pending review.
             if not is_approval:
-                self._update_confidence_score(agent.id, positive=False, impact_level="low", source="feedback")
+                self._update_confidence_score(agent.id, positive=False, impact_level="low", source="feedback", commit=commit, after_commit=after_commit)
 
         feedback.adjudicated_at = datetime.now(timezone.utc)
-        self.db.commit()
+        if commit:
+            self.db.commit()
 
     def _update_confidence_score(
         self,
@@ -591,6 +594,8 @@ class AgentGovernanceService:
         impact_level: str = "high",
         magnitude: Optional[float] = None,
         source: str = "outcome",
+        commit: bool = True,
+        after_commit=None,
     ) -> None:
         """Update confidence and manage maturity transitions.
 
@@ -609,7 +614,7 @@ class AgentGovernanceService:
 
         from core.agent_decision_write_service import caller_work_pending
 
-        unrelated_pending = caller_work_pending(self.db, owned=(agent,))
+        unrelated_pending = caller_work_pending(self.db, owned=(agent,)) if commit else False
 
         # NULL-confidence rows start from the shared new-agent baseline —
         # the old `or 0.5` fallback sat exactly on the INTERN floor, so a
@@ -670,73 +675,91 @@ class AgentGovernanceService:
                 return
             # Confidence is a separate durable signal; the tier change goes
             # through the shared qualification gate and canonical CAS writer.
-            self.db.commit()
-            from core.agent_graduation_service import (
-                commit_qualified_transition,
-            )
-
-            promotion = commit_qualified_transition(
-                self.db,
-                agent_id=agent_id,
-                target_level=resolved_status.upper(),
-                actor_id=getattr(agent, "user_id", None),
-                readiness={"ready": True, "gaps": []},
-                source=f"governance_{source}",
-                promotion_type="automatic",
-            )
-            self.db.refresh(agent)
-            if (promotion.get("status") not in ("verified", "already_applied")
-                    and self.activity_publisher):
-                self.activity_publisher.publish_activity(
-                    tenant_id=self.workspace_id,
-                    agent_id=agent_id,
-                    activity_type='learning',
-                    state='promotion_blocked',
-                    metadata={
-                        'old_status': prev_status,
-                        'target_status': resolved_status,
-                        'confidence': new_score,
-                        'assessment': promotion.get('assessment'),
-                    },
+            if commit:
+                self.db.commit()
+            def qualified_promotion():
+                from core.agent_graduation_service import (
+                    commit_qualified_transition,
                 )
+
+                self.db.expire_all()
+                current_agent = self.db.get(AgentRegistry, str(agent_id))
+                if (current_agent is None or current_agent.status != prev_status
+                        or current_agent.confidence_score != new_score):
+                    return
+                promotion = commit_qualified_transition(
+                    self.db,
+                    agent_id=agent_id,
+                    target_level=resolved_status.upper(),
+                    actor_id=getattr(agent, "user_id", None),
+                    readiness={"ready": True, "gaps": []},
+                    source=f"governance_{source}",
+                    promotion_type="automatic",
+                )
+                self.db.refresh(agent)
+                if (promotion.get("status") not in ("verified", "already_applied")
+                        and self.activity_publisher):
+                    self.activity_publisher.publish_activity(
+                        tenant_id=self.workspace_id,
+                        agent_id=agent_id,
+                        activity_type='learning',
+                        state='promotion_blocked',
+                        metadata={
+                            'old_status': prev_status,
+                            'target_status': resolved_status,
+                            'confidence': new_score,
+                            'assessment': promotion.get('assessment'),
+                        },
+                    )
+            if after_commit is not None:
+                after_commit.append(qualified_promotion)
+            else:
+                qualified_promotion()
+
         else:
             agent.status = resolved_status
-            if not unrelated_pending:
+            if commit and not unrelated_pending:
                 self.db.commit()
 
-        if agent.status != prev_status:
-            logger.info(f"Agent {agent.name} transitioned: {prev_status} -> {agent.status}")
-            if self.activity_publisher:
-                self.activity_publisher.publish_activity(
-                    tenant_id=self.workspace_id,
-                    agent_id=agent_id,
-                    activity_type='learning',
-                    state='adapted',
-                    metadata={'old_status': prev_status, 'new_status': agent.status, 'confidence': new_score}
-                )
+        def notify_change():
+            if agent.status != prev_status:
+                logger.info(f"Agent {agent.name} transitioned: {prev_status} -> {agent.status}")
+                if self.activity_publisher:
+                    self.activity_publisher.publish_activity(
+                        tenant_id=self.workspace_id,
+                        agent_id=agent_id,
+                        activity_type='learning',
+                        state='adapted',
+                        metadata={'old_status': prev_status, 'new_status': agent.status, 'confidence': new_score}
+                    )
 
-        if agent.status != prev_status or new_score != current:
-            # Gates (can_perform_action) read a cached maturity snapshot;
-            # drop it on EVERY score change so automation sees fresh state
-            # on the next turn, not up to a full TTL later.
-            get_governance_cache().invalidate(agent_id)
-            # Real-time evolution surface: push the delta to the workspace
-            # UI (tier transitions included) so the user watches the agent
-            # learn turn-by-turn. Best-effort; never breaks the write.
-            try:
-                from core.maturity_broadcast import schedule_maturity_broadcast
+            if agent.status != prev_status or new_score != current:
+                # Gates (can_perform_action) read a cached maturity snapshot;
+                # drop it on EVERY score change so automation sees fresh state
+                # on the next turn, not up to a full TTL later.
+                get_governance_cache().invalidate(agent_id)
+                # Real-time evolution surface: push the delta to the workspace
+                # UI (tier transitions included) so the user watches the agent
+                # learn turn-by-turn. Best-effort; never breaks the write.
+                try:
+                    from core.maturity_broadcast import schedule_maturity_broadcast
 
-                schedule_maturity_broadcast(
-                    workspace_id=self.workspace_id,
-                    agent_id=agent_id,
-                    previous_confidence=current,
-                    confidence=new_score,
-                    previous_tier=prev_status,
-                    tier=agent.status,
-                    source=source,
-                )
-            except Exception as broadcast_err:
-                logger.debug(f"maturity broadcast skipped for {agent_id}: {broadcast_err}")
+                    schedule_maturity_broadcast(
+                        workspace_id=self.workspace_id,
+                        agent_id=agent_id,
+                        previous_confidence=current,
+                        confidence=new_score,
+                        previous_tier=prev_status,
+                        tier=agent.status,
+                        source=source,
+                    )
+                except Exception as broadcast_err:
+                    logger.debug(f"maturity broadcast skipped for {agent_id}: {broadcast_err}")
+
+        if after_commit is not None:
+            after_commit.append(notify_change)
+        else:
+            notify_change()
 
     # Maturity ladder used by the promotion gate below. Tier is still a
     # function of confidence, but MOVING UP now requires evidence — the

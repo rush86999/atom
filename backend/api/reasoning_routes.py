@@ -557,9 +557,14 @@ async def submit_step_feedback(
     correction_actor: Optional[User] = None
     correction_scope: Optional[Dict[str, Any]] = None
     correction_subject: Optional[_CorrectionSubject] = None
+    # Read/dedup and write must use the same current actor and registry rule.
+    # A matching legacy feedback row never bypasses current authorization.
+    feedback_actor, feedback_scope = _resolve_correction_authority(db, current_user)
+    feedback_agent = scoped_agent_for_scope(db, feedback_scope, feedback.agent_id)
+    if feedback_agent is None:
+        raise _correction_refusal(404, "FEEDBACK_AGENT_NOT_FOUND", "Agent not found in your current scope; no feedback was recorded.")
     if feedback.correction_requested:
-        correction_actor, correction_scope = _resolve_correction_authority(
-            db, current_user)
+        correction_actor, correction_scope = feedback_actor, feedback_scope
         correction_subject = _validate_correction_subject(
             db, correction_scope, feedback)
 
@@ -663,7 +668,10 @@ async def submit_step_feedback(
             tenant_id=correction_scope["tenant_id"],
         )
     else:
-        governance_service = AgentGovernanceService(db)
+        governance_service = AgentGovernanceService(
+            db, workspace_id=(feedback_agent.workspace_id if feedback_agent.workspace_id is not None else PERSONAL_WORKSPACE_ID),
+            tenant_id=feedback_scope["tenant_id"],
+        )
 
     # original_output is the thought being judged
     original_output = json.dumps(feedback.step_content.get('thought', ''))

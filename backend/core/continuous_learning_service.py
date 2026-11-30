@@ -79,7 +79,7 @@ class ContinuousLearningService:
             self.db.rollback()
             return None
 
-    def update_from_feedback(self, feedback: AgentFeedback):
+    def update_from_feedback(self, feedback: AgentFeedback, *, commit: bool = True):
         """
         Update agent learning parameters from feedback.
         Implements online learning by adjusting parameters based on feedback.
@@ -150,10 +150,15 @@ class ContinuousLearningService:
 
             learning.last_updated_at = datetime.now(timezone.utc)
 
-            self.db.commit()
+            if commit:
+                self.db.commit()
             logger.info(f"Updated learning parameters for agent {feedback.agent_id}")
 
         except Exception as e:
+            if not commit:
+                # The caller owns the complete feedback/score/receipt unit.
+                # It must see and roll back a failed local learning update.
+                raise
             logger.error(f"Failed to update learning from feedback: {e}")
             self.db.rollback()
 

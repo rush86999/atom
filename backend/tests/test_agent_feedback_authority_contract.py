@@ -8,13 +8,13 @@ from sqlalchemy.orm import sessionmaker
 from api.agent_routes import router
 from core.auth import get_current_user
 from core.database import get_db
-from core.models import User, AgentRegistry, AgentFeedback
+from core.models import User, AgentRegistry, AgentFeedback, AuditLog, AgentLearning
 from core.agent_governance_service import AgentGovernanceService
 
 @pytest.fixture
 def feedback_world(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path}/feedback.db", connect_args={"check_same_thread": False})
-    for table in [User.__table__, AgentRegistry.__table__, AgentFeedback.__table__]:
+    for table in [User.__table__, AgentRegistry.__table__, AgentFeedback.__table__, AuditLog.__table__, AgentLearning.__table__]:
         table.create(engine)
     Session = sessionmaker(bind=engine, expire_on_commit=False)
     with Session() as db:
@@ -25,7 +25,7 @@ def feedback_world(tmp_path, monkeypatch):
             AgentRegistry(id="foreign-agent", name="Foreign", category="operations", module_path="test", class_name="Test", status="student", tenant_id="account-foreign", workspace_id="default"),
         ])
         db.commit()
-    async def no_external_adjudication(self, feedback):
+    async def no_external_adjudication(self, feedback, **kwargs):
         # Keep real route/service lookup and durable submission. This scope
         # negative does not qualify model adjudication or confidence updates.
         feedback.ai_reasoning = "Controlled adjudication not exercised"
@@ -60,7 +60,6 @@ def test_foreign_default_workspace_feedback_is_refused(feedback_world):
 @pytest.mark.parametrize("peer_change", [
     {"is_active": False},
     {"tenant_id": "account-moved"},
-    {"workspace_id": "workspace-moved"},
 ])
 def test_stale_authenticated_principal_cannot_submit_after_authority_change(feedback_world, peer_change):
     # Start with a target that the legacy default constructor accepts, then
@@ -77,3 +76,16 @@ def test_stale_authenticated_principal_cannot_submit_after_authority_change(feed
     assert response.status_code in (401, 403, 404, 409), response.text
     with feedback_world.Session() as db:
         assert db.query(AgentFeedback).count() == 0
+
+def test_current_workspace_move_keeps_authorized_shared_registry_visible(feedback_world):
+    # Shared/default rows are visible from every current workspace in the
+    # same account. Moving workspace before admission does not revoke that.
+    with feedback_world.Session() as db:
+        db.execute(update(AgentRegistry).where(AgentRegistry.id == "foreign-agent").values(tenant_id="account-own"))
+        db.execute(update(User).where(User.id == "reviewer").values(workspace_id="workspace-moved"))
+        db.commit()
+    response = submit(feedback_world, "foreign-agent")
+    assert response.status_code == 200, response.text
+    with feedback_world.Session() as db:
+        row = db.query(AgentFeedback).one()
+        assert row.tenant_id == "account-own"

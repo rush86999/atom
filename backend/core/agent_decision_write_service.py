@@ -2601,3 +2601,226 @@ def commit_graduation(db: Session, *, reviewed, actor, request, predicates,
         replay_check=lambda value: _graduation_target_matches(db, value),
         success_data=success_data,
         authority=actor)
+
+# ---------------------------------------------------------------------------
+# Feedback: reuse the decision ledger and the governance adjudicator.
+# ---------------------------------------------------------------------------
+
+def _feedback_scope(authority):
+    from types import SimpleNamespace
+    from core.audit_access import resolve_audit_scope
+    return resolve_audit_scope(SimpleNamespace(
+        id=authority["id"], role=authority["role"],
+        workspace_id=authority["raw_workspace_id"],
+        tenant_id=authority["raw_tenant_id"],
+    ))
+
+
+def _feedback_source(db, agent_id, authority):
+    from core.agent_access import agent_reader_condition
+    with _fresh_session(db) as fresh:
+        agent = fresh.query(AgentRegistry).filter(
+            AgentRegistry.id == str(agent_id),
+            agent_reader_condition(_feedback_scope(authority)),
+        ).populate_existing().first()
+        if agent is None:
+            return None, None
+        raw = fresh.execute(text(
+            "SELECT configuration, schedule_config, capabilities "
+            "FROM agent_registry WHERE id = :aid"), {"aid": str(agent_id)}).first()
+        return agent, tuple(raw) if raw is not None else None
+
+
+def _feedback_material(feedback):
+    return {key: getattr(feedback, key) for key in (
+        "id", "tenant_id", "agent_id", "user_id", "original_output",
+        "user_correction", "input_context", "feedback_type", "thumbs_up_down",
+        "rating", "status", "ai_reasoning",
+    )}
+
+
+def _feedback_result_material(db, feedback, agent):
+    from core.models import AgentLearning
+    learning = db.query(AgentLearning).filter(
+        AgentLearning.agent_id == feedback.agent_id,
+        AgentLearning.tenant_id == feedback.tenant_id,
+    ).order_by(AgentLearning.id).all()
+    return {
+        "feedback": _feedback_material(feedback),
+        "confidence_score": agent.confidence_score,
+        "learning": [{key: getattr(row, key) for key in (
+            "id", "tenant_id", "agent_id", "total_feedback", "positive_feedback",
+            "negative_feedback", "avg_rating", "learning_rate", "parameters_json",
+        )} for row in learning],
+    }
+
+
+def _feedback_authority_matches(expected, authority):
+    extra = expected.get("extra") or {}
+    return (extra.get("actor_workspace_id") == authority["raw_workspace_id"]
+            and extra.get("actor_tenant_id") == authority["raw_tenant_id"]
+            and extra.get("actor_status") == authority["status"])
+
+
+def _feedback_readback(db, expected, authority):
+    from core.models import AgentFeedback
+    from core.agent_access import agent_reader_condition
+    with _fresh_session(db) as fresh:
+        agent = fresh.query(AgentRegistry).filter(
+            AgentRegistry.id == expected["target_id"],
+            agent_reader_condition(_feedback_scope(authority)),
+        ).first()
+        row = fresh.get(AgentFeedback, expected["extra"]["feedback_id"])
+        return (agent is not None and row is not None
+                and row.user_id == authority["id"]
+                and row.agent_id == expected["target_id"]
+                and agent.tenant_id == expected["target_tenant_id"]
+                and agent.workspace_id == expected["target_workspace_id"]
+                and _state_digest(_feedback_result_material(fresh, row, agent)) == expected["result_digest"])
+
+
+def _feedback_success(db, expected):
+    from core.models import AgentFeedback
+    with _fresh_session(db) as fresh:
+        row = fresh.get(AgentFeedback, expected["extra"]["feedback_id"])
+        if row is None:
+            raise ValueError("Original feedback is unavailable")
+        return {"feedback_id": str(row.id), "agent_id": str(row.agent_id),
+                "adjudication": row.status, "reasoning": row.ai_reasoning}
+
+
+async def submit_feedback_decision(
+    db, *, governance, user_id, agent_id, original_output,
+    user_correction, input_context=None, operation_id=None,
+):
+    """One SQL transaction for the feedback, score, counters and receipt.
+
+    The result digest binds the original feedback row. Subsequent unrelated
+    agent feedback may legitimately change aggregate scores; replay never
+    recomputes adjudication or increments an aggregate again. Current registry
+    visibility is rechecked, and a changed/deleted original row is unverified.
+    """
+    from types import SimpleNamespace
+    from core.models import AgentFeedback, FeedbackStatus
+    from core.agent_governance_service import AgentGovernanceService
+
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    if caller_work_pending(db) or caller_has_orm_writes(db):
+        return _not_applied("Feedback refused: the caller transaction contains unrelated work")
+    authority = _resolve_actor(
+        db, SimpleNamespace(id=str(user_id)), minimum_role=UserRole.GUEST,
+        authority_label="authenticated feedback",
+    )
+    if not authority.get("ok"):
+        return _actor_refusal(authority)
+    try:
+        operation_id = _operation_id("feedback", operation_id)
+    except ValueError:
+        return _refused("operation_id is malformed", http_status=422,
+                        error_code="VALIDATION_ERROR", field="operation_id")
+    action = "agent_feedback_submitted"
+    digest = _request_digest(action, str(agent_id), {
+        "original_output": original_output, "user_correction": user_correction,
+        "input_context": input_context,
+    })
+    base = {"operation_id": operation_id, "schema": REVIEW_SCHEMA,
+            "action": action, "event_type": AuditEventType.UPDATE.value,
+            "target_id": str(agent_id), "request_digest": digest,
+            "actor_id": authority["id"]}
+    check = lambda expected: _feedback_readback(db, expected, authority)
+    data = lambda expected: _feedback_success(db, expected)
+    replay = _replay(db, operation_id, base, authority=authority,
+                     target_check=check, success_data=data,
+                     authority_check=lambda expected: _feedback_authority_matches(expected, authority))
+    if replay is not None:
+        return replay
+    agent, raw = _feedback_source(db, agent_id, authority)
+    if agent is None or raw is None:
+        return _refused("Agent not found", http_status=404, error_code="NOT_FOUND")
+    prior_status = str(agent.status or "")
+    callbacks = []
+    try:
+        if not _claim_actor(db, authority):
+            db.rollback()
+            return _conflict("Feedback authority changed; refresh and retry", code="AUTHORITY_CHANGED")
+        predicates, params = _replace_agent_predicates(agent, raw[0], raw[1])
+        predicates.extend([
+            _raw_json_predicate("capabilities", raw[2], params),
+            _exact(AgentRegistry.confidence_score, agent.confidence_score),
+            _exact(AgentRegistry.promotion_episode_floor, agent.promotion_episode_floor),
+            _exact(AgentRegistry.user_id, agent.user_id),
+            _exact(AgentRegistry.promotion_count, agent.promotion_count),
+        ])
+        claimed = db.execute(update(AgentRegistry).where(*predicates)
+            .values(updated_at=AgentRegistry.updated_at), params)
+        if claimed.rowcount != 1:
+            db.rollback()
+            return _conflict("Agent material changed; refresh and retry", code="STALE_TARGET")
+        token = (user_correction or "").strip().lower()
+        feedback = AgentFeedback(
+            id=str(uuid.uuid4()), agent_id=str(agent_id), user_id=authority["id"],
+            tenant_id=authority["tenant_id"], original_output=original_output,
+            user_correction=user_correction, input_context=input_context,
+            feedback_type={"thumbs_up": "approval", "thumbs_down": "correction"}.get(token),
+            thumbs_up_down={"thumbs_up": True, "thumbs_down": False}.get(token),
+            status=FeedbackStatus.PENDING.value,
+        )
+        db.add(feedback)
+        scoped = AgentGovernanceService(
+            db, workspace_id=(agent.workspace_id if agent.workspace_id is not None else "default"),
+            tenant_id=authority["tenant_id"], activity_publisher=None,
+        )
+        scoped.continuous_learning = governance.continuous_learning
+        # All reads now follow the admitted current actor/target claims.
+        # Refresh avoids stale identity-map roles controlling trust.
+        db.expire_all()
+        await scoped._adjudicate_feedback(feedback, commit=False, after_commit=callbacks)
+        db.flush()
+        expected = _audit_expected(
+            operation_id=operation_id, action=action, event_type=AuditEventType.UPDATE.value,
+            agent=agent, prior_status=prior_status, result_status=prior_status,
+            request_digest=digest, prior_digest=_state_digest(_replace_state_material(agent)),
+            result_digest=_state_digest(_feedback_result_material(db, feedback, db.get(AgentRegistry, str(agent_id)))), actor=authority,
+            extra={"feedback_id": str(feedback.id), "workspace_id": authority["workspace_id"],
+                   "actor_workspace_id": authority["raw_workspace_id"],
+                   "actor_tenant_id": authority["raw_tenant_id"], "actor_status": authority["status"]},
+        )
+        success_data = {"feedback_id": str(feedback.id), "agent_id": str(agent_id),
+                        "adjudication": feedback.status, "reasoning": feedback.ai_reasoning}
+    except IntegrityError:
+        try:
+            db.rollback()
+        except Exception:
+            return _effect_unknown(operation_id, str(agent_id))
+        return _not_applied("Feedback transaction was rolled back; no feedback or learning was committed")
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            return _effect_unknown(operation_id, str(agent_id))
+        logger.warning("Feedback admission rolled back: operation_id=%s error_class=%s",
+                       operation_id, type(exc).__name__)
+        return _not_applied("Feedback transaction was rolled back; no feedback or learning was committed")
+    try:
+        result = _commit_and_verify(
+            db, expected=expected, audit_row=_audit_row(expected=expected, actor=authority),
+            target_check=lambda: check(expected), success_data=success_data,
+            authority=authority, replay_check=check, replay_data=data,
+            authority_check=lambda expected: _feedback_authority_matches(expected, authority),
+        )
+    except Exception as exc:
+        # A failed cleanup after a commit exception never becomes a raw 500
+        # or an invitation to submit a new feedback operation.
+        logger.warning("Feedback confirmation unavailable: operation_id=%s error_class=%s",
+                       operation_id, type(exc).__name__)
+        return _effect_unknown(operation_id, str(agent_id))
+    if result.get("status") == "verified":
+        for callback in callbacks:
+            try:
+                callback()
+            except Exception as exc:
+                logger.warning("Feedback follow-through unavailable: operation_id=%s error_class=%s",
+                               operation_id, type(exc).__name__)
+        # These existing best-effort paths are not SQL delivery receipts.
+        result["data"]["follow_through"] = {"status": "best_effort", "replay": "not_repeated"}
+    return result

@@ -1,6 +1,6 @@
 # Public agent-feedback authority and durable outcome
 
-Status: failure-first investigation; no runtime repair submitted.
+Status: backend repair in progress; no acceptance or merge requested.
 Base: main `aad7499f0`. Goal 14 and the employee-training feedback boundary.
 
 ## Observed public failures
@@ -72,3 +72,41 @@ existing decision writer. External learning notifications and canonical upward
 qualification must remain explicit about their separate confirmation; never
 fabricate atomicity across those effects or alter graduation criteria to simplify
 this family. Implementation and final qualification remain pending.
+
+## Probe correction during implementation
+
+The expanded negative retained above reported five failures. Inspection of
+`core/agent_access.py` established that its workspace-move probe targeted an
+existing shared/default registry row: that row remains visible in the new
+workspace within the same account. Its rejection expectation was incorrect,
+not a product authority defect. The original commit/log remain retained. The
+current test is an explicit positive shared-registry compatibility twin; the
+other four failure-first expectations remain valid. A true change *after* the
+new transaction's authority snapshot still must lose the guarded claim with no
+effect. No shared-registry access policy was narrowed to make the probe pass.
+
+## Backend checkpoint (not final family acceptance)
+
+The first real-adjudication/public-surface matrix passes 40 controls on Python
+3.11 in 19.60 seconds. Current User/Agent claims, feedback, confidence and local
+learning now commit with the existing AuditLog decision receipt. Exact operation
+replay does not adjudicate, increment counters, or invoke callbacks twice.
+Rollback, audit readback failure, lost commit confirmation, failed cleanup,
+nullable JSON, peer actor/agent changes and pending/flushed/SQL caller work have
+bounded controls. These are local SQLite tests, not PostgreSQL/multi-worker or
+whole-app qualification. The earlier 35 and 28 results remain historical runs.
+
+The canonical shared `core/orm_transaction_ownership.py` is reused byte-for-byte
+from PR #1089 source `f56853db2`, at the same path; it is not a new private tracker.
+That PR is still pending final hosted checks at this checkpoint. Existing
+confidence and continuous-learning methods gain an explicit caller-owned mode;
+the default commit behavior for their other direct callers remains. Post-commit
+BPE/cache/broadcast and the existing qualification writer are explicitly best
+effort, are not SQL delivery receipts, and are not repeated on unknown/replay.
+The service's former workspace/default value no longer supplies feedback
+permission; the current persisted actor plus the shared registry read rule do.
+
+Remaining: adjacent ordinary reasoning trace-write authority, original-intent
+read recovery, UI duplicate/automatic retry/uncertainty handling, broader caller
+regression comparison, Python 3.14, final CI admission and evidence, and exact-head
+independent review. No public acceptance claim or PR submission yet.
