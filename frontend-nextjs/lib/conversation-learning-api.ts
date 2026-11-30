@@ -173,7 +173,8 @@ export async function createLearningCandidate(payload: {
 }): Promise<LearningCandidatePayload> {
   const { data } = await apiClient.post(
     "/api/conversation-learning/candidates",
-    payload
+    payload,
+    { retry: false }
   );
   return data;
 }
@@ -270,7 +271,8 @@ export async function reviseLearningCandidate(
 ): Promise<LearningCandidatePayload> {
   const { data } = await apiClient.post(
     `/api/conversation-learning/candidates/${encodeURIComponent(candidateId)}/revise`,
-    { thread_id: threadId, source_kind: sourceKind, ...payload }
+    { thread_id: threadId, source_kind: sourceKind, ...payload },
+    { retry: false }
   );
   return data;
 }
@@ -292,7 +294,8 @@ export async function resolveLearningDependency(
 ): Promise<LearningCandidatePayload> {
   const { data } = await apiClient.post(
     `/api/conversation-learning/candidates/${encodeURIComponent(candidateId)}/resolve`,
-    { thread_id: threadId, source_kind: sourceKind, ...payload }
+    { thread_id: threadId, source_kind: sourceKind, ...payload },
+    { retry: false }
   );
   return data;
 }
@@ -313,7 +316,8 @@ export async function confirmLearningCandidate(
       reviewer,
       expected_revision: expectedRevision,
       ...(expectedStatus ? { expected_status: expectedStatus } : {}),
-    }
+    },
+    { retry: false }
   );
   return data;
 }
@@ -336,7 +340,8 @@ export async function promoteLearningCandidate(
       expected_revision: expectedRevision,
       expected_digest: expectedDigest,
       ...(expectedStatus ? { expected_status: expectedStatus } : {}),
-    }
+    },
+    { retry: false }
   );
   return data;
 }
@@ -357,7 +362,8 @@ export async function applyLearningCandidate(
       rows,
       field_mapping: fieldMapping,
       context,
-    }
+    },
+    { retry: false }
   );
   return data;
 }
@@ -380,7 +386,8 @@ export async function rejectLearningCandidate(
       reason,
       ...(expectedRevision ? { expected_revision: expectedRevision } : {}),
       ...(expectedStatus ? { expected_status: expectedStatus } : {}),
-    }
+    },
+    { retry: false }
   );
   return data;
 }
