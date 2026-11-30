@@ -1,0 +1,19 @@
+# Conversation learning — current authority at the durable decision
+
+## Confirmed baseline
+
+Base main e4124610f. The real public conversation-learning confirm route returns200 and appends a confirmation after a separate file-backed SQLite session disables, demotes to viewer, or moves the authenticated reviewer after source revalidation but before the existing candidate-write guard. The unchanged reviewer twin passes. Python3.11:3failed/1passed18.75s, original log retained privately at /private/tmp/atom-learning-authority-shape311-20261130.log. Authentication is controlled; existing candidate/source fixtures use only scratch data. This is serial committed-peer evidence, not PostgreSQL concurrency.
+
+The first probe preparation had an incorrect working-directory path, so no tests ran. The initial collected fixture then omitted the schema-required reviewer field and returned422 before entering the hook; it is not a product negative. The corrected request supplies that ignored client field; the route still derives the actual reviewer from authentication.
+
+## Required contract
+
+Trace all candidate writers and consumers: proposal, revise, resolve, confirm, reject, source invalidation, promotion and typed method application, plus direct internal service callers. Reuse the existing guarded candidate mutation and append-only ConversationEvent/employee lesson mechanisms. No second learning engine, table, migration or per-integration rule.
+
+Freeze the authoritative current principal and employee scope, then re-resolve/claim them inside the same serialized candidate write transaction. Status, is_active, minimum existing role, raw nullable tenant/workspace and exact target scope must not drift after entry authorization. Preserve single-tenant local behavior and compatibility scope semantics. A refusal must preserve the committed peer change and append no decision/promotion/lesson. No client reviewer identity may grant permission. Preserve existing source/revision/status/digest/lesson bindings and fresh authorized reads.
+
+Do not commit or roll back unrelated caller-owned changes as a side effect of authority checking. Inspect the existing pre-guard commit and caller ownership before changing it. Audit uncertainty and replay behavior at the actual consumer boundary; do not infer rollback from a lost response. Keep safe diagnostics and the existing ordinary response contracts unless an additive typed outcome is required.
+
+## Qualification and boundaries
+
+Retain failure-first controls, add current status/role/active/scope/deletion and target changes before claim, unchanged valid twins, current authority on replay, and no partial promotion/retirement/event. Check the ordinary UI caller and direct services; run relevant affected controls on Python3.11/3.14. Add CI without dropping established gates and publish source-bound evidence. No live account/provider/model, generated-code execution, send/spend/deployment or live DB. No model competence, unrestricted autonomy, day-scale learning, PostgreSQL/multi-worker or whole-goal acceptance from these controlled probes.
