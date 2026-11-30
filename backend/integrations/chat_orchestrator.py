@@ -34514,6 +34514,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                     service = ServiceFactory.get_canvas_context_service(
                         db, tenant_id=self.tenant_id
                     )
+                    from services.canvas_context_service import canvas_context_turn_operation
                     service.add_action_to_history(
                         canvas_id=str(canvas.get("canvas_id")),
                         user_id=user_id,
@@ -34524,6 +34525,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             "learning_mode": not hitl_policy,
                             **({"human_always": True} if hitl_policy else {}),
                         },
+                        operation_id=canvas_context_turn_operation("history", user_id, canvas.get("canvas_id"), execution_id),
                     )
             except Exception as learn_err:
                 logger.debug(f"canvas learning-mode record skipped: {learn_err}")

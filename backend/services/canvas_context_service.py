@@ -404,7 +404,7 @@ class CanvasContextService:
     def bind_context(
         self, canvas_id: str, canvas_type: str, user_id: str,
         agent_id: Optional[str] = None, session_id: Optional[str] = None,
-        *, commit: bool = True,
+        *, commit: bool = True, operation_id=None,
     ) -> CanvasContext:
         """Bind a scoped hire and durable conversation in one admitted SQL unit.
 
@@ -421,6 +421,12 @@ class CanvasContextService:
         if caller_has_orm_writes(self.db):
             raise CanvasAuthorityError("Finish the caller-owned transaction before binding context",
                 status_code=409,code="CALLER_TRANSACTION_OWNED")
+        if commit:
+            result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+                kind="bind", payload={"canvas_type": canvas_type, "agent_id": agent_id,
+                                      "session_id": session_id}, operation_id=operation_id)
+            self._require_context_decision(result)
+            return self.get_context(canvas_id, user_id)
         context = self.get_context(canvas_id, user_id)
         session_material = None
         if session_id is not None:
@@ -1667,6 +1673,16 @@ def read_canvas_attached_agents(db,*,user_id,canvas_id,required_permission=None)
         return decisions._refused('Canvas hire state unavailable',http_status=503,error_code='READBACK_UNAVAILABLE')
 
 
+def canvas_context_turn_operation(kind, user_id, canvas_id, turn_id):
+    """Scope an existing turn key without exposing it or using a session key."""
+    if turn_id is None or not str(turn_id):
+        return None
+    import hashlib
+    encoded = json.dumps([str(kind), str(user_id), str(canvas_id), str(turn_id)],
+                         separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return "canvas-" + str(kind) + "-turn:" + hashlib.sha256(encoded).hexdigest()
+
+
 def _context_operation_material(db, locator):
     material = _correction_result_material(db, locator)
     if material is None:
@@ -1681,6 +1697,12 @@ def _context_operation_material(db, locator):
             return None
         material["agent_authority"] = {name: getattr(agent, name) for name in
             ("id", "tenant_id", "workspace_id", "status", "user_id")}
+    if locator.get("session_id") is not None:
+        from core.models import ChatSession
+        session = _attachment_physical_row(db, ChatSession, locator["session_id"])
+        if session is None:
+            return None
+        material["bound_session"] = session
     return material
 
 
@@ -1693,7 +1715,8 @@ def write_canvas_context_decision(db, *, user_id, canvas_id, kind, payload=None,
     from core.orm_transaction_ownership import caller_has_orm_writes
     import core.agent_decision_write_service as decisions
     actions = {"state": "canvas_context_state_updated", "history": "canvas_context_history_added",
-               "reset": "canvas_context_reset", "ensure": "canvas_context_initialized"}
+               "reset": "canvas_context_reset", "ensure": "canvas_context_initialized",
+               "bind": "canvas_context_chat_bound"}
     if kind not in actions:
         return decisions._refused("Unknown context operation", http_status=422, error_code="VALIDATION_ERROR")
     if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
@@ -1730,6 +1753,11 @@ def write_canvas_context_decision(db, *, user_id, canvas_id, kind, payload=None,
                 minimum_role=UserRole.GUEST, authority_label="original context readback")
             if not current.get("ok") or not decisions._feedback_authority_matches(expected, current):
                 return False
+            if locator.get("session_id") is not None:
+                from core.chat_message_authority import resolve_chat_read_scope
+                admitted = resolve_chat_read_scope(fresh, locator["session_id"], SimpleNamespace(id=actor["id"]))
+                if not admitted.get("ok") or not admitted.get("durable_session") or admitted.get("needs_reclaim"):
+                    return False
             material = _context_operation_material(fresh, locator)
             return material is not None and decisions._state_digest(
                 {"state": material, "decision": expected["extra"]}) == expected["result_digest"]
@@ -1759,32 +1787,39 @@ def write_canvas_context_decision(db, *, user_id, canvas_id, kind, payload=None,
     if replay is not None:
         return replay
     try:
-        context = service.get_context(str(canvas_id), actor["id"])
-        prior = service._context_material.get(str(context.id)) if context is not None else None
-        if context is None:
-            if kind != "ensure":
-                return decisions._refused("Canvas context not found", http_status=404, error_code="NOT_FOUND")
-            context = service._create_context_from_snapshot(str(canvas_id), payload["canvas_type"], actor["id"],
-                agent_id=payload.get("agent_id"), initial_state=payload.get("initial_state"), commit=False)
+        if kind == "bind":
+            context = service.bind_context(str(canvas_id), payload["canvas_type"], actor["id"],
+                agent_id=payload.get("agent_id"), session_id=payload.get("session_id"), commit=False)
+            prior = service._context_material.get(str(context.id))
         else:
-            service._guard_context_write(str(canvas_id), actor["id"], context)
-            if kind == "state":
-                context.current_state = {**(context.current_state or {}), **payload}
-            elif kind == "history":
-                context.session_history = [*(context.session_history or []),
-                    {**payload, "timestamp": datetime.now(timezone.utc).isoformat()}]
-            elif kind == "reset":
-                context.current_state = {}; context.session_history = []
-                context.user_corrections = []; context.user_preferences = {}
-            elif payload.get("initial_state"):
-                context.current_state = {**(context.current_state or {}), **payload["initial_state"]}
-            if kind != "ensure" or payload.get("initial_state"):
-                context.last_activity_at = datetime.now(timezone.utc)
+            context = service.get_context(str(canvas_id), actor["id"])
+            prior = service._context_material.get(str(context.id)) if context is not None else None
+            if context is None:
+                if kind != "ensure":
+                    return decisions._refused("Canvas context not found", http_status=404, error_code="NOT_FOUND")
+                context = service._create_context_from_snapshot(str(canvas_id), payload["canvas_type"], actor["id"],
+                    agent_id=payload.get("agent_id"), initial_state=payload.get("initial_state"), commit=False)
+            else:
+                service._guard_context_write(str(canvas_id), actor["id"], context)
+                if kind == "state":
+                    context.current_state = {**(context.current_state or {}), **payload}
+                elif kind == "history":
+                    context.session_history = [*(context.session_history or []),
+                        {**payload, "timestamp": datetime.now(timezone.utc).isoformat()}]
+                elif kind == "reset":
+                    context.current_state = {}; context.session_history = []
+                    context.user_corrections = []; context.user_preferences = {}
+                elif payload.get("initial_state"):
+                    context.current_state = {**(context.current_state or {}), **payload["initial_state"]}
+                if kind != "ensure" or payload.get("initial_state"):
+                    context.last_activity_at = datetime.now(timezone.utc)
         if not decisions._claim_actor(db, actor):
             db.rollback()
             return decisions._conflict("Context authority changed", code="AUTHORITY_CHANGED")
         db.flush()
         locator = {"context_id": str(context.id)}
+        if kind == "bind" and payload.get("session_id") is not None:
+            locator["session_id"] = str(payload["session_id"])
         extra = {"locator": locator, "actor_workspace_id": actor["raw_workspace_id"],
                  "actor_tenant_id": actor["raw_tenant_id"], "actor_status": actor["status"],
                  "actor_role": actor["role"], "context_operation": kind}

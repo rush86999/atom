@@ -210,6 +210,7 @@ def _bind_canvas_chat_session(
     tenant_id: Optional[str],
     agent_id: Optional[str],
     session_id: Optional[str],
+    operation_id: Optional[str] = None,
 ) -> bool:
     """Record which chat conversation is serving a canvas's co-editor panel.
 
@@ -229,9 +230,11 @@ def _bind_canvas_chat_session(
             service = ServiceFactory.get_canvas_context_service(
                 db, tenant_id=tenant_id
             )
+            from services.canvas_context_service import canvas_context_turn_operation
+            original = canvas_context_turn_operation("bind", user_id, canvas_id, operation_id)
             return bool(service.bind_context(
                 canvas_id=str(canvas_id), canvas_type=canvas_type or "generic",
-                user_id=user_id, agent_id=agent_id, session_id=str(session_id)))
+                user_id=user_id, agent_id=agent_id, session_id=str(session_id), operation_id=original))
 
     except Exception as e:
         # Warning, not debug: a binding that silently never persists looks
@@ -374,6 +377,7 @@ async def _teach_command_response(
             tenant_id=getattr(current_user, "tenant_id", None),
             agent_id=agent_id,
             session_id=resolved_session_id,
+            operation_id=request.request_id,
         )
     except Exception as bind_err:  # noqa: BLE001
         logger.debug(f"teach-command canvas bind skipped: {bind_err}")
@@ -2484,6 +2488,7 @@ async def send_chat_message(
             tenant_id=getattr(current_user, "tenant_id", None),
             agent_id=getattr(request, "agent_id", None),
             session_id=response.get("session_id"),
+            operation_id=request.request_id,
         )
 
         # Detect the "no LLM provider configured" sentinel and surface it as a
