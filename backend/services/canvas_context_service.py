@@ -654,6 +654,49 @@ class CanvasContextService:
         return {"incident_id": str(incident.id) if incident is not None else None,
                 "playbook_id": str(rule_row.id) if rule_row is not None else None}
 
+    def _current_recall_contexts(self, user_id, *, current_canvas_id=None,
+                                 agent_id=None, scan=40, exclude_current=False):
+        """Read retained learning only through today's actor and source policy."""
+        from core.agent_decision_write_service import _fresh_session
+        from core.canvas_authority import CanvasAuthorityError
+        from core.personal_scope import resolve_tenant_id
+        from core.audit_access import resolve_audit_scope
+        from core.agent_access import scoped_agent_for_scope
+        from tools.canvas_crud_tool import active_canvas_actor
+        with _fresh_session(self.db) as fresh:
+            actor = active_canvas_actor(fresh, str(user_id))
+            if not actor.get("ok") or str(resolve_tenant_id(actor["user"])) != str(self.tenant_id):
+                return []
+            scope = resolve_audit_scope(actor["user"])
+            live = CanvasContextService(fresh, tenant_id=self.tenant_id)
+            if current_canvas_id is not None:
+                live._read_context_authority(str(current_canvas_id), str(user_id))
+            if agent_id and scoped_agent_for_scope(fresh, scope, str(agent_id)) is None:
+                return []
+            query = fresh.query(CanvasContext).filter(CanvasContext.user_id == str(user_id),
+                CanvasContext.tenant_id == str(self.tenant_id))
+            if agent_id:
+                query = query.filter(CanvasContext.agent_id == str(agent_id))
+            if exclude_current and current_canvas_id is not None:
+                query = query.filter(CanvasContext.canvas_id != str(current_canvas_id))
+            identities = query.order_by(CanvasContext.last_activity_at.desc().nullslast(),
+                CanvasContext.created_at.desc()).limit(scan).all()
+            admitted = []
+            for candidate in identities:
+                try:
+                    current = live.get_context(str(candidate.canvas_id), str(user_id))
+                    if current is None or current.id != candidate.id:
+                        continue
+                    if current.agent_id and scoped_agent_for_scope(fresh, scope, str(current.agent_id)) is None:
+                        continue
+                    # Detach the verified snapshot from the temporary reader;
+                    # retained caller identities must not shadow current SQL.
+                    fresh.expunge(current)
+                    admitted.append(current)
+                except CanvasAuthorityError:
+                    continue
+            return admitted
+
     def get_similar_canvas_corrections(
         self,
         current_canvas_id: str,
@@ -714,18 +757,8 @@ class CanvasContextService:
         FastEmbed vectors and falls back to lexical."""
         try:
             now = now or datetime.now(timezone.utc)
-            query = (
-                self.db.query(CanvasContext)
-                .filter(
-                    CanvasContext.user_id == user_id,
-                    CanvasContext.canvas_id != current_canvas_id,
-                )
-                .order_by(CanvasContext.last_activity_at.desc().nullslast(),
-                          CanvasContext.created_at.desc())
-            )
-            if self.tenant_id:
-                query = query.filter(CanvasContext.tenant_id == self.tenant_id)
-            rows = query.limit(scan).all()
+            rows = self._current_recall_contexts(user_id, current_canvas_id=current_canvas_id,
+                scan=scan, exclude_current=True)
 
             candidates: List[Dict[str, Any]] = []
             for ctx in rows:
@@ -816,16 +849,8 @@ class CanvasContextService:
         scarce — never guess a pattern from one example.
         """
         try:
-            query = self.db.query(CanvasContext).filter(
-                CanvasContext.user_id == user_id
-            )
-            if agent_id:
-                query = query.filter(CanvasContext.agent_id == agent_id)
-            if self.tenant_id:
-                query = query.filter(CanvasContext.tenant_id == self.tenant_id)
-            contexts = query.order_by(
-                CanvasContext.last_activity_at.desc().nullslast()
-            ).limit(scan).all()
+            contexts = self._current_recall_contexts(user_id, agent_id=agent_id,
+                current_canvas_id=current_canvas_id, scan=scan)
 
             counts: Dict[str, int] = {}
             total = 0
