@@ -592,8 +592,8 @@ def test_execute_agent_task_full_success_path(agent):
     assert result == {"final_output": "done"}
 
 
-def test_execute_agent_task_generic_agent_failure_records_experience(agent):
-    """When GenericAgent.execute raises, the failure is recorded and result is None."""
+def test_execute_agent_task_generic_agent_failure_does_not_bypass_runtime_memory(agent):
+    """Unexpected wrapper failure cannot write memory outside the runtime gate."""
     import asyncio
     from api.agent_routes import execute_agent_task
 
@@ -620,7 +620,7 @@ def test_execute_agent_task_generic_agent_failure_records_experience(agent):
             # Outer wrapper swallows the exception (logs urgent notification)
             # and returns None.
             result = await execute_agent_task(agent.id, {"task_input": "x"})
-            wm.record_experience.assert_awaited_once()
+            wm.record_experience.assert_not_awaited()
             return result
 
     assert get_event_loop().run_until_complete(run()) is None

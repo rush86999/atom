@@ -1377,7 +1377,7 @@ class TestAgentIntegrationPoints:
     """Test integration with other services."""
 
     def test_agent_run_with_world_model(self, client: TestClient, test_agent_factory, mock_world_model_service, mock_generic_agent, mock_ws_manager, mock_background_db):
-        """Test agent run calls world model service."""
+        """The facade delegates memory ownership to the governed runtime."""
         agent = test_agent_factory(name="WM Agent", status="active")
 
         mock_world_model_service.recall_experiences = AsyncMock(
@@ -1394,8 +1394,9 @@ class TestAgentIntegrationPoints:
         )
 
         assert response.status_code == 200
-        # Verify world model was called
-        mock_world_model_service.recall_experiences.assert_called_once()
+        # Runtime owns recall after policy; the facade cannot query early.
+        mock_world_model_service.recall_experiences.assert_not_called()
+        mock_generic_agent.return_value.execute.assert_awaited_once()
 
     def test_agent_run_broadcasts_to_websocket(self, client: TestClient, test_agent_factory, mock_ws_manager, mock_generic_agent, mock_world_model_service, mock_background_db):
         """Test agent run broadcasts to WebSocket."""

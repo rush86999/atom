@@ -1,0 +1,20 @@
+{
+  "baseline_source": "28e155370",
+  "baseline_failures": [
+    "tests/api/test_agent_routes_coverage_ext.py::test_delete_agent_registry_exception_allows_delete",
+    "tests/api/test_agent_routes_coverage_ext.py::test_get_agent_execution_history_db_error_returns_empty",
+    "tests/api/test_agent_routes_coverage_ext.py::test_promote_agent_success",
+    "tests/api/test_agent_routes_coverage_ext.py::test_run_agent_deprecated_returns_400",
+    "tests/api/test_agent_routes_coverage_ext.py::test_run_agent_paused_returns_400"
+  ],
+  "candidate_failures": [
+    "tests/api/test_agent_routes_coverage_ext.py::test_delete_agent_registry_exception_allows_delete",
+    "tests/api/test_agent_routes_coverage_ext.py::test_get_agent_execution_history_db_error_returns_empty",
+    "tests/api/test_agent_routes_coverage_ext.py::test_promote_agent_success",
+    "tests/api/test_agent_routes_coverage_ext.py::test_run_agent_deprecated_returns_400",
+    "tests/api/test_agent_routes_coverage_ext.py::test_run_agent_paused_returns_400"
+  ],
+  "new_failures": [],
+  "baseline_runtime": "exact sparse detached checkout; scratch-only",
+  "scope": "Earlier retained working-tree API selection; not a latest-checkpoint regression result."
+}

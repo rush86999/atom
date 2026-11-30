@@ -26,7 +26,7 @@ from core.agent_decision_write_service import (
     update_agent as _update_agent_decision,
 )
 from core.auth import get_current_user, User
-from core.agent_world_model import AgentExperience, WorldModelService
+from core.agent_world_model import WorldModelService  # compatibility injection surface
 from core.base_routes import BaseAPIRouter
 from core.database import SessionLocal, get_db, get_db_session
 from core.enterprise_security import AuditEvent, EventType, SecurityLevel, enterprise_security
@@ -1076,7 +1076,9 @@ async def decide_hitl_action(
             _INFORMATION_WAIT_ACTIONS)
         _is_qualification = (
             str(action.action_type or "") == "agent_qualification_review")
-        if _is_info_wait or _is_qualification:
+        from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+        _is_task_admission = action.action_type == NEVER_TASK_ADMISSION_ACTION
+        if _is_info_wait or _is_qualification or _is_task_admission:
             if _is_info_wait and (
                 action.status == HITLActionStatus.APPROVED.value
                 and action.user_feedback is not None
@@ -1158,14 +1160,20 @@ async def decide_hitl_action(
         is_information_wait_action,
     )
 
-    if is_information_wait_action(action.action_type):
-        expiry = expire_information_wait_if_due(action, db_session=db)
+    from core.autonomy_policy import NEVER_TASK_ADMISSION_ACTION
+    from core.agent_task_admission_resume import expire_task_admission_if_due
+
+    if is_information_wait_action(action.action_type) or action.action_type == NEVER_TASK_ADMISSION_ACTION:
+        expiry = (expire_information_wait_if_due(action, db_session=db)
+            if is_information_wait_action(action.action_type)
+            else expire_task_admission_if_due(action, db_session=db))
         if (
             expiry.get("expired")
             or str(action.status or "") == HITLActionStatus.EXPIRED.value
         ):
             raise router.error_response(
-                "INFORMATION_WAIT_EXPIRED",
+                ("TASK_ADMISSION_EXPIRED" if action.action_type == NEVER_TASK_ADMISSION_ACTION
+                    else "INFORMATION_WAIT_EXPIRED"),
                 "The owner-set deadline for this job passed. No decision "
                 "was applied; review the deadline or start a new authorized "
                 "run.",
@@ -1381,35 +1389,9 @@ async def execute_agent_task(
             scoped_params = _scoped_agent_context(params, trusted, agent)
             workspace_id = namespace["workspace_id"]
 
-            # 1. World Model Retrieval — scope to the agent's own workspace
-            # (AgentRegistry carries workspace_id; the bare constructor
-            # silently read the "default" workspace's memory).
-            wm_service = WorldModelService(workspace_id)
-
-            # Build a context string from params to query memory
-            task_context = f"Execute {agent.name} with params: {str(scoped_params)}"
-            relevant_memories = await wm_service.recall_experiences(agent, task_context)
-
-            if isinstance(relevant_memories, dict):
-                 # Extract the actual experiences list from the dictionary response
-                 experiences = relevant_memories.get("experiences", [])
-
-                 if experiences:
-                    logger.info(f"Agents {agent.name} found {len(experiences)} relevant past experiences.")
-                    for mem in experiences:
-                        # Defensive check if mem is object or dict (mock vs real)
-                        if hasattr(mem, "input_summary"):
-                             logger.info(f"  [Memory] {mem.input_summary} -> {mem.learnings} ({mem.outcome})")
-                        else:
-                             logger.info(f"  [Memory] {str(mem)}")
-            elif isinstance(relevant_memories, list):
-                 # Legacy/Fallback support if it returns a list directly
-                 logger.info(f"Agents {agent.name} found {len(relevant_memories)} relevant past experiences.")
-                 for mem in relevant_memories:
-                     if hasattr(mem, "input_summary"):
-                        logger.info(f"  [Memory] {mem.input_summary} -> {mem.learnings} ({mem.outcome})")
-                     else:
-                        logger.info(f"  [Memory] {str(mem)}")
+            # GenericAgent owns scoped memory/learning after task admission.
+            # An unused preflight recall here bypassed that gate and doubled
+            # retrieval; do not query or write experiences in this wrapper.
 
             # Dynamic Import
             # Unified Execution Logic using GenericAgent ReAct Loop
@@ -1480,8 +1462,25 @@ async def execute_agent_task(
                     else:
                          task_input = f"Execute task with params: {scoped_params}"
 
+                # GenericAgent's instruction protocol is text. Preserve JSON
+                # business input as JSON text instead of passing an object to
+                # string-only execution/logging code. Original request types
+                # remain bound by the admitted parameters digest.
+                if not isinstance(task_input, str):
+                    task_input = json.dumps(task_input, ensure_ascii=False,
+                                            sort_keys=True, allow_nan=False)
+
+                if admitted:
+                    frozen_input = trusted.get('_task_admission_input')
+                    if '_task_admission_input' in trusted:
+                        task_input = frozen_input
+                    if not _remember_admitted_task_input(
+                        db.get_bind(), trusted.get('job_id'), trusted.get('execution_id'), task_input):
+                        return {'status': 'blocked', 'reason': 'task_material_unavailable'}
+
                 # 4. Execute ReAct Loop with step streaming
-                logger.info(f"Executing Agent {agent.name} with ReAct Loop. Input: {task_input}")
+                logger.info("Executing ReAct loop: agent=%s input_characters=%s",
+                    agent_id, len(task_input))
 
                 async def streaming_callback(step_record):
                     await _broadcast_agent_step(
@@ -1557,39 +1556,34 @@ async def execute_agent_task(
                         agent_id, outcome, namespace, result)
 
             except Exception as e:
-                logger.error(f"Agent {agent_id} logic failed: {e}")
-
-                # Record Failure
-                await wm_service.record_experience(AgentExperience(
-                    id=str(uuid.uuid4()),
-                    agent_id=agent.id,
-                    task_type=agent.class_name,
-                    input_summary=str(scoped_params),
-                    outcome="Failure",
-                    learnings=f"Failed with error: {str(e)}",
-                    agent_role=agent.category,
-                    specialty=None,
-                    timestamp=datetime.datetime.now(timezone.utc)
-                ))
-                raise e
+                logger.error("Agent logic failed: agent=%s error_class=%s",
+                    agent_id, type(e).__name__)
+                raise
 
         except Exception as e:
-            import sys
-            import traceback
-            error_msg = f"Agent execution FAILED: {str(e)}\n{traceback.format_exc()}"
-            logger.critical(f"!!! CRITICAL AGENT ERROR !!!\n{error_msg}")
-            logger.error(f"Agent {agent_id} execution wrapper failed: {e}")
+            logger.error("Agent execution wrapper failed: agent=%s error_class=%s",
+                agent_id, type(e).__name__)
 
-            # Urgent Notification (Phase 34 requirement) — safe code only;
-            # exception text stays in server logs.
-            await notification_manager.send_urgent_notification(
-                message="An agent execution failed. Review the agent run before retrying.",
-                workspace_id=(
-                    locals().get("namespace", {}).get("workspace_id")
-                    or "default"),
-                channel="slack"
-            )
+            # Safe stage/type diagnostics retain observability without raw
+            # provider text, private task material or SQL parameters.
+            try:
+                await notification_manager.send_urgent_notification(
+                    message="An agent execution failed. Review the agent run before retrying.",
+                    workspace_id=(
+                        locals().get("namespace", {}).get("workspace_id")
+                        or "default"),
+                    channel="slack"
+                )
+            except Exception as notice_error:
+                logger.warning("Agent failure notice unavailable: agent=%s error_class=%s",
+                    agent_id, type(notice_error).__name__)
 
+            if admitted:
+                # The unexpected failure may have happened after a transport
+                # or effect. Absence of a returned result is not proof of none.
+                return {"status": "uncertain", "requires_reconciliation": True,
+                    "execution_id": trusted.get("execution_id"),
+                    "error_class": type(e).__name__}
             if not admitted:
                 await _broadcast_agent_outcome(
                     agent_id,
@@ -1729,6 +1723,7 @@ _TRUSTED_CONTEXT_KEYS = (
     # payload for each dispatch; a request body can neither supply nor
     # override it.
     "_trusted_job_deadline",
+    "_task_admission_input",
 )
 
 
@@ -2245,6 +2240,7 @@ def _admission_receipt_metadata(
     agent_id: str,
     actor_id: Optional[str],
     operation_id: str,
+    db=None,
 ) -> Optional[Dict[str, Any]]:
     """Authenticate the original admission receipt for this job.
 
@@ -2256,7 +2252,8 @@ def _admission_receipt_metadata(
         # Legacy/probe jobs predate the receipt payload; the route always
         # supplies one. Admission authority is still enforced upstream.
         return {}
-    receipt = _safe_get(bind, AuditLog, operation_id)
+    receipt = (db.get(AuditLog, operation_id, populate_existing=True)
+        if db is not None else _safe_get(bind, AuditLog, operation_id))
     if receipt is None or getattr(receipt, "success", None) is not True:
         return None
     try:
@@ -2282,18 +2279,48 @@ def _admission_receipt_metadata(
     return metadata
 
 
+def _remember_admitted_task_input(bind, job_id, execution_id, task_input):
+    """Keep the exact server-computed input, including legacy fallback text.
+
+    Review previews and execution summaries are truncated; neither may become
+    the input of a cold continuation. Preserve the first value only, under the
+    existing owned job/execution claim, without changing business parameters.
+    """
+    with Session(bind=bind) as session:
+        job = session.get(AgentJob, str(job_id))
+        if job is None or str(job.status) != AgentJobStatus.RUNNING.value:
+            return False
+        try:
+            payload = json.loads(job.result_summary or '{}')
+        except (TypeError, ValueError):
+            return False
+        if not isinstance(payload, dict) or str(payload.get('dispatch_execution_id') or '') != str(execution_id):
+            return False
+        if 'task_input_material' in payload:
+            return True
+        summary = job.result_summary
+        payload['task_input_material'] = json.loads(json.dumps(task_input))
+        changed = session.execute(update(AgentJob).where(
+            AgentJob.id == str(job_id), AgentJob.status == AgentJobStatus.RUNNING.value,
+            AgentJob.result_summary == summary).values(result_summary=json.dumps(payload, sort_keys=True)))
+        session.commit()
+        return changed.rowcount == 1
+
+
 def _admitted_parameters_match(
     bind,
     *,
     job_id: str,
     parameters: Dict[str, Any],
+    db=None,
 ) -> bool:
     """The dispatch material must match the admitted parameters digest.
 
     The active job row alone is not authority for newly changed body
     parameters; compare against the digest frozen at admission.
     """
-    job = _safe_get(bind, AgentJob, job_id)
+    job = (db.get(AgentJob, job_id, populate_existing=True)
+        if db is not None else _safe_get(bind, AgentJob, job_id))
     if job is None:
         return False
     try:
@@ -2400,15 +2427,20 @@ def _trusted_execution_context(
     job_id: str,
     actor_id: Optional[str],
     execution_id: str,
+    db=None,
 ) -> Optional[Dict[str, Any]]:
     """Build the frozen run namespace from durable server-owned rows."""
-    job = _safe_get(bind, AgentJob, job_id)
+    def get_row(model, identity):
+        return (db.get(model, identity, populate_existing=True)
+            if db is not None else _safe_get(bind, model, identity))
+
+    job = get_row(AgentJob, job_id)
     if job is None or str(job.agent_id or "") != str(agent_id):
         logger.debug(
             "trusted context refused: job missing/mismatch job=%s", job_id)
         return None
-    agent = _safe_get(bind, AgentRegistry, agent_id)
-    actor = _safe_get(bind, User, actor_id) if actor_id else None
+    agent = get_row(AgentRegistry, agent_id)
+    actor = get_row(User, actor_id) if actor_id else None
     if actor_id and (
         actor is None
         or not bool(getattr(actor, "is_active", False))
@@ -2433,6 +2465,7 @@ def _trusted_execution_context(
         agent_id=agent_id,
         actor_id=actor_id,
         operation_id=operation_id,
+        db=db,
     )
     if receipt is None:
         logger.debug(
@@ -3011,6 +3044,7 @@ def _finish_job(
     *,
     execution_id: Optional[str] = None,
     agent_id: Optional[str] = None,
+    db_session: Optional[Session] = None,
 ) -> Optional[str]:
     """Conditionally finish an active job and return the durable status.
 
@@ -3019,13 +3053,14 @@ def _finish_job(
     or a changed material snapshot can never be overwritten by a late
     success.
     """
-    session = Session(bind=bind)
+    owns_session = db_session is None
+    session = db_session or Session(bind=bind)
     try:
         job = session.get(AgentJob, job_id)
         if job is None:
             return None
         if agent_id is not None and str(job.agent_id or "") != str(agent_id):
-            return str(job.status or "") or None
+            return None
         try:
             payload = json.loads(job.result_summary or "{}")
         except (TypeError, ValueError):
@@ -3036,9 +3071,9 @@ def _finish_job(
             claimed_execution = str(
                 payload.get("dispatch_execution_id") or "")
             if claimed_execution != str(execution_id):
-                # Another dispatcher owns this run slot (or the claim was
-                # replaced). Do not certify its work as this execution.
-                return str(job.status or "") or None
+                # Preserve the existing live-peer projection contract, but
+                # never certify another execution's terminal result as ours.
+                return str(job.status) if job.status in _JOB_ACTIVE_STATUSES else None
         now = datetime.datetime.now(timezone.utc)
         outcome = dict(outcome)
         expired_wait_action = ""
@@ -3087,6 +3122,8 @@ def _finish_job(
         ]
         if agent_id is not None:
             conditions.append(AgentJob.agent_id == agent_id)
+        conditions.append(AgentJob.tenant_id.is_(None) if job.tenant_id is None
+            else AgentJob.tenant_id == job.tenant_id)
         if job.result_summary is None:
             conditions.append(AgentJob.result_summary.is_(None))
         else:
@@ -3101,7 +3138,32 @@ def _finish_job(
         finished = session.execute(
             update(AgentJob)
             .where(*conditions)
-            .values(**values))
+            .values(**values)
+            .execution_options(synchronize_session=False))
+        if finished.rowcount == 1 and outcome.get("requires_reconciliation") and execution_id:
+            row = session.get(AgentExecution, str(execution_id))
+            if row is not None:
+                if row.agent_id != (agent_id or job.agent_id):
+                    session.rollback()
+                    return None
+                if row.status in ("waiting", "running"):
+                    metadata = dict(row.metadata_json or {})
+                    metadata["outcome_uncertainty"] = {
+                        "job_id": str(job_id), "execution_id": str(execution_id),
+                        "reason": "execution_uncertain", "do_not_repeat": True}
+                    changed_execution = session.execute(update(AgentExecution).where(
+                        AgentExecution.id == str(execution_id),
+                        AgentExecution.agent_id == row.agent_id,
+                        AgentExecution.status == row.status,
+                        AgentExecution.workspace_id == row.workspace_id,
+                        AgentExecution.tenant_id == row.tenant_id,
+                        AgentExecution.metadata_json == row.metadata_json,
+                    ).values(status=("cancelled" if outcome["job_status"] == "cancelled" else "failed"),
+                        completed_at=now, metadata_json=metadata,
+                        error_message="The run outcome is unverified; reconcile the original operation before retrying."))
+                    if changed_execution.rowcount != 1:
+                        session.rollback()
+                        return None
         if finished.rowcount == 1 and expired_wait_action:
             # Same transaction: a wait that became due while the run was
             # finishing must not leave a live pending question or a durable
@@ -3130,13 +3192,32 @@ def _finish_job(
                             "passed while it was finishing a wait."),
                         completed_at=now,
                     ))
-        session.commit()
+        if owns_session:
+            session.commit()
         if finished.rowcount == 1:
             return outcome["job_status"]
-        current = session.get(AgentJob, job_id)
-        return None if current is None else str(current.status or "")
+        # A losing CAS must read the durable peer winner. ORM evaluate-sync
+        # can otherwise make a stale identity object look like our requested
+        # terminal status even when the SQL statement changed zero rows.
+        current = session.execute(select(AgentJob.status, AgentJob.agent_id,
+            AgentJob.tenant_id, AgentJob.result_summary).where(AgentJob.id == job_id)).first()
+        if current is None or (agent_id is not None and str(current.agent_id or "") != str(agent_id)):
+            return None
+        if current.tenant_id != job.tenant_id:
+            return None
+        if execution_id:
+            try:
+                current_payload = json.loads(current.result_summary or "{}")
+            except (TypeError, ValueError):
+                return None
+            if not isinstance(current_payload, dict):
+                return None
+            if str(current_payload.get("dispatch_execution_id") or "") != str(execution_id):
+                return str(current.status) if current.status in _JOB_ACTIVE_STATUSES else None
+        return str(current.status or "") or None
     finally:
-        session.close()
+        if owns_session:
+            session.close()
 
 
 def _restore_agent_status(
@@ -3364,6 +3445,9 @@ def _claim_waiting_job_for_resume(
     tenant_id: Optional[str],
     reviewer_id: Optional[str] = None,
     reviewer_authority: Optional[Dict[str, Any]] = None,
+    resume_guard=None,
+    resume_owner=None,
+    registry_task_id=None,
 ) -> bool:
     """CAS the SAME waiting job into a resumed run slot.
 
@@ -3404,6 +3488,9 @@ def _claim_waiting_job_for_resume(
             return False
         if _wait_receipt_action_id(payload) != str(action_id):
             return False
+        if resume_guard is not None and not resume_guard(session, job, payload):
+            session.rollback()
+            return False
         current_summary = job.result_summary
         payload["waiting"] = False
         payload["finished"] = False
@@ -3416,8 +3503,10 @@ def _claim_waiting_job_for_resume(
             "claimed_at": datetime.datetime.now(timezone.utc).isoformat(),
             # A concurrent startup must be able to tell an actively resuming
             # process from a claim left behind by a crash.
-            "claim_owner": current_owner(),
+            "claim_owner": copy.deepcopy(resume_owner) if resume_owner is not None else current_owner(),
         }
+        if registry_task_id is not None:
+            payload["resume_claim"]["registry_task_id"] = str(registry_task_id)
         new_summary = json.dumps(payload, sort_keys=True)
         conditions = [
             AgentJob.id == job_id,
@@ -3464,8 +3553,11 @@ def _claim_waiting_job_for_resume(
                 status=AgentJobStatus.RUNNING.value,
                 result_summary=new_summary,
             ))
+        if claimed.rowcount != 1:
+            session.rollback()
+            return False
         session.commit()
-        return claimed.rowcount == 1
+        return True
     finally:
         session.close()
 
@@ -3477,6 +3569,7 @@ def _finish_waiting_job(
     *,
     execution_id: str,
     action_id: str,
+    settlement_guard=None,
 ) -> Optional[str]:
     """Terminally refuse one waiting job (e.g. rejected/cancelled answer)."""
     session = Session(bind=bind)
@@ -3496,6 +3589,9 @@ def _finish_waiting_job(
         if claimed_execution != str(execution_id):
             return None
         if _wait_receipt_action_id(payload) != str(action_id):
+            return None
+        if settlement_guard is not None and not settlement_guard(session, job, payload):
+            session.rollback()
             return None
         payload.update({
             "finished": True,
@@ -3524,8 +3620,11 @@ def _finish_waiting_job(
                 result_summary=json.dumps(payload, sort_keys=True),
                 end_time=datetime.datetime.now(timezone.utc),
             ))
+        if finished.rowcount != 1:
+            session.rollback()
+            return None
         session.commit()
-        return outcome["job_status"] if finished.rowcount == 1 else None
+        return outcome["job_status"]
     finally:
         session.close()
 

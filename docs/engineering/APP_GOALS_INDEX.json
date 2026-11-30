@@ -4,7 +4,7 @@
   "reference_order": [
     {
       "path": "CURRENT_GOAL_MAP_2026_11_17.md",
-      "purpose": "Current navigation overlay for all 18 goals plus DOCS-REF-01 at main dac04463c4e3c5621bd083a7f2b6fe2a012b27a5 (#996), tree 35c9e6d19f0f14163f838eea5d1079b5491e584f. Preserves the 143 claim identities, 18 goals, historical 111/123 result and all negative records; records scoped release and retrieval evidence through #996."
+      "purpose": "Current navigation overlay for all18 goals plus DOCS-REF-01, with dated checkpoints through the merged workflow-source PR1082 and in-progress durable task continuation/web acknowledgement work. Preserves143 original claim identities,18 canonical goals, historical111/123 result and all negative records; no readiness re-scoring or whole-app completion claim."
     },
     {
       "path": "APP_COMPLETION_REQUIREMENT_AUDIT_2026_11_07.json",

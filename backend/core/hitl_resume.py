@@ -851,6 +851,16 @@ async def resume_after_hitl_decision(
         if action["action_type"] in _GOAL_RUN_ACTIONS:
             result = await _resume_goal_run(
                 action, approved, reviewer_id, guidance, db=db)
+        elif action["action_type"] == "never_autonomous_task":
+            from core.agent_task_admission_resume import resume_task_admission
+
+            result = await resume_task_admission(
+                action_id, approved=approved, reviewer_id=reviewer_id,
+                bind=action.get("bind"))
+            if not result.get("handled") and (action.get("params") or {}).get("execution_id"):
+                # Workflow task admissions share this action kind, but do not
+                # have an admitted AgentJob. Preserve their existing consumer.
+                result = await _resume_workflow(action, approved, guidance, db=db)
         elif action["action_type"] in _AGENT_INFORMATION_ACTIONS:
             from api.agent_routes import resume_information_wait_action
 

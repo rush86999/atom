@@ -103,6 +103,7 @@
       "Run owner-scoped audit evidence and correction controls",
       "Run native subscription target and private-error controls",
       "Run owned async workflow notification controls",
+      "Run durable pre-work task approval continuation controls",
       "Run reviewed skill current-applicant authority controls"
     ],
     "backend-oracle": [
@@ -215,6 +216,7 @@
       "Run owner-scoped audit evidence and correction controls",
       "Run native subscription target and private-error controls",
       "Run owned async workflow notification controls",
+      "Run durable pre-work task approval continuation controls",
       "Run reviewed skill current-applicant authority controls"
     ]
   },

@@ -1,0 +1,9 @@
+{
+  "source": "7094d92e15fa",
+  "artifact_git_blob_prefixes": {
+    "README.md": "4fe35c5c9559",
+    "source_objects.json": "14de8de14431",
+    "verification.json": "404eb245dc81"
+  },
+  "manifest_identity": "containing Git commit"
+}
