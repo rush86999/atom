@@ -1630,7 +1630,7 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
                'actor_workspace_id':actor['raw_workspace_id'],'actor_tenant_id':actor['raw_tenant_id'],
                'actor_status':actor['status'],'actor_role':actor['role']}
         material=_attachment_result_material(db,locator)
-        expected={**base,'target_tenant_id':str(canvas_tenant),'target_workspace_id':actor['raw_workspace_id'],
+        expected={**base,'target_tenant_id':str(canvas_tenant),'target_workspace_id':admitted_source['workspace_id'],
                   'agent_name':'Canvas hire attachment','prior_status':'present','result_status':'attached',
                   'prior_digest':decisions._state_digest(prior_material),
                   'result_digest':decisions._state_digest({'state':material,'decision':extra}),

@@ -306,3 +306,17 @@ def test_ambiguous_legacy_presence_refuses_without_collapsing_peer_rows(attach_w
         assert fresh.get(CanvasContext,'own-context').agent_id is None
         assert fresh.query(AuditLog).count()==0
     assert events==[]
+
+
+def test_nullable_canvas_workspace_receipt_preserves_exact_raw_target(attach_world):
+    import json
+    from core.models import Canvas
+    client,engine,_,events=attach_world
+    with Session(engine) as setup:setup.get(Canvas,'own-canvas').workspace_id=None;setup.commit()
+    response=request(client)
+    assert response.status_code==200,response.text
+    with Session(engine) as fresh:
+        receipt=fresh.get(AuditLog,response.json()['operation_id']);metadata=json.loads(receipt.metadata_json)
+        assert metadata['target_workspace_id'] is None,metadata['target_workspace_id']
+        assert metadata['extra']['actor_workspace_id']=='ws-a'
+    assert len(events)==1

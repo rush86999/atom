@@ -378,3 +378,16 @@ reads, detach atomicity, other context receipts and background learning remain
 open. No full Canvas/app, live model/provider, PostgreSQL/multiworker or deployment
 claim follows from these82 controls. Broader caller/fixture baseline comparisons
 and real consuming UI are still required before a coherent submission.
+
+
+## Raw target workspace receipt follow-up
+
+The nullable target twin reproduces1failure/22unselected in2.51s atd3955aab3:
+attachment succeeds against an authorized Canvas whose workspace_id is SQLNULL,
+but receipt target_workspace_id substitutes the actor's ws-a. The decision now
+records the admitted Canvas's exact raw workspace in target metadata and keeps
+the actor's raw workspace separately in signed extra. No scope policy changed.
+All23attachment controls pass on3.11 (24.99s) and3.14 (25.79s), source frozen.
+The earlier82combined gate remains bound to its declared previous source;
+this follow-up qualifies the metadata correction and expanded attachment gate,
+not an invented82-case rerun or final app acceptance.
