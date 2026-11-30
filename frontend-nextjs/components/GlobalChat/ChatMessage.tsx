@@ -65,6 +65,9 @@ export interface ChatMessageData {
     };
     actions?: ChatAction[];
     reasoningTrace?: ReasoningStep[];
+    /** Original server turn identity; never inferred from the message id. */
+    agentId?: string;
+    executionId?: string;
     /** The model's chain-of-thought for this reply ("what the agent was
      * thinking") — rendered as the reasoning drawer and included in feedback
      * payloads so training captures the thinking, not just the answer. */
@@ -240,7 +243,7 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
 
                         {/* Reasoning Trace */}
                         {message.reasoningTrace && message.reasoningTrace.length > 0 && (
-                            <ReasoningChain steps={message.reasoningTrace as any} />
+                            <ReasoningChain steps={message.reasoningTrace as any} agentId={message.agentId} runId={message.executionId} executionId={message.executionId} />
                         )}
 
                         {/* Train-from-chat: a `/teach` confirmation, or a

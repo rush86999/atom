@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Brain, Terminal, Eye, ThumbsUp, ThumbsDown, MessageSquarePlus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -12,6 +12,11 @@ import {
     PopoverTrigger,
 } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { useSession } from 'next-auth/react';
+import { useUserRole } from '@/lib/user-role';
+import { useFeedbackIntent } from '@/hooks/useFeedbackIntent';
+import { recoverAgentFeedback } from '@/lib/agent-feedback-api';
+import { submitVerifiedStepFeedback } from '@/lib/agent-trace-api';
 import ChatMarkdown from "@/components/canvas/ChatMarkdown";
 
 export interface ReasoningStep {
@@ -34,12 +39,14 @@ interface ReasoningChainProps {
     isReasoning?: boolean; // For compatibility with some usages
     agentId?: string;
     runId?: string;
+    executionId?: string;
+    feedbackDisabled?: boolean;
     onFeedback?: (stepIndex: number, type: "thumbs_up" | "thumbs_down", comment?: string) => Promise<void>;
 }
 
-const createManualRunId = () => `manual_run_${Date.now()}`;
 
-const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback }: { step: ReasoningStep, idx: number, localFeedback?: { type: string, comment?: string }, onFeedback: (type: 'thumbs_up' | 'thumbs_down', comment?: string) => void }) => {
+
+const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback, disabled }: { disabled?: boolean, step: ReasoningStep, idx: number, localFeedback?: { type: string, comment?: string }, onFeedback: (type: 'thumbs_up' | 'thumbs_down', comment?: string) => void }) => {
     const [showComment, setShowComment] = useState(false);
     const [comment, setComment] = useState(localFeedback?.comment || "");
 
@@ -73,6 +80,7 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback }: { step: Rea
                 <div className={`flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ${localFeedback || showComment ? 'opacity-100' : ''}`}>
                     <Button
                         variant="ghost"
+                        disabled={disabled}
                         size="icon"
                         className={`h-5 w-5 ${localFeedback?.type === 'thumbs_up' ? 'text-green-600' : 'text-muted-foreground'}`}
                         onClick={() => onFeedback('thumbs_up')}
@@ -81,6 +89,7 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback }: { step: Rea
                     </Button>
                     <Button
                         variant="ghost"
+                        disabled={disabled}
                         size="icon"
                         className={`h-5 w-5 ${localFeedback?.type === 'thumbs_down' ? 'text-red-500' : 'text-muted-foreground'}`}
                         onClick={() => onFeedback('thumbs_down')}
@@ -89,6 +98,7 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback }: { step: Rea
                     </Button>
                     <Button
                         variant="ghost"
+                        disabled={disabled}
                         size="icon"
                         className={`h-5 w-5 ${showComment ? 'text-blue-500' : 'text-muted-foreground'}`}
                         onClick={() => setShowComment(!showComment)}
@@ -130,7 +140,7 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback }: { step: Rea
                         <Button
                             size="sm"
                             className="h-6 text-[10px]"
-                            disabled={!comment.trim()}
+                            disabled={disabled || !comment.trim()}
                             onClick={handleSubmit}
                         >
                             Submit Correction
@@ -142,12 +152,13 @@ const ReasoningStepItem = ({ step, idx, localFeedback, onFeedback }: { step: Rea
     );
 };
 
-export function ReasoningChain({
+function ReasoningChainView({
     steps,
     isThinking,
     isReasoning,
-    agentId = 'atom_main',
+    agentId,
     runId,
+    feedbackDisabled,
     onFeedback: externalOnFeedback
 }: ReasoningChainProps) {
     const activeIsThinking = isThinking || isReasoning;
@@ -155,43 +166,23 @@ export function ReasoningChain({
     const { toast } = useToast();
     const [localFeedback, setLocalFeedback] = useState<Record<number, { type: string, comment?: string }>>({});
 
+    const feedbackLock = useRef(false);
+    const [feedbackBusy, setFeedbackBusy] = useState(false);
+
     if (!steps || steps.length === 0) return null;
 
     const handleFeedback = async (idx: number, type: 'thumbs_up' | 'thumbs_down', stepContent: any, comment?: string) => {
-        setLocalFeedback(prev => ({ ...prev, [idx]: { type, comment } }));
-
-        if (externalOnFeedback) {
-            await externalOnFeedback(idx, type, comment);
-            return;
-        }
-
+        if (feedbackLock.current || feedbackDisabled || !externalOnFeedback) return;
+        feedbackLock.current = true;
+        setFeedbackBusy(true);
         try {
-            await fetch('/api/reasoning/feedback', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    agent_id: agentId,
-                    run_id: runId || createManualRunId(),
-                    step_index: idx,
-                    // The step's thought IS what the user is judging — the
-                    // backend stores step_content.thought as the feedback's
-                    // original_output. Sending only `content` (undefined on
-                    // thought-bearing steps) recorded an empty training
-                    // target, so send the full step substance.
-                    step_content: {
-                        type: stepContent.type ?? (stepContent.thought ? 'thought' : 'step'),
-                        content: stepContent.content ?? stepContent.thought ?? stepContent.observation ?? '',
-                        thought: stepContent.thought,
-                        observation: stepContent.observation,
-                        action: stepContent.action,
-                    },
-                    feedback_type: type,
-                    comment: comment
-                })
-            });
-            toast({ title: "Feedback Recorded", description: "Your feedback helps ATOM improve." });
-        } catch (e) {
-            console.error("Feedback failed", e);
+            await externalOnFeedback(idx, type, comment);
+            setLocalFeedback(prev => ({ ...prev, [idx]: { type, comment } }));
+        } catch {
+            toast({ title: "Feedback not confirmed", description: "No confirmed feedback result is available.", variant: "error" });
+        } finally {
+            feedbackLock.current = false;
+            setFeedbackBusy(false);
         }
     };
 
@@ -214,6 +205,7 @@ export function ReasoningChain({
                             key={idx}
                             step={step}
                             idx={idx}
+                            disabled={feedbackDisabled || feedbackBusy}
                             localFeedback={localFeedback[idx]}
                             onFeedback={(type, comment) => handleFeedback(idx, type, step, comment)}
                         />
@@ -222,4 +214,38 @@ export function ReasoningChain({
             )}
         </div>
     );
+}
+
+/** The display never invents an agent or execution identity for training. */
+export function ReasoningChain(props: ReasoningChainProps) {
+    if (props.onFeedback) return <ReasoningChainView {...props} />;
+    if (!props.agentId || !props.runId) return <>
+        <ReasoningChainView {...props} feedbackDisabled />
+        {!!props.steps?.length && <p className="text-xs text-muted-foreground">Feedback requires the original agent and run.</p>}
+    </>;
+    return <VerifiedReasoningChain key={JSON.stringify([props.agentId, props.runId])} {...props} />;
+}
+
+function VerifiedReasoningChain(props: ReasoningChainProps) {
+    const { data: session } = useSession();
+    const { userId } = useUserRole({ allowCookieAuth: true });
+    const viewerId = userId || session?.user?.id || null;
+    const intent = useFeedbackIntent(viewerId, props.agentId!, 'agent', `reasoning:${props.runId}`);
+    const handleFeedback = async (idx: number, type: 'thumbs_up' | 'thumbs_down', comment?: string) => {
+        const step = props.steps[idx];
+        const subject = step.content ?? step.thought ?? step.observation ?? step.action ?? step.final_answer ?? '';
+        const result = await intent.submit(operationId => submitVerifiedStepFeedback({
+            agentId: props.agentId!, runId: props.runId!, stepIndex: idx,
+            stepContent: { ...step, thought: subject }, feedbackType: type, comment,
+            executionId: props.executionId,
+            stepNumber: props.executionId ? step.step ?? step.step_number : undefined,
+        }, operationId, viewerId ?? undefined));
+        if (!result) throw new Error('Feedback not confirmed');
+    };
+    return <>
+        <ReasoningChainView {...props} feedbackDisabled={intent.blocked} onFeedback={handleFeedback} />
+        {intent.notice && <p role="status" className="text-xs">{intent.notice}</p>}
+        {intent.pending && <Button disabled={intent.busy} onClick={() => intent.recover(operationId =>
+            recoverAgentFeedback(props.agentId!, operationId))}>Check original reasoning feedback</Button>}
+    </>;
 }

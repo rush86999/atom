@@ -608,3 +608,35 @@ legacy bearer and legacy cookie login verifies the actual stored subject
 also passes. This proves delivery and stored subject fidelity in the controlled
 Canvas fixture; it does not prove model quality or repair the remaining
 legacy reasoning-feedback controls. Original browser worlds remain retained.
+
+### Served reasoning controls, intermediate repair
+
+A mounted failure-first test proves that parent-owned refused writes selected
+a green thumb before confirmation. The display now waits for its writer and
+locks concurrent gestures. The actual Canvas live/history step callbacks no
+longer swallow errors: the shared component uses original agent/run/step
+material, canonical current viewer, durable minimal intent and GET-only
+recovery through the existing helpers. Missing source identity is explicit,
+never a manual run or default-agent training write. Global chat forwards the
+server turn identity when present; anonymous generator/history traces remain
+readable and explain why feedback is unavailable. No new model call is used.
+
+The first affected gate exposed one legacy Canvas fixture still observing
+the removed helper, plus an incorrectly unencoded GET expectation in the
+new test. Both original failed logs are retained; the fixture now observes
+the real verified helper, and the GET assertion matches encoded operation
+identity. The corrected three-suite gate passes 100 tests; TypeScript passes.
+Global chat identity forwarding is a subsequent change awaiting its own
+affected gate. The separate agents-index audit viewer still parses opaque
+step ids and remains unqualified. No whole-app feedback acceptance.
+
+The seven-suite served-neighborhood gate then reported 164 passing controls
+and nine failures, all in GlobalChatWidget. A separate execution with the
+prior committed ReasoningChain and ChatMessage source at ec0238b75 reproduced
+exactly those nine failure names (21 passed / nine failed). Candidate bytes
+were restored and checked afterward. The failures concern existing model
+label and approval queue fixtures; none is hidden or called green. The
+other six suites pass, including both ChatMessage variants and approval
+acknowledgment controls. Final TypeScript passes after turn-identity
+forwarding. Both reasoning suites are added to the existing frontend CI
+step without changing its other commands.

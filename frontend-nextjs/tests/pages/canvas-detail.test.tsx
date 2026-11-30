@@ -137,6 +137,10 @@ let mockFetchSessionTrace = jest.fn().mockResolvedValue({ runs: [] });
 jest.mock("@/lib/agent-trace-api", () => ({
   ...jest.requireActual("@/lib/agent-trace-api"),
   fetchSessionTrace: (...args: any[]) => mockFetchSessionTrace(...args),
+  submitVerifiedStepFeedback: (payload: any, operationId: string, viewerId?: string) => {
+    mockSubmitStepFeedback(payload);
+    return jest.requireActual("@/lib/agent-trace-api").submitVerifiedStepFeedback(payload, operationId, viewerId);
+  },
   submitStepFeedback: async (payload: any) => {
     mockSubmitStepFeedback(payload);
     // Mirror the real helper's write-through so the existing mockPost-based
@@ -1502,6 +1506,10 @@ describe("canvas chat reasoning steps (training parity)", () => {
 
   test("agent_step_update is captured and rateable in the co-editor chat", async () => {
     mockSubmitStepFeedback.mockClear();
+    mockPost.mockImplementation((url: string, _body: any, config: any) => Promise.resolve({ data: { data: {
+      operation_id: config?.params?.operation_id, audit_id: config?.params?.operation_id,
+      feedback_id: 'step-feedback', verification: { status: 'verified', effect: 'committed' },
+    } } }));
     // Live session: bound chat session + a persisted assistant reply.
     mockGet.mockImplementation((url: string) => {
       if (String(url).includes("/context")) {

@@ -351,3 +351,16 @@ describe('ReasoningChain markdown rendering', () => {
     expect(document.querySelector('table')).toBeNull();
   });
 });
+
+it('does not select feedback while its writer is unresolved or refused', async () => {
+  let rejectWrite!: (error: Error) => void;
+  const writer = jest.fn(() => new Promise<void>((_resolve, reject) => { rejectWrite = reject; }));
+  render(<ReasoningChain steps={mockSteps} onFeedback={writer} />);
+  expandChain();
+  const up = buttonWithIcon('lucide-thumbs-up')!;
+  fireEvent.click(up);
+  expect(up.className).not.toContain('text-green-600');
+  rejectWrite(new Error('synthetic refusal'));
+  await waitFor(() => expect(up).not.toBeDisabled());
+  expect(up.className).not.toContain('text-green-600');
+});

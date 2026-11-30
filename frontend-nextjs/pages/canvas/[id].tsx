@@ -27,7 +27,7 @@ import { ChatFeedbackControls, ChatFeedbackType } from "@/components/canvas/Chat
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { ReasoningChain, type ReasoningStep } from "@/components/Agents/ReasoningChain";
 import { reasoningTextToStep } from "@/components/GlobalChat/ChatMessage";
-import { fetchSessionTrace, submitStepFeedback, submitVerifiedStepFeedback } from "@/lib/agent-trace-api";
+import { fetchSessionTrace, submitVerifiedStepFeedback } from "@/lib/agent-trace-api";
 import { useUserRole } from "@/lib/user-role";
 import { useFeedbackIntent } from "@/hooks/useFeedbackIntent";
 import { clearCanvasFeedback, recoverCanvasFeedback, recoverAgentFeedback } from "@/lib/agent-feedback-api";
@@ -1700,30 +1700,9 @@ export default function CanvasDetailPage() {
                                     {msg.type === "assistant" && !!msg.reasoningTrace?.length && (
                                         <ReasoningChain
                                             steps={msg.reasoningTrace}
-                                            agentId={msg.agentId || trainingCtx?.agent?.id || "atom_main"}
+                                            agentId={msg.agentId || trainingCtx?.agent?.id}
                                             runId={msg.executionId}
-                                            onFeedback={async (idx, type, comment) => {
-                                                const steps = msg.reasoningTrace || [];
-                                                try {
-                                                    await submitStepFeedback({
-                                                        agentId: msg.agentId || trainingCtx?.agent?.id || "atom_main",
-                                                        runId: msg.executionId || chatSessionId || "live",
-                                                        stepIndex: idx,
-                                                        stepContent: {
-                                                            step: (steps[idx] as any)?.step,
-                                                            thought: steps[idx]?.thought,
-                                                            action: steps[idx]?.action,
-                                                            observation: steps[idx]?.observation,
-                                                        },
-                                                        feedbackType: type,
-                                                        comment,
-                                                        executionId: msg.executionId && msg.executionId !== "live" ? msg.executionId : undefined,
-                                                        stepNumber: (steps[idx] as any)?.step,
-                                                    });
-                                                } catch {
-                                                    // best-effort, same as message-level feedback
-                                                }
-                                            }}
+                                            executionId={msg.executionId && msg.executionId !== "live" ? msg.executionId : undefined}
                                         />
                                     )}
                                     {msg.type === "assistant" && (
@@ -1769,30 +1748,9 @@ export default function CanvasDetailPage() {
                                                 observation: s.observation,
                                                 step: s.step_number,
                                             }))}
-                                            agentId={run.agent_id || trainingCtx?.agent?.id || "atom_main"}
+                                            agentId={run.agent_id || trainingCtx?.agent?.id}
                                             runId={run.execution_id}
-                                            onFeedback={async (idx, type, comment) => {
-                                                const steps = run.steps || [];
-                                                try {
-                                                    await submitStepFeedback({
-                                                        agentId: run.agent_id || trainingCtx?.agent?.id || "atom_main",
-                                                        runId: run.execution_id,
-                                                        stepIndex: idx,
-                                                        stepContent: {
-                                                            step: steps[idx]?.step_number,
-                                                            thought: steps[idx]?.thought,
-                                                            action: steps[idx]?.action,
-                                                            observation: steps[idx]?.observation,
-                                                        },
-                                                        feedbackType: type,
-                                                        comment,
-                                                        executionId: run.execution_id,
-                                                        stepNumber: steps[idx]?.step_number,
-                                                    });
-                                                } catch {
-                                                    // best-effort
-                                                }
-                                            }}
+                                            executionId={run.execution_id}
                                         />
                                     ))}
                                 </div>
