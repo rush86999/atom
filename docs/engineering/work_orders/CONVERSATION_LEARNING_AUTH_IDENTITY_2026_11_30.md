@@ -1,0 +1,11 @@
+# Learning identity across supported web authentication
+
+Source8e038836c. Middleware explicitly admits both the actual NextAuth session and legacy auth_token cookie. The new Learning page waits only for NextAuth.user.id, so a valid legacy backend identity cannot reach its review panel. The existing lib/user-role.ts current-user mechanism already supplies a fresh canonical user id for UI ownership; reuse it rather than introducing another session or permission store.
+
+Required: preserve NextAuth behavior and support canonical backend bearer identity. Cookie-only protected-page identity must use the existing same-origin auth/me rewrite and credential inclusion, not invent a token or treat a cookie as permission. Keep ordinary existing hook callers/default no-token behavior unchanged; an explicit protected-page cookie-read option may be added to the general mechanism. Only a successful backend identity check yields an id. Role hierarchy and backend authority gates remain unchanged. Unknown identity gets a truthful actionable state.
+
+Freeze page and helper negatives, then qualify ready/loading/unauthorized identities, current viewer binding, modern and legacy actual browser normal/lost-proposal reload, original review/promotion behavior and unchanged backend-source reuse. Every request remains authorized by the actual backend principal; client id is only an opaque-locator scope. No live account/credential/provider, new auth engine, table, migration, broad role grant or whole-goal claim. Published PR1089 stays8e until the coherent follow-up is qualified.
+
+## Retained mounted negatives
+
+At8e038836c the page/helper selection fails3 controls with7 prior controls passing (Node22/Jest3.937s). Valid canonical bearer identity without NextAuth cannot reach Learning; completed unverified identity remains labeled loading; the general current-user helper cannot explicitly validate cookie-only protected-page identity. Original log /private/tmp/atom-learning-authmode-negative-combined-20261130.log. This is mounted-page/helper evidence, not a live identity claim. An opt-in actual browser mode fixture is prepared with controlled current-user identity and required scratch Bearer transport, covering NextAuth, legacy bearer and same-origin cookie proxy; it is not yet executed.

@@ -2,7 +2,7 @@
  * Tests for lib/user-role.ts — the frontend half of the 2026-09-08
  * role-journey pass (hierarchy + fresh role fetch).
  */
-import { roleLevel, meetsRole, SUPERVISOR_MIN_LEVEL, ADMIN_MIN_LEVEL, fetchCurrentRole } from "../user-role";
+import { roleLevel, meetsRole, SUPERVISOR_MIN_LEVEL, ADMIN_MIN_LEVEL, fetchCurrentRole, fetchCurrentUser } from "../user-role";
 
 describe("role hierarchy", () => {
     it("orders the 8 backend roles monotonically", () => {
@@ -81,4 +81,16 @@ describe("fetchCurrentRole", () => {
         expect(window.localStorage.getItem("atom_user_role")).toBeNull();
         (window.fetch as jest.Mock).mockRestore();
     });
+});
+
+
+it("protected-page identity can validate cookie-only auth through the canonical same-origin endpoint", async () => {
+ window.localStorage.clear();
+ const fetchMock=jest.fn().mockResolvedValue({ok:true,json:async()=>({id:"cookie-member",role:"member"})});
+ const spy=jest.spyOn(window,"fetch").mockImplementation(fetchMock);
+ try {
+  expect(await (fetchCurrentUser as any)(true)).toEqual({id:"cookie-member",role:"member"});
+  expect(fetchMock).toHaveBeenCalledWith("/api/auth/me",expect.objectContaining({credentials:"include"}));
+  expect(fetchMock.mock.calls[0][1].headers?.Authorization).toBeUndefined();
+ } finally {spy.mockRestore();}
 });
