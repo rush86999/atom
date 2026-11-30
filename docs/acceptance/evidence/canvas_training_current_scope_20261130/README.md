@@ -1,0 +1,3 @@
+# Canvas training read scope
+
+Source `50c01f5df` uses the existing authoritative User, canonical Canvas and scoped AgentRegistry readers across training-panel identity resolution. Session/proposal queries bind tenant; an unresolved hire cannot expose a linked session. Eighteen controls pass on both interpreters. Existing fixtures now contain canonical creation audits and a member-owned Canvas; no assertions were removed. The foreign-tenant404 behavior is retained. Original negative and intermediate compatibility output is retained. These are controlled public read and compatibility tests, not proof of training writes, graduation, browser behavior, live providers, PostgreSQL or whole-app completion.

@@ -1,0 +1,25 @@
+{
+  "source": "50c01f5df",
+  "status": "intermediate_unaccepted",
+  "sources": {
+    "backend/api/agent_maturity_routes.py": "93090d67d59a",
+    "backend/tests/test_canvas_training_context.py": "e2db7b063bf2",
+    "backend/tests/test_canvas_training_current_authority.py": "f2ec6ef7a8a3",
+    "backend/core/agent_coordination.py": "68a59013a17b",
+    "backend/services/canvas_context_service.py": "ae8c0f79010b",
+    "backend/core/agent_access.py": "e3ce5a9ab173",
+    "backend/core/audit_access.py": "8fa607971bcb"
+  },
+  "artifacts": {
+    "negative.log": "e55c41056e05",
+    "compatibility-intermediate.log": "23f677ca3afe",
+    "python-3.11.log": "a341483a83cb",
+    "python-3.14.log": "a90562ad6f66"
+  },
+  "negative": "2failed1passed19.05s",
+  "final": {
+    "3.11": "18passed22.09s",
+    "3.14": "18passed22.98s"
+  },
+  "app_complete": false
+}
