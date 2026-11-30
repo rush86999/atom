@@ -159,3 +159,19 @@ The initial attempted negative captured the controlled fixture method too late
 and produced no learning row; it is retained separately as a fixture failure,
 not used as evidence of this semantic defect. All tests use owned SQLite and
 controlled BPE/broadcast callbacks; no external model runs.
+
+## Combined trace and training-counter qualification checkpoint
+
+The expanded local suite passes 62 controls on Python 3.11 in 23.53 seconds.
+It includes peer execution/scope/status, owner audit witness, and step-material
+changes; physical SQL NULL/JSON null actions; missing/ambiguous durable steps;
+atomic trace/feedback/score/counter rollback; lost commit confirmation; and
+post-commit peer stamp preservation. Commented thumbs now use the same existing
+approval classifier for both confidence and the durable feedback_type column,
+so their polarity counters agree. ORM plus physical JSON snapshots now come
+from one SQL SELECT, preventing a mixed observation across a peer edit.
+Uncommitted local learning logs say Prepared rather than claiming an applied
+update. Default direct confidence callers retain their original immediate
+promotion behavior; additional freshness checks apply only to deferred feedback
+follow-through. Full caller comparison and other declared remaining work are
+still pending; no whole feedback/app or PostgreSQL qualification is claimed.

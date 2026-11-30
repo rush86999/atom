@@ -2617,18 +2617,19 @@ def _feedback_scope(authority):
 
 
 def _feedback_source(db, agent_id, authority):
+    from sqlalchemy import Text, cast
     from core.agent_access import agent_reader_condition
     with _fresh_session(db) as fresh:
-        agent = fresh.query(AgentRegistry).filter(
+        # One SELECT binds ORM values and physical nullable JSON to the same
+        # snapshot, rather than combining two observations across a peer edit.
+        row = fresh.query(
+            AgentRegistry, cast(AgentRegistry.configuration, Text),
+            cast(AgentRegistry.schedule_config, Text), cast(AgentRegistry.capabilities, Text),
+        ).filter(
             AgentRegistry.id == str(agent_id),
             agent_reader_condition(_feedback_scope(authority)),
-        ).populate_existing().first()
-        if agent is None:
-            return None, None
-        raw = fresh.execute(text(
-            "SELECT configuration, schedule_config, capabilities "
-            "FROM agent_registry WHERE id = :aid"), {"aid": str(agent_id)}).first()
-        return agent, tuple(raw) if raw is not None else None
+        ).first()
+        return (row[0], tuple(row[1:])) if row is not None else (None, None)
 
 
 def _feedback_execution_material(row):
@@ -2666,6 +2667,7 @@ def _feedback_trace_source(db, authority, agent_id, trace):
         exact_execution_condition,
     )
     from core.models import AgentReasoningStep
+    from sqlalchemy import Text, cast
     if trace is None:
         return None
     scope = _feedback_scope(authority)
@@ -2684,7 +2686,7 @@ def _feedback_trace_source(db, authority, agent_id, trace):
             if str(execution.agent_id or "") != str(agent_id):
                 raise AuditAccessDenied(422, "CORRECTION_SUBJECT_MISMATCH", "The agent id does not match the execution")
             if trace.get("step_number") is not None:
-                rows = fresh.query(AgentReasoningStep).filter(
+                rows = fresh.query(AgentReasoningStep, cast(AgentReasoningStep.action, Text)).filter(
                     AgentReasoningStep.execution_id == execution.id,
                     AgentReasoningStep.step_number == trace["step_number"],
                 ).all()
@@ -2692,12 +2694,9 @@ def _feedback_trace_source(db, authority, agent_id, trace):
                     raise AuditAccessDenied(404 if not rows else 409,
                         "FEEDBACK_STEP_NOT_FOUND" if not rows else "FEEDBACK_STEP_AMBIGUOUS",
                         "The exact reasoning step is unavailable; no feedback was recorded")
-                step = rows[0]
+                step, raw_action = rows[0]
                 if step.tenant_id not in (None, "", "default", authority["tenant_id"]):
                     raise AuditAccessDenied(404, "FEEDBACK_STEP_NOT_FOUND", "Reasoning step not found in your current scope")
-                raw_action = fresh.execute(text(
-                    "SELECT action FROM agent_reasoning_steps WHERE id = :sid"),
-                    {"sid": str(step.id)}).scalar_one()
         # Legacy audit-only executions can support an honest correction
         # request, but cannot fabricate a durable execution or trace stamp.
         return {"execution": execution, "proof": proof, "step": step,
@@ -2830,12 +2829,13 @@ def _feedback_success(db, expected):
 async def submit_feedback_decision(
     db, *, governance, user_id, agent_id, original_output,
     user_correction, input_context=None, operation_id=None, feedback_trace=None,
+    feedback_tenant_id=None,
 ):
     """One SQL transaction for the feedback, score, counters and receipt.
 
     The result digest binds the original feedback row. Subsequent unrelated
-    agent feedback may legitimately change aggregate scores; replay never
-    recomputes adjudication or increments an aggregate again. Current registry
+    agent feedback may legitimately change aggregate scores; such a changed
+    result is conservatively unverified. Replay never recomputes adjudication or increments an aggregate again. Current registry
     visibility is rechecked, and a changed/deleted original row is unverified.
     """
     from types import SimpleNamespace
@@ -2851,6 +2851,8 @@ async def submit_feedback_decision(
     )
     if not authority.get("ok"):
         return _actor_refusal(authority)
+    if feedback_tenant_id is not None and str(feedback_tenant_id) != authority["tenant_id"]:
+        return _conflict("Feedback authority changed; refresh and retry", code="AUTHORITY_CHANGED")
     try:
         operation_id = _operation_id("feedback", operation_id)
     except ValueError:
@@ -2881,6 +2883,17 @@ async def submit_feedback_decision(
     except AuditAccessDenied as exc:
         return _refused(exc.message, http_status=exc.status_code, error_code=exc.code)
     trace_locator = _feedback_trace_locator(trace_snapshot)
+    prior_material = {
+        "agent": _replace_state_material(agent),
+        "confidence_score": agent.confidence_score, "capabilities": agent.capabilities,
+        "promotion_count": agent.promotion_count, "promotion_episode_floor": agent.promotion_episode_floor,
+        "owner_id": agent.user_id,
+        "trace": ({"execution": _feedback_execution_material(trace_snapshot["execution"]),
+                   "step": _feedback_step_material(trace_snapshot["step"]),
+                   "physical_action": trace_snapshot["raw_action"],
+                   "proof": _feedback_proof_material(trace_snapshot["proof"])}
+                  if trace_snapshot else None),
+    }
     prior_status = str(agent.status or "")
     callbacks = []
     try:
@@ -2904,13 +2917,15 @@ async def submit_feedback_decision(
             db.rollback()
             return _conflict("Trace or execution material changed; no feedback was recorded", code="STALE_TRACE")
         token = (user_correction or "").strip().lower()
+        is_approval = governance._feedback_is_approval(SimpleNamespace(
+            user_correction=user_correction, input_context=input_context))
         feedback = AgentFeedback(
             id=str(uuid.uuid4()), agent_id=str(agent_id), user_id=authority["id"],
             agent_execution_id=(trace_locator["execution_id"]
                                 if trace_locator and trace_locator["durable_execution"] else None),
             tenant_id=authority["tenant_id"], original_output=original_output,
             user_correction=user_correction, input_context=input_context,
-            feedback_type={"thumbs_up": "approval", "thumbs_down": "correction"}.get(token),
+            feedback_type="approval" if is_approval else "correction",
             thumbs_up_down={"thumbs_up": True, "thumbs_down": False}.get(token),
             status=FeedbackStatus.PENDING.value,
         )
@@ -2928,7 +2943,7 @@ async def submit_feedback_decision(
         expected = _audit_expected(
             operation_id=operation_id, action=action, event_type=AuditEventType.UPDATE.value,
             agent=agent, prior_status=prior_status, result_status=prior_status,
-            request_digest=digest, prior_digest=_state_digest(_replace_state_material(agent)),
+            request_digest=digest, prior_digest=_state_digest(prior_material),
             result_digest=_state_digest(_feedback_result_material(db, feedback, db.get(AgentRegistry, str(agent_id)), trace_locator)), actor=authority,
             extra={"feedback_id": str(feedback.id), "workspace_id": authority["workspace_id"],
                    "trace": trace_locator,

@@ -471,7 +471,7 @@ class AgentGovernanceService:
             self.db, governance=self, user_id=user_id, agent_id=agent_id,
             original_output=original_output, user_correction=user_correction,
             input_context=input_context, operation_id=operation_id,
-            feedback_trace=feedback_trace,
+            feedback_trace=feedback_trace, feedback_tenant_id=feedback_tenant_id,
         )
         if result.get("status") not in ("verified", "already_applied"):
             raise HTTPException(
@@ -683,21 +683,27 @@ class AgentGovernanceService:
             # through the shared qualification gate and canonical CAS writer.
             if commit:
                 self.db.commit()
+            admitted_owner = getattr(agent, "user_id", None)
+            admitted_tenant, admitted_workspace = agent.tenant_id, agent.workspace_id
             def qualified_promotion():
                 from core.agent_graduation_service import (
                     commit_qualified_transition,
                 )
 
-                self.db.expire_all()
-                current_agent = self.db.get(AgentRegistry, str(agent_id))
-                if (current_agent is None or current_agent.status != prev_status
-                        or current_agent.confidence_score != new_score):
-                    return
+                if not commit:
+                    self.db.expire_all()
+                    current_agent = self.db.get(AgentRegistry, str(agent_id))
+                    if (current_agent is None or current_agent.status != prev_status
+                            or current_agent.confidence_score != new_score
+                            or current_agent.user_id != admitted_owner
+                            or current_agent.tenant_id != admitted_tenant
+                            or current_agent.workspace_id != admitted_workspace):
+                        return
                 promotion = commit_qualified_transition(
                     self.db,
                     agent_id=agent_id,
                     target_level=resolved_status.upper(),
-                    actor_id=getattr(agent, "user_id", None),
+                    actor_id=(admitted_owner if not commit else getattr(agent, "user_id", None)),
                     readiness={"ready": True, "gaps": []},
                     source=f"governance_{source}",
                     promotion_type="automatic",

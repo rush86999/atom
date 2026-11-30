@@ -152,7 +152,8 @@ class ContinuousLearningService:
 
             if commit:
                 self.db.commit()
-            logger.info(f"Updated learning parameters for agent {feedback.agent_id}")
+            logger.info("%s learning parameters for agent %s",
+                        "Updated" if commit else "Prepared", feedback.agent_id)
 
         except Exception as e:
             if not commit:
