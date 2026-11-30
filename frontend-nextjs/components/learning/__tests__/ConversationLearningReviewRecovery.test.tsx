@@ -127,3 +127,37 @@ test("same-turn duplicate clicks cannot dispatch twice",async()=>{
  await act(async()=>{finish(confirmed());});
  expect(count).toBe(1);
 });
+
+test("failed readback keeps the original write blocked",async()=>{
+ (api.confirmLearningCandidate as jest.Mock).mockRejectedValue(unknown);
+ mount();fireEvent.click(await screen.findByTestId("learning-confirm"));
+ await screen.findByTestId("learning-error");
+ (api.getLearningCandidate as jest.Mock).mockRejectedValue({response:{status:503}});
+ fireEvent.click(screen.getByRole("button",{name:"Check original change"}));
+ await waitFor(()=>expect(screen.getByTestId("learning-error")).toHaveTextContent("still unavailable"));
+ expect(screen.getByTestId("learning-reject")).toBeDisabled();
+ expect(api.confirmLearningCandidate).toHaveBeenCalledTimes(1);
+});
+test("a different candidate response cannot certify the original change",async()=>{
+ (api.confirmLearningCandidate as jest.Mock).mockRejectedValue(unknown);
+ mount();fireEvent.click(await screen.findByTestId("learning-confirm"));
+ await screen.findByTestId("learning-error");
+ (api.getLearningCandidate as jest.Mock).mockResolvedValue(payload({...confirmed().review,candidate_id:"foreign-candidate"}));
+ fireEvent.click(screen.getByRole("button",{name:"Check original change"}));
+ await waitFor(()=>expect(screen.getByTestId("learning-error")).toHaveTextContent("still unavailable"));
+ expect(screen.getByTestId("learning-reject")).toBeDisabled();
+});
+test("a late old-conversation write cannot populate the new view",async()=>{
+ let finish!:(value:any)=>void;
+ (api.confirmLearningCandidate as jest.Mock).mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+ const view=render(<ConversationLearningReview threadId="thread-1" candidateId="lc-1"/>);
+ fireEvent.click(await screen.findByTestId("learning-confirm"));
+ const other=payload({...ready().review,candidate_id:"lc-2",proposed_lesson:"Different conversation lesson"});
+ other.candidate={...other.candidate,candidate_id:"lc-2",thread_id:"thread-2"};
+ (api.getLearningCandidate as jest.Mock).mockResolvedValue(other);
+ view.rerender(<ConversationLearningReview threadId="thread-2" candidateId="lc-2"/>);
+ expect(await screen.findByTestId("learning-proposed-lesson")).toHaveTextContent("Different conversation lesson");
+ await act(async()=>{finish(confirmed());});
+ expect(screen.getByTestId("learning-proposed-lesson")).toHaveTextContent("Different conversation lesson");
+ expect(screen.queryByText("Review confirmed.",{exact:false})).not.toBeInTheDocument();
+});
