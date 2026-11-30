@@ -502,11 +502,16 @@ acceptance. The earlier pending-at-cut record above remains historical.
 `0e9b0dfc9` during this pass (not committed) counts 1,934 reference files, 13
 diagram candidates and 681 image/PDF candidates; the frozen `ac2b73778` counts
 above remain the preserved historical baseline. Every relative link added or
-changed by this overlay resolves on disk. A whole-repository check still reports
-pre-existing broken links, including two long-standing entries in
-`docs/INDEX.md` (`../../Makefile`, which resolves outside the repository, and
-the absent `.planning/phases/236-cross-platform-and-stress-testing/`); both are
-recorded here, not silently repaired. Neither result closes DOCS-REF-01.
+changed by this overlay resolves on disk. The historical check at that source
+reported broken index links to `../../Makefile` and the absent
+`.planning/phases/236-cross-platform-and-stress-testing/` directory.
+Those are historical findings, not current index defects: a November 30
+MarkdownIt audit at main `aad7499f0` finds all 155 local file links in
+`docs/INDEX.md` resolve. Eight external links were not fetched; fragment
+anchors, document content, diagrams and the rest of the repository were not
+qualified by this navigation check. See the
+[source-bound navigation record](REFERENCE_NAVIGATION_AUDIT_2026_11_30.json).
+DOCS-REF-01 remains open.
 
 ## What the #975–#995 deliveries do and do not establish
 
