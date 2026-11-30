@@ -129,3 +129,20 @@ all audit sessions redirected to the owned SQLite fixture). A correction with
 changing a trace's polarity without a new comment leaves the previous comment
 attached. Original log `atom-feedback-dedup-polarity-negative-20261130.log` is
 retained. No external model or live audit store was used by these tests.
+
+## Atomic reasoning trace checkpoint
+
+The shared execution-owner helper now covers ordinary and correction feedback.
+The writer snapshots and claims the current execution, its owner audit witness
+when needed, and the exact reasoning-step material, and stores the trace stamp
+and feedback execution link in the same local SQL transaction as feedback,
+score, counters and receipt. Independent readback binds the stored stamp.
+No raw trace/business material is copied into the receipt. The original
+correction-request audit remains a distinct truthful request (not a repair).
+Legacy audit-only execution subjects cannot fabricate a durable execution or
+trace stamp. An ambiguous or missing requested durable step refuses.
+
+The initial combined suite reports 43 passed in 20.33 seconds on Python 3.11,
+including all three retained trace/dedup/polarity negatives. This is not final
+qualification: peer execution/proof/step changes and combined trace commit
+faults, UI recovery, broader callers, Python 3.14 and CI remain required.

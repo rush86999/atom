@@ -15,6 +15,7 @@ from core.audit_access import (
     CORRECTION_TARGET_ID_RE,
     AuditAccessDenied,
     authoritative_actor,
+    authorized_feedback_execution,
     exact_execution_condition,
     execution_identifier_valid,
     execution_visible_to_scope,
@@ -139,33 +140,10 @@ def _authorized_execution(
     exists, name the same agent. A member's ownership evidence is an
     owner-scoped audit row (or a workspace-bound run for a supervisor).
     """
-    if (
-        not execution_identifier_valid(execution_id)
-        or not execution_visible_to_scope(db, scope, execution_id)
-    ):
-        raise _correction_refusal(
-            404,
-            "AUDIT_SUBJECT_NOT_FOUND",
-            (
-                "That execution is not in your authorized audit scope; "
-                "no correction was recorded."
-            ),
-        )
-    execution = (
-        db.query(AgentExecution)
-        .filter(AgentExecution.id == execution_id)
-        .first()
-    )
-    if (
-        execution is not None
-        and execution.agent_id
-        and str(execution.agent_id) != str(agent_id)
-    ):
-        raise _correction_refusal(
-            422,
-            "CORRECTION_SUBJECT_MISMATCH",
-            "The agent id does not match the execution.",
-        )
+    try:
+        return authorized_feedback_execution(db, scope, execution_id, agent_id)
+    except AuditAccessDenied as exc:
+        raise _audit_denial(exc) from None
 
 
 def _subject_recorded_targets(
@@ -568,6 +546,16 @@ async def submit_step_feedback(
         correction_subject = _validate_correction_subject(
             db, correction_scope, feedback)
 
+    trace_execution_id = (correction_subject.execution_id
+                          if correction_subject is not None else feedback.execution_id)
+    if trace_execution_id:
+        _authorized_execution(db, feedback_scope, trace_execution_id, feedback.agent_id)
+    user_correction = (
+        feedback.comment
+        or (feedback.correction_reason if feedback.correction_requested else None)
+        or feedback.feedback_type
+    )
+
     # Context payload describing the step being reviewed. feedback_type is
     # stored explicitly (R82): user_correction prefers the comment, so without
     # this the thumbs_up/thumbs_down polarity would be lost for adjudication.
@@ -606,8 +594,9 @@ async def submit_step_feedback(
         .filter(
             AgentFeedbackModel.agent_id == feedback.agent_id,
             AgentFeedbackModel.user_id == str(current_user.id),
+            AgentFeedbackModel.tenant_id == feedback_scope["tenant_id"],
             AgentFeedbackModel.input_context == input_context,
-            AgentFeedbackModel.user_correction == (feedback.comment or feedback.feedback_type),
+            AgentFeedbackModel.user_correction == user_correction,
         )
         .order_by(AgentFeedbackModel.created_at.desc())
         .first()
@@ -676,13 +665,6 @@ async def submit_step_feedback(
     # original_output is the thought being judged
     original_output = json.dumps(feedback.step_content.get('thought', ''))
 
-    # user_correction is the feedback type (thumbs_up/down) or comment
-    user_correction = (
-        feedback.comment
-        or (feedback.correction_reason if feedback.correction_requested else None)
-        or feedback.feedback_type
-    )
-
     try:
         # Submit feedback (this will trigger async adjudication and confidence updates)
         db_feedback = await governance_service.submit_feedback(
@@ -691,6 +673,11 @@ async def submit_step_feedback(
             original_output=original_output,
             user_correction=user_correction,
             input_context=input_context,
+            feedback_trace=({
+                "execution_id": trace_execution_id, "step_number": feedback.step_number,
+                "score": 1 if feedback.feedback_type == "thumbs_up" else -1,
+                "comment": feedback.comment,
+            } if trace_execution_id else None),
             # Only the correction path has a freshly resolved actor scope;
             # the ordinary thumbs path keeps the service's historical
             # workspace/default learning key.
@@ -703,35 +690,8 @@ async def submit_step_feedback(
             _stamp_canvas_chat_feedback(
                 db, feedback, db_feedback, user_id=str(current_user.id))
 
-        # Write-through: when the reviewed step belongs to a persisted run,
-        # stamp the polarity + comment directly on the reasoning-step row so
-        # training consumers (harness evolution, failure-pattern mining) can
-        # query it without parsing AgentFeedback input_context blobs.
-        # On a correction request the execution is the PROVEN subject
-        # execution, so a client-supplied foreign id can never reach a
-        # reasoning-step row (a canvas is likewise never touched above).
-        step_execution_id = (
-            correction_subject.execution_id
-            if correction_subject is not None
-            else feedback.execution_id
-        )
-        if step_execution_id and feedback.step_number is not None:
-            step_row = (
-                db.query(AgentReasoningStep)
-                .filter(
-                    AgentReasoningStep.execution_id == step_execution_id,
-                    AgentReasoningStep.step_number == feedback.step_number,
-                )
-                .first()
-            )
-            if step_row is not None:
-                step_row.feedback_score = (
-                    1 if feedback.feedback_type == "thumbs_up" else -1
-                )
-                if feedback.comment:
-                    step_row.feedback_text = feedback.comment
-                db.commit()
-
+        # The shared decision writer stamps an authorized exact step in
+        # the same transaction as feedback, score, counters and its receipt.
         if correction_subject is not None and correction_scope is not None:
             _bind_feedback_execution(
                 db, db_feedback, correction_subject.execution_id)
@@ -745,7 +705,7 @@ async def submit_step_feedback(
             )
 
         return router.success_response(
-            data={"id": db_feedback.id},
+            data={"id": db_feedback.id, **getattr(db_feedback, "decision_verification", {})},
             message="Feedback submitted and processed by governance engine",
         )
 

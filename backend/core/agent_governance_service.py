@@ -456,6 +456,7 @@ class AgentGovernanceService:
         user_correction: str, input_context: Optional[str] = None,
         feedback_tenant_id: Optional[str] = None,
         operation_id: Optional[str] = None,
+        feedback_trace: Optional[Dict[str, Any]] = None,
     ) -> AgentFeedback:
         """Record one authorized, receipted feedback decision.
 
@@ -470,6 +471,7 @@ class AgentGovernanceService:
             self.db, governance=self, user_id=user_id, agent_id=agent_id,
             original_output=original_output, user_correction=user_correction,
             input_context=input_context, operation_id=operation_id,
+            feedback_trace=feedback_trace,
         )
         if result.get("status") not in ("verified", "already_applied"):
             raise HTTPException(
@@ -558,14 +560,18 @@ class AgentGovernanceService:
             # gate, holds evolution application, and de-inflates Experience
             # entries that overlap the rejected output. Never breaks
             # adjudication on failure.
-            def trust_bridge():
+            def trust_bridge(
+                admitted_agent_id=str(feedback.agent_id),
+                admitted_output=feedback.original_output or "",
+                admitted_correction=feedback.user_correction or "",
+            ):
                 try:
                     from core.bpe.trust_bridge import record_adjudication
                     record_adjudication(
-                        str(feedback.agent_id), accepted=True,
+                        admitted_agent_id, accepted=True,
                         is_correction=not is_approval,
-                        original_output=feedback.original_output or "",
-                        user_correction=feedback.user_correction or "",
+                        original_output=admitted_output,
+                        user_correction=admitted_correction,
                     )
                 except Exception as exc:
                     logger.debug("BPE trust bridge update skipped: error_class=%s", type(exc).__name__)

@@ -2062,16 +2062,16 @@ def _raw_json_state(
 
 
 def _raw_json_predicate(
-    column_name: str, raw_value: Any, params: Dict[str, Any],
+    column_name: str, raw_value: Any, params: Dict[str, Any], *, model=AgentRegistry,
 ):
-    column = getattr(AgentRegistry, column_name)
+    column = getattr(model, column_name)
     if raw_value is None:
         return column.is_(None)
     if isinstance(raw_value, str):
         key = f"raw_{column_name}"
         params[key] = raw_value
         return text(
-            f"{AgentRegistry.__tablename__}.{column_name} = :{key}")
+            f"{model.__tablename__}.{column_name} = :{key}")
     return column == raw_value
 
 
@@ -2631,15 +2631,152 @@ def _feedback_source(db, agent_id, authority):
         return agent, tuple(raw) if raw is not None else None
 
 
+def _feedback_execution_material(row):
+    if row is None:
+        return None
+    return {name: getattr(row, name) for name in (
+        "id", "agent_id", "tenant_id", "workspace_id", "chain_id", "thread_id", "status",
+    )}
+
+
+def _feedback_step_material(row):
+    if row is None:
+        return None
+    return {name: getattr(row, name) for name in (
+        "id", "execution_id", "tenant_id", "step_number", "step_type",
+        "thought", "action", "observation", "confidence", "verified",
+        "verification_evidence", "requested_model", "resolved_model",
+        "feedback_score", "feedback_text",
+    )}
+
+
+def _feedback_proof_material(row):
+    if row is None:
+        return None
+    return {name: getattr(row, name) for name in (
+        "id", "event_type", "action", "user_id", "tenant_id", "workspace_id",
+        "resource", "metadata_json", "success", "security_level", "threat_level",
+    )}
+
+
+def _feedback_trace_source(db, authority, agent_id, trace):
+    """Snapshot the authorized execution, owner witness and exact trace row."""
+    from core.audit_access import (
+        AuditAccessDenied, authorized_feedback_execution, scoped_event_query,
+        exact_execution_condition,
+    )
+    from core.models import AgentReasoningStep
+    if trace is None:
+        return None
+    scope = _feedback_scope(authority)
+    with _fresh_session(db) as fresh:
+        execution = authorized_feedback_execution(
+            fresh, scope, str(trace["execution_id"]), str(agent_id))
+        proof = None
+        if not scope["supervisor"] or execution is None:
+            proof = scoped_event_query(fresh, scope).filter(
+                exact_execution_condition(str(trace["execution_id"]))).first()
+            if proof is None:
+                raise AuditAccessDenied(404, "FEEDBACK_EXECUTION_NOT_FOUND", "Execution is not available in your current scope")
+        step = None
+        raw_action = None
+        if execution is not None:
+            if str(execution.agent_id or "") != str(agent_id):
+                raise AuditAccessDenied(422, "CORRECTION_SUBJECT_MISMATCH", "The agent id does not match the execution")
+            if trace.get("step_number") is not None:
+                rows = fresh.query(AgentReasoningStep).filter(
+                    AgentReasoningStep.execution_id == execution.id,
+                    AgentReasoningStep.step_number == trace["step_number"],
+                ).all()
+                if len(rows) != 1:
+                    raise AuditAccessDenied(404 if not rows else 409,
+                        "FEEDBACK_STEP_NOT_FOUND" if not rows else "FEEDBACK_STEP_AMBIGUOUS",
+                        "The exact reasoning step is unavailable; no feedback was recorded")
+                step = rows[0]
+                if step.tenant_id not in (None, "", "default", authority["tenant_id"]):
+                    raise AuditAccessDenied(404, "FEEDBACK_STEP_NOT_FOUND", "Reasoning step not found in your current scope")
+                raw_action = fresh.execute(text(
+                    "SELECT action FROM agent_reasoning_steps WHERE id = :sid"),
+                    {"sid": str(step.id)}).scalar_one()
+        # Legacy audit-only executions can support an honest correction
+        # request, but cannot fabricate a durable execution or trace stamp.
+        return {"execution": execution, "proof": proof, "step": step,
+                "raw_action": raw_action, "request": dict(trace)}
+
+
+def _feedback_trace_locator(snapshot):
+    if snapshot is None:
+        return None
+    return {
+        "execution_id": str(snapshot["request"]["execution_id"]),
+        "durable_execution": snapshot["execution"] is not None,
+        "step_id": str(snapshot["step"].id) if snapshot["step"] is not None else None,
+        "step_number": snapshot["request"].get("step_number"),
+        "proof_audit_id": str(snapshot["proof"].id) if snapshot["proof"] is not None else None,
+    }
+
+
+def _feedback_trace_current(db, locator):
+    from core.models import AgentExecution, AgentReasoningStep
+    if locator is None:
+        return None
+    execution = db.get(AgentExecution, locator["execution_id"])
+    step = db.get(AgentReasoningStep, locator["step_id"]) if locator["step_id"] else None
+    proof = db.get(AuditLog, locator["proof_audit_id"]) if locator["proof_audit_id"] else None
+    raw_action = (db.execute(text("SELECT action FROM agent_reasoning_steps WHERE id = :sid"),
+                            {"sid": locator["step_id"]}).scalar_one_or_none()
+                  if step is not None else None)
+    return {"execution": _feedback_execution_material(execution),
+            "step": _feedback_step_material(step), "physical_action": raw_action,
+            "proof": _feedback_proof_material(proof)}
+
+
+def _claim_feedback_trace(db, snapshot):
+    from core.models import AgentExecution, AgentReasoningStep
+    if snapshot is None:
+        return True
+    proof = snapshot["proof"]
+    if proof is not None:
+        claimed = db.execute(update(AuditLog).where(*[
+            _exact(getattr(AuditLog, key), value)
+            for key, value in _feedback_proof_material(proof).items()
+        ]).values(id=AuditLog.id))
+        if claimed.rowcount != 1:
+            return False
+    execution = snapshot["execution"]
+    if execution is not None:
+        claimed = db.execute(update(AgentExecution).where(*[
+            _exact(getattr(AgentExecution, key), value)
+            for key, value in _feedback_execution_material(execution).items()
+        ]).values(status=AgentExecution.status))
+        if claimed.rowcount != 1:
+            return False
+    step = snapshot["step"]
+    if step is not None:
+        values = _feedback_step_material(step)
+        params = {}
+        predicates = [_exact(getattr(AgentReasoningStep, key), value)
+                      for key, value in values.items() if key != "action"]
+        predicates.append(_raw_json_predicate(
+            "action", snapshot["raw_action"], params, model=AgentReasoningStep))
+        claimed = db.execute(update(AgentReasoningStep).where(*predicates).values(
+            feedback_score=snapshot["request"]["score"],
+            feedback_text=snapshot["request"].get("comment"),
+        ), params)
+        if claimed.rowcount != 1:
+            return False
+    return True
+
+
 def _feedback_material(feedback):
     return {key: getattr(feedback, key) for key in (
-        "id", "tenant_id", "agent_id", "user_id", "original_output",
+        "id", "tenant_id", "agent_id", "agent_execution_id", "user_id", "original_output",
         "user_correction", "input_context", "feedback_type", "thumbs_up_down",
         "rating", "status", "ai_reasoning",
     )}
 
 
-def _feedback_result_material(db, feedback, agent):
+def _feedback_result_material(db, feedback, agent, trace=None):
     from core.models import AgentLearning
     learning = db.query(AgentLearning).filter(
         AgentLearning.agent_id == feedback.agent_id,
@@ -2647,6 +2784,7 @@ def _feedback_result_material(db, feedback, agent):
     ).order_by(AgentLearning.id).all()
     return {
         "feedback": _feedback_material(feedback),
+        "trace": _feedback_trace_current(db, trace),
         "confidence_score": agent.confidence_score,
         "learning": [{key: getattr(row, key) for key in (
             "id", "tenant_id", "agent_id", "total_feedback", "positive_feedback",
@@ -2676,7 +2814,7 @@ def _feedback_readback(db, expected, authority):
                 and row.agent_id == expected["target_id"]
                 and agent.tenant_id == expected["target_tenant_id"]
                 and agent.workspace_id == expected["target_workspace_id"]
-                and _state_digest(_feedback_result_material(fresh, row, agent)) == expected["result_digest"])
+                and _state_digest(_feedback_result_material(fresh, row, agent, expected["extra"].get("trace"))) == expected["result_digest"])
 
 
 def _feedback_success(db, expected):
@@ -2691,7 +2829,7 @@ def _feedback_success(db, expected):
 
 async def submit_feedback_decision(
     db, *, governance, user_id, agent_id, original_output,
-    user_correction, input_context=None, operation_id=None,
+    user_correction, input_context=None, operation_id=None, feedback_trace=None,
 ):
     """One SQL transaction for the feedback, score, counters and receipt.
 
@@ -2721,7 +2859,7 @@ async def submit_feedback_decision(
     action = "agent_feedback_submitted"
     digest = _request_digest(action, str(agent_id), {
         "original_output": original_output, "user_correction": user_correction,
-        "input_context": input_context,
+        "input_context": input_context, "trace": feedback_trace,
     })
     base = {"operation_id": operation_id, "schema": REVIEW_SCHEMA,
             "action": action, "event_type": AuditEventType.UPDATE.value,
@@ -2737,6 +2875,12 @@ async def submit_feedback_decision(
     agent, raw = _feedback_source(db, agent_id, authority)
     if agent is None or raw is None:
         return _refused("Agent not found", http_status=404, error_code="NOT_FOUND")
+    from core.audit_access import AuditAccessDenied
+    try:
+        trace_snapshot = _feedback_trace_source(db, authority, agent_id, feedback_trace)
+    except AuditAccessDenied as exc:
+        return _refused(exc.message, http_status=exc.status_code, error_code=exc.code)
+    trace_locator = _feedback_trace_locator(trace_snapshot)
     prior_status = str(agent.status or "")
     callbacks = []
     try:
@@ -2756,9 +2900,14 @@ async def submit_feedback_decision(
         if claimed.rowcount != 1:
             db.rollback()
             return _conflict("Agent material changed; refresh and retry", code="STALE_TARGET")
+        if not _claim_feedback_trace(db, trace_snapshot):
+            db.rollback()
+            return _conflict("Trace or execution material changed; no feedback was recorded", code="STALE_TRACE")
         token = (user_correction or "").strip().lower()
         feedback = AgentFeedback(
             id=str(uuid.uuid4()), agent_id=str(agent_id), user_id=authority["id"],
+            agent_execution_id=(trace_locator["execution_id"]
+                                if trace_locator and trace_locator["durable_execution"] else None),
             tenant_id=authority["tenant_id"], original_output=original_output,
             user_correction=user_correction, input_context=input_context,
             feedback_type={"thumbs_up": "approval", "thumbs_down": "correction"}.get(token),
@@ -2780,8 +2929,9 @@ async def submit_feedback_decision(
             operation_id=operation_id, action=action, event_type=AuditEventType.UPDATE.value,
             agent=agent, prior_status=prior_status, result_status=prior_status,
             request_digest=digest, prior_digest=_state_digest(_replace_state_material(agent)),
-            result_digest=_state_digest(_feedback_result_material(db, feedback, db.get(AgentRegistry, str(agent_id)))), actor=authority,
+            result_digest=_state_digest(_feedback_result_material(db, feedback, db.get(AgentRegistry, str(agent_id)), trace_locator)), actor=authority,
             extra={"feedback_id": str(feedback.id), "workspace_id": authority["workspace_id"],
+                   "trace": trace_locator,
                    "actor_workspace_id": authority["raw_workspace_id"],
                    "actor_tenant_id": authority["raw_tenant_id"], "actor_status": authority["status"]},
         )
