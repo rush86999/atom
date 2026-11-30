@@ -135,3 +135,12 @@ review controls without inventing a parallel receipt engine. Qualify public
 review-to-apply/browser twins, stale-view and response-loss behavior before
 claiming the decision family complete. ParentPR1087 must be normally integrated
 for its actual-world reviewer fixture and merged-main base before final gates.
+
+## Apply-witness negative
+
+At24384be52, both apply surfaces still install a reviewed skill with a missing,
+wrong-scope or malformed original review audit. Public file-backed probe
+finishes6failed/2passed Python3.11,23.31s. Valid prompt/executable twins pass.
+Original log retained privately at /private/tmp/atom-apply-review-negative311-20261130.log.
+This directly confirms the downstream witness requirement; no review family
+acceptance may omit it.
