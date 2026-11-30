@@ -209,3 +209,15 @@ Python3.11 and3.14 (121.08s/126.95s), with raw logs privately retained at
 /private/tmp/atom-review-rollback-fixed{311,314}-20261130.log. No local test is
 live. UI recovery/view binding, parent integration, CI registration, actual
 browser/source-frozen final qualification and final evidence remain open.
+
+## Review view-contract negative
+
+At9df32af84, a public file-backed producer/consumer probe finishes6failed/1passed
+Python3.11,22.50s. Missing-workspace team leads/workspace admins see the tenant
+proposal because the list skips its workspace filter; the intended tenant-admin
+control passes. Skills expose only the first2000 code characters, no complete
+view/version/context, and explicitly supplied stale-view parameters are ignored.
+The requested version/context producer is a missing contract, not a claim that
+old clients already sent one. Raw log is privately retained at
+/private/tmp/atom-review-view-negative311-20261130.log. No mutation/model effect
+is used by read controls; stale-version controls retain their actual writes.
