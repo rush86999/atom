@@ -245,8 +245,9 @@ def test_local_derived_learning_is_in_the_original_correction_commit(context_wor
     assert first['config']['learning']['log'],first
 
 
+@pytest.mark.parametrize('commit',[True,False])
 @pytest.mark.parametrize('failure_at',['incident','reflection','journal'])
-def test_derived_learning_failure_rolls_back_the_entire_local_unit(context_world,monkeypatch,failure_at):
+def test_derived_learning_failure_rolls_back_the_entire_local_unit(context_world,monkeypatch,failure_at,commit):
     from copy import deepcopy
     from core.models import AgentRegistry,AgentFeedback,IncidentEval,Playbook
     import core.incident_eval_service as incidents
@@ -265,8 +266,16 @@ def test_derived_learning_failure_rolls_back_the_entire_local_unit(context_world
         raise RuntimeError('Controlled derived SQL failure')
     monkeypatch.setattr(module,attribute,prepare_then_fail)
     service=CanvasContextService(db,tenant_id='t-a')
-    with pytest.raises(RuntimeError,match='Controlled derived SQL failure'):
-        service.record_user_correction('own-canvas',actor_id,{'content':'Old value'},{'content':'New value'})
+    if commit:
+        from core.canvas_authority import CanvasAuthorityError
+        with pytest.raises(CanvasAuthorityError) as refusal:
+            service.record_user_correction('own-canvas',actor_id,{'content':'Old value'},{'content':'New value'})
+        assert refusal.value.status_code==409
+        assert refusal.value.code=='AGENT_TRANSACTION_ROLLED_BACK'
+        assert 'Controlled derived SQL failure' not in str(refusal.value)
+    else:
+        with pytest.raises(RuntimeError,match='Controlled derived SQL failure'):
+            service.record_user_correction('own-canvas',actor_id,{'content':'Old value'},{'content':'New value'},commit=False)
     assert called
     with Session(engine) as fresh:
         assert fresh.get(CanvasContext,'own-context').user_corrections==[]
@@ -274,3 +283,5 @@ def test_derived_learning_failure_rolls_back_the_entire_local_unit(context_world
         assert fresh.query(IncidentEval).count()==0
         assert fresh.query(Playbook).count()==0
         assert fresh.get(AgentRegistry,'rollback-derived').configuration==initial
+        from core.models import AuditLog,TaskOperationRecord
+        assert fresh.query(AuditLog).count()==fresh.query(TaskOperationRecord).count()==0
