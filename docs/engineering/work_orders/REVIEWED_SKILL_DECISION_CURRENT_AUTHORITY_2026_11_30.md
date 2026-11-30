@@ -241,3 +241,32 @@ The view/receipt/witness/authority/route gates finish85passed EACH3.11/3.14
 (136.01s/137.74s). Four additional real queue→decision→old-view replay/peer-edit
 controls pass3.11 (25.58s). This is server contract qualification, not completion
 of the still-failing component/browser recovery work. No local gate is live.
+
+## Ordinary component operation/reload checkpoint
+
+AutoDevReviewPanel now uses its server review_context and complete view/version,
+one persisted opaque intention before dispatch, synchronous duplicate guard and
+retry:false. operation_id/expected_review_version are query parameters. Only a
+receipt matching candidate/operation/view/audit/type/status is called confirmed.
+Unknown outcomes retain the original reference, block new/opposite decisions
+and Apply, and offer an explicit Check original decision. Reload does not
+auto-POST; explicit reconciliation reuses the original view/operation. The
+reference cache namespaces server principal/tenant/raw workspace, strips any
+business fields, rejects traversal references and cannot clear a newer intent
+from a stale confirmation. It is not a receipt or permission store. A storage
+failure refuses dispatch. Incomplete proposals explain their disabled review.
+Existing pure client nonce generation is reused; tool-mutation behavior stays
+on its existing path. No code/model execution or new engine is introduced.
+
+Component/page/cache gates finish31passed across4suites (Node22.22.3,3.073s)
+and tsc --noEmit --incremental false exits0. Original3 UI failures remain at
+8236352f3. The first expanded run22passed/3failed exposed old test fixtures with
+no server context/version or verified receipt; those now return real-shaped
+receipts and assert the query/retry contract. The unverifiedHTTP200 negative
+remains and passes as refusal. Private logs:
+/private/tmp/atom-review-ui-privacy-20261130.log and empty passing tsc log.
+
+This is controlled component/API contract evidence, not a live browser result.
+ParentPR1087 integration, actual browser public view→review→apply/unknown/reload
+twins, broader source-monitored qualification, additiveCI and final evidence
+remain required before submitting/accepting the whole decision family.
