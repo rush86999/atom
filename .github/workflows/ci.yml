@@ -1957,7 +1957,7 @@ jobs:
       - name: Native-chat learning selection and review controls
         run: npx jest tests/pages/learning.test.tsx components/learning/__tests__/ConversationLearningReview.test.tsx --runInBand --no-coverage --watchman=false
       - name: Conversation learning uncertain-change recovery controls
-        run: npx jest components/learning/__tests__/ConversationLearningReviewRecovery.test.tsx tests/lib/conversation-learning-no-retry.test.ts --runInBand --no-coverage --watchman=false
+        run: npx jest components/learning/__tests__/ConversationLearningReviewRecovery.test.tsx tests/lib/conversation-learning-no-retry.test.ts lib/__tests__/user-role.test.ts --runInBand --no-coverage --watchman=false
 
 
       - name: Workflow result download consumer controls

@@ -94,3 +94,15 @@ it("protected-page identity can validate cookie-only auth through the canonical 
   expect(fetchMock.mock.calls[0][1].headers?.Authorization).toBeUndefined();
  } finally {spy.mockRestore();}
 });
+
+
+it("protected cookie identity remains unknown when the backend refuses",async()=>{
+ window.localStorage.clear();
+ const fetchMock=jest.fn().mockResolvedValue({ok:false,status:401});
+ const spy=jest.spyOn(window,"fetch").mockImplementation(fetchMock);
+ try {
+  expect(await fetchCurrentUser(true)).toEqual({id:null,role:null});
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(window.localStorage.getItem("atom_user_role")).toBeNull();
+ } finally {spy.mockRestore();}
+});

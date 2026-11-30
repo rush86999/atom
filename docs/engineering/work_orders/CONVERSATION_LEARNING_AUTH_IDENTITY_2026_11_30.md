@@ -13,3 +13,9 @@ At8e038836c the page/helper selection fails3 controls with7 prior controls passi
 ## Actual supported-bearer browser negative
 
 At52db886a0, one selected actual legacy-bearer browser case fails60.29s (five other auth/delivery cases deselected), all7218 monitored files unchanged. The actual Learning page remains at Loading your account while the valid controlled legacy transport is admitted and the employee selector never renders within45s. The failure screenshot/HTML/log are retained in learning-auth-browser-20261130/task-web-legacy-negative-8sjwipat; screenshot inspected before repair. No live identity or provider was used.
+
+## Existing identity mechanism repair
+
+fetchCurrentUser and useUserRole now accept an explicit protected-page cookie-read option, defaulting false. Existing no-token/default callers still make no API request. With the option and no bearer, the existing same-origin /api/auth/me rewrite validates included cookies; bearer callers retain their configured backend URL/header. No token is invented or parsed and no role hierarchy/cache authority is added. Learning opts in, prefers the fresh canonical backend id and retains the reauthorized NextAuth id while SDK token synchronization finishes. Completed unverified identity gets an actionable sign-in/reload state.
+
+The actual legacy-browser negative is preserved. Mounted page/helper/recovery/transport selection passes107 tests in8 suites3.818s (initial repair105 in4.099s); TypeScript succeeds. Rejected-cookie and canonical-backend-priority twins are retained; defaults/no-token and role hierarchy controls pass unchanged. Actual all-mode browser qualification and final evidence remain pending; PR1089 is not updated to this source yet.
