@@ -889,3 +889,31 @@ the Bearer and job-identity assertions. Exact six-suite hosted selection now
 local wrong-cwd edit attempt and watchman sandbox initialization failure remain
 private logs, not passing evidence. No production behavior changed in this fixture repair.
 Accepted main CI46444223837 completed success; PR1091 needs its own final-head checks.
+
+
+### Final hosted frontend consumer follow-through
+
+At pushed59920a9af, information-question100 controls passed hosted, but the next
+selection exposed three legacy tests using the async credential interceptor as
+synchronous code. Tests now await the real interceptor and use actual `/api/`
+targets; all original authorization/request-id assertions remain. Exact selection:
+152 passed in4.502s. Failure remains retained in job142022533481/run46468179180.
+
+Broader CI selections then exposed three additional fixture contracts: the Agents
+review mock lacked the now-used fetch adapter; native Canvas fixtures allowed SDK
+session/log requests to escape to a dev backend; and workflow-generator visual
+progress expected fabricated manual/default-agent training. The review mock now
+supplies its existing controlled fetch transport. Shared MSW supplies signed-out
+session defaults and accepts SDK diagnostic posts, with explicit authenticated
+suites retaining their own overrides. The generator control now requires readable
+progress, disabled training and zero POST for its unlinked visual rows. Existing
+linked-source positive controls remain in the full feedback selection. No runtime,
+permission, provider or product-profile change; no deleted/skipped test.
+
+The first broad diagnostic runner incorrectly joined one multiline Node command
+into Jest arguments; that invocation failed CLI parsing and is not a product or
+passing test result. The corrected separate Tasks/Skills four-command selection
+passed. The final linewise CI Jest runner is source-monitored; qualification is
+recorded only after it terminates unchanged. Old evidence packets stay frozen.
+
+Final linewise CI Jest run:26commands,0failed,frontend source unchanged throughout. TypeScript --noEmit --incremental false exited0. Separate Tasks/Skills multiline four commands passed. These are CI command executions, not unique test counts or full app acceptance. No runtime change after c188 browser qualification.

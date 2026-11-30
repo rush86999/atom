@@ -641,52 +641,24 @@ describe('AgentWorkflowGenerator', () => {
   // ------------------------------------------------------------------
   // Reasoning feedback
   // ------------------------------------------------------------------
-  it('sends reasoning feedback and toasts', async () => {
+  it('keeps visual generation progress readable without inventing a training identity', async () => {
     fetchSpy.mockResolvedValueOnce(jsonResponse(governanceAgents));
     fetchSpy.mockResolvedValueOnce(jsonResponse(generatedWorkflow));
     render(<AgentWorkflowGenerator />);
     await selectSalesAgent();
     typePrompt('build it');
     clickGenerate();
-
-    await waitFor(() => {
-      expect(screen.getByText('Agent Reasoning Process')).toBeInTheDocument();
-    });
-
-    // ReasoningChain starts collapsed; expand it to expose the feedback buttons
+    await screen.findByText('Agent Reasoning Process');
     fireEvent.click(screen.getByText('Reasoning Process (5 steps)'));
-
-    // first reasoning step: thumbs up (ReasoningChain records feedback itself
-    // when no onFeedback prop is wired)
+    expect(screen.getByText(/Routing: sales outreach is common/)).toBeInTheDocument();
+    // These are explicitly visual progress rows, with no retained execution or
+    // step identity. Training them as atom_main/manual would invent evidence.
     const thumbsUp = document.querySelector('.lucide-thumbs-up')!.closest('button')!;
+    expect(thumbsUp).toBeDisabled();
     fireEvent.click(thumbsUp);
-
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        '/api/reasoning/feedback',
-        expect.objectContaining({ method: 'POST' })
-      );
-    });
-    const feedbackBody = JSON.parse(
-      fetchSpy.mock.calls.find(
-        ([url]: any) => url === '/api/reasoning/feedback'
-      )![1].body
-    );
-    expect(feedbackBody).toMatchObject({
-      step_index: 0,
-      feedback_type: 'thumbs_up',
-      step_content: { content: 'Routing: sales outreach is common' },
-    });
-    await waitFor(() => {
-      expect(toastMock()).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Feedback Recorded' })
-      );
-    });
+    expect(fetchSpy.mock.calls.some(([url]: any) => String(url).includes('/api/reasoning/feedback'))).toBe(false);
   });
 
-  // ------------------------------------------------------------------
-  // Voice toggle
-  // ------------------------------------------------------------------
   it('toggles the agent voice and stops speech when muting', async () => {
     // Voice ships muted (opt-in): the toggle first enables it.
     const { rerender } = render(<AgentWorkflowGenerator />);
