@@ -311,9 +311,19 @@ class CanvasContextService:
         user_id: str,
         agent_id: Optional[str] = None,
         initial_state: Optional[dict] = None,
-        *, commit: bool = True,
+        *, commit: bool = True, operation_id=None,
     ) -> CanvasContext:
         """Create a new context; optional preparation leaves durability to caller."""
+        if commit:
+            from core.orm_transaction_ownership import caller_has_orm_writes
+            from core.canvas_authority import CanvasAuthorityError
+            if caller_has_orm_writes(self.db):
+                raise CanvasAuthorityError("Finish caller-owned work before creating context",
+                    status_code=409, code="CALLER_TRANSACTION_OWNED")
+            result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+                kind="create", payload={"canvas_type": canvas_type, "agent_id": agent_id,
+                                        "initial_state": initial_state}, operation_id=operation_id)
+            return self._context_decision_row(result, canvas_id, user_id)
         self._read_context_authority(canvas_id, user_id)
         return self._create_context_from_snapshot(canvas_id,canvas_type,user_id,
             agent_id=agent_id,initial_state=initial_state,commit=commit)
@@ -389,8 +399,23 @@ class CanvasContextService:
         result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
             kind="ensure", payload={"canvas_type": canvas_type, "agent_id": agent_id,
                                     "initial_state": initial_state}, operation_id=operation_id)
+        return self._context_decision_row(result, canvas_id, user_id)
+
+    def _context_decision_row(self, result, canvas_id, user_id):
         self._require_context_decision(result)
-        return self.get_context(canvas_id, user_id)
+        from core.canvas_authority import CanvasAuthorityError
+        try:
+            context = self.get_context(canvas_id, user_id)
+        except Exception:
+            # The receipt has already crossed its durability boundary. A
+            # later read/authority failure cannot turn it into a refusal.
+            raise CanvasAuthorityError("Original context readback is unavailable",
+                status_code=503, code="COMMITTED_UNVERIFIED") from None
+        if context is None or str(context.id) != str(result["data"]["context_id"]):
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError("Original context readback is unavailable",
+                status_code=503, code="COMMITTED_UNVERIFIED")
+        return context
 
     @staticmethod
     def _require_context_decision(result):
@@ -425,8 +450,7 @@ class CanvasContextService:
             result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
                 kind="bind", payload={"canvas_type": canvas_type, "agent_id": agent_id,
                                       "session_id": session_id}, operation_id=operation_id)
-            self._require_context_decision(result)
-            return self.get_context(canvas_id, user_id)
+            return self._context_decision_row(result, canvas_id, user_id)
         context = self.get_context(canvas_id, user_id)
         session_material = None
         if session_id is not None:
@@ -1741,7 +1765,7 @@ def write_canvas_context_decision(db, *, user_id, canvas_id, kind, payload=None,
     import core.agent_decision_write_service as decisions
     actions = {"state": "canvas_context_state_updated", "history": "canvas_context_history_added",
                "reset": "canvas_context_reset", "ensure": "canvas_context_initialized",
-               "bind": "canvas_context_chat_bound"}
+               "bind": "canvas_context_chat_bound", "create": "canvas_context_created"}
     if kind not in actions:
         return decisions._refused("Unknown context operation", http_status=422, error_code="VALIDATION_ERROR")
     if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
@@ -1820,11 +1844,13 @@ def write_canvas_context_decision(db, *, user_id, canvas_id, kind, payload=None,
             context = service.get_context(str(canvas_id), actor["id"])
             prior = service._context_material.get(str(context.id)) if context is not None else None
             if context is None:
-                if kind != "ensure":
+                if kind not in ("ensure", "create"):
                     return decisions._refused("Canvas context not found", http_status=404, error_code="NOT_FOUND")
                 context = service._create_context_from_snapshot(str(canvas_id), payload["canvas_type"], actor["id"],
                     agent_id=payload.get("agent_id"), initial_state=payload.get("initial_state"), commit=False)
             else:
+                if kind == "create":
+                    return decisions._conflict("Context already exists", code="STALE_CONTEXT")
                 service._guard_context_write(str(canvas_id), actor["id"], context)
                 if kind == "state":
                     context.current_state = {**(context.current_state or {}), **payload}

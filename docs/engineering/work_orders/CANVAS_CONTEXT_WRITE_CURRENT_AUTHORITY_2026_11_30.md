@@ -514,3 +514,9 @@ The initial integration3fail/14pass was missing legacy fixture authority; the su
 Original binding packet `canvas_binding_original_7816452ee` is pushed inb6ee151ec:35pass3.11/3.14,9source/2artifact Git bindings verified. The packet discloses its pre/post-freeze capture timing.
 
 Recall checkpointf0854f07b:3.11 passes17+4 controls in separate runs21.05s/19.61s;3.14 passesall21 in25.66s, seven source hashes unchanged. Packet `canvas_recall_current_f0854f07b` retains these distinctions and original-negative linkage. Full-family affected comparison and served UI remain open.
+
+## Direct creation original receipt
+
+Direct create_context(commit=True) now uses a distinct sealed create decision rather than ensure semantics. Same original operation can recover one context/receipt; a different operation against an existing context refuses409STALE_CONTEXT without merging its initial state. commit=False remains caller-owned preparation with no receipt/commit. Object-return adapters bind the original context ID; a later object read/authority failure after a verified commit reports503COMMITTED_UNVERIFIED, never a pre-effect refusal.
+
+The lifecycle/binding gate passes29controls58.40s on3.11 before the added post-commit object-read normalization. The new real-SQL edge test commits creation/audit, induces only the caller object's read failure, checks503 and recovers the original via public GET; its final teardown is being finalized. Dual-runtime/full-combined qualification remains required.

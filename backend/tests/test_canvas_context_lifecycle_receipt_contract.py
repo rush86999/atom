@@ -81,3 +81,52 @@ def test_lifecycle_preserves_unflushed_and_flushed_caller_work(context_world,kin
         assert fresh.get(User,user_id).first_name=='Caller pending'
         assert fresh.get(CanvasContext,'own-context').current_state=={'value':'Original'}
         assert fresh.query(AuditLog).count()==0
+
+
+def test_direct_create_has_original_receipt_and_does_not_ensure_existing(context_world):
+    client,engine,user_id=context_world;db=client.app.dependency_overrides[get_db]()
+    service=CanvasContextService(db,tenant_id='t-a')
+    with Session(engine) as peer:
+        peer.delete(peer.get(CanvasContext,'own-context'));peer.commit()
+    first=service.create_context('own-canvas','document',user_id,initial_state={'first':True},operation_id='direct-create')
+    again=service.create_context('own-canvas','document',user_id,initial_state={'first':True},operation_id='direct-create')
+    assert first.id==again.id
+    with pytest.raises(CanvasAuthorityError) as refused:
+        service.create_context('own-canvas','document',user_id,initial_state={'replacement':True},operation_id='different-create')
+    assert refused.value.status_code==409
+    with Session(engine) as fresh:
+        assert fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas').one().current_state=={'first':True}
+        assert fresh.query(AuditLog).count()==1
+
+
+def test_direct_create_preparation_does_not_commit_or_add_receipt(context_world):
+    client,engine,user_id=context_world;db=client.app.dependency_overrides[get_db]()
+    with Session(engine) as peer:
+        peer.delete(peer.get(CanvasContext,'own-context'));peer.commit()
+    service=CanvasContextService(db,tenant_id='t-a')
+    prepared=service.create_context('own-canvas','document',user_id,initial_state={'prepared':True},commit=False)
+    assert prepared.current_state=={'prepared':True}
+    with Session(engine) as fresh:
+        assert fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas').count()==0
+        assert fresh.query(AuditLog).count()==0
+    db.rollback()
+    with Session(engine) as fresh:assert fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas').count()==0
+
+
+def test_direct_create_postcommit_object_read_failure_is_not_refusal(context_world,monkeypatch):
+    client,engine,user_id=context_world;db=client.app.dependency_overrides[get_db]()
+    with Session(engine) as peer:
+        peer.delete(peer.get(CanvasContext,'own-context'));peer.commit()
+    service=CanvasContextService(db,tenant_id='t-a')
+    def unreadable(*args,**kwargs):
+        raise CanvasAuthorityError('private read failure',status_code=403,code='CANVAS_ACTOR_REFUSED')
+    monkeypatch.setattr(service,'get_context',unreadable)
+    with pytest.raises(CanvasAuthorityError) as refused:
+        service.create_context('own-canvas','document',user_id,operation_id='readback-create')
+    assert refused.value.status_code==503 and refused.value.code=='COMMITTED_UNVERIFIED'
+    with Session(engine) as fresh:
+        assert fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas').count()==1
+        assert fresh.query(AuditLog).count()==1
+        operation=fresh.query(AuditLog).one().id
+    recovery=client.get('/api/canvas/own-canvas/context/operations/create/'+operation)
+    assert recovery.status_code==200,recovery.text
