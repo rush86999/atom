@@ -557,6 +557,10 @@ def _audit_row(
     }
     if expected.get("extra"):
         metadata["extra"] = expected["extra"]
+    # Context feedback reuses this frame with an explicit target resource;
+    # legacy agent receipts retain their exact existing metadata shape.
+    if expected["resource"] != f"agent:{expected['target_id']}":
+        metadata["resource"] = expected["resource"]
     return AuditLog(
         id=expected["operation_id"],
         event_type=expected["event_type"],
@@ -604,6 +608,8 @@ def _verify_audit(db: Session, expected: Dict[str, Any]) -> Dict[str, Any]:
                 return {"status": "unavailable", "audit_id": audit_id}
             if not isinstance(metadata, dict):
                 return {"status": "unavailable", "audit_id": audit_id}
+            if metadata.get("resource", f"agent:{expected['target_id']}") != expected["resource"]:
+                return {"status": "refuted", "audit_id": audit_id}
             string_fields = (
                 "schema", "operation_id", "action", "event_type",
                 "target_id", "agent_name", "prior_status",
@@ -656,7 +662,7 @@ def _expected_from_metadata(
         "actor_id": metadata.get("actor_id"),
         "actor_role": metadata.get("actor_role"),
         "tenant_id": metadata.get("tenant_id"),
-        "resource": f"agent:{metadata.get('target_id')}",
+        "resource": metadata.get("resource", f"agent:{metadata.get('target_id')}"),
         "extra": metadata.get("extra") or {},
     }
 
@@ -2775,7 +2781,15 @@ def _feedback_material(feedback):
     )}
 
 
-def _feedback_result_material(db, feedback, agent, trace=None):
+def _feedback_canvas_current(db, locator, user_id, tenant_id):
+    if locator is None:
+        return None
+    from services.canvas_context_service import chat_feedback_context_material
+    return chat_feedback_context_material(db, context_id=locator["context_id"],
+        user_id=user_id, tenant_id=tenant_id)
+
+
+def _feedback_result_material(db, feedback, agent, trace=None, canvas=None):
     from core.models import AgentLearning
     learning = db.query(AgentLearning).filter(
         AgentLearning.agent_id == feedback.agent_id,
@@ -2784,6 +2798,7 @@ def _feedback_result_material(db, feedback, agent, trace=None):
     return {
         "feedback": _feedback_material(feedback),
         "trace": _feedback_trace_current(db, trace),
+        "canvas": _feedback_canvas_current(db, canvas, feedback.user_id, feedback.tenant_id),
         "confidence_score": agent.confidence_score,
         "learning": [{key: getattr(row, key) for key in (
             "id", "tenant_id", "agent_id", "total_feedback", "positive_feedback",
@@ -2813,7 +2828,7 @@ def _feedback_readback(db, expected, authority):
                 and row.agent_id == expected["target_id"]
                 and agent.tenant_id == expected["target_tenant_id"]
                 and agent.workspace_id == expected["target_workspace_id"]
-                and _state_digest(_feedback_result_material(fresh, row, agent, expected["extra"].get("trace"))) == expected["result_digest"])
+                and _state_digest(_feedback_result_material(fresh, row, agent, expected["extra"].get("trace"), expected["extra"].get("canvas"))) == expected["result_digest"])
 
 
 def _feedback_success(db, expected):
@@ -2829,7 +2844,7 @@ def _feedback_success(db, expected):
 async def submit_feedback_decision(
     db, *, governance, user_id, agent_id, original_output,
     user_correction, input_context=None, operation_id=None, feedback_trace=None,
-    feedback_tenant_id=None,
+    feedback_tenant_id=None, feedback_canvas=None,
 ):
     """One SQL transaction for the feedback, score, counters and receipt.
 
@@ -2861,7 +2876,7 @@ async def submit_feedback_decision(
     action = "agent_feedback_submitted"
     digest = _request_digest(action, str(agent_id), {
         "original_output": original_output, "user_correction": user_correction,
-        "input_context": input_context, "trace": feedback_trace,
+        "input_context": input_context, "trace": feedback_trace, "canvas": feedback_canvas,
     })
     base = {"operation_id": operation_id, "schema": REVIEW_SCHEMA,
             "action": action, "event_type": AuditEventType.UPDATE.value,
@@ -2880,14 +2895,25 @@ async def submit_feedback_decision(
     from core.audit_access import AuditAccessDenied
     try:
         trace_snapshot = _feedback_trace_source(db, authority, agent_id, feedback_trace)
+        canvas_snapshot = None
+        if feedback_canvas is not None:
+            from services.canvas_context_service import chat_feedback_context_snapshot
+            with _fresh_session(db) as fresh:
+                canvas_snapshot = chat_feedback_context_snapshot(fresh, user_id=authority["id"],
+                    tenant_id=authority["tenant_id"], canvas_id=feedback_canvas["canvas_id"],
+                    input_summary=feedback_canvas["input_summary"])
     except AuditAccessDenied as exc:
         return _refused(exc.message, http_status=exc.status_code, error_code=exc.code)
     trace_locator = _feedback_trace_locator(trace_snapshot)
+    canvas_locator = ({"context_id": str(canvas_snapshot["row"].id)} if canvas_snapshot else None)
     prior_material = {
         "agent": _replace_state_material(agent),
         "confidence_score": agent.confidence_score, "capabilities": agent.capabilities,
         "promotion_count": agent.promotion_count, "promotion_episode_floor": agent.promotion_episode_floor,
         "owner_id": agent.user_id,
+        "canvas": ({"context_id": str(canvas_snapshot["row"].id),
+                    "state": canvas_snapshot["row"].current_state,
+                    "physical_state": canvas_snapshot["raw_state"]} if canvas_snapshot else None),
         "trace": ({"execution": _feedback_execution_material(trace_snapshot["execution"]),
                    "step": _feedback_step_material(trace_snapshot["step"]),
                    "physical_action": trace_snapshot["raw_action"],
@@ -2930,6 +2956,14 @@ async def submit_feedback_decision(
             status=FeedbackStatus.PENDING.value,
         )
         db.add(feedback)
+        if canvas_snapshot is not None:
+            from services.canvas_context_service import claim_chat_feedback_context
+            value = {"feedback_type": feedback_canvas["feedback_type"],
+                     "comment": feedback_canvas.get("comment"), "feedback_id": feedback.id}
+            claimed, _ = claim_chat_feedback_context(db, canvas_snapshot, value)
+            if not claimed:
+                db.rollback()
+                return _conflict("Message feedback context changed; no feedback was recorded", code="STALE_CONTEXT")
         scoped = AgentGovernanceService(
             db, workspace_id=(agent.workspace_id if agent.workspace_id is not None else "default"),
             tenant_id=authority["tenant_id"], activity_publisher=None,
@@ -2944,9 +2978,9 @@ async def submit_feedback_decision(
             operation_id=operation_id, action=action, event_type=AuditEventType.UPDATE.value,
             agent=agent, prior_status=prior_status, result_status=prior_status,
             request_digest=digest, prior_digest=_state_digest(prior_material),
-            result_digest=_state_digest(_feedback_result_material(db, feedback, db.get(AgentRegistry, str(agent_id)), trace_locator)), actor=authority,
+            result_digest=_state_digest(_feedback_result_material(db, feedback, db.get(AgentRegistry, str(agent_id)), trace_locator, canvas_locator)), actor=authority,
             extra={"feedback_id": str(feedback.id), "workspace_id": authority["workspace_id"],
-                   "trace": trace_locator,
+                   "trace": trace_locator, "canvas": canvas_locator,
                    "actor_workspace_id": authority["raw_workspace_id"],
                    "actor_tenant_id": authority["raw_tenant_id"], "actor_status": authority["status"]},
         )

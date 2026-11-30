@@ -475,45 +475,6 @@ def _write_correction_receipt(
     )
 
 
-def _stamp_canvas_chat_feedback(db, feedback, db_feedback, user_id: str = None) -> None:
-    """Persist the canvas panel's thumbs choice on the canvas context so it
-    survives refresh (the panel restores it from there on hydration). Keyed
-    by the assistant message's input_summary — exactly what the panel sends.
-    Fault-isolated: feedback recording must never fail on this.
-    """
-    try:
-        content = feedback.step_content or {}
-        if content.get("source") != "canvas_chat" or not content.get("canvas_id"):
-            return
-        key = str(content.get("input_summary") or "")[:200]
-        if not key:
-            return
-        from core.models import CanvasContext
-        from core.service_factory import ServiceFactory
-
-        service = ServiceFactory.get_canvas_context_service(db, tenant_id="default")
-        ctx = service.get_context(str(content["canvas_id"]), user_id) if user_id else None
-        # Fall back to the canvas's single context row when the caller has
-        # no own row (feedback before the first chat turn bound one).
-        if ctx is None:
-            row = db.query(CanvasContext).filter(CanvasContext.canvas_id == str(content["canvas_id"])).first()
-            if row is None:
-                return
-            ctx = row
-        state = dict(ctx.current_state or {})
-        map_ = dict(state.get("chat_feedback") or {})
-        map_[key] = {
-            "feedback_type": feedback.feedback_type,
-            "comment": feedback.comment,
-            "feedback_id": getattr(db_feedback, "id", None),
-        }
-        state["chat_feedback"] = map_
-        ctx.current_state = state
-        db.commit()
-    except Exception as e:
-        logger.debug(f"canvas chat-feedback stamp skipped: {e}")
-
-
 @router.post("/feedback")
 async def submit_step_feedback(
     feedback: ReasoningStepFeedback,
@@ -578,6 +539,14 @@ async def submit_step_feedback(
             "target_id": feedback.correction_target_id,
         }
 
+    feedback_canvas = None
+    if correction_subject is None and feedback.step_content.get("source") == "canvas_chat":
+        feedback_canvas = {
+            "canvas_id": str(feedback.step_content.get("canvas_id") or ""),
+            "input_summary": str(feedback.step_content.get("input_summary") or ""),
+            "feedback_type": feedback.feedback_type, "comment": feedback.comment,
+        }
+
     input_context = json.dumps(context_payload)
 
     # Idempotent training feed: the canvas panel's thumbs state is client
@@ -602,9 +571,18 @@ async def submit_step_feedback(
         .first()
     )
     if existing is not None:
-        if correction_subject is None:
-            _stamp_canvas_chat_feedback(
-                db, feedback, existing, user_id=str(current_user.id))
+        if feedback_canvas is not None:
+            from services.canvas_context_service import write_chat_feedback_decision
+            mirror = write_chat_feedback_decision(db, user_id=str(current_user.id),
+                canvas_id=feedback_canvas["canvas_id"], input_summary=feedback_canvas["input_summary"],
+                value={"feedback_type": feedback.feedback_type, "comment": feedback.comment,
+                       "feedback_id": str(existing.id)})
+            if mirror.get("status") not in ("verified", "already_applied"):
+                raise HTTPException(int(mirror.get("http_status") or 503), detail={
+                    "error": mirror.get("error_code"), "operation_id": mirror.get("operation_id"),
+                    "verification": mirror.get("verification")})
+            return router.success_response(data={"id": existing.id, "duplicate": True,
+                **mirror["data"]}, message="Existing feedback confirmed; no training was repeated")
         if correction_subject is not None and correction_scope is not None:
             _bind_feedback_execution(db, existing, correction_subject.execution_id)
             data = _write_correction_receipt(
@@ -673,6 +651,7 @@ async def submit_step_feedback(
             original_output=original_output,
             user_correction=user_correction,
             input_context=input_context,
+            feedback_canvas=feedback_canvas,
             feedback_trace=({
                 "execution_id": trace_execution_id, "step_number": feedback.step_number,
                 "score": 1 if feedback.feedback_type == "thumbs_up" else -1,
@@ -686,9 +665,6 @@ async def submit_step_feedback(
                 if correction_scope is not None else None
             ),
         )
-        if correction_subject is None:
-            _stamp_canvas_chat_feedback(
-                db, feedback, db_feedback, user_id=str(current_user.id))
 
         # The shared decision writer stamps an authorized exact step in
         # the same transaction as feedback, score, counters and its receipt.

@@ -2791,6 +2791,7 @@ class ClearChatFeedbackRequest(BaseModel):
 async def clear_canvas_chat_feedback(
     canvas_id: str,
     request: ClearChatFeedbackRequest,
+    operation_id: Optional[str] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -2798,22 +2799,12 @@ async def clear_canvas_chat_feedback(
     panel's "click the same thumb again to clear" gesture). Sets the map
     entry to None — a merge, so other messages' feedback is preserved.
     """
-    from core.models import CanvasContext
-    from core.service_factory import ServiceFactory
-
-    service = ServiceFactory.get_canvas_context_service(
-        db, tenant_id=getattr(current_user, "tenant_id", None) or "default"
-    )
-    ctx = service.get_context(canvas_id, str(current_user.id))
-    if ctx is None:
-        row = db.query(CanvasContext).filter(CanvasContext.canvas_id == canvas_id).first()
-        ctx = row
-    if ctx is None:
-        return {"success": True, "cleared": False}  # nothing persisted yet
-    state = dict(ctx.current_state or {})
-    fb_map = dict(state.get("chat_feedback") or {})
-    fb_map[str(request.input_summary or "")[:200]] = None
-    state["chat_feedback"] = fb_map
-    ctx.current_state = state
-    db.commit()
-    return {"success": True, "cleared": True}
+    from services.canvas_context_service import write_chat_feedback_decision
+    result = write_chat_feedback_decision(db, user_id=str(current_user.id),
+        canvas_id=canvas_id, input_summary=request.input_summary, operation_id=operation_id)
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503), detail={
+            "error": result.get("error_code"), "operation_id": result.get("operation_id"),
+            "verification": result.get("verification"),
+        })
+    return {"success": True, **result["data"]}

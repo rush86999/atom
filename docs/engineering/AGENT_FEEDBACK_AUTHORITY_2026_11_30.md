@@ -186,3 +186,15 @@ The failure captures the persisted peer state and feedback row count, not just
 an HTTP status. The original `atom-feedback-canvas-mirror-negative-20261130.log`
 is retained. Both paths must share the authoritative context owner/scope claim;
 no generic feedback success may conceal an unauthorized mirror write.
+
+## Canvas ownership checkpoint
+
+The first shared owner/account context snapshot and physical-state CAS closes
+both retained foreign-context writes. The focused Python 3.11 suite reports
+64 passed in 24.46 seconds. New feedback includes its mirror in the original
+feedback transaction/result digest; the unsafe route fallback is removed.
+The clear endpoint reuses the existing receipt/commit/readback frame with an
+explicit CanvasContext resource. Legacy agent receipt metadata stays unchanged.
+This is an intermediate checkpoint: owner success, no-change receipt stability,
+context peer/commit faults, coherent duplicate-intent handling, and UI uncertainty
+still need qualification before submission. No final acceptance is requested.
