@@ -1,0 +1,97 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 15:04:23 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:04:23 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:04:23 [    INFO] EscalationManager initialized
+2026-11-30 15:04:23 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:04:23 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:04:23 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:04:23 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:04:23 [    INFO] EscalationManager initialized
+2026-11-30 15:04:23 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:04:23 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:04:23 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 15:04:23 [    INFO] MCP Service initialized
+
+backend/tests/test_canvas_correction_receipt_contract.py::test_same_operation_correction_is_original_only 
+-------------------------------- live log setup --------------------------------
+2026-11-30 15:04:24 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:04:25 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 15:04:25 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+2026-11-30 15:04:25 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+FAILED                                                                   [ 50%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_same_operation_changed_correction_refused 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:04:25 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 15:04:25 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+2026-11-30 15:04:25 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+_______________ test_same_operation_correction_is_original_only ________________
+backend/tests/test_canvas_correction_receipt_contract.py:18: in test_same_operation_correction_is_original_only
+    assert len(fresh.get(CanvasContext,'own-context').user_corrections)==1
+E   AssertionError: assert 2 == 1
+E    +  where 2 = len([{'context': 'Manual correction', 'corrected': {'content': 'Corrected'}, 'original': {'content': 'Original'}, 'timestamp': '2026-11-30T20:04:25.076823+00:00'}, {'context': 'Manual correction', 'corrected': {'content': 'Corrected'}, 'original': {'content': 'Original'}, 'timestamp': '2026-11-30T20:04:25.089810+00:00'}])
+E    +    where [{'context': 'Manual correction', 'corrected': {'content': 'Corrected'}, 'original': {'content': 'Original'}, 'timestamp': '2026-11-30T20:04:25.076823+00:00'}, {'context': 'Manual correction', 'corrected': {'content': 'Corrected'}, 'original': {'content': 'Original'}, 'timestamp': '2026-11-30T20:04:25.089810+00:00'}] = <CanvasContext(id=own-context, canvas_id=own-canvas, user_id=u-admin)>.user_corrections
+E    +      where <CanvasContext(id=own-context, canvas_id=own-canvas, user_id=u-admin)> = get(CanvasContext, 'own-context')
+E    +        where get = <sqlalchemy.orm.session.Session object at 0x153d5ad90>.get
+------------------------------ Captured log setup ------------------------------
+INFO     core.agent_task_registry:agent_task_registry.py:64 AgentTaskRegistry initialized
+------------------------------ Captured log call -------------------------------
+INFO     core.incident_eval_service:incident_eval_service.py:77 incident eval prepared: canvas=own-canvas class=tone property=changed
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+________________ test_same_operation_changed_correction_refused ________________
+backend/tests/test_canvas_correction_receipt_contract.py:30: in test_same_operation_changed_correction_refused
+    assert second.status_code==409,second.text
+E   AssertionError: {"success":true,"data":null,"timestamp":"2026-11-30T20:04:25.877372+00:00","message":"Correction recorded for learning"}
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     core.incident_eval_service:incident_eval_service.py:77 incident eval prepared: canvas=own-canvas class=tone property=changed
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_same_operation_correction_is_original_only
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_same_operation_changed_correction_refused
+========================= 2 failed, 1 warning in 3.06s =========================
