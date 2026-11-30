@@ -174,6 +174,14 @@ def test_route_requires_reviewer_authority(env, monkeypatch):
             id=f"{role}-user", role=role,
             workspace_id=env["workspace"].id,
             tenant_id=env["tenant"].id, email=f"{role}@example.invalid")
+        # Transport doubles identify a real current principal, as production
+        # authentication does. A role-shaped object alone is not authority.
+        env["db"].add(User(
+            id=user.id, email=user.email, hashed_password="synthetic",
+            first_name="Apply", last_name="Reviewer", role=role,
+            workspace_id=user.workspace_id, tenant_id=user.tenant_id,
+            status="active", is_active=True))
+        env["db"].commit()
         app.dependency_overrides[get_current_user] = lambda: user
         return TestClient(app)
 

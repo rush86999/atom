@@ -751,7 +751,7 @@ def test_hostile_model_arguments_cannot_reach_another_workspace_skill(
         review_env, monkeypatch):
     """Model-supplied scope/identity args are never authority."""
     from core.auto_dev.models import SkillCandidate
-    from core.models import Workspace
+    from core.models import Workspace, User
     from core.reviewed_improvement import apply_reviewed_skill, mark_reviewed
     from core.skill_builder_service import SkillBuilderService
     from core.skill_registry_service import SkillRegistryService
@@ -767,7 +767,14 @@ def test_hostile_model_arguments_cannot_reach_another_workspace_skill(
         configuration={}, capabilities=[],
         workspace_id=other_workspace.id,
         tenant_id=review_env["tenant"].id)
-    db.add_all([other_workspace, other_agent])
+    # Install the foreign artifact under its own authorized reviewer. The
+    # hostile ordinary-agent caller stays in the original workspace.
+    other_reviewer = User(
+        id="hostile-other-reviewer", email="other-reviewer@example.invalid",
+        hashed_password="synthetic", first_name="Other", last_name="Reviewer",
+        role="workspace_admin", status="active", is_active=True,
+        tenant_id=review_env["tenant"].id, workspace_id=other_workspace.id)
+    db.add_all([other_workspace, other_agent, other_reviewer])
     db.commit()
 
     other_candidate = SkillCandidate(
@@ -785,7 +792,7 @@ def test_hostile_model_arguments_cannot_reach_another_workspace_skill(
     db.commit()
     mark_reviewed(
         other_candidate,
-        reviewer_id=review_env["user"].id,
+        reviewer_id=other_reviewer.id,
         tenant_id=review_env["tenant"].id,
         workspace_id=other_workspace.id,
     )
@@ -794,6 +801,7 @@ def test_hostile_model_arguments_cannot_reach_another_workspace_skill(
         db, other_candidate,
         tenant_id=review_env["tenant"].id,
         workspace_id=other_workspace.id,
+        reviewer_id=other_reviewer.id,
         builder=SkillBuilderService(
             workspace_root=str(review_env["tmp_path"])),
         registry=SkillRegistryService(db),

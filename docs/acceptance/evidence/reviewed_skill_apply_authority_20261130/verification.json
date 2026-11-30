@@ -1,0 +1,30 @@
+{
+  "source": "b18ff3617",
+  "qualification": [
+    {
+      "python": "3.11",
+      "passed": 148,
+      "exit_code": 0,
+      "source_files": 15,
+      "source_unchanged": true,
+      "matched_to_git": true
+    },
+    {
+      "python": "3.14",
+      "passed": 148,
+      "exit_code": 0,
+      "source_files": 15,
+      "source_unchanged": true,
+      "matched_to_git": true
+    }
+  ],
+  "baseline": "feed811d4",
+  "package_loss_negative": "95eccc645",
+  "authority_repair": "92511dc57",
+  "provider_simulated": true,
+  "authentication_simulated": true,
+  "sqlite_file_peer_controls": true,
+  "postgres_concurrency_qualified": false,
+  "live_model_transfer_qualified": false,
+  "app_complete": false
+}
