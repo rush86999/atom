@@ -12,7 +12,11 @@ external adjudication replaced by a controlled no-op, produces:
 - Same member / foreign-tenant agent in the default workspace: HTTP 200 and
   a durable feedback row instead of 404 and zero rows.
 
-Both supplied contract twins fail on Python 3.11 (16.00 seconds). Original
+The initial two contract twins fail on Python 3.11 (16.00 seconds). Three
+further public controls retain a stale authenticated principal while the durable
+User is deactivated, reassigned to another account, or moved to another workspace.
+All three still accept and persist feedback. The expanded five-control negative
+run reports 5 failed in 15.77 seconds. Both negative logs are retained. Original
 negative log is retained privately as `atom-feedback-authority-negative-20261130.log`.
 The explicit scratch database is isolated; no live model, account, feedback or
 provider operation occurred. These tests establish the routing defect, not
@@ -40,3 +44,31 @@ agent changes, same/changed operation material, rollback/readback/lost confirmat
 caller-transaction ownership, real adjudication without external transport,
 confidence and learning counters, affected historical callers, Python 3.11/3.14,
 existing CI admission and truthful source-bound evidence. All app goals remain open.
+
+## Shared neighborhood and transaction design constraints
+
+Actual shared callers are `api/agent_routes.py`, `api/agent_governance_routes.py`,
+and `api/reasoning_routes.py`. The latter has a separately proven correction
+subject/receipt path; preserve that path and its ownership rules. Ordinary
+reasoning thumbs feedback and the agent-governance route also instantiate the
+default service and must be assessed, not silently left as parallel bypasses.
+
+`AgentGovernanceService.submit_feedback` commits before adjudication.
+`_adjudicate_feedback` can commit confidence and learning independently;
+`ContinuousLearningService.update_from_feedback` catches errors and rolls back.
+Confidence may request a gated promotion through the existing canonical
+qualification writer. BPE trust-bridge and cache/broadcast effects are separate
+non-SQL effects. A blanket savepoint around these calls is not proof of one
+atomic, replay-safe outcome, and a callback must not be rerun on unknown commit.
+
+Established transaction practice: keep session lifecycle and the transaction
+boundary explicit at the caller, and use a single framed begin/commit/rollback
+for the local durable unit. See SQLAlchemy's
+[transaction management](https://docs.sqlalchemy.org/en/20/orm/session_transaction.html#managing-transactions)
+and [session lifecycle guidance](https://docs.sqlalchemy.org/en/20/orm/session_basics.html#when-do-i-construct-a-session-when-do-i-commit-it-and-when-do-i-close-it).
+The repo constraint is stronger than just SQL atomicity: current actor/agent
+claims, original operation replay and independent readback must reuse the
+existing decision writer. External learning notifications and canonical upward
+qualification must remain explicit about their separate confirmation; never
+fabricate atomicity across those effects or alter graduation criteria to simplify
+this family. Implementation and final qualification remain pending.

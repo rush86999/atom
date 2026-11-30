@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, update
 from sqlalchemy.orm import sessionmaker
 from api.agent_routes import router
 from core.auth import get_current_user
@@ -36,7 +36,7 @@ def feedback_world(tmp_path, monkeypatch):
     app.dependency_overrides[get_db] = own_db
     app.dependency_overrides[get_current_user] = lambda: actor
     with TestClient(app, raise_server_exceptions=False) as client:
-        yield SimpleNamespace(client=client, Session=Session)
+        yield SimpleNamespace(client=client, Session=Session, actor=actor)
     engine.dispose()
 
 def submit(world, agent):
@@ -54,5 +54,26 @@ def test_own_nondefault_workspace_feedback_is_accepted(feedback_world):
 def test_foreign_default_workspace_feedback_is_refused(feedback_world):
     response = submit(feedback_world, "foreign-agent")
     assert response.status_code == 404, response.text
+    with feedback_world.Session() as db:
+        assert db.query(AgentFeedback).count() == 0
+
+@pytest.mark.parametrize("peer_change", [
+    {"is_active": False},
+    {"tenant_id": "account-moved"},
+    {"workspace_id": "workspace-moved"},
+])
+def test_stale_authenticated_principal_cannot_submit_after_authority_change(feedback_world, peer_change):
+    # Start with a target that the legacy default constructor accepts, then
+    # change only durable authority. The request retains the old principal.
+    feedback_world.actor.workspace_id = "default"
+    with feedback_world.Session() as db:
+        db.execute(update(User).where(User.id == "reviewer").values(workspace_id="default"))
+        db.execute(update(AgentRegistry).where(AgentRegistry.id == "foreign-agent").values(tenant_id="account-own"))
+        db.commit()
+    with feedback_world.Session() as peer:
+        peer.execute(update(User).where(User.id == "reviewer").values(**peer_change))
+        peer.commit()
+    response = submit(feedback_world, "foreign-agent")
+    assert response.status_code in (401, 403, 404, 409), response.text
     with feedback_world.Session() as db:
         assert db.query(AgentFeedback).count() == 0
