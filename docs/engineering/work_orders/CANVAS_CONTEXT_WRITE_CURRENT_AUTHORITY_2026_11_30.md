@@ -152,3 +152,29 @@ until the full original-operation writer is assembled and qualified. Autonomy
 reset and background model distillation also remain separate; do not certify
 them from these helper controls. The bounded CLI status document records the
 working path and preserves the unqualified ZCode/large-review boundaries.
+
+## Caller-owned autonomy-reset wrapper
+
+The capability service already had a CAS implementation supporting commit=False.
+The reset_maturity and reset_autonomy_cycle wrappers now expose that option,
+preserve existing positional reason/default calls, and report preparation rather
+than durable completion when the caller owns the transaction. No CAS algorithm,
+gradation floor, lifetime counter or epoch meaning changed.
+
+The helper/epoch selection passes22 on3.11 (23.66s) and22 on3.14 (24.77s): this
+is15 transaction-helper controls plus7 retained correction-epoch controls, not
+the separate22 public-context controls. Caller commit/rollback remains explicit;
+verified success27 stays27, its new epoch baseline is27, success/total history
+and peer configuration remain intact. No verified failure is invented.
+
+Automatic approval review rejected the proposed second external CLI dispatch
+because it could not verify the copied runner or publication of the autonomy
+source. That request was not executed or rerouted. The small wrapper change was
+completed locally instead. The earlier public-only GLM proposal remains separately
+recorded and qualified after root correction; no blocked transfer is called done.
+
+The source-frozen three-helper/default gate at7d282827d9bb also passes41 on each
+interpreter (18.26s/19.01s), with all8 monitored files unchanged. These primitives
+still need integration into the entire correction operation, its source binding,
+derived effects, original receipt and real consumer. This remains an intermediate
+branch, not a PR/acceptance or whole-app completion.

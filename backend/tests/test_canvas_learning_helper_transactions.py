@@ -59,3 +59,33 @@ def test_prepared_existing_update_remains_rollbackable(helpers,kind,field):
     with Session(w.engine) as fresh:assert getattr(fresh.get(model,identity),field)==before
     w.db.rollback()
     with Session(w.engine) as fresh:assert getattr(fresh.get(model,identity),field)==before
+
+@pytest.mark.parametrize('kind',['capability','autonomy'])
+@pytest.mark.parametrize('finish',['commit','rollback'])
+def test_prepared_correction_epoch_preserves_caller_and_verified_history(helpers,kind,finish):
+    from copy import deepcopy
+    from sqlalchemy import select
+    from core.models import AgentRegistry
+    from core.capability_graduation_service import CapabilityGraduationService
+    from core.autonomy_policy import reset_autonomy_cycle
+    w=helpers
+    initial={'capability_maturities':{'canvas_edit':'autonomous'},'capability_stats':{'canvas_edit':{'success':40,'total':55,'verified_success':27}},'peer_material':{'keep':True}}
+    w.db.add(AgentRegistry(id='epoch-agent',name='Epoch',category='operations',module_path='test',class_name='Test',status='student',tenant_id='t-a',workspace_id='ws-a',configuration=deepcopy(initial)));w.db.commit()
+    w.db.get(User,w.actor_id).first_name='Caller epoch edit'
+    result=(CapabilityGraduationService(w.db).reset_maturity('epoch-agent','canvas_edit','manual correction',commit=False) if kind=='capability'
+        else reset_autonomy_cycle(w.db,'epoch-agent','canvas_edit','manual correction',commit=False))
+    assert result is True
+    config=w.db.execute(select(AgentRegistry.configuration).where(AgentRegistry.id=='epoch-agent')).scalar_one()
+    assert config['capability_maturities']['canvas_edit']=='student'
+    stats=config['capability_stats']['canvas_edit']
+    assert stats['epoch_baseline_verified_success']==27 and stats['verified_success']==27
+    assert stats['success']==40 and stats['total']==55 and 'failures_verified' not in stats
+    assert config['peer_material']=={'keep':True}
+    with Session(w.engine) as fresh:
+        assert fresh.get(AgentRegistry,'epoch-agent').configuration==initial
+        assert fresh.get(User,w.actor_id).first_name=='Ada'
+    getattr(w.db,finish)()
+    with Session(w.engine) as fresh:
+        observed=fresh.get(AgentRegistry,'epoch-agent').configuration
+        assert observed==(config if finish=='commit' else initial)
+        assert fresh.get(User,w.actor_id).first_name==('Caller epoch edit' if finish=='commit' else 'Ada')

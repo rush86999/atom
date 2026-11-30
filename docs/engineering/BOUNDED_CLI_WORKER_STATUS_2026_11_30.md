@@ -61,3 +61,9 @@ files. They must be reconciled with live state before use. The
 [current goal map](CURRENT_GOAL_MAP_2026_11_17.md) remains authoritative for open
 app work; model availability does not change any acceptance scope or grant live
 provider, account, spend, send or deployment authority.
+
+A subsequent external autonomy-wrapper task was rejected by automatic approval
+review before execution because the copied runner/publication was unverified.
+The lead completed that small change locally. Do not retry such a rejection
+through a different launcher or indirect execution; use a safe local path, or
+establish the required source/runner proof before requesting review again.
