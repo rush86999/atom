@@ -116,7 +116,13 @@ def test_real_agents_page_review_recovery(review_env, tmp_path, confirmation):
                 assert len(approval_urls) == (2 if confirmation == 'lost' else 1)
                 assert len(set(approval_urls)) == 1
                 page.screenshot(path=str(tmp_path / 'review-before-separate-apply.png'))
+                held_apply = {}
+                page.route('**/api/autodev/skills/*/apply', lambda route: held_apply.update(route=route))
                 page.get_by_role('button', name='Apply', exact=True).click()
+                page.get_by_role('button', name='Applying…', exact=True).wait_for(timeout=5000)
+                applying_bounds = page.get_by_role('button', name='Applying…', exact=True).bounding_box()
+                assert applying_bounds and applying_bounds['x'] + applying_bounds['width'] <= 1440, 'pending review action must fit the visible page'
+                held_apply['route'].continue_()
                 page.get_by_text('Reviewed skill applied as a typed prompt skill. Proposed code was not executed.', exact=True).wait_for(timeout=20000)
                 with env['factory']() as db:
                     assert db.get(SkillCandidate, row.id).validation_status == 'promoted'
