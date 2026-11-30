@@ -185,3 +185,16 @@ when rollback itself fails. Two public failure controls finish2failed17.66s
 on Python3.11, log retained privately at
 /private/tmp/atom-review-rollback-error311-20261130.log. Actual commit/audit
 precede the synthetic confirmation and rollback failures. No provider is used.
+
+## Ordinary component recovery negative
+
+The existing AutoDevReviewPanel mounted under React Testing Library confirms
+three failure-first controls: no operation/view-version query, duplicate taps
+issue duplicate POSTs, and503 unknown confirmation offers try-again rather
+than blocking another decision. Node22.22.3/Jest with watchman=false finishes
+3failed3.694s, /private/tmp/atom-review-ui-negative-node22-20261130.log retained.
+Transport and socket are doubled; this is component evidence, not a live
+browser/backend campaign. Shared installed dependencies are read through an
+owned worktree symlink; no install or owner-source edit occurred. Earlier
+Watchman sandbox and guessed Homebrew Node path launches did not run tests
+and are excluded from these results.
