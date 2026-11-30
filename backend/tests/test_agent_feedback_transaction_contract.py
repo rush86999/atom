@@ -222,3 +222,33 @@ def test_lost_confirmation_and_failed_rollback_keep_safe_original_identity(world
     assert "private" not in response.text
     assert state(world)=={"feedback":1,"audits":1,"confidence":.35,"learning":[(1,1,0)]}
     assert not world.effects
+
+def test_replay_never_relabels_agent_receipt_as_another_resource(world):
+    import json
+    assert post(world).status_code==200
+    with world.Session() as db:
+        audit=db.query(AuditLog).one()
+        metadata=json.loads(audit.metadata_json)
+        metadata["resource"]="canvas_context:unrelated-context"
+        audit.resource=metadata["resource"];audit.metadata_json=json.dumps(metadata)
+        db.commit()
+    response=post(world)
+    assert response.status_code==503,response.text
+    assert state(world)=={"feedback":1,"audits":1,"confidence":.35,"learning":[(1,1,0)]}
+    assert len(world.effects)==1
+
+def test_feedback_receipt_records_the_actual_atomic_demotion(world):
+    import json
+    with world.Session() as db:
+        db.execute(update(AgentRegistry).where(AgentRegistry.id=="own-agent").values(status="supervised",confidence_score=.72));db.commit()
+    response=post(world,correction="thumbs_down")
+    assert response.status_code==200,response.text
+    with world.Session() as db:
+        agent=db.get(AgentRegistry,"own-agent")
+        receipt=json.loads(db.query(AuditLog).one().metadata_json)
+        assert agent.status=="intern" and agent.confidence_score==.62
+        assert receipt["prior_status"]=="supervised"
+        assert receipt["result_status"]==agent.status
+    replay=post(world,correction="thumbs_down")
+    assert replay.status_code==200,replay.text
+    assert state(world)=={"feedback":1,"audits":1,"confidence":.62,"learning":[(1,0,1)]}

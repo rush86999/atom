@@ -25,9 +25,11 @@ from core.database import get_db as core_get_db
 from core.models import (
     AgentExecution,
     AgentFeedback,
+    AgentLearning,
     AgentReasoningStep,
     AgentRegistry,
     AuditLog,
+    CanvasContext,
     RevokedToken,
     TokenUsage,
     User,
@@ -86,8 +88,10 @@ def audit_app(monkeypatch):
         AgentExecution.__table__,
         AgentReasoningStep.__table__,
         AgentFeedback.__table__,
+        AgentLearning.__table__,
         TokenUsage.__table__,
         AuditLog.__table__,
+        CanvasContext.__table__,
     ):
         table.create(engine, checkfirst=True)
 
@@ -1168,9 +1172,15 @@ def test_correction_request_never_stamps_a_canvas(audit_app, monkeypatch):
     """Canvas chat-feedback is ordinary-thumbs behaviour. A correction request
     must not write into a caller-named (possibly foreign) canvas context."""
     calls = []
+    from services import canvas_context_service
+    original_snapshot = canvas_context_service.chat_feedback_context_snapshot
+
+    def observed_snapshot(*args, **kwargs):
+        calls.append((args, kwargs))
+        return original_snapshot(*args, **kwargs)
+
     monkeypatch.setattr(
-        reasoning_routes, "_stamp_canvas_chat_feedback",
-        lambda *args, **kwargs: calls.append((args, kwargs)),
+        canvas_context_service, "chat_feedback_context_snapshot", observed_snapshot,
     )
     headers = _headers(audit_app.session, "member")
 
@@ -1204,7 +1214,9 @@ def test_correction_request_never_stamps_a_canvas(audit_app, monkeypatch):
             "comment": "looks right",
         },
     )
-    assert ordinary.status_code == 200, ordinary.text
+    # Ordinary thumbs must now resolve an owned durable context too; the
+    # foreign canvas above cannot be silently stamped or accepted.
+    assert ordinary.status_code == 404, ordinary.text
     assert len(calls) == 1
 
 

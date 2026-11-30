@@ -119,8 +119,10 @@ def test_trace_and_learning_survive_lost_confirmation_without_repeat(traced,monk
     expected={"feedback":1,"receipts":1,"score":.35,"learning":[(1,1,0)],"step":(1,None)}
     assert trace_state(w)==expected
     assert not w.effects
-    replay=client.post(path("reasoning"),json=payload())
+    original_operation=response.json()["detail"]["operation_id"]
+    replay=client.post(path("reasoning"),params={"operation_id":original_operation},json=payload())
     assert replay.status_code==200,replay.text
+    assert replay.json()["data"]["verification"]["status"]=="already_applied"
     assert replay.json()["data"]["duplicate"] is True
     assert trace_state(w)==expected
     assert not w.effects

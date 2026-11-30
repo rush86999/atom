@@ -198,3 +198,30 @@ explicit CanvasContext resource. Legacy agent receipt metadata stays unchanged.
 This is an intermediate checkpoint: owner success, no-change receipt stability,
 context peer/commit faults, coherent duplicate-intent handling, and UI uncertainty
 still need qualification before submission. No final acceptance is requested.
+
+## Atomic mirror, dedup and historical callers — retained checkpoint
+
+The successor keeps content dedup inside the scoped decision transaction,
+restores a cleared own-Canvas mirror without readjudicating old feedback,
+and binds standalone clear decisions to their exact context resource.
+Receipt effect flags are included in the result material; changing flags or
+borrowing an agent receipt for a context cannot certify a result. Actual
+demotion status and contextual thumbs polarity/counters are covered.
+
+Focused contracts: **83 passed on Python 3.11 (30.02s) and 3.14 (31.68s)**.
+The ten-file historical caller selection now reports **606 passed, 80 failed**
+on Python 3.11 (144.07s), exactly matching the base's 80 failure identities;
+zero new failure identities. The intermediate 580/106 result and subsequent
+fixture-repair logs remain retained. All ten runtime source hashes stayed
+unchanged during the final gates. No baseline failure was waived or hidden.
+
+Caller fixtures now provide actual active scoped actors, committed setup,
+learning/Canvas tables and explicit response metadata. The learning-loop
+and idempotency controls exercise real durable decisions rather than an
+ordered query Mock or a route mock bypassing atomic dedup. Correction requests
+retain subject validation precedence and original refusal codes.
+
+This remains an intermediate backend checkpoint: original-intent read-only
+recovery, frontend uncertainty handling, final CI registration, public-boundary
+qualification and complete source-bound evidence are still required. No
+feedback-family PR, acceptance, merge or deployment is claimed.

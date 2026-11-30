@@ -478,6 +478,7 @@ def _write_correction_receipt(
 @router.post("/feedback")
 async def submit_step_feedback(
     feedback: ReasoningStepFeedback,
+    operation_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -499,13 +500,15 @@ async def submit_step_feedback(
     # Read/dedup and write must use the same current actor and registry rule.
     # A matching legacy feedback row never bypasses current authorization.
     feedback_actor, feedback_scope = _resolve_correction_authority(db, current_user)
-    feedback_agent = scoped_agent_for_scope(db, feedback_scope, feedback.agent_id)
-    if feedback_agent is None:
-        raise _correction_refusal(404, "FEEDBACK_AGENT_NOT_FOUND", "Agent not found in your current scope; no feedback was recorded.")
     if feedback.correction_requested:
         correction_actor, correction_scope = feedback_actor, feedback_scope
         correction_subject = _validate_correction_subject(
             db, correction_scope, feedback)
+    feedback_agent = scoped_agent_for_scope(db, feedback_scope, feedback.agent_id)
+    if feedback_agent is None:
+        code = ("CORRECTION_AGENT_NOT_FOUND" if feedback.correction_requested
+                else "FEEDBACK_AGENT_NOT_FOUND")
+        raise _correction_refusal(404, code, "Agent not found in your current scope; no feedback was recorded.")
 
     trace_execution_id = (correction_subject.execution_id
                           if correction_subject is not None else feedback.execution_id)
@@ -547,58 +550,11 @@ async def submit_step_feedback(
             "feedback_type": feedback.feedback_type, "comment": feedback.comment,
         }
 
-    input_context = json.dumps(context_payload)
+    input_context = json.dumps(context_payload, sort_keys=True, separators=(",", ":"))
 
-    # Idempotent training feed: the canvas panel's thumbs state is client
-    # state — a refresh clears it and the user clicks the SAME thumb again.
-    # Every re-click used to append another identical AgentFeedback row and
-    # re-run adjudication, feeding the training loop duplicate data. An
-    # identical resubmit (same agent, same step context, same polarity and
-    # comment) is a no-op that returns the existing row. A CHANGED choice
-    # (up→down, or a new comment) still records.
-    from core.models import AgentFeedback as AgentFeedbackModel
-
-    existing = (
-        db.query(AgentFeedbackModel)
-        .filter(
-            AgentFeedbackModel.agent_id == feedback.agent_id,
-            AgentFeedbackModel.user_id == str(current_user.id),
-            AgentFeedbackModel.tenant_id == feedback_scope["tenant_id"],
-            AgentFeedbackModel.input_context == input_context,
-            AgentFeedbackModel.user_correction == user_correction,
-        )
-        .order_by(AgentFeedbackModel.created_at.desc())
-        .first()
-    )
-    if existing is not None:
-        if feedback_canvas is not None:
-            from services.canvas_context_service import write_chat_feedback_decision
-            mirror = write_chat_feedback_decision(db, user_id=str(current_user.id),
-                canvas_id=feedback_canvas["canvas_id"], input_summary=feedback_canvas["input_summary"],
-                value={"feedback_type": feedback.feedback_type, "comment": feedback.comment,
-                       "feedback_id": str(existing.id)})
-            if mirror.get("status") not in ("verified", "already_applied"):
-                raise HTTPException(int(mirror.get("http_status") or 503), detail={
-                    "error": mirror.get("error_code"), "operation_id": mirror.get("operation_id"),
-                    "verification": mirror.get("verification")})
-            return router.success_response(data={"id": existing.id, "duplicate": True,
-                **mirror["data"]}, message="Existing feedback confirmed; no training was repeated")
-        if correction_subject is not None and correction_scope is not None:
-            _bind_feedback_execution(db, existing, correction_subject.execution_id)
-            data = _write_correction_receipt(
-                db, correction_scope, correction_actor, existing, feedback,
-                correction_subject,
-            )
-            data["duplicate"] = True
-            return router.success_response(
-                data=data,
-                message=data["status_note"],
-            )
-        return router.success_response(
-            data={"id": existing.id, "duplicate": True},
-            message="Feedback already recorded — no duplicate training data created",
-        )
-
+    # Content dedup belongs inside the same writer/target lock as the
+    # mutation. An original operation replay never creates a second receipt;
+    # a fresh intent can restore a cleared mirror without repeating training.
     # A correction was already authorized against the durable actor's audit
     # scope (actor -> workspace -> subject). Resolve the reviewed agent under
     # the SAME shared/legacy-reader predicate GET /api/agents uses, and only
@@ -641,7 +597,7 @@ async def submit_step_feedback(
         )
 
     # original_output is the thought being judged
-    original_output = json.dumps(feedback.step_content.get('thought', ''))
+    original_output = json.dumps(feedback.step_content.get('thought', ''), sort_keys=True)
 
     try:
         # Submit feedback (this will trigger async adjudication and confidence updates)
@@ -651,7 +607,8 @@ async def submit_step_feedback(
             original_output=original_output,
             user_correction=user_correction,
             input_context=input_context,
-            feedback_canvas=feedback_canvas,
+            feedback_canvas=feedback_canvas, deduplicate_content=True,
+            operation_id=operation_id,
             feedback_trace=({
                 "execution_id": trace_execution_id, "step_number": feedback.step_number,
                 "score": 1 if feedback.feedback_type == "thumbs_up" else -1,

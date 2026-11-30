@@ -224,8 +224,15 @@ class TestFeedbackIdempotency:
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides[get_db] = lambda: db_session
-        user = MagicMock()
-        user.id = "user-1"
+        from core.models import CanvasContext
+        user = User(id="user-1", email="feedback-idempotency@example.invalid",
+                    first_name="Test", last_name="Reviewer", role="member",
+                    status="active", is_active=True, tenant_id="default", workspace_id="default")
+        db_session.add(user)
+        _make_agent(db_session)
+        db_session.add(CanvasContext(canvas_id="canvas-1", tenant_id="default",
+                                     user_id=user.id, canvas_type="terminal", current_state={}))
+        db_session.commit()
         app.dependency_overrides[get_current_user] = lambda: user
         yield TestClient(app)
         app.dependency_overrides.clear()
@@ -245,6 +252,7 @@ class TestFeedbackIdempotency:
         db.add(AgentFeedback(
             agent_id=payload.agent_id,
             user_id=user_id,
+            tenant_id="default",
             input_context=json.dumps(context),
             original_output='""',
             user_correction=payload.comment or payload.feedback_type,
@@ -256,15 +264,17 @@ class TestFeedbackIdempotency:
         payload = _Payload()
         self._insert_feedback_row(db_session, payload)
 
-        with patch("api.reasoning_routes.AgentGovernanceService") as GovMock:
-            GovMock.return_value.submit_feedback = AsyncMock()
+        from core.agent_governance_service import AgentGovernanceService
+        # Dedup now runs inside the real atomic writer. It must not adjudicate
+        # the old row a second time, even when restoring its Canvas mirror.
+        with patch.object(AgentGovernanceService, "_adjudicate_feedback", new_callable=AsyncMock) as adjudicate:
             res = client.post("/api/reasoning/feedback", json=payload.__dict__)
+        adjudicate.assert_not_awaited()
 
         assert res.status_code == 200
         body = res.json()
         data = body.get("data") or body
         assert data.get("duplicate") is True
-        GovMock.return_value.submit_feedback.assert_not_awaited()
         # Still exactly one row.
         from core.models import AgentFeedback
 
@@ -273,14 +283,13 @@ class TestFeedbackIdempotency:
     def test_changed_polarity_still_records(self, client, db_session):
         self._insert_feedback_row(db_session, _Payload(feedback_type="thumbs_up"))
 
-        with patch("api.reasoning_routes.AgentGovernanceService") as GovMock:
-            GovMock.return_value.submit_feedback = AsyncMock(
-                return_value=MagicMock(id="fb-new")
-            )
-            res = client.post(
-                "/api/reasoning/feedback",
-                json=_Payload(feedback_type="thumbs_down").__dict__,
-            )
-
-        assert res.status_code == 200
-        GovMock.return_value.submit_feedback.assert_awaited_once()
+        res = client.post(
+            "/api/reasoning/feedback",
+            json=_Payload(feedback_type="thumbs_down").__dict__,
+        )
+        assert res.status_code == 200, res.text
+        from core.models import AgentFeedback
+        rows = db_session.query(AgentFeedback).all()
+        assert len(rows) == 2
+        assert {row.user_correction for row in rows} == {"thumbs_up", "thumbs_down"}
+        assert {row.feedback_type for row in rows} == {"correction", "thumbs_up"}
