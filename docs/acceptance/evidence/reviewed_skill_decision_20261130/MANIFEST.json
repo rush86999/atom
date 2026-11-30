@@ -4,7 +4,7 @@
   "artifacts": [
     {
       "path": "README.md",
-      "git_blob_prefix": "dcd3b1850fde"
+      "git_blob_prefix": "e5bac903689d"
     },
     {
       "path": "verification.json",
@@ -21,6 +21,10 @@
     {
       "path": "negative_history.json",
       "git_blob_prefix": "2e4bb6af16c5"
+    },
+    {
+      "path": "hosted_fixture_followup.json",
+      "git_blob_prefix": "80791f5558d3"
     }
   ]
 }
