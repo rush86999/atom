@@ -1,0 +1,51 @@
+[
+  {
+    "name": "current_authority",
+    "source": "d40ca49c8",
+    "failed": 3,
+    "passed": 1,
+    "finding": "Committed peer disable/demotion/workspace change still confirmed."
+  },
+  {
+    "name": "caller_orm",
+    "source": "28c69d7ea",
+    "failed": 2,
+    "passed": 0,
+    "finding": "Pending and flushed unrelated edits were committed by the learning guard."
+  },
+  {
+    "name": "caller_sql",
+    "source": "1f88a70ea",
+    "failed": 1,
+    "passed": 0,
+    "finding": "Session DML was rolled back by the learning guard."
+  },
+  {
+    "name": "commit_confirmation",
+    "source": "510281d44",
+    "failed": 2,
+    "passed": 0,
+    "finding": "Committed confirmation returned generic500, including cleanup failure."
+  },
+  {
+    "name": "direct_save",
+    "source": "b65c493f8",
+    "failed": 4,
+    "passed": 0,
+    "finding": "Trusted save committed unrelated ORM and SQL caller writes."
+  },
+  {
+    "name": "mutation_retry",
+    "source": "4f61e032e",
+    "failed": 7,
+    "passed": 0,
+    "finding": "Actual response interceptor attempted unknown write twice."
+  },
+  {
+    "name": "ordinary_ui",
+    "source": "247818bfe",
+    "failed": 3,
+    "passed": 0,
+    "finding": "No honest unknown recovery, no exact readback, duplicate same-turn POST."
+  }
+]

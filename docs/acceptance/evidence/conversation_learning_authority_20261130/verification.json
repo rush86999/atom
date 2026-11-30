@@ -1,0 +1,48 @@
+{
+  "source": "24af340e3",
+  "status": "local qualification complete; hosted checks and independent final review pending",
+  "backend": {
+    "source": "24af340e3",
+    "python311": {
+      "passed": 223,
+      "seconds": 334.34
+    },
+    "python314": {
+      "passed": 223,
+      "seconds": 338.45
+    },
+    "monitored_sources": 15,
+    "changed": [],
+    "complete_test_files": 11
+  },
+  "frontend": {
+    "source": "f834dad25",
+    "passed": 88,
+    "suites": 6,
+    "seconds": 3.647,
+    "typescript": "pass",
+    "runtime_unchanged_through": "24af340e3"
+  },
+  "browser": {
+    "source": "54633c590",
+    "passed": 2,
+    "seconds": 35.08,
+    "monitored_sources": 7208,
+    "source_unchanged": true,
+    "served_runtime_unchanged_through": "24af340e3",
+    "auth": "synthetic",
+    "provider_model_calls": 0,
+    "generated_code_execution": false
+  },
+  "ci_layout": {
+    "source": "24af340e3",
+    "passed": 692,
+    "seconds": 79.58,
+    "existing_controls_preserved": true
+  },
+  "open": [
+    "Response-less proposal with no candidate locator cannot yet reconcile in UI",
+    "No live PostgreSQL, multi-worker, day-scale or model competence qualification",
+    "Whole app goals remain incomplete"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "source": "24af340e3",
+  "status": "local qualification complete; hosted review pending",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "cb602ea90676"
+    },
+    {
+      "path": "browser_cases.json",
+      "git_blob_prefix": "b19530fb35a8"
+    },
+    {
+      "path": "negative_history.json",
+      "git_blob_prefix": "c234fe0c0785"
+    },
+    {
+      "path": "source_objects.json",
+      "git_blob_prefix": "d548a49b917d"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "87c9422da95e"
+    }
+  ]
+}

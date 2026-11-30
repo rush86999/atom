@@ -970,3 +970,9 @@ Account deletion is a separately inferred possible improvement, not an original
   byte-identical; the 143 claim identities, 18 goal rows, status/counts,
   historical **111/123 (90.2%)**, earlier negatives and `app_complete: false`
   are unchanged.
+
+### November30 — conversation-learning authority and recovery qualification
+
+Unmerged source24af340e3 strengthens the existing learning candidate/event/lesson path: current actor and employee claims, caller-owned ORM/SQL transaction preservation, safe commit uncertainty, automatic mutation retry opt-out and exact-candidate read-only UI recovery. Additive CI layout qualification passes692 controls; mounted UI/transport selection passes88 in6 suites and TypeScript succeeds. An actual Learning-page normal/lost-confirmation pair passes2 controls with synthetic identity/source material and no provider/model/generated-code execution; explicit promotion and declared typed2×7.50=15USD application survive reload. Final backend source-frozen cross-version gates pass223 controls each on Python3.11/3.14, with all15 monitored sources unchanged.
+
+This earns no shipped-main, live model learning-quality, day-scale, PostgreSQL/multi-worker or graduation credit. Response-less proposal creation with no returned locator remains a documented recovery gap; a separate bounded work order requires exact request identity and authorized read-only recovery. Existing143 claim identities,18 goals, historical counts and app_complete:false remain unchanged. Evidence packet: docs/acceptance/evidence/conversation_learning_authority_20261130/ (local qualification complete; hosted review pending).
