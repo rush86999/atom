@@ -77,3 +77,11 @@ The material-race gates subsequently finished68passed on EACH Python3.11 and
 They cover both public decisions, six authority changes and six peer material
 changes, plus existing route/apply/executable regression controls. This does
 not close the receipt/replay/uncertainty requirements listed above.
+
+## Receipt/replay negative
+
+At833876371, four public controls fail normally (Python3.11,19.38s):
+approve/reject expose no operation/audit identity; repeating one supplied
+operation does not reconcile the original decision/revision. Raw log retained
+privately at /private/tmp/atom-review-receipt-negative311-20261130.log.
+These are independent of the68-pass authority/material qualification.
