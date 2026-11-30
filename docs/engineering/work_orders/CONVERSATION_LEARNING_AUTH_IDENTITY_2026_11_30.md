@@ -9,3 +9,7 @@ Freeze page and helper negatives, then qualify ready/loading/unauthorized identi
 ## Retained mounted negatives
 
 At8e038836c the page/helper selection fails3 controls with7 prior controls passing (Node22/Jest3.937s). Valid canonical bearer identity without NextAuth cannot reach Learning; completed unverified identity remains labeled loading; the general current-user helper cannot explicitly validate cookie-only protected-page identity. Original log /private/tmp/atom-learning-authmode-negative-combined-20261130.log. This is mounted-page/helper evidence, not a live identity claim. An opt-in actual browser mode fixture is prepared with controlled current-user identity and required scratch Bearer transport, covering NextAuth, legacy bearer and same-origin cookie proxy; it is not yet executed.
+
+## Actual supported-bearer browser negative
+
+At52db886a0, one selected actual legacy-bearer browser case fails60.29s (five other auth/delivery cases deselected), all7218 monitored files unchanged. The actual Learning page remains at Loading your account while the valid controlled legacy transport is admitted and the employee selector never renders within45s. The failure screenshot/HTML/log are retained in learning-auth-browser-20261130/task-web-legacy-negative-8sjwipat; screenshot inspected before repair. No live identity or provider was used.
