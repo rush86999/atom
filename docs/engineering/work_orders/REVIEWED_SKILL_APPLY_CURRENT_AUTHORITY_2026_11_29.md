@@ -38,3 +38,24 @@ caller and existing receipt/package cleanup behavior before editing. Verify
 both Python versions and affected reviewed improvement/executable lifecycle.
 Publish source-bound sanitized evidence and push intermediate checkpoints.
 This family does not qualify arbitrary learning transfer or whole-app goals.
+
+## November30 authority checkpoint
+
+Both routes now pass the explicit applying principal into the existing shared
+consumer. Direct callers resolve the saved reviewer against current User data.
+The shared consumer checks active/status/role/raw tenant/workspace before
+terminal replay, then claims those exact fields by conditional no-op User
+update in the same transaction as promotion. Zero-match rolls back. The
+existing ADMIN+ within-tenant policy is preserved. No new engine/table.
+
+52 controls passed on each Python3.11 and3.14, including both public routes,
+six authority mutations, peer demotion between read and claim, revoked replay,
+and existing prompt/executable lifecycle. Real DB/registry/package with
+controlled auth/scanner; existing executable tests use their documented sandbox
+simulation. No live provider or Docker campaign. Prior37passed/1failed run
+exposed a fixture identifying a nonexistent administrator; it now creates a
+real principal, without bypassing the new check.
+
+Checkpoint only: wider reviewed callers, ADMIN+ policy twins, file-backed
+independent-session qualification, package/commit-uncertainty behavior, CI
+registration, source-bound public evidence and final review remain open.

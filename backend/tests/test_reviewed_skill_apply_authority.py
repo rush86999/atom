@@ -13,8 +13,8 @@ from tests.test_reviewed_executable_skill import (
 
 
 @pytest.mark.parametrize("surface", ["apply", "apply-executable"])
-@pytest.mark.parametrize("disable", [False, True])
-def test_current_actor_at_apply_boundary(review_env, monkeypatch, surface, disable):
+@pytest.mark.parametrize("change", [None, "disabled", "demoted", "suspended", "tenant", "workspace", "deleted"])
+def test_current_actor_at_apply_boundary(review_env, monkeypatch, surface, change):
     from api import autodev_review_routes as routes
 
     env = review_env
@@ -29,10 +29,15 @@ def test_current_actor_at_apply_boundary(review_env, monkeypatch, surface, disab
         # Route authorization has completed. Release its read snapshot, then
         # commit the peer authority change before the production consumer.
         db.rollback()
-        if disable:
+        if change:
             with env["factory"]() as peer:
-                assert peer.query(User).filter(User.id == "reviewer").update(
-                    {"is_active": False}, synchronize_session=False) == 1
+                actor = peer.get(User, "reviewer")
+                if change == "disabled": actor.is_active = False
+                elif change == "demoted": actor.role = "member"
+                elif change == "suspended": actor.status = "suspended"
+                elif change == "tenant": actor.tenant_id = "changed-tenant"
+                elif change == "workspace": actor.workspace_id = "changed-workspace"
+                elif change == "deleted": peer.delete(actor)
                 peer.commit()
         observed.append(True)
         return await original(db, row, **kwargs)
@@ -41,7 +46,7 @@ def test_current_actor_at_apply_boundary(review_env, monkeypatch, surface, disab
     response = client.post(f"/api/autodev/skills/{candidate.id}/{surface}")
     assert observed == [True], response.text
     env["db"].expire_all()
-    if disable:
+    if change:
         assert response.status_code in (403, 409), response.text
         assert env["db"].query(Skill).count() == 0
         assert env["db"].query(SkillExecution).count() == 0
@@ -53,3 +58,54 @@ def test_current_actor_at_apply_boundary(review_env, monkeypatch, surface, disab
         assert response.json()["data"]["status"] == "promoted"
         assert env["db"].query(Skill).count() == 1
         assert list(env["tmp_path"].rglob("SKILL.md"))
+
+
+@pytest.mark.parametrize("surface", ["apply", "apply-executable"])
+def test_peer_demotion_between_authority_read_and_claim(review_env, surface):
+    from sqlalchemy import event
+    env = review_env
+    candidate = _pending_candidate(env, name="claim_race")
+    client = _autodev_client(env, user=env["user"])
+    assert client.post(f"/api/autodev/skills/{candidate.id}/approve").status_code == 200
+    fired = []
+
+    def peer_before_claim(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("UPDATE users SET id=") and not fired:
+            fired.append(True)
+            with env["factory"]() as peer:
+                peer.query(User).filter(User.id == "reviewer").update(
+                    {"role": "member"}, synchronize_session=False)
+                peer.commit()
+
+    event.listen(env["engine"], "before_cursor_execute", peer_before_claim)
+    try:
+        response = client.post(f"/api/autodev/skills/{candidate.id}/{surface}")
+    finally:
+        event.remove(env["engine"], "before_cursor_execute", peer_before_claim)
+    assert fired == [True]
+    assert response.status_code == 403, response.text
+    env["db"].expire_all()
+    assert env["db"].get(User, "reviewer").role == "member"
+    assert env["db"].query(Skill).count() == 0
+    assert env["db"].query(SkillExecution).count() == 0
+    assert not list(env["tmp_path"].rglob("SKILL.md"))
+
+
+@pytest.mark.parametrize("surface", ["apply", "apply-executable"])
+def test_promoted_replay_rechecks_current_user(review_env, surface):
+    env = review_env
+    candidate = _pending_candidate(env, name="replay_authority")
+    client = _autodev_client(env, user=env["user"])
+    assert client.post(f"/api/autodev/skills/{candidate.id}/approve").status_code == 200
+    first = client.post(f"/api/autodev/skills/{candidate.id}/{surface}")
+    assert first.status_code == 200, first.text
+    packages = {str(p): p.read_bytes() for p in env["tmp_path"].rglob("SKILL.md")}
+    with env["factory"]() as peer:
+        peer.query(User).filter(User.id == "reviewer").update(
+            {"is_active": False}, synchronize_session=False)
+        peer.commit()
+    replay = client.post(f"/api/autodev/skills/{candidate.id}/{surface}")
+    assert replay.status_code == 403, replay.text
+    assert env["db"].query(Skill).count() == 1
+    assert env["db"].query(SkillExecution).count() == 1
+    assert {str(p): p.read_bytes() for p in env["tmp_path"].rglob("SKILL.md")} == packages

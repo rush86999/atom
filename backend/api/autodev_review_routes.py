@@ -165,7 +165,8 @@ def _apply_error_status(exc: ValueError) -> int:
     """Map reviewed-apply refusals to HTTP statuses."""
     message = str(exc)
     if message.startswith(
-            ("workspace_mismatch", "reviewed_executable_workspace_mismatch")):
+            ("applying_authority_changed", "workspace_mismatch",
+             "reviewed_executable_workspace_mismatch")):
         return status.HTTP_403_FORBIDDEN
     if message.startswith("executable_policy_rejected"):
         return 422
@@ -372,7 +373,7 @@ async def apply_skill_candidate(
     try:
         result = await apply_reviewed_skill(
             db, candidate, tenant_id=str(tenant.id),
-            workspace_id=workspace_id)
+            workspace_id=workspace_id, reviewer_id=str(current_user.id))
     except ValueError as exc:
         raise HTTPException(
             status_code=_apply_error_status(exc), detail=str(exc)) from exc
@@ -414,7 +415,8 @@ async def apply_executable_skill_candidate(
     try:
         result = await apply_reviewed_skill(
             db, candidate, tenant_id=str(tenant.id),
-            workspace_id=workspace_id, executable=True)
+            workspace_id=workspace_id, reviewer_id=str(current_user.id),
+            executable=True)
     except ValueError as exc:
         raise HTTPException(
             status_code=_apply_error_status(exc), detail=str(exc)) from exc

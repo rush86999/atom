@@ -304,6 +304,29 @@ def _applied_result(candidate: Any) -> Dict[str, Any]:
     }
 
 
+def _claim_applying_user(db, actor_id, *, tenant_id, workspace_id):
+    """Fence current applying authority through the promotion transaction."""
+    from core.models import User, UserRole
+    from core.security.rbac import role_level
+
+    actor = db.query(User).filter(User.id == actor_id).populate_existing().first()
+    if (actor is None or actor.is_active is not True
+            or actor.status != "active"
+            or role_level(actor.role) < role_level(UserRole.TEAM_LEAD)
+            or str(actor.tenant_id or "") != str(tenant_id)
+            or (role_level(actor.role) < role_level(UserRole.ADMIN)
+                and str(actor.workspace_id or "") != str(workspace_id))):
+        raise ValueError("applying_authority_changed: current reviewer is not authorized")
+    frozen = {name: getattr(actor, name) for name in (
+        "id", "role", "status", "is_active", "tenant_id", "workspace_id")}
+    claimed = db.query(User).filter(*(
+        getattr(User, name) == value for name, value in frozen.items()
+    )).update({"id": frozen["id"]}, synchronize_session=False)
+    if claimed != 1:
+        db.rollback()
+        raise ValueError("applying_authority_changed: reviewer changed before claim")
+
+
 async def apply_reviewed_skill(
     db: Session,
     candidate: Any,
@@ -359,6 +382,12 @@ async def apply_reviewed_skill(
     if str(review.get("digest") or "") != expected_digest:
         raise ValueError(
             "stale_review: reviewed material changed")
+    # HTTP supplies the applying principal. Legacy direct callers resolve the
+    # saved human reviewer against current durable authority, never a bypass.
+    actor_id = str(reviewer_id if reviewer_id is not None
+                   else review.get("reviewed_by") or "")
+    _claim_applying_user(db, actor_id, tenant_id=tenant_id,
+                         workspace_id=workspace_id)
     if current.validation_status == "promoted":
         applied_result = _applied_result(current)
         if (executable
