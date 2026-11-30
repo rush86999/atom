@@ -52,6 +52,7 @@ class UpdateStateRequest(BaseModel):
 
 
 class RecordCorrectionRequest(BaseModel):
+    operation_id: Optional[str] = None
     original_action: dict = Field(..., description="Action proposed by agent")
     corrected_action: dict = Field(..., description="Action modified by user")
     context_info: Optional[str] = Field(None, description="Additional context about correction")
@@ -2177,20 +2178,29 @@ async def record_correction(
     current_user: User = Depends(get_current_user)
 ):
     """Record user correction for agent learning."""
-    service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
-    
-    success = _call_canvas_context(service.record_user_correction,
-        canvas_id=canvas_id,
-        user_id=current_user.id,
-        original_action=request.original_action,
-        corrected_action=request.corrected_action,
-        context_info=request.context_info
-    )
-    
-    if not success:
-        raise HTTPException(status_code=404, detail="Canvas context not found")
+    from services.canvas_context_service import write_canvas_correction_decision
+    result = write_canvas_correction_decision(db, user_id=str(current_user.id),
+        canvas_id=canvas_id, original_action=request.original_action,
+        corrected_action=request.corrected_action, context_info=request.context_info,
+        operation_id=request.operation_id)
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503), detail={
+            "error": result.get("error_code"), "operation_id": result.get("operation_id"),
+            "verification": result.get("verification")})
+    return router.success_response(message="Correction recorded for learning",data=result["data"])
 
-    return router.success_response(message="Correction recorded for learning")
+
+@router.get("/{canvas_id}/context/corrections/operations/{operation_id}")
+async def recover_canvas_correction(canvas_id: str, operation_id: str,
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from services.canvas_context_service import write_canvas_correction_decision
+    result = write_canvas_correction_decision(db,user_id=str(current_user.id),
+        canvas_id=canvas_id,operation_id=operation_id,read_only=True)
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503),detail={
+            "error":result.get("error_code"),"operation_id":result.get("operation_id"),
+            "verification":result.get("verification")})
+    return router.success_response(message="Correction operation verified",data=result["data"])
 
 
 # ============================================================================

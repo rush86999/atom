@@ -203,3 +203,37 @@ legacy fallback, operation identity/receipt/replay/readback, exact source bindin
 other direct binding callers and real served consumer qualification remain open.
 No all-learning atomicity, model quality, PostgreSQL or multi-worker claim follows.
 The standing app goal stays incomplete; this intermediate branch has no PR yet.
+
+
+## Manual correction original-operation receipt — intermediate
+
+Two new public probes fail the prior route (duplicate teaching and changed
+teaching accepted under the same operation). The request now accepts an optional
+operation_id; new manual operations use the existing sealed AuditLog frame and
+_commit_and_verify/_replay helpers. The guarded context service can prepare its
+local correction SQL without committing or scheduling the model callback. One
+receipt joins the local unit; identical replay does not append or reset again,
+and changed request material conflicts. Read-only original-operation recovery is
+available at context/corrections/operations/{operation_id}. Ordinary success
+keeps its message and adds data containing the operation/verification metadata.
+
+The result digest privately binds physical context JSON, primary feedback,
+incident, draft Playbook and bound registry state, with UTC-normalized SQL dates.
+Raw teaching and configuration are never stored in audit metadata. The signed
+extra labels the source manual_correction, not an audited execution. Generic
+feedback sealing gains only this new action; previous receipt frames are intact.
+
+Initial integration9failed/19passed (44.29s): claiming User before entering the
+shared context guard was our own emitted DML, correctly refused as caller work;
+it also obstructed peer winners. The role-aware claim now follows the existing
+clean-service admission/claims and still precedes commit. Preparation errors and
+commit uncertainty have distinct handling. Retained controls plus the first two
+replay twins then pass28/28 (23.62s). The expanded receipt gate passes10/10
+(8.95s), covering original-only read recovery, changed material, seal corruption,
+current actor, peer state, rollback, lost confirmation and postcommit audit loss.
+
+The separate model callback runs only for a newly verified local commit, never
+on replay; the response explicitly says distillation separate_unverified. Its
+remaining source/authority/durable recovery work is NOT completed by this unit.
+The broader work order (other context writers, source material, direct binders,
+served consumer and compatibility comparisons) remains open; no PR/acceptance.

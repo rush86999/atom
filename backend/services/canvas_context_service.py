@@ -442,7 +442,8 @@ class CanvasContextService:
         user_id: str,
         original_action: dict,
         corrected_action: dict,
-        context_info: Optional[str] = None
+        context_info: Optional[str] = None,
+        *, commit: bool = True,
     ) -> bool:
         """
         Record a user correction for agent learning.
@@ -488,13 +489,28 @@ class CanvasContextService:
         # claims. Helper failures abort this unit rather than leave a partial
         # primary correction with a later independently committed lesson.
         try:
-            self._prepare_local_correction_learning(
+            derived = self._prepare_local_correction_learning(
                 context, original_action, corrected_action, context_info)
+            self.db.flush()
+            self._prepared_correction = {
+                "context_id": str(context.id),
+                "feedback_id": str(feedback.id) if agent_id else None,
+                "agent_id": str(agent_id) if agent_id else None,
+                **derived,
+            }
+            if not commit:
+                return True
             self.db.commit()
         except Exception:
             self.db.rollback()
             raise
 
+        return self._after_correction_commit(
+            context, original_action, corrected_action, context_info)
+
+    def _after_correction_commit(self, context, original_action, corrected_action, context_info):
+        """Legacy model follow-through; only called after confirmed primary commit."""
+        agent_id, canvas_id = context.agent_id, context.canvas_id
         # Model distillation remains a separate follow-through boundary; the
         # original-operation receipt and its authority-bound dispatch are open.
         try:
@@ -571,7 +587,7 @@ class CanvasContextService:
 
     def _prepare_local_correction_learning(
         self, context, original_action, corrected_action, context_info,
-    ) -> None:
+    ) -> dict:
         """Prepare deterministic learning in the caller's admitted SQL unit.
 
         No embedding/model dispatch or independent commit is allowed here.
@@ -602,7 +618,7 @@ class CanvasContextService:
         label, _signals = classify_correction(original, corrected)
         snapshot = {"canvas_type": context.canvas_type, "title": None,
                     "content": original} if isinstance(original_action, dict) else {}
-        generate_from_correction(
+        incident = generate_from_correction(
             self.db, self.tenant_id, context.canvas_id, context.canvas_type,
             snapshot=snapshot, original=original, corrected=corrected,
             instruction=context_info, commit=False)
@@ -618,6 +634,8 @@ class CanvasContextService:
                     observation_type="human_correction", commit=False,
                     details={"canvas_id": context.canvas_id,
                              "playbook_id": rule_row.id, "real_time": True})
+        return {"incident_id": str(incident.id) if incident is not None else None,
+                "playbook_id": str(rule_row.id) if rule_row is not None else None}
 
     def get_similar_canvas_corrections(
         self,
@@ -1141,4 +1159,157 @@ def _chat_feedback_decision(db, *, user_id, canvas_id, input_summary,
         return decisions._effect_unknown(operation_id, str(canvas_id))
     if result.get("data") and not result["data"].get("changed"):
         result["data"]["verification"]["effect"] = "none"
+    return result
+
+
+def _correction_result_material(db, locator):
+    """Private exact SQL readback; only its keyed digest enters the receipt."""
+    from sqlalchemy import select, cast, Text
+    from sqlalchemy.sql.sqltypes import JSON
+    from core.models import AgentRegistry, IncidentEval, Playbook
+    from datetime import datetime, timezone
+    models = {'context_id': CanvasContext, 'feedback_id': AgentFeedback,
+              'incident_id': IncidentEval, 'playbook_id': Playbook, 'agent_id': AgentRegistry}
+    result = {}
+    for key, model in models.items():
+        identity = locator.get(key)
+        if identity is None:
+            result[key] = None
+            continue
+        columns = [cast(c, Text).label(c.name) if isinstance(c.type, JSON) else c
+                   for c in model.__table__.columns]
+        row = db.execute(select(*columns).where(model.id == str(identity))).mappings().first()
+        if row is None:
+            return None
+        result[key] = {name: (value.replace(tzinfo=timezone.utc).isoformat()
+                             if isinstance(value, datetime) and value.tzinfo is None
+                             else value.astimezone(timezone.utc).isoformat()
+                             if isinstance(value, datetime) else value)
+                       for name, value in row.items()}
+    return result
+
+
+def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=None,
+                                     corrected_action=None, context_info=None,
+                                     operation_id=None, read_only=False):
+    """One original manual lesson operation, reusing the sealed decision frame.
+
+    This certifies the local SQL correction unit. It does not turn manual text
+    into an audited execution, or certify the separate model distillation.
+    """
+    from types import SimpleNamespace
+    from core.models import UserRole, AuditLog, AuditEventType
+    from core.canvas_authority import CanvasAuthorityError
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    import core.agent_decision_write_service as decisions
+
+    if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
+        return decisions._not_applied('Finish caller-owned work before recording a correction')
+    actor = decisions._resolve_actor(db, SimpleNamespace(id=str(user_id)),
+        minimum_role=UserRole.GUEST, authority_label='authenticated Canvas correction')
+    if not actor.get('ok'):
+        return decisions._actor_refusal(actor)
+    if read_only and not str(operation_id or '').strip():
+        return decisions._refused('operation_id is required',http_status=422,error_code='VALIDATION_ERROR')
+    try:
+        operation_id = decisions._operation_id('canvas-correction', operation_id)
+    except ValueError:
+        return decisions._refused('operation_id is malformed',http_status=422,error_code='VALIDATION_ERROR')
+    action = 'canvas_context_corrected'
+    base = {'operation_id':operation_id,'schema':decisions.REVIEW_SCHEMA,'action':action,
+            'event_type':AuditEventType.UPDATE.value,'target_id':str(canvas_id),
+            'actor_id':actor['id'],'request_digest':decisions._request_digest(action,str(canvas_id),
+                {'original':original_action,'corrected':corrected_action,'context':context_info})}
+    service = CanvasContextService(db, tenant_id=actor['tenant_id'])
+    def authority_check(expected):
+        return (decisions._feedback_authority_matches(expected,actor)
+                and expected['extra'].get('actor_role')==actor['role'])
+    def resource_check(metadata):
+        locator=(metadata.get('extra') or {}).get('locator') or {}
+        return (isinstance(locator.get('context_id'),str)
+                and metadata.get('resource')=='canvas_context:'+locator['context_id'])
+    def check(expected):
+        with decisions._fresh_session(db) as fresh:
+            live=CanvasContextService(fresh,tenant_id=actor['tenant_id'])
+            context=live.get_context(str(canvas_id),actor['id'])
+            locator=expected['extra']['locator']
+            if context is None or str(context.id)!=locator['context_id']:
+                return False
+            material=_correction_result_material(fresh,locator)
+            return (material is not None and decisions._state_digest(
+                {'state':material,'decision':expected['extra']})==expected['result_digest'])
+    def data(expected):
+        return {'canvas_id':str(canvas_id),'correction_recorded':True,
+                'learning_scope':'manual_local_sql','distillation_status':'separate_unverified'}
+    if read_only:
+        try:
+            with decisions._fresh_session(db) as fresh:
+                row=fresh.get(AuditLog,operation_id)
+                if row is None:
+                    service.get_context(str(canvas_id),actor['id'])
+                    return decisions._effect_unknown(operation_id,str(canvas_id))
+                if row.user_id!=actor['id'] or row.tenant_id!=actor['tenant_id'] or row.action!=action:
+                    return decisions._refused('Correction operation not found',http_status=404,error_code='NOT_FOUND')
+                metadata=json.loads(row.metadata_json or '{}')
+                if metadata.get('target_id')!=str(canvas_id):
+                    return decisions._refused('Correction operation not found',http_status=404,error_code='NOT_FOUND')
+                base=decisions._expected_from_metadata(metadata,operation_id=operation_id)
+            result=decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+                success_data=data,authority_check=authority_check,resource_check=resource_check)
+            return result or decisions._effect_unknown(operation_id,str(canvas_id))
+        except CanvasAuthorityError as exc:
+            return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+        except Exception:
+            return decisions._committed_unverified(operation_id,{'status':'unavailable'},target_id=str(canvas_id))
+    replay=decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+        success_data=data,authority_check=authority_check,resource_check=resource_check)
+    if replay is not None:
+        return replay
+    try:
+        if not service.record_user_correction(str(canvas_id),actor['id'],original_action,
+                corrected_action,context_info,commit=False):
+            db.rollback()
+            return decisions._refused('Canvas context not found',http_status=404,error_code='NOT_FOUND')
+        # The existing context service must admit the clean transaction first;
+        # pre-claiming here would look like unrelated caller DML and would also
+        # prevent a peer winner between its source read and target claim.
+        if not decisions._claim_actor(db,actor):
+            db.rollback()
+            return decisions._conflict('Correction authority changed',code='AUTHORITY_CHANGED')
+        locator=service._prepared_correction
+        extra={'locator':locator,'actor_workspace_id':actor['raw_workspace_id'],
+               'actor_tenant_id':actor['raw_tenant_id'],'actor_status':actor['status'],
+               'actor_role':actor['role'],'source_kind':'manual_correction'}
+        material=_correction_result_material(db,locator)
+        expected={**base,'target_tenant_id':actor['tenant_id'],'target_workspace_id':actor['raw_workspace_id'],
+            'agent_name':'Canvas manual correction','prior_status':'present','result_status':'corrected',
+            'prior_digest':decisions._state_digest(service._context_material[locator['context_id']]),
+            'result_digest':decisions._state_digest({'state':material,'decision':extra}),
+            'actor_role':actor['role'],'tenant_id':actor['tenant_id'],
+            'resource':'canvas_context:'+locator['context_id'],'extra':extra}
+    except CanvasAuthorityError as exc:
+        db.rollback()
+        return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+    except Exception as exc:
+        db.rollback()
+        logger.warning('Correction preparation refused: error_class=%s',type(exc).__name__)
+        return decisions._not_applied('Correction preparation rolled back; no teaching was applied')
+    try:
+        result=decisions._commit_and_verify(db,expected=expected,
+            audit_row=decisions._audit_row(expected=expected,actor=actor),target_check=lambda:check(expected),
+            success_data=data(expected),authority=actor,replay_check=check,replay_data=data,
+            authority_check=authority_check,resource_check=resource_check)
+    except Exception:
+        # The commit helper may have crossed its durability boundary before an
+        # unreadable confirmation. Never label that a confirmed rollback.
+        return decisions._effect_unknown(operation_id,str(canvas_id))
+    if result.get('status')=='verified':
+        # Preserve ordinary first-operation follow-through; never repeat it on
+        # receipt replay. Its model authority/source lifecycle remains open.
+        try:
+            context=service.get_context(str(canvas_id),actor['id'])
+            if context is not None:
+                service._after_correction_commit(context,original_action,corrected_action,context_info)
+        except Exception as exc:
+            logger.debug('Separate correction follow-through unavailable: error_class=%s',type(exc).__name__)
     return result
