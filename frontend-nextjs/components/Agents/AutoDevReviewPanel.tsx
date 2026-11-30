@@ -3,6 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { apiClient } from "@/lib/api";
 import { useWebSocket } from "@/hooks/useWebSocket";
+import { newCreationOperationId } from "@/lib/agent-onboarding-api";
+import { SkillReviewContext, SkillReviewIntent, reviewContext, sameReviewContext,
+  loadSkillReview, rememberSkillReview, forgetSkillReview } from "@/lib/skill-review-ref";
 
 /**
  * Auto-Dev Review Panel — the supervisor side of the agent evolution
@@ -36,6 +39,8 @@ interface Candidate {
   created_at: string | null;
   // Advisory review state from the list endpoint. Absent means "not reviewed"
   // / "not apply-eligible"; only an explicit true unlocks Apply.
+  review_version?: string;
+  code_complete?: boolean;
   apply_eligible?: boolean;
   reviewed?: boolean;
 }
@@ -113,6 +118,12 @@ export function AutoDevReviewPanel({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [applyingId, setApplyingId] = useState<string | null>(null);
   const [guidance, setGuidance] = useState<Guidance[]>([]);
+  const [reviewCtx, setReviewCtx] = useState<SkillReviewContext | null>(null);
+  const reviewCtxRef = useRef<SkillReviewContext | null>(null);
+  const reviewLock = useRef(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const pendingReviewRef = useRef<SkillReviewIntent | null>(null);
+  const [pendingReview, setPendingReview] = useState<SkillReviewIntent | null>(null);
   // Frames are read from the socket's `onMessage` listener rather than the
   // `lastMessage` state slot. That slot is ONE slot: a burst of frames inside a
   // single render commit produces one commit, so an effect keyed on it sees only
@@ -140,12 +151,27 @@ export function AutoDevReviewPanel({
     try {
       const [pendingRes, approvedRes] = await Promise.all([
         apiClient.get<{
-          data: { candidates: Candidate[]; count: number };
+          data: { candidates: Candidate[]; count: number; review_context?: SkillReviewContext };
         }>(candidateUrl("pending")),
         apiClient.get<{
-          data: { candidates: Candidate[]; count: number };
+          data: { candidates: Candidate[]; count: number; review_context?: SkillReviewContext };
         }>(candidateUrl("validated")),
       ]);
+      const pendingCtx = reviewContext(pendingRes.data?.data?.review_context);
+      const approvedCtx = reviewContext(approvedRes.data?.data?.review_context);
+      if (pendingCtx && approvedCtx && !sameReviewContext(pendingCtx, approvedCtx)) {
+        throw new Error("Review account changed during read");
+      }
+      const ctx = sameReviewContext(pendingCtx, approvedCtx) ? pendingCtx : null;
+      const remembered = ctx ? loadSkillReview(ctx) ??
+        (sameReviewContext(reviewCtxRef.current, ctx) ? pendingReviewRef.current : null) : null;
+      reviewCtxRef.current = ctx;
+      setReviewCtx(ctx);
+      pendingReviewRef.current = remembered;
+      setPendingReview(remembered);
+      if (remembered && !reviewLock.current) {
+        setError("Decision confirmation unavailable. Check the original decision before another action.");
+      }
       setCandidates(pendingRes.data?.data?.candidates ?? []);
       // Typed apply exists only for skill candidates; a validated tool
       // mutation keeps its own review lifecycle and gets no Apply button.
@@ -168,6 +194,10 @@ export function AutoDevReviewPanel({
       }
       return true;
     } catch (e) {
+      reviewCtxRef.current = null;
+      setReviewCtx(null);
+      setCandidates([]);
+      setValidatedSkills([]);
       setError("Could not load Auto-Dev review data");
       return false;
     } finally {
@@ -190,16 +220,90 @@ export function AutoDevReviewPanel({
     });
   }), [onMessage, load]);
 
-  const act = async (kind: "skill" | "mutation", id: string, action: "approve" | "reject") => {
+  const sendSkillReview = async (intent: SkillReviewIntent, ctx: SkillReviewContext, reconcile = false) => {
+    if (reviewLock.current) return;
+    reviewLock.current = true;
+    setReviewBusy(true);
+    setError(null);
     setNotice(null);
     try {
-      await apiClient.post(`/api/autodev/${kind === "skill" ? "skills" : "mutations"}/${id}/${action}`);
-      setNotice(action === "approve" ? "Approved." : "Rejected.");
-      await load();
-    } catch (e) {
-      setError("Action failed — try again");
+      const params = new URLSearchParams({ operation_id: intent.operationId,
+        expected_review_version: intent.version });
+      const response = await apiClient.post(
+        `/api/autodev/skills/${encodeURIComponent(intent.candidateId)}/${intent.action}?${params}`,
+        undefined, { retry: false });
+      const data = response?.data?.data ?? response?.data;
+      if (response?.data?.success === false || data?.id !== intent.candidateId ||
+          data?.operation_id !== intent.operationId || typeof data?.audit_id !== "string" || !data.audit_id ||
+          data?.reviewed_version !== intent.version || data?.verification?.status !== "verified" ||
+          data?.verification?.effect !== "committed" ||
+          data?.status !== (intent.action === "approve" ? "validated" : "rejected")) {
+        throw new Error("Review receipt did not verify");
+      }
+      forgetSkillReview(ctx, intent.operationId);
+      if (!sameReviewContext(reviewCtxRef.current, ctx)) return;
+      pendingReviewRef.current = null;
+      setPendingReview(null);
+      const refreshed = await load();
+      if (refreshed) setNotice(reconcile ? "Original review decision confirmed." :
+        intent.action === "approve" ? "Approved." : "Rejected.");
+      else setError("The decision was verified, but the current list could not be refreshed. Reload to check it.");
+    } catch (error: any) {
+      if (!sameReviewContext(reviewCtxRef.current, ctx)) return;
+      const detail = error?.response?.data?.detail;
+      if (detail?.verification?.effect === "none") {
+        forgetSkillReview(ctx, intent.operationId);
+        pendingReviewRef.current = null;
+        setPendingReview(null);
+        await load();
+        setError("The decision was refused; nothing changed. Review the current proposal before deciding.");
+      } else {
+        await load();
+        setError("Decision confirmation unavailable. Check the original decision before another action.");
+      }
+    } finally {
+      reviewLock.current = false;
+      setReviewBusy(false);
     }
   };
+
+  const act = async (candidate: Candidate, action: "approve" | "reject") => {
+    if (candidate.kind === "mutation") {
+      setNotice(null);
+      try {
+        await apiClient.post(`/api/autodev/mutations/${candidate.id}/${action}`);
+        setNotice(action === "approve" ? "Approved." : "Rejected.");
+        await load();
+      } catch { setError("Action failed — try again"); }
+      return;
+    }
+    if (reviewLock.current || pendingReviewRef.current) return;
+    const ctx = reviewCtxRef.current;
+    if (!ctx || !candidate.review_version || candidate.code_complete !== true) {
+      setError("Refresh to load the complete current proposal before deciding.");
+      return;
+    }
+    // Reuse the existing opaque client-operation nonce generator. This does
+    // not invoke an agent-creation request or grant any authority.
+    const intent: SkillReviewIntent = { candidateId: candidate.id, action,
+      version: candidate.review_version,
+      operationId: `reviewed-skill-decision:${newCreationOperationId()}` };
+    if (!rememberSkillReview(ctx, intent)) {
+      setError("This browser could not retain the decision reference. No decision was sent.");
+      return;
+    }
+    pendingReviewRef.current = intent;
+    setPendingReview(intent);
+    await sendSkillReview(intent, ctx);
+  };
+
+  const reviewInfoMissing = (candidate: Candidate) => candidate.kind === "skill" &&
+    (!reviewCtx || !candidate.review_version || candidate.code_complete !== true);
+  const reviewDisabled = (candidate: Candidate) => candidate.kind === "skill" &&
+    (reviewBusy || !!pendingReview || reviewInfoMissing(candidate));
+  const reviewInfoHint = (candidate: Candidate) => reviewInfoMissing(candidate) ? (
+    <p className="text-sm text-muted-foreground">Refresh to load the complete current proposal before deciding.</p>
+  ) : null;
 
   // Explicit typed application, separate from approval. The backend writes
   // prompt instructions only; generated code stays review-only and is never
@@ -239,7 +343,7 @@ export function AutoDevReviewPanel({
 
   return (
     <div className="space-y-4" data-testid="autodev-review-panel">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-lg font-semibold">Auto-Dev Fixes</h3>
           <p className="text-sm text-muted-foreground">
@@ -255,6 +359,15 @@ export function AutoDevReviewPanel({
 
       {error && <p className="text-sm text-red-600">{error}</p>}
       {notice && <p className="text-sm text-green-700">{notice}</p>}
+      {pendingReview && (
+        <div className="rounded border p-3 text-sm">
+          <p>Check the original review before making another decision.</p>
+          <Button variant="outline" size="sm" disabled={reviewBusy || !reviewCtx}
+            onClick={() => { if (reviewCtx) void sendSkillReview(pendingReview, reviewCtx, true); }}>
+            {reviewBusy ? "Checking…" : "Check original decision"}
+          </Button>
+        </div>
+      )}
       {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
 
       {/* Guidance — tool-error patterns and proposal notices */}
@@ -287,25 +400,26 @@ export function AutoDevReviewPanel({
         )}
         {candidates.map((c) => (
           <div key={c.id} className="rounded-md border p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Badge variant={c.kind === "mutation" ? "default" : "secondary"}>
                   {c.kind === "mutation" ? "Tool fix" : "New skill"}
                 </Badge>
-                <span className="font-medium">{c.name}</span>
+                <span className="min-w-0 break-words font-medium">{c.name}</span>
                 {c.kind === "skill" && (
                   <AgentName agentId={c.agent_id} agentNames={agentNames} />
                 )}
               </div>
               <div className="flex gap-2">
-                <Button size="sm" onClick={() => act(c.kind, c.id, "approve")}>
+                <Button size="sm" disabled={reviewDisabled(c)} onClick={() => act(c, "approve")}>
                   Approve
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => act(c.kind, c.id, "reject")}>
+                <Button size="sm" variant="outline" disabled={reviewDisabled(c)} onClick={() => act(c, "reject")}>
                   Reject
                 </Button>
               </div>
             </div>
+            {reviewInfoHint(c)}
             {c.failure && (
               <p className="text-sm text-muted-foreground">Failing with: {c.failure}</p>
             )}
@@ -351,12 +465,12 @@ export function AutoDevReviewPanel({
                 className="rounded-md border border-green-300 bg-green-50 p-3 space-y-2 dark:border-green-800 dark:bg-green-950"
                 data-testid={`autodev-approved-skill-${c.id}`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Badge variant="secondary">
                       {canApply ? "Reviewed skill" : "Needs review"}
                     </Badge>
-                    <span className="font-medium">{c.name}</span>
+                    <span className="min-w-0 break-words font-medium">{c.name}</span>
                     {c.kind === "skill" && (
                       <AgentName agentId={c.agent_id} agentNames={agentNames} />
                     )}
@@ -366,7 +480,7 @@ export function AutoDevReviewPanel({
                       <Button
                         size="sm"
                         onClick={() => applyReviewedSkill(c.id)}
-                        disabled={applyingId !== null}
+                        disabled={applyingId !== null || !!pendingReview || reviewBusy}
                       >
                         {applyingId === c.id ? "Applying…" : "Apply"}
                       </Button>
@@ -374,14 +488,14 @@ export function AutoDevReviewPanel({
                       <>
                         <Button
                           size="sm"
-                          onClick={() => act("skill", c.id, "approve")}
+                          disabled={reviewDisabled(c)} onClick={() => act(c, "approve")}
                         >
                           Approve
                         </Button>
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => act("skill", c.id, "reject")}
+                          disabled={reviewDisabled(c)} onClick={() => act(c, "reject")}
                         >
                           Reject
                         </Button>
@@ -389,6 +503,7 @@ export function AutoDevReviewPanel({
                     )}
                   </div>
                 </div>
+                {reviewInfoHint(c)}
                 {c.description && (
                   <p className="text-sm text-muted-foreground">{c.description}</p>
                 )}
@@ -424,7 +539,7 @@ export function AutoDevReviewPanel({
           <h4 className="text-sm font-semibold">Recent tool errors</h4>
           {toolErrors.map((e) => (
             <div key={e.signature} className="rounded-md border p-2 text-sm">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono">{e.signature}</span>
                 <Badge variant="destructive">{e.count}×</Badge>
               </div>

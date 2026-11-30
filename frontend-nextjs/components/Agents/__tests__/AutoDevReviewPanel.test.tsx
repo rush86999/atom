@@ -120,8 +120,24 @@ const GUIDANCE_RESPONSE = {
 };
 
 const candidateResponse = (candidates: any[]) => ({
-  data: { data: { candidates, count: candidates.length } },
+  data: { data: {
+    candidates: candidates.map(c => c.kind === 'skill' ? { ...c, code_complete: true,
+      review_version: `fixture-view-${c.id}-${c.status}-${!!c.apply_eligible}` } : c),
+    count: candidates.length,
+    review_context: { principal_id: 'reviewer', tenant_id: 'tenant-review', workspace_id: 'ws-review' },
+  } },
 });
+const confirmedReview = (path: string) => {
+  const url = new URL(path, 'http://localhost');
+  const parts = url.pathname.split('/');
+  const id = parts[parts.length - 2];
+  return { data: { success: true, data: {
+    id, status: url.pathname.endsWith('/approve') ? 'validated' : 'rejected',
+    operation_id: url.searchParams.get('operation_id'), audit_id: `audit-${id}`,
+    reviewed_version: url.searchParams.get('expected_review_version'),
+    verification: { effect: 'committed', status: 'verified' },
+  } } };
+};
 
 function mockLists({
   pending = [] as any[],
@@ -150,6 +166,8 @@ describe('AutoDevReviewPanel', () => {
   beforeEach(() => {
     mockGet.mockReset();
     mockPost.mockReset();
+    window.localStorage.clear();
+    mockPost.mockImplementation((url: string) => Promise.resolve(confirmedReview(url)));
     wsMock().reset();
   });
 
@@ -244,11 +262,9 @@ describe('AutoDevReviewPanel', () => {
       return Promise.resolve({ data: { data: { tool_errors: [], count: 0 } } });
     });
     mockPost.mockImplementation((url: string) => {
-      if (String(url) === '/api/autodev/skills/skill-1/approve') {
+      if (String(url).split('?')[0] === '/api/autodev/skills/skill-1/approve') {
         approved = true;
-        return Promise.resolve({
-          data: { data: { id: 'skill-1', status: 'validated' } },
-        });
+        return Promise.resolve(confirmedReview(url));
       }
       return Promise.resolve({ data: { success: true } });
     });
@@ -263,7 +279,7 @@ describe('AutoDevReviewPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith('/api/autodev/skills/skill-1/approve');
+      expect(mockPost).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/autodev\/skills\/skill-1\/approve\?/), undefined, expect.objectContaining({ retry: false }));
       expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
     });
     // Approval records the review; it never triggers the typed apply endpoint
@@ -298,7 +314,7 @@ describe('AutoDevReviewPanel', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]);
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith('/api/autodev/skills/skill-machine/approve');
+      expect(mockPost).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/autodev\/skills\/skill-machine\/approve\?/), undefined, expect.objectContaining({ retry: false }));
     });
   });
 
@@ -318,10 +334,10 @@ describe('AutoDevReviewPanel', () => {
       return Promise.resolve({ data: { data: { tool_errors: [], count: 0 } } });
     });
     mockPost.mockImplementation((url: string) => {
-      if (String(url) === '/api/autodev/skills/skill-stale/approve') {
+      if (String(url).split('?')[0] === '/api/autodev/skills/skill-stale/approve') {
         reReviewed = true;
       }
-      return Promise.resolve({ data: { success: true } });
+      return Promise.resolve(confirmedReview(url));
     });
 
     render(<AutoDevReviewPanel agentId="agent-1" />);
@@ -336,7 +352,7 @@ describe('AutoDevReviewPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith('/api/autodev/skills/skill-stale/approve');
+      expect(mockPost).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/autodev\/skills\/skill-stale\/approve\?/), undefined, expect.objectContaining({ retry: false }));
       expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();

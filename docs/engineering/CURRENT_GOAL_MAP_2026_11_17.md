@@ -17,6 +17,12 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## November30 reviewed decisions and web continuation checkpoint
+
+PR1086 merged as e4124610f after17 exact-head checks passed at96534f7aa; its post-merge CI remains separately observed. ParentPR1085 post-merge CI46375553986 and Docker46375554041 both completed successfully. Earlier dated pending observations below are retained as history.
+
+Draft [PR1088](https://github.com/rush86999/atom/pull/1088), including applicantPR1087 and targeting main for hosted checks, binds reviewed-skill decisions to current authority, complete displayed source and an original receipt. Integrated source49bc36b65 passed236 controls on each Python version,31 frontend controls plus TypeScript, and the actual served normal/lost-confirmation browser pair. The [bounded packet](../acceptance/evidence/reviewed_skill_decision_20261130/README.md) records scope and retained negatives. Parent PR1087 is merged as aad7499f0; normal main reconciliation preserves all qualified runtime bytes. Exact new-head hosted checks and final review remain pending. This is not live learning transfer, graduation, day-scale/multi-worker or whole-goal acceptance;143 claim identities,18 goals and app_complete:false remain unchanged.
+
 ## November30 task-continuation parent merged
 
 [PR1085](https://github.com/rush86999/atom/pull/1085) merged as bd36cd35f
@@ -502,11 +508,16 @@ acceptance. The earlier pending-at-cut record above remains historical.
 `0e9b0dfc9` during this pass (not committed) counts 1,934 reference files, 13
 diagram candidates and 681 image/PDF candidates; the frozen `ac2b73778` counts
 above remain the preserved historical baseline. Every relative link added or
-changed by this overlay resolves on disk. A whole-repository check still reports
-pre-existing broken links, including two long-standing entries in
-`docs/INDEX.md` (`../../Makefile`, which resolves outside the repository, and
-the absent `.planning/phases/236-cross-platform-and-stress-testing/`); both are
-recorded here, not silently repaired. Neither result closes DOCS-REF-01.
+changed by this overlay resolves on disk. The historical check at that source
+reported broken index links to `../../Makefile` and the absent
+`.planning/phases/236-cross-platform-and-stress-testing/` directory.
+Those are historical findings, not current index defects: a November 30
+MarkdownIt audit at main `aad7499f0` finds all 155 local file links in
+`docs/INDEX.md` resolve. Eight external links were not fetched; fragment
+anchors, document content, diagrams and the rest of the repository were not
+qualified by this navigation check. See the
+[source-bound navigation record](REFERENCE_NAVIGATION_AUDIT_2026_11_30.json).
+DOCS-REF-01 remains open.
 
 ## What the #975–#995 deliveries do and do not establish
 

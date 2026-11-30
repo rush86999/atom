@@ -1,0 +1,21 @@
+{
+  "source": "aad7499f0",
+  "date": "2026-11-30",
+  "scope": [
+    "docs/INDEX.md"
+  ],
+  "method": "MarkdownIt token traversal: link_open href and image src; URL-decode local path; resolve relative to containing file; test path existence",
+  "local_file_links": 155,
+  "missing_local_files": [],
+  "external_links_not_fetched": 8,
+  "not_verified": [
+    "fragment anchors",
+    "external destinations",
+    "document content accuracy",
+    "diagram rendering and semantics",
+    "repository-wide references"
+  ],
+  "historical_findings": "Previously reported Makefile and missing phase-directory links are no longer present as broken links in the index.",
+  "app_complete": false,
+  "docs_ref_01_complete": false
+}

@@ -439,3 +439,18 @@ The original failing log is retained. The repaired complete suite passes
 43/43, and the full eight-suite frontend gate now passes **158 tests**
 (8.629s). The older suite is included in the same required frontend CI step.
 Public-page browser and remaining served feedback callers are still open.
+
+## Accepted-main integration
+
+Main e2451a0be (including accepted reviewed-skill decisions and navigation)
+is integrated by a normal merge. Four registration conflicts were additive;
+both parents' complete step dictionaries and relative orders are retained.
+All 21 feedback-owned product files remain byte-identical, so their recorded
+127-control backend qualification is reused at that scope. No unrelated
+accepted product lane was reimplemented.
+
+Integrated registration: **67 passed, 625 deselected** (21.95s); aggregate
+and validator logic remain unchanged. Integrated frontend: **158 passed**
+(9.999s) in eight complete suites. TypeScript no-emit check passes. Hosted
+checks, browser qualification and remaining served feedback caller assessment
+still require their own evidence; this integration does not certify them.

@@ -1399,6 +1399,14 @@ jobs:
           SECRET_KEY: ci-test-secret-key
           ENVIRONMENT: development
         run: python -m pytest tests/test_agent_feedback_authority_contract.py tests/test_agent_feedback_transaction_contract.py tests/test_agent_feedback_public_surfaces.py tests/test_agent_feedback_trace_contract.py tests/test_agent_feedback_trace_atomic_faults.py tests/test_agent_feedback_canvas_mirror_contract.py tests/test_agent_feedback_canvas_atomic_contract.py tests/test_agent_feedback_operation_recovery.py -q --tb=short --timeout=300 --timeout-method=thread
+      - name: Run versioned reviewed skill decision recovery controls
+        env:
+          TESTING: "1"
+          DATABASE_URL: "sqlite:///test_ci_reviewed_decision.db"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "development"
+        run: |
+          python -m pytest tests/test_reviewed_skill_review_authority.py tests/test_reviewed_skill_review_receipt.py tests/test_reviewed_skill_review_receipt_faults.py tests/test_reviewed_skill_review_rollback_error.py tests/test_reviewed_skill_apply_review_receipt.py tests/test_reviewed_skill_review_view.py tests/test_reviewed_skill_review_view_recovery.py -q --tb=short --timeout=300 --timeout-method=thread
 
   backend-oracle:
     runs-on: ubuntu-latest
@@ -1917,6 +1925,9 @@ jobs:
       - name: Agents release-surface regression tests
         # Core profile must not advertise deferred Marketplace/Automations.
         run: npx jest tests/pages/agents-index.test.tsx components/Agents/__tests__/AgentLaunchGuide.test.tsx components/Agents/__tests__/EmployeeOnboardingGuide.test.tsx components/Agents/__tests__/GuidedAgentCreator.test.tsx --runInBand --no-coverage
+      - name: Run reviewed skill decision web recovery controls
+        working-directory: frontend-nextjs
+        run: npx jest components/Agents/__tests__/AutoDevReviewPanelDecisionRecovery.test.tsx components/Agents/__tests__/AutoDevReviewPanel.test.tsx tests/pages/agents-autodev-review.test.tsx lib/__tests__/skill-review-ref.test.ts --runInBand --no-coverage --watchman=false
       - name: Release-surface regression tests
         # Documents must not advertise deferred search; the card follows the
         # existing product-profile capability and keeps a supported next action.

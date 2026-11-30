@@ -47,7 +47,12 @@ from core.models import (
 )
 from core.reviewed_improvement import (
     ReviewedSkillCommitUnknown,
+    ReviewedSkillDecisionError,
+    review_skill_candidate_decision,
     apply_reviewed_skill,
+    claim_skill_review_snapshot,
+    skill_review_material_snapshot,
+    skill_review_view_version,
     review_binding,
     review_eligibility,
     review_revision,
@@ -172,7 +177,7 @@ def _apply_error_status(exc: ValueError) -> int:
     if message.startswith("executable_policy_rejected"):
         return 422
     if message.startswith(
-            ("candidate_not_reviewed", "stale_review",
+            ("reviewed_receipt_unverified", "candidate_not_reviewed", "stale_review",
              "candidate_state_conflict", "package_conflict",
              "reviewed_executable_not_approved",
              "reviewed_executable_artifact_changed",
@@ -209,13 +214,13 @@ async def list_candidates(
     )
     if agent_id:
         skill_q = skill_q.filter(SkillCandidate.agent_id == agent_id)
-    if (role_level(getattr(current_user, "role", None))
-            < role_level(UserRole.ADMIN)
-            and getattr(current_user, "workspace_id", None)):
-        skill_q = skill_q.join(
-            AgentRegistry, AgentRegistry.id == SkillCandidate.agent_id,
-        ).filter(
-            AgentRegistry.workspace_id == str(current_user.workspace_id))
+    if role_level(getattr(current_user, "role", None)) < role_level(UserRole.ADMIN):
+        if not getattr(current_user, "workspace_id", None):
+            skill_q = skill_q.filter(False)
+        else:
+            skill_q = skill_q.join(
+                AgentRegistry, AgentRegistry.id == SkillCandidate.agent_id,
+            ).filter(AgentRegistry.workspace_id == str(current_user.workspace_id))
     skill_rows = (
         skill_q.order_by(SkillCandidate.created_at.desc()).limit(50).all())
 
@@ -246,7 +251,10 @@ async def list_candidates(
             "name": c.skill_name,
             "description": c.skill_description or "",
             "failure": (c.failure_pattern or {}).get("failure_summary") or "",
-            "code": (c.generated_code or "")[:2000],
+            "code": c.generated_code or "",
+            "code_complete": True,
+            "review_version": skill_review_view_version(c, tenant_id=tenant_id,
+                workspace_id=agent_workspaces.get(str(c.agent_id or ""), "")),
             "status": c.validation_status,
             "created_at": _iso(c.created_at),
             "executable_eligibility": {
@@ -278,12 +286,53 @@ async def list_candidates(
         })
 
     items.sort(key=lambda x: x["created_at"] or "", reverse=True)
-    return router.success_response(data={"candidates": items, "count": len(items)})
+    return router.success_response(data={"candidates": items, "count": len(items),
+        "review_context": {"principal_id": str(current_user.id),
+                           "tenant_id": tenant_id,
+                           "workspace_id": getattr(current_user, "workspace_id", None)}})
+
+
+def _rollback_skill_review_safely(db):
+    """Cleanup cannot replace the original safe uncertainty/refusal response."""
+    try:
+        db.rollback()
+    except Exception:
+        pass
+
+
+def _skill_review_entry(db, tenant, current_user, candidate_id):
+    """Read the review snapshot without exposing DB diagnostics at the API."""
+    try:
+        actor_id = str(current_user.id)
+        candidate = db.query(SkillCandidate).filter(
+            SkillCandidate.id == candidate_id,
+            SkillCandidate.tenant_id == str(tenant.id),
+        ).populate_existing().first()
+        observed = skill_review_material_snapshot(candidate, db)
+        agent = _candidate_agent(db, tenant, current_user, candidate)
+        return actor_id, candidate, observed, agent
+    except HTTPException:
+        raise
+    except ValueError:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(status_code=409, detail="candidate changed during review snapshot") from None
+    except Exception:
+        try:
+            _rollback_skill_review_safely(db)
+        except Exception:
+            pass
+        raise HTTPException(status_code=503, detail={
+            "error": {"code": "REVIEW_SNAPSHOT_UNAVAILABLE",
+                      "message": "Refresh the current review before deciding."},
+            "verification": {"effect": "none", "status": "unavailable"},
+        }) from None
 
 
 @router.post("/skills/{candidate_id}/approve")
 async def approve_skill_candidate(
     candidate_id: str,
+    operation_id: Optional[str] = None,
+    expected_review_version: Optional[str] = None,
     tenant: Tenant = Depends(get_current_tenant),
     current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     db: Session = Depends(get_db),
@@ -293,60 +342,21 @@ async def approve_skill_candidate(
     Approval does not apply anything. The binding is what ``apply`` later
     re-checks, so a material change after this point needs fresh review.
     """
-    candidate = db.query(SkillCandidate).filter(
-        SkillCandidate.id == candidate_id,
-        SkillCandidate.tenant_id == str(tenant.id),
-    ).populate_existing().first()
-    agent = _candidate_agent(db, tenant, current_user, candidate)
-    if candidate.validation_status in ("applying", "promoted"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="candidate is already being applied or promoted")
-    revision = review_revision(candidate)
-    review = review_binding(
-        candidate, tenant_id=str(tenant.id),
-        workspace_id=str(agent.workspace_id),
-        agent_id=str(agent.id), reviewer_id=str(current_user.id),
-        review_revision=revision + 1)
-    updated = (
-        db.query(SkillCandidate)
-        .filter(
-            SkillCandidate.id == candidate_id,
-            SkillCandidate.tenant_id == str(tenant.id),
-            SkillCandidate.validation_status.in_(["pending", "validated"]),
-            review_revision_predicate(db, revision),
-        )
-        .update(
-            {
-                "validation_status": "validated",
-                "validated_at": datetime.now(timezone.utc),
-                "validation_result": {
-                    **(candidate.validation_result or {}),
-                    "review": review,
-                },
-            },
-            synchronize_session=False,
-        )
-    )
-    if updated != 1:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "candidate changed while reviewing; reload and review the "
-                "current snapshot"))
-    db.commit()
-    return router.success_response(
-        data={
-            "id": candidate_id,
-            "status": "validated",
-            "review_digest": review["digest"],
-            "review_revision": review["review_revision"],
-        },
-        message=(
-            "Skill candidate reviewed and validated; application is a "
-            "separate explicit step"),
-    )
+    actor_id, candidate, observed_material, agent = _skill_review_entry(
+        db, tenant, current_user, candidate_id)
+    try:
+        data = review_skill_candidate_decision(
+            db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
+            workspace_id=str(agent.workspace_id), observed_material=observed_material,
+            decision="approve", operation_id=operation_id,
+            expected_review_version=expected_review_version)
+    except ReviewedSkillDecisionError as exc:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
+    except ValueError as exc:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(status_code=_apply_error_status(exc), detail=str(exc)) from None
+    return router.success_response(data=data, message="Skill candidate reviewed and validated; application is a separate explicit step")
 
 
 @router.post("/skills/{candidate_id}/apply")
@@ -437,42 +447,27 @@ async def apply_executable_skill_candidate(
 @router.post("/skills/{candidate_id}/reject")
 async def reject_skill_candidate(
     candidate_id: str,
+    operation_id: Optional[str] = None,
+    expected_review_version: Optional[str] = None,
     tenant: Tenant = Depends(get_current_tenant),
     current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    candidate = db.query(SkillCandidate).filter(
-        SkillCandidate.id == candidate_id,
-        SkillCandidate.tenant_id == str(tenant.id),
-    ).populate_existing().first()
-    _candidate_agent(db, tenant, current_user, candidate)
-    if candidate.validation_status in ("applying", "promoted"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="candidate is already being applied or promoted")
-    updated = (
-        db.query(SkillCandidate)
-        .filter(
-            SkillCandidate.id == candidate_id,
-            SkillCandidate.tenant_id == str(tenant.id),
-            SkillCandidate.validation_status.in_(["pending", "validated"]),
-            review_revision_predicate(db, review_revision(candidate)),
-        )
-        .update(
-            {"validation_status": "rejected"},
-            synchronize_session=False,
-        )
-    )
-    if updated != 1:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="candidate changed while rejecting; reload")
-    db.commit()
-    return router.success_response(
-        data={"id": candidate_id, "status": "rejected"},
-        message="Skill candidate rejected",
-    )
+    actor_id, candidate, observed_material, agent = _skill_review_entry(
+        db, tenant, current_user, candidate_id)
+    try:
+        data = review_skill_candidate_decision(
+            db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
+            workspace_id=str(agent.workspace_id), observed_material=observed_material,
+            decision="reject", operation_id=operation_id,
+            expected_review_version=expected_review_version)
+    except ReviewedSkillDecisionError as exc:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
+    except ValueError as exc:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(status_code=_apply_error_status(exc), detail=str(exc)) from None
+    return router.success_response(data=data, message="Skill candidate rejected")
 
 
 @router.post("/mutations/{mutation_id}/approve")
