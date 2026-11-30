@@ -1,0 +1,247 @@
+{
+  "source": "68a756183f99",
+  "base": "d2607c9ac",
+  "format": "12-character Git blob prefixes resolved against declared source",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "git_blob_prefix": "481e25b8ec66"
+    },
+    {
+      "path": "backend/api/agent_governance_routes.py",
+      "git_blob_prefix": "1ae4ec8df436"
+    },
+    {
+      "path": "backend/api/agent_routes.py",
+      "git_blob_prefix": "59cce012d91b"
+    },
+    {
+      "path": "backend/api/canvas_routes.py",
+      "git_blob_prefix": "37ce06417cbd"
+    },
+    {
+      "path": "backend/api/reasoning_routes.py",
+      "git_blob_prefix": "1764fde081cd"
+    },
+    {
+      "path": "backend/core/agent_decision_write_service.py",
+      "git_blob_prefix": "1d6779ec3e42"
+    },
+    {
+      "path": "backend/core/agent_governance_service.py",
+      "git_blob_prefix": "a72bec773bbc"
+    },
+    {
+      "path": "backend/core/audit_access.py",
+      "git_blob_prefix": "8fa607971bcb"
+    },
+    {
+      "path": "backend/core/continuous_learning_service.py",
+      "git_blob_prefix": "9bd216ad7511"
+    },
+    {
+      "path": "backend/services/canvas_context_service.py",
+      "git_blob_prefix": "80c3da2ad2fa"
+    },
+    {
+      "path": "backend/tests/api/test_reasoning_routes.py",
+      "git_blob_prefix": "0bcae1527c42"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "git_blob_prefix": "014d64c0fb1b"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_core_extra.json",
+      "git_blob_prefix": "a18801204832"
+    },
+    {
+      "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+      "git_blob_prefix": "a379087faddc"
+    },
+    {
+      "path": "backend/tests/test_agent_confidence_baseline.py",
+      "git_blob_prefix": "033bcdfc3533"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_authority_contract.py",
+      "git_blob_prefix": "db8611c5829a"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_browser.py",
+      "git_blob_prefix": "d7abd3b55d08"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_canvas_atomic_contract.py",
+      "git_blob_prefix": "279a95d59995"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_canvas_mirror_contract.py",
+      "git_blob_prefix": "204e2a2d8b72"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_operation_recovery.py",
+      "git_blob_prefix": "b53b32272a4e"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_public_surfaces.py",
+      "git_blob_prefix": "cc1eb3f92a78"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_trace_atomic_faults.py",
+      "git_blob_prefix": "7c18dee13a69"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_trace_contract.py",
+      "git_blob_prefix": "6b3aa7765fb2"
+    },
+    {
+      "path": "backend/tests/test_agent_feedback_transaction_contract.py",
+      "git_blob_prefix": "a11e991f07f4"
+    },
+    {
+      "path": "backend/tests/test_agent_routes_coverage.py",
+      "git_blob_prefix": "e470b92a58cb"
+    },
+    {
+      "path": "backend/tests/test_audit_owner_scope_and_correction.py",
+      "git_blob_prefix": "5c4c28a79f7d"
+    },
+    {
+      "path": "backend/tests/test_chat_agent_trace.py",
+      "git_blob_prefix": "fd2fd0ad4f55"
+    },
+    {
+      "path": "backend/tests/test_covpush_w77c_api_routes.py",
+      "git_blob_prefix": "41f0a8ddb227"
+    },
+    {
+      "path": "backend/tests/test_feedback_loop.py",
+      "git_blob_prefix": "2bd6eb148654"
+    },
+    {
+      "path": "backend/tests/test_round82_journey_polarity_and_roles.py",
+      "git_blob_prefix": "66788bd57569"
+    },
+    {
+      "path": "frontend-nextjs/components/Agents/AgentReasoningAudit.tsx",
+      "git_blob_prefix": "69b292d22d84"
+    },
+    {
+      "path": "frontend-nextjs/components/Agents/AgentStudio.tsx",
+      "git_blob_prefix": "99084655a6a1"
+    },
+    {
+      "path": "frontend-nextjs/components/Agents/ReasoningChain.tsx",
+      "git_blob_prefix": "a6f115209837"
+    },
+    {
+      "path": "frontend-nextjs/components/Agents/__tests__/ReasoningChain.test.tsx",
+      "git_blob_prefix": "582e0ef4be10"
+    },
+    {
+      "path": "frontend-nextjs/components/GlobalChat/ChatMessage.tsx",
+      "git_blob_prefix": "6d786cd14bd1"
+    },
+    {
+      "path": "frontend-nextjs/hooks/useFeedbackIntent.ts",
+      "git_blob_prefix": "72f69bb68fa4"
+    },
+    {
+      "path": "frontend-nextjs/lib/agent-feedback-api.ts",
+      "git_blob_prefix": "991d5c20ae9d"
+    },
+    {
+      "path": "frontend-nextjs/lib/agent-trace-api.ts",
+      "git_blob_prefix": "bd703ee85462"
+    },
+    {
+      "path": "frontend-nextjs/lib/api.ts",
+      "git_blob_prefix": "33cd9b023044"
+    },
+    {
+      "path": "frontend-nextjs/lib/auth-headers.ts",
+      "git_blob_prefix": "e285e0c3d827"
+    },
+    {
+      "path": "frontend-nextjs/pages/agents/index.tsx",
+      "git_blob_prefix": "c2d16c97da40"
+    },
+    {
+      "path": "frontend-nextjs/pages/api/agents/[agent_id]/feedback/index.ts",
+      "git_blob_prefix": "f6ada65da315"
+    },
+    {
+      "path": "frontend-nextjs/pages/api/agents/[agent_id]/feedback/operations/[operation_id].ts",
+      "git_blob_prefix": "490bba3003b7"
+    },
+    {
+      "path": "frontend-nextjs/pages/api/canvas/[canvas_id]/chat-feedback/clear.ts",
+      "git_blob_prefix": "cce447c0033a"
+    },
+    {
+      "path": "frontend-nextjs/pages/api/canvas/[canvas_id]/chat-feedback/operations/[operation_id].ts",
+      "git_blob_prefix": "32b9a1962c2b"
+    },
+    {
+      "path": "frontend-nextjs/pages/api/reasoning/feedback.ts",
+      "git_blob_prefix": "3314920e8603"
+    },
+    {
+      "path": "frontend-nextjs/pages/canvas/[id].tsx",
+      "git_blob_prefix": "3682338cd004"
+    },
+    {
+      "path": "frontend-nextjs/tests/agents/test-agent-studio.test.tsx",
+      "git_blob_prefix": "3f3e97be8b2c"
+    },
+    {
+      "path": "frontend-nextjs/tests/components/Agents/AgentReasoningAudit.test.tsx",
+      "git_blob_prefix": "760642139099"
+    },
+    {
+      "path": "frontend-nextjs/tests/components/Agents/AgentStudioFeedback.test.tsx",
+      "git_blob_prefix": "a24ccbb28a47"
+    },
+    {
+      "path": "frontend-nextjs/tests/components/Agents/ReasoningChainFeedback.test.tsx",
+      "git_blob_prefix": "d819b6e05068"
+    },
+    {
+      "path": "frontend-nextjs/tests/hooks/useFeedbackIntent.test.tsx",
+      "git_blob_prefix": "fcc6b258d610"
+    },
+    {
+      "path": "frontend-nextjs/tests/lib/agent-feedback-api.test.ts",
+      "git_blob_prefix": "e22e17e16668"
+    },
+    {
+      "path": "frontend-nextjs/tests/lib/agent-trace-feedback-intent.test.ts",
+      "git_blob_prefix": "aaa47c320a11"
+    },
+    {
+      "path": "frontend-nextjs/tests/lib/api-request-authorization.test.ts",
+      "git_blob_prefix": "25afa0e78e9a"
+    },
+    {
+      "path": "frontend-nextjs/tests/lib/api-sdk-session.test.ts",
+      "git_blob_prefix": "5dd241dc1df2"
+    },
+    {
+      "path": "frontend-nextjs/tests/pages/agents-index.test.tsx",
+      "git_blob_prefix": "2fcc86592521"
+    },
+    {
+      "path": "frontend-nextjs/tests/pages/agents-information-job.test.tsx",
+      "git_blob_prefix": "7c868ef30bfd"
+    },
+    {
+      "path": "frontend-nextjs/tests/pages/api/feedback-auth-bridge.test.ts",
+      "git_blob_prefix": "e5cffe0def1d"
+    },
+    {
+      "path": "frontend-nextjs/tests/pages/canvas-detail.test.tsx",
+      "git_blob_prefix": "e20b91ad7b46"
+    }
+  ]
+}

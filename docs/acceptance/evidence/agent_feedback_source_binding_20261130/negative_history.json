@@ -1,0 +1,33 @@
+{
+  "predecessor": "../agent_feedback_authority_20261130/",
+  "retention": "Earlier packet, logs, databases and failure captures remain frozen. Raw session-bearing scratch logs are not published.",
+  "findings": [
+    {
+      "finding": "JSON numeric notation round trip falsely refused",
+      "before": "3 failed /3 passed; equivalent numbers refused while type/precision negatives correctly refused",
+      "retained_log": "atom-feedback-json-number-negative-20261130.log",
+      "repair": "Finite Decimal value equality only for original quote, preserving boolean/string/precision-loss refusals and exact physical-state digests"
+    },
+    {
+      "finding": "Forged original quote on a real durable step",
+      "before": "1 failed /1 passed valid twin; fabricated quote returned200",
+      "retained_log": "atom-feedback-original-subject-negative-20261130.log",
+      "repair": "Require exact typed original retained subject for ordinary step feedback before effects and during recovery; preserve authorized request-only audit quote contract."
+    },
+    {
+      "finding": "Prior-draft baseline masked introduced fixtures",
+      "before": "720 passed /110 failed versus accepted main735/95;15 introduced failures",
+      "repair": "Seed actual current User/scoped Agent rows; concrete receipt mappings; real chat SQL writer/owner witness/original subject. Unknown source explicitly refused without training. Final735/95 exact main identities."
+    },
+    {
+      "finding": "REST summary display sequence treated as durable step1",
+      "before": "Mounted original normalizer/adapter probe failed",
+      "retained_log": "atom-feedback-summary-locator-negative-20261130.log",
+      "repair": "Explicit summary marker/label, no invented durable step locator. Real API twin leaves the physical step unchanged."
+    },
+    {
+      "finding": "Fixture corrections during repair",
+      "details": "Retained missing recovery router, recorded/requested label, uppercase typed error assertion, missing json import, and partial UI command with wrong .tsx suffix. Fresh corrected exact gates, not hidden failures, are recorded."
+    }
+  ]
+}
