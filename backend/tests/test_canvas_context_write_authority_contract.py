@@ -135,3 +135,40 @@ def test_context_appearing_before_creation_claim_is_preserved(context_world,monk
     with Session(engine) as fresh:
         rows=fresh.query(CanvasContext).filter(CanvasContext.canvas_id=='own-canvas').all()
         assert len(rows)==1 and rows[0].id=='peer-won-context' and rows[0].current_state=={'peer':'winner'}
+
+
+def test_correction_cannot_commit_training_after_its_authority_transaction(context_world,monkeypatch):
+    """Real SQL learning row, controlled model/journal leaves; no inference."""
+    from sqlalchemy import event
+    from core.models import AgentRegistry,AgentFeedback
+    import core.agent_learning_enhanced as learning
+    import core.autonomy_policy as autonomy
+    import core.student_learning_service as lessons
+    import core.incident_eval_service as incidents
+    import core.correction_reflection_service as reflection
+    client,engine,actor_id=context_world;db=client.app.dependency_overrides[get_db]()
+    db.add(AgentRegistry(id='context-agent',name='Own context agent',category='operations',module_path='test',class_name='Test',status='student',tenant_id='t-a',workspace_id='ws-a'))
+    db.get(CanvasContext,'own-context').agent_id='context-agent';db.commit()
+    monkeypatch.setattr(learning,'AgentLearningEnhanced',lambda session:object())
+    monkeypatch.setattr(autonomy,'reset_autonomy_cycle',lambda *args,**kwargs:None)
+    async def no_inference(*args,**kwargs):return None
+    monkeypatch.setattr(lessons,'distill_and_journal_correction',no_inference)
+    monkeypatch.setattr(incidents,'generate_from_correction',lambda *args,**kwargs:None)
+    monkeypatch.setattr(reflection,'reflect_on_correction',lambda *args,**kwargs:None)
+    commits=[]
+    def committed(session):
+        with Session(engine) as peer:
+            count=peer.query(AgentFeedback).filter(AgentFeedback.agent_id=='context-agent').count()
+            commits.append(count)
+            if len(commits)==1:
+                peer.execute(update(User).where(User.id==actor_id).values(is_active=False));peer.commit()
+    event.listen(db,'after_commit',committed)
+    try:
+        response=client.post('/api/canvas/own-canvas/context/correction',json={'original_action':{'content':'Original'},'corrected_action':{'content':'Corrected'},'context_info':'Synthetic manual correction'})
+        assert response.status_code in (200,503),response.text
+    finally:event.remove(db,'after_commit',committed)
+    with Session(engine) as fresh:
+        assert not fresh.get(User,actor_id).is_active
+        final=fresh.query(AgentFeedback).filter(AgentFeedback.agent_id=='context-agent').count()
+        assert final==1,'The ordinary correction must retain its real learning record, not drop training to pass.'
+        assert commits and commits[0]==final,('Training escaped the admitted authority transaction',commits,final)

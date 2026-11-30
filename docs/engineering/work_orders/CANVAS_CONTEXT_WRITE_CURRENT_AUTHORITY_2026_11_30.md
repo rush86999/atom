@@ -90,3 +90,22 @@ The legacy correction pipeline still has separate commits and background model
 distillation; this checkpoint does not claim atomic learning or qualify any model.
 No new PR, merge, deployment or live provider operation is authorized by these
 local passing controls alone.
+
+## Primary learning transaction counterexample and checkpoint
+
+A real SQL learning-row probe then fails the guarded checkpoint in2.41s: the
+first correction commit contains zero AgentFeedback rows; a fresh peer deactivates
+the User; the next commit inserts one training row and still returns200. The
+recorded commit sequence is `[0,1]`. Model/journal leaves are controlled, but both
+context and AgentFeedback writes are real SQL. The control requires the ordinary
+learning record to remain, so dropping training cannot pass it.
+
+The context correction and its primary AgentFeedback row now commit together
+under the admitted claims. The unused AgentLearningEnhanced constructor was
+removed from this local SQL path; no learning method had been called on that
+object. All17 controls pass on3.11 (17.09s) and3.14 (18.33s). This qualifies only
+the primary SQL unit. Autonomy reset, derived/permanent lessons, incident/reflection
+writes and background distillation still have their legacy separate boundaries.
+They require current-authority/source-bound follow-through and honest receipt
+recovery before this family can be submitted or accepted. The current code must
+not be described as all learning effects atomic or as live model qualification.

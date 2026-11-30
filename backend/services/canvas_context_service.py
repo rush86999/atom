@@ -441,34 +441,29 @@ class CanvasContextService:
         context.user_corrections = corrections
         context.last_activity_at = datetime.now(timezone.utc)
 
+        # The context and its primary learning record are one SQL effect.
+        # Do not release the admitted User/Canvas/context claims and then
+        # append training under authority that may already have been revoked.
+        agent_id = context.agent_id
+        if agent_id:
+            feedback = AgentFeedback(
+                agent_id=agent_id,
+                user_id=user_id,
+                tenant_id=self.tenant_id,
+                original_output=str(original_action),
+                user_correction=str(corrected_action),
+                input_context=f"canvas_id={canvas_id}; {context_info or ''}",
+                feedback_type='correction',
+                status=FeedbackStatus.PENDING.value if hasattr(FeedbackStatus, 'PENDING') else "pending",
+                created_at=datetime.now(timezone.utc),
+            )
+            self.db.add(feedback)
         self.db.commit()
 
-        # Send to learning service for RLHF
+        # Legacy derived lesson/evaluation effects remain explicit separate
+        # follow-through; this commit does not certify their atomicity.
         try:
-            from core.agent_learning_enhanced import AgentLearningEnhanced
-
-            # Extract agent_id from context if available
-            agent_id = context.agent_id
-
             if agent_id:
-                learning = AgentLearningEnhanced(self.db)
-
-                # Create feedback record for the correction
-                feedback = AgentFeedback(
-                    agent_id=agent_id,
-                    user_id=user_id,
-                    tenant_id=self.tenant_id,
-                    original_output=str(original_action),
-                    user_correction=str(corrected_action),
-                    input_context=f"canvas_id={canvas_id}; {context_info or ''}",
-                    feedback_type='correction',
-                    status=FeedbackStatus.PENDING.value if hasattr(FeedbackStatus, 'PENDING') else "pending",
-                    created_at=datetime.now(timezone.utc)
-                )
-
-                self.db.add(feedback)
-                self.db.commit()
-
                 logger.info(f"[LEARNING] Recorded user correction for agent {agent_id}")
 
                 # Autonomy cycle (auto_until_corrected): an on-canvas
