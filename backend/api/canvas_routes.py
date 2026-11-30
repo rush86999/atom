@@ -286,6 +286,7 @@ async def create_blank_canvas(
 # ============================================================================
 
 class AttachCanvasAgentRequest(BaseModel):
+    operation_id: Optional[str] = None
     agent_id: str = Field(..., description="AgentRegistry id of the hire to attach")
     role: str = Field("collaborator", description="Presence role (collaborator, reviewer, approver)")
 
@@ -337,61 +338,27 @@ async def attach_canvas_agent(
     broadcast), stamps CanvasContext.agent_id so training-context resolution
     and the correction loop see the hire, and appends an audit row.
     """
-    from core.models import AgentRegistry
-    from core.personal_scope import resolve_tenant_id
-    from core.service_factory import ServiceFactory
-    from core.agent_coordination import MultiAgentCanvasService, active_canvas_agents
+    from services.canvas_context_service import write_canvas_attachment_decision
+    result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
+        canvas_id=canvas_id,agent_id=request.agent_id,role=request.role,operation_id=request.operation_id)
+    if result.get("status") not in ("verified","already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503),detail={
+            "error":result.get("error_code"),"operation_id":result.get("operation_id"),
+            "verification":result.get("verification")})
+    return {"success":True,**result["data"]}
 
-    canvas = _get_owned_canvas(db, canvas_id, current_user)
-    tenant_id = resolve_tenant_id(current_user)
 
-    agent = db.query(AgentRegistry).filter(AgentRegistry.id == request.agent_id).first()
-    if agent is None or (agent.tenant_id or "default") not in (tenant_id, canvas.tenant_id or "default"):
-        raise router.not_found_error("Agent", request.agent_id)
-
-    try:
-        join_result = await MultiAgentCanvasService(db).add_agent_to_canvas(
-            agent_id=request.agent_id,
-            canvas_id=canvas_id,
-            tenant_id=canvas.tenant_id or tenant_id,
-            role=request.role,
-        )
-    except ValueError as exc:
-        raise router.error_response(
-            error_code="AGENT_ATTACH_FAILED", message=str(exc), status_code=400,
-        )
-
-    # get_or_create only sets agent_id at CREATION (the chat-binding has the
-    # same stamp) — a canvas bound before it had a hire would keep None forever.
-    try:
-        context_service = ServiceFactory.get_canvas_context_service(
-            db, tenant_id=tenant_id
-        )
-        context = context_service.get_or_create_context(
-            canvas_id=canvas_id,
-            canvas_type=canvas.canvas_type or "generic",
-            user_id=str(current_user.id),
-            agent_id=request.agent_id,
-        )
-        if context.agent_id != request.agent_id:
-            context.agent_id = request.agent_id
-            db.commit()
-    except Exception as stamp_err:
-        logger.warning(f"canvas context agent stamp skipped: {stamp_err}")
-
-    db.add(_agent_attachment_audit(
-        canvas_id, canvas.tenant_id or tenant_id, str(current_user.id),
-        canvas.canvas_type, "agent_attached", request.agent_id,
-    ))
-    db.commit()
-
-    return {
-        "success": True,
-        "canvas_id": canvas_id,
-        "agent_id": request.agent_id,
-        "join_status": join_result.get("status"),
-        "agents": active_canvas_agents(db, canvas_id),
-    }
+@router.get("/{canvas_id}/agents/operations/{operation_id}")
+async def recover_canvas_attachment(canvas_id: str,operation_id: str,
+    current_user: User = Depends(get_current_user),db: Session = Depends(get_db)):
+    from services.canvas_context_service import write_canvas_attachment_decision
+    result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
+        canvas_id=canvas_id,operation_id=operation_id,read_only=True)
+    if result.get("status") not in ("verified","already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503),detail={
+            "error":result.get("error_code"),"operation_id":result.get("operation_id"),
+            "verification":result.get("verification")})
+    return {"success":True,**result["data"]}
 
 
 def _agent_attachment_audit(
@@ -402,17 +369,8 @@ def _agent_attachment_audit(
     action_type: str,
     agent_id: str,
 ):
-    from core.models import CanvasAudit
-
-    return CanvasAudit(
-        canvas_id=canvas_id,
-        tenant_id=tenant_id,
-        canvas_type=canvas_type,
-        action_type=action_type,
-        user_id=user_id,
-        agent_id=agent_id,
-        details_json={"agent_id": agent_id, "source": "canvas_agent_attach"},
-    )
+    from services.canvas_context_service import canvas_agent_attachment_audit
+    return canvas_agent_attachment_audit(canvas_id,tenant_id,user_id,canvas_type,action_type,agent_id)
 
 
 @router.delete("/{canvas_id}/agents/{agent_id}")

@@ -315,6 +315,15 @@ class CanvasContextService:
     ) -> CanvasContext:
         """Create a new context; optional preparation leaves durability to caller."""
         self._read_context_authority(canvas_id, user_id)
+        return self._create_context_from_snapshot(canvas_id,canvas_type,user_id,
+            agent_id=agent_id,initial_state=initial_state,commit=commit)
+
+    def _create_context_from_snapshot(self,canvas_id,canvas_type,user_id,
+                                      agent_id=None,initial_state=None,*,commit=True):
+        """Complete a just-observed miss without silently adopting a new source."""
+        if (str(canvas_id),str(user_id)) not in self._context_authority:
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError("Context creation source unavailable",status_code=409,code="STALE_SOURCE")
         self._guard_context_write(canvas_id, user_id, agent_id=agent_id)
         # The authority/Canvas claims serialize public creators. Recheck absence
         # after acquiring those claims rather than publishing a duplicate from
@@ -387,7 +396,7 @@ class CanvasContextService:
         context = self.get_context(canvas_id, user_id)
         
         if not context:
-            context = self.create_context(
+            context = self._create_context_from_snapshot(
                 canvas_id=canvas_id,
                 canvas_type=canvas_type,
                 user_id=user_id,
@@ -437,7 +446,9 @@ class CanvasContextService:
                 session_material = dict(row)
         try:
             if context is None:
-                context = self.create_context(canvas_id, canvas_type, user_id,
+                admitted_source=self._context_authority[(str(canvas_id),str(user_id))]["source_material"]
+                source_type=(admitted_source.get("canvas") or admitted_source.get("audit") or {}).get("canvas_type")
+                context = self._create_context_from_snapshot(canvas_id, source_type or canvas_type, user_id,
                     agent_id=agent_id,
                     initial_state={"chat_session_id": str(session_id)} if session_id is not None else None,
                     commit=False)
@@ -1457,4 +1468,188 @@ def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=
                 service._after_correction_commit(context,original_action,corrected_action,context_info)
         except Exception as exc:
             logger.debug('Separate correction follow-through unavailable: error_class=%s',type(exc).__name__)
+    return result
+
+
+def _attachment_physical_row(db, model, identity):
+    """Physical row material for exact presence claims and private readback."""
+    from sqlalchemy import select,cast,Text
+    from sqlalchemy.sql.sqltypes import JSON,DateTime
+    columns=[cast(c,Text).label(c.name) if isinstance(c.type,(JSON,DateTime))
+             or isinstance(getattr(c.type,'impl',None),JSON) else c for c in model.__table__.columns]
+    row=db.execute(select(*columns).where(model.id==str(identity))).mappings().first()
+    return dict(row) if row is not None else None
+
+
+def _attachment_result_material(db,locator):
+    from core.models import AgentCanvasPresence,CanvasAudit
+    result=_correction_result_material(db,locator)
+    if result is None:
+        return None
+    for key,model in [('presence_id',AgentCanvasPresence),('attachment_audit_id',CanvasAudit)]:
+        material=_attachment_physical_row(db,model,locator[key])
+        if material is None:
+            return None
+        result[key]=material
+    return result
+
+
+def _claim_attachment_presence(db,snapshot):
+    from sqlalchemy import update,cast,Text
+    from sqlalchemy.sql.sqltypes import JSON,DateTime
+    from core.models import AgentCanvasPresence
+    predicates=[]
+    for column in AgentCanvasPresence.__table__.columns:
+        value=snapshot[column.name]
+        expression=(cast(column,Text) if isinstance(column.type,(JSON,DateTime))
+                    or isinstance(getattr(column.type,'impl',None),JSON) else column)
+        predicates.append(expression.is_(None) if value is None else expression==value)
+    result=db.execute(update(AgentCanvasPresence).where(*predicates)
+        .values(status=AgentCanvasPresence.status).execution_options(synchronize_session=False))
+    return result.rowcount==1
+
+
+def canvas_agent_attachment_audit(canvas_id,tenant_id,user_id,canvas_type,action_type,agent_id):
+    """The existing attachment audit shape, shared by routes and atomic writer."""
+    from core.models import CanvasAudit
+    return CanvasAudit(canvas_id=canvas_id,tenant_id=tenant_id,canvas_type=canvas_type,
+        action_type=action_type,user_id=user_id,agent_id=agent_id,
+        details_json={'agent_id':agent_id,'source':'canvas_agent_attach'})
+
+
+async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
+                                          role='collaborator',operation_id=None,read_only=False):
+    """Atomically attach a scoped hire, context, Canvas audit and sealed receipt."""
+    from types import SimpleNamespace
+    from core.models import UserRole,AuditLog,AuditEventType,Canvas,AgentCanvasPresence
+    from core.canvas_authority import CanvasAuthorityError
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    from core.agent_coordination import MultiAgentCanvasService,active_canvas_agents
+    from core.agent_access import scoped_agent_for_scope
+    import core.agent_decision_write_service as decisions
+
+    if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
+        return decisions._not_applied('Finish caller-owned work before attaching a hire')
+    actor=decisions._resolve_actor(db,SimpleNamespace(id=str(user_id)),minimum_role=UserRole.GUEST,
+        authority_label='authenticated Canvas attachment')
+    if not actor.get('ok'):
+        return decisions._actor_refusal(actor)
+    if read_only and not str(operation_id or '').strip():
+        return decisions._refused('operation_id is required',http_status=422,error_code='VALIDATION_ERROR')
+    try:operation_id=decisions._operation_id('canvas-attach',operation_id)
+    except ValueError:return decisions._refused('operation_id is malformed',http_status=422,error_code='VALIDATION_ERROR')
+    action='canvas_agent_attached'
+    base={'operation_id':operation_id,'schema':decisions.REVIEW_SCHEMA,'action':action,
+          'event_type':AuditEventType.UPDATE.value,'target_id':str(canvas_id),'actor_id':actor['id'],
+          'request_digest':decisions._request_digest(action,str(canvas_id),{'agent_id':agent_id,'role':role})}
+    service=CanvasContextService(db,tenant_id=actor['tenant_id'])
+    coordination=MultiAgentCanvasService(db)
+    def authority_check(expected):return decisions._feedback_authority_matches(expected,actor)
+    def resource_check(metadata):
+        locator=(metadata.get('extra') or {}).get('locator') or {}
+        return isinstance(locator.get('context_id'),str) and metadata.get('resource')=='canvas_context:'+locator['context_id']
+    def check(expected):
+        with decisions._fresh_session(db) as fresh:
+            current=decisions._resolve_actor(fresh,SimpleNamespace(id=actor['id']),minimum_role=UserRole.GUEST,
+                authority_label='authenticated Canvas attachment')
+            if not current.get('ok') or not decisions._feedback_authority_matches(expected,current):
+                return False
+            context=CanvasContextService(fresh,tenant_id=actor['tenant_id']).get_context(str(canvas_id),actor['id'])
+            locator=expected['extra']['locator']
+            if context is None or str(context.id)!=locator['context_id'] or context.agent_id!=locator['agent_id']:
+                return False
+            material=_attachment_result_material(fresh,locator)
+            return material is not None and decisions._state_digest({'state':material,'decision':expected['extra']})==expected['result_digest']
+    def data(expected,prepared=False):
+        extra=expected['extra'];target=extra['locator']['agent_id']
+        def read(reader):
+            scope=decisions._feedback_scope(actor)
+            visible=[item for item in active_canvas_agents(reader,str(canvas_id))
+                     if scoped_agent_for_scope(reader,scope,item['agent_id']) is not None]
+            return {'canvas_id':str(canvas_id),'agent_id':target,'join_status':extra['join_status'],'agents':visible}
+        if prepared:return read(db)
+        with decisions._fresh_session(db) as fresh:return read(fresh)
+    if read_only:
+        try:
+            with decisions._fresh_session(db) as fresh:
+                row=fresh.get(AuditLog,operation_id)
+                if row is None:
+                    service.get_context(str(canvas_id),actor['id'])
+                    return decisions._effect_unknown(operation_id,str(canvas_id))
+                if row.user_id!=actor['id'] or row.tenant_id!=actor['tenant_id'] or row.action!=action:
+                    return decisions._refused('Attachment operation not found',http_status=404,error_code='NOT_FOUND')
+                metadata=json.loads(row.metadata_json or '{}')
+                if metadata.get('target_id')!=str(canvas_id):
+                    return decisions._refused('Attachment operation not found',http_status=404,error_code='NOT_FOUND')
+                base=decisions._expected_from_metadata(metadata,operation_id=operation_id)
+            return decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+                success_data=data,authority_check=authority_check,resource_check=resource_check) or decisions._effect_unknown(operation_id,str(canvas_id))
+        except CanvasAuthorityError as exc:
+            return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+        except Exception:
+            return decisions._committed_unverified(operation_id,{'status':'unavailable'},target_id=str(canvas_id))
+    replay=decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+        success_data=data,authority_check=authority_check,resource_check=resource_check)
+    if replay is not None:return replay
+    try:
+        # Keep the public physical-Canvas requirement; audit-only legacy sources
+        # do not gain an invented presence target through context creation.
+        with decisions._fresh_session(db) as fresh:
+            service._read_context_authority(str(canvas_id),actor['id'])
+            canvas=fresh.get(Canvas,str(canvas_id))
+            if canvas is None:
+                return decisions._refused('Canvas not found',http_status=404,error_code='NOT_FOUND')
+            canvas_type,canvas_tenant=canvas.canvas_type,canvas.tenant_id
+        context=service.bind_context(str(canvas_id),canvas_type or 'generic',actor['id'],agent_id=str(agent_id),commit=False)
+        prior_material=service._context_material.get(str(context.id),{'context':'absent'})
+        admitted_source=service._context_authority[(str(canvas_id),actor['id'])]['source_material']['canvas']
+        if admitted_source is None:
+            raise CanvasAuthorityError('Canvas not found',status_code=404,code='NOT_FOUND')
+        canvas_type,canvas_tenant=admitted_source['canvas_type'],admitted_source['tenant_id']
+        if not decisions._claim_actor(db,actor):
+            db.rollback()
+            return decisions._conflict('Attachment authority changed',code='AUTHORITY_CHANGED')
+        joined=await coordination.add_agent_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),role,commit=False)
+        presences=db.query(AgentCanvasPresence).filter(AgentCanvasPresence.agent_id==str(agent_id),
+            AgentCanvasPresence.canvas_id==str(canvas_id),AgentCanvasPresence.tenant_id==str(canvas_tenant),
+            AgentCanvasPresence.status=='active').all()
+        if len(presences)!=1:
+            db.rollback()
+            return decisions._conflict('Attachment presence is ambiguous',code='PRESENCE_AMBIGUOUS')
+        presence=presences[0]
+        if not _claim_attachment_presence(db,_attachment_physical_row(db,AgentCanvasPresence,presence.id)):
+            db.rollback()
+            return decisions._conflict('Attachment presence changed',code='STALE_PRESENCE')
+        audit=canvas_agent_attachment_audit(str(canvas_id),str(canvas_tenant),actor['id'],canvas_type,
+            'agent_attached',str(agent_id))
+        audit.created_at=datetime.now(timezone.utc)
+        db.add(audit);db.flush()
+        locator={'context_id':str(context.id),'agent_id':str(agent_id),'presence_id':str(presence.id),
+                 'attachment_audit_id':str(audit.id)}
+        extra={'locator':locator,'join_status':joined['status'],'presence_role':presence.role,
+               'actor_workspace_id':actor['raw_workspace_id'],'actor_tenant_id':actor['raw_tenant_id'],
+               'actor_status':actor['status'],'actor_role':actor['role']}
+        material=_attachment_result_material(db,locator)
+        expected={**base,'target_tenant_id':str(canvas_tenant),'target_workspace_id':actor['raw_workspace_id'],
+                  'agent_name':'Canvas hire attachment','prior_status':'present','result_status':'attached',
+                  'prior_digest':decisions._state_digest(prior_material),
+                  'result_digest':decisions._state_digest({'state':material,'decision':extra}),
+                  'actor_role':actor['role'],'tenant_id':actor['tenant_id'],
+                  'resource':'canvas_context:'+str(context.id),'extra':extra}
+        success=data(expected,prepared=True)
+    except CanvasAuthorityError as exc:
+        if exc.code!='CALLER_TRANSACTION_OWNED':db.rollback()
+        return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+    except Exception as exc:
+        db.rollback();logger.warning('Canvas attachment preparation refused: error_class=%s',type(exc).__name__)
+        return decisions._not_applied('Attachment preparation rolled back; no hire was attached')
+    try:
+        result=decisions._commit_and_verify(db,expected=expected,
+            audit_row=decisions._audit_row(expected=expected,actor=actor),target_check=lambda:check(expected),
+            success_data=success,authority=actor,replay_check=check,replay_data=data,
+            authority_check=authority_check,resource_check=resource_check)
+    except Exception:return decisions._effect_unknown(operation_id,str(canvas_id))
+    if result.get('status')=='verified' and joined['status']=='joined':
+        try:await coordination.broadcast_agent_join_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),presence.role)
+        except Exception as exc:logger.debug('Committed attachment notification unavailable: error_class=%s',type(exc).__name__)
     return result

@@ -334,3 +334,47 @@ An attempted in-memory *startup* URL had stopped conftest with exit4 because the
 app pool options require a file-backed scratch engine; no tests ran in that
 attempt. The successful runs used the established explicit scratch-file setup.
 No unrelated database engine configuration was changed to make the gate pass.
+
+
+## Public attachment transaction assembly — intermediate
+
+Five public probes at85507a4df reproduce4failures/1valid twin (5.53s): inactive
+actors attach, a same-account foreign-workspace hire attaches, presence/context/
+audit commit separately, and original replay appends another audit. The existing
+attach route now delegates to one domain adapter over the established sealed
+decision frame. It prepares bind_context first, then role-aware current User
+claim, existing presence helper commit=False, exact presence-row claim, Canvas
+audit and one sealed AuditLog receipt in one SQL transaction. Current creator/
+co-editor Canvas policy and the shared scoped Agent reader stay authoritative;
+no new role/permission engine or execution authority is introduced.
+
+A verified first join may emit its existing notification after commit. Replay,
+read-only recovery, confirmed rollback, lost confirmation, and committed-but-
+unverified readback do not announce a second join or rejoin a departed hire.
+Notification is best effort, not a durable exactly-once delivery/outbox claim.
+The ordinary success keys remain; operation/audit/verification metadata is
+additive. Recovery GET: /{canvas_id}/agents/operations/{operation_id}.
+
+The old and proposed Agent plus current Canvas/context source are bound. Context
+creation on a just-observed miss now completes from that admitted snapshot;
+get_or_create and bind do not re-read and silently adopt a newer source between
+miss and claim. The public attachment writer likewise removed a duplicate context
+read. Its new audit timestamp is explicit; the shared legacy audit factory keeps
+its default timestamp behavior for the untouched detach caller. Existing active
+presence is preserved; multiple legacy active rows refuse without collapsing peers.
+Success lists filter through the existing Agent scope; shared/null Personal rows
+remain valid through that same reader policy.
+
+Initial5controls pass5.39s, expanded13pass11.65s. Frozen combined82controls pass
+on3.11 (106.59s) and3.14 (92.45s), including22attachment controls plus retained
+chat binding, presence helper, source fence, correction receipt and context gates.
+Pending/flushed caller work, peer scope/role/source winners, no-repeat recovery,
+rollback, audit/target readback loss, seal tampering, departed presence and shared
+Agent compatibility are real SQL controls. Model/WS leaves are controlled.
+
+This remains an unaccepted intermediate branch: raw NULL Canvas workspace receipt
+metadata gets its own follow-up twin; UI intent/recovery, ordinary agent-list
+reads, detach atomicity, other context receipts and background learning remain
+open. No full Canvas/app, live model/provider, PostgreSQL/multiworker or deployment
+claim follows from these82 controls. Broader caller/fixture baseline comparisons
+and real consuming UI are still required before a coherent submission.
