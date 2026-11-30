@@ -589,3 +589,13 @@ input_summary. Before final delivery, bind the actual visible reply as the
 training subject and retain reasoning as context. This gap, the legacy
 served feedback callers and remaining evidence/review/hosted gates keep
 the family and whole-app goal open.
+
+### Visible reply as training subject
+
+The mounted regression failed against the prior reply body (one failure),
+then all 99 focused UI controls passed after binding the complete visible
+reply to the existing thought/subject field. Optional reasoning remains
+separate context; the 200-character input-summary limit does not truncate
+the training subject. The real-browser fixture now checks the SQL
+original_output, not just feedback and receipt counts. Browser requalification
+of this changed request body is still pending.

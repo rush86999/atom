@@ -1306,6 +1306,7 @@ describe("CanvasDetailPage", () => {
           step_content: expect.objectContaining({
             source: "canvas_chat",
             canvas_id: "cv1",
+            thought: "Done.",
           }),
         }),
         expect.objectContaining({ retry: false })
@@ -1315,6 +1316,20 @@ describe("CanvasDetailPage", () => {
       "/api/chat/feedback",
       expect.objectContaining({ feedback: "thumbs_down" }), { retry: false }
     );
+  });
+
+  test("feedback: the complete visible reply survives the short context-key limit", async () => {
+    mockRouterState.query = { id: 'cv1', agent_id: 'agent-9' };
+    const answer = 'Visible reply: ' + 'relevant detail '.repeat(40);
+    mockPost.mockResolvedValue({ data: { success: true, message: answer } });
+    provideVerifiedAgentFeedback();
+    render(<CanvasDetailPage />);
+    await waitFor(() => expect(screen.getByTestId('canvas-panel')).toBeInTheDocument());
+    await sendChatMessage('hi');
+    fireEvent.click(await screen.findByLabelText('Thumbs up'));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/reasoning/feedback',
+      expect.objectContaining({ step_content: expect.objectContaining({ thought: answer, input_summary: answer.slice(0, 200) }) }),
+      expect.objectContaining({ retry: false })));
   });
 
   test("feedback: note submits corrective feedback carrying the comment", async () => {

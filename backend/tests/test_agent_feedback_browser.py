@@ -121,13 +121,14 @@ def test_actual_canvas_feedback_and_clear(mirrors, tmp_path, monkeypatch, auth_m
                 page.wait_for_function("!document.querySelector('button[aria-label=\"Thumbs up\"] svg')?.classList.contains('text-green-500')",timeout=20000)
                 with world.Session() as db:
                     assert db.query(AgentFeedback).count()==1
+                    assert json.loads(db.query(AgentFeedback).one().original_output) == 'Synthetic answer'
                     assert db.query(AuditLog).filter(AuditLog.action=='agent_feedback_submitted').count()==1
                     assert db.query(AuditLog).filter(AuditLog.action=='canvas_chat_feedback_cleared').count()==1
                     assert db.get(CanvasContext,'own-context').current_state['chat_feedback']['Synthetic answer'] is None
                 assert len(writes)==2,writes
                 if auth_mode=='nextauth':assert page.evaluate("sessionStorage.getItem('feedback.initialLegacyAuthAbsent')")=='true'
                 page.screenshot(path=str(tmp_path/'feedback-confirmed.png'))
-                (tmp_path/'feedback-browser.json').write_text(json.dumps({'auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'clear_posts':1,'feedback_rows':1,'training_receipts':1,'clear_receipts':1,'sdk_cookie_only_initial_input':auth_mode=='nextauth','existing_legacy_mirror_after_session':bool(page.evaluate("localStorage.getItem('auth_token')")),'model_calls':0,'external_connect_attempts':len(outbound),'document_history_identity_transport':'controlled','feedback_sql_and_gateway':'real'},indent=2)+'\n')
+                (tmp_path/'feedback-browser.json').write_text(json.dumps({'auth_mode':auth_mode,'delivery':delivery,'training_posts':1,'clear_posts':1,'feedback_rows':1,'visible_training_subject_verified':True,'training_receipts':1,'clear_receipts':1,'sdk_cookie_only_initial_input':auth_mode=='nextauth','existing_legacy_mirror_after_session':bool(page.evaluate("localStorage.getItem('auth_token')")),'model_calls':0,'external_connect_attempts':len(outbound),'document_history_identity_transport':'controlled','feedback_sql_and_gateway':'real'},indent=2)+'\n')
                 assert not outbound
             except Exception:
                 page.screenshot(path=str(tmp_path/'failure.png'));(tmp_path/'failure.html').write_text(page.content());raise

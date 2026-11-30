@@ -1224,7 +1224,10 @@ export default function CanvasDetailPage() {
                 const result = await agentFeedbackIntent.submit(operationId => submitVerifiedStepFeedback({
                     agentId: feedbackAgentId, runId: chatSessionId || "canvas", stepIndex: -1,
                     stepContent: { input_summary: msg.content.slice(0, 200), canvas_id: canvasId,
-                        source: "canvas_chat", thought: msg.reasoning }, feedbackType: type, comment,
+                        // The legacy thought field is the reviewed subject.
+                        // Reply feedback judges the visible answer, not an
+                        // optional reasoning stream or its absence.
+                        source: "canvas_chat", thought: msg.content, reasoning: msg.reasoning }, feedbackType: type, comment,
                 }, operationId, feedbackViewerId ?? undefined));
                 if (!result || trainingFeedbackScope.current !== scope) return;
                 setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: type } : m));
