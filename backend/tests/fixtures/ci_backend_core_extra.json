@@ -49,6 +49,7 @@
     "Run owned async workflow notification controls",
     "Run durable pre-work task approval continuation controls",
     "Run web task approval acknowledgement and owner-locator controls",
-    "Run reviewed skill current-applicant authority controls"
+    "Run reviewed skill current-applicant authority controls",
+    "Run versioned reviewed skill decision recovery controls"
   ]
 }

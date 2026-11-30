@@ -25,6 +25,7 @@ from core.models import (
     EpisodeSegment,
     Tenant,
     Workspace,
+    User,
 )
 
 
@@ -56,17 +57,21 @@ def env(monkeypatch):
         },
         capabilities=[], workspace_id=workspace.id, tenant_id=tenant.id,
     )
+    reviewer = User(id="reviewer-memento", email="reviewer@memento.invalid",
+        hashed_password="x", first_name="Review", last_name="Member",
+        role="team_lead", status="active", is_active=True,
+        tenant_id=tenant.id, workspace_id=workspace.id)
     execution = AgentExecution(
         id="exec-tool-error", agent_id=agent.id, tenant_id=tenant.id,
         workspace_id=workspace.id, status="running", metadata_json={},
     )
-    db.add_all([tenant, workspace, agent, execution])
+    db.add_all([tenant, workspace, agent, execution, reviewer])
     db.commit()
     try:
         yield {
             "db": db, "factory": factory, "engine": engine,
             "tenant": tenant, "workspace": workspace,
-            "agent": agent, "execution_id": execution.id,
+            "agent": agent, "execution_id": execution.id, "reviewer": reviewer,
             "monkeypatch": monkeypatch,
         }
     finally:
@@ -207,9 +212,17 @@ def test_tool_errors_feed_the_canonical_memento_candidate(env):
     listed = asyncio.run(list_candidates(
         agent_id=env["agent"].id, status="pending",
         tenant=SimpleNamespace(id=env["tenant"].id),
-        current_user=SimpleNamespace(id="reviewer"), db=db))
+        current_user=env["reviewer"], db=db))
     assert listed["data"]["count"] == 1
     assert listed["data"]["candidates"][0]["id"] == str(candidate.id)
+    # Missing workspace must retain the new fail-closed read contract.
+    unscoped = asyncio.run(list_candidates(
+        agent_id=env["agent"].id, status="pending",
+        tenant=SimpleNamespace(id=env["tenant"].id),
+        current_user=SimpleNamespace(id=env["reviewer"].id,
+            role="team_lead", tenant_id=env["tenant"].id, workspace_id=None), db=db))
+    assert unscoped["data"]["count"] == 0
+
 
 
 def test_raised_dispatch_error_is_recorded_too(env):
