@@ -1,0 +1,84 @@
+{
+  "records": [
+    {
+      "source": "2eef8da3c",
+      "finding": "current reviewer before decision claim",
+      "result": "2 failed, 2 passed",
+      "scope": "Python3.11"
+    },
+    {
+      "source": "510441272",
+      "finding": "original receipt and same-operation replay",
+      "result": "4 failed",
+      "scope": "Python3.11"
+    },
+    {
+      "source": "48fa2cd2d",
+      "finding": "missing receipt recreation and changed material",
+      "result": "12 passed, 4 failed",
+      "scope": "Python3.11"
+    },
+    {
+      "source": "c7c90b76c",
+      "finding": "apply consumed damaged original review witness",
+      "result": "6 failed, 2 passed",
+      "scope": "Python3.11"
+    },
+    {
+      "source": "cc0879c8c",
+      "finding": "lost confirmation plus rollback cleanup failure",
+      "result": "2 failed",
+      "scope": "Python3.11"
+    },
+    {
+      "source": "8236352f3",
+      "finding": "ordinary UI missing operation, duplicate click, unknown recovery",
+      "result": "3 failed",
+      "scope": "Node22/Jest"
+    },
+    {
+      "source": "ab85753ed",
+      "finding": "complete source, scoped context and viewed version",
+      "result": "6 failed, 1 passed",
+      "scope": "Python3.11"
+    },
+    {
+      "source": "f2a4a26c4",
+      "finding": "fixture environment shadow and incomplete session shape",
+      "result": "2 failed",
+      "scope": "browser fixture"
+    },
+    {
+      "source": "ed4ba34be",
+      "finding": "fixture searched for tab; served control is button",
+      "result": "2 failed",
+      "scope": "browser fixture"
+    },
+    {
+      "source": "676df89ae",
+      "finding": "fixture asserted before pending application completed",
+      "result": "2 failed",
+      "scope": "browser fixture"
+    },
+    {
+      "source": "1174fac55",
+      "finding": "fixture misclassified import record as execution",
+      "result": "2 failed",
+      "scope": "browser fixture"
+    },
+    {
+      "source": "eff1baef2",
+      "finding": "ordinary Apply fits page; not a reproduced negative",
+      "result": "1 passed, 1 deselected",
+      "scope": "browser measurement"
+    },
+    {
+      "source": "739cd390d",
+      "finding": "pending Applying label extends beyond viewport",
+      "result": "1 failed, 1 deselected",
+      "scope": "browser measurement"
+    }
+  ],
+  "retention": "Original local logs and isolated worlds retained; none regenerated. Fixture failures do not count as product regression baselines.",
+  "scope": "Recorded checkpoints, not whole-app acceptance"
+}

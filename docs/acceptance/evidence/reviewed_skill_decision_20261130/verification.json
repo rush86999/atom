@@ -1,0 +1,82 @@
+{
+  "status": "local qualification; final integrated main/hosted review pending",
+  "backend": {
+    "source": "ed4ba34be",
+    "python311": {
+      "passed": 236,
+      "deselected": 625,
+      "seconds": 239.01
+    },
+    "python314": {
+      "passed": 236,
+      "deselected": 625,
+      "seconds": 241.66
+    },
+    "source_files": 28,
+    "changed": [],
+    "scope": "current authority, full view version, receipt/replay, review-to-apply witness, commit uncertainty and affected ordinary consumers"
+  },
+  "ci_registration": {
+    "source": "f2a4a26c4",
+    "passed": 692,
+    "seconds": 64.0,
+    "includes_separately_run_shell_combinations": true
+  },
+  "frontend": {
+    "source": "2ca6e10c5",
+    "passed": 31,
+    "suites": 4,
+    "seconds": 3.187,
+    "typescript": "pass",
+    "runtime_unchanged_through": "49bc36b65"
+  },
+  "browser": {
+    "source": "49bc36b65",
+    "passed": 2,
+    "seconds": 40.07,
+    "source_files": 6778,
+    "changed": [],
+    "normal_and_lost_confirmation": true,
+    "complete_code_tail_visible": true,
+    "reload_no_automatic_post": true,
+    "original_operation_reconciliation": true,
+    "separate_prompt_apply": true,
+    "auth": "synthetic session",
+    "scanner": "controlled LOW",
+    "generated_code_executed": false,
+    "cases": [
+      {
+        "source": "49bc36b65a88",
+        "case": "normal",
+        "complete_code_visible": true,
+        "approval_posts": 1,
+        "same_original_operation": true,
+        "review_audit_rows": 1,
+        "separate_prompt_apply": true,
+        "generated_code_executed": false,
+        "auth_simulated": true,
+        "scanner_simulated": true
+      },
+      {
+        "source": "49bc36b65a88",
+        "case": "lost",
+        "complete_code_visible": true,
+        "approval_posts": 2,
+        "same_original_operation": true,
+        "review_audit_rows": 1,
+        "separate_prompt_apply": true,
+        "generated_code_executed": false,
+        "auth_simulated": true,
+        "scanner_simulated": true
+      }
+    ],
+    "pending_action_fits_viewport": true
+  },
+  "boundaries": [
+    "No live identity/provider/model or sandbox campaign",
+    "No PostgreSQL/multi-worker/day-scale qualification",
+    "Legacy unversioned API callers retain explicit current-snapshot semantics",
+    "UI view version binds displayed source; it does not prove human attention",
+    "No whole-app or graduation completion claim"
+  ]
+}
