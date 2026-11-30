@@ -237,3 +237,29 @@ on replay; the response explicitly says distillation separate_unverified. Its
 remaining source/authority/durable recovery work is NOT completed by this unit.
 The broader work order (other context writers, source material, direct binders,
 served consumer and compatibility comparisons) remains open; no PR/acceptance.
+
+
+## Exact Canvas source fence — intermediate
+
+Six real public races reproduce at the receipt checkpoint: after context read,
+a peer changes Canvas content, edits latest audit details or appends a new audit;
+state/correction still applies (6failed,10.93s). The guarded context writer now
+supplements the shared owner/co-editor policy with exact physical Canvas and
+latest CanvasAudit material, then rechecks the newest generation after its no-op
+DML. It does not adopt a newer source and call it the authorized prior state.
+Correction readback also privately binds the durable source into its digest.
+
+The initial fence integration19failed/23passed (36.82s) exposed representation
+errors: custom JSONColumn was not detected by isinstance(JSON); server-default
+SQLite timestamps differ textually from rebinding a decoded datetime; the
+existing ownership fence itself updates updated_at. JSON TypeDecorator fields
+and source timestamps now use exact physical text. updated_at is excluded from
+source material, while actual content/editor/creation/audit fields remain bound;
+our supplemental no-op explicitly preserves updated_at. One controlled
+predicate-diagnostic run (1failed2.50s) identified field names only, not values.
+The diagnostic code was removed. The corrected42-case source/receipt/context
+gate passes36.89s on3.11 before the added nullable twins.
+
+Physical SQL NULL, JSON null and empty-object source twins are retained to prove
+unchanged nullable sources can write and recover. This fence is local controlled
+SQL qualification, not the remaining model/consumer/binding/recovery app goal.

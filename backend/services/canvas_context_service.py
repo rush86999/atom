@@ -235,6 +235,7 @@ class CanvasContextService:
             snapshot = {key: actor[key] for key in ("id", "tenant_id", "workspace_id", "status", "is_active")}
             from core.audit_access import resolve_audit_scope
             snapshot["agent_scope"] = resolve_audit_scope(actor["user"])
+            snapshot["source_material"] = _canvas_context_source_material(fresh, str(canvas_id))
         self._context_authority[(str(canvas_id), str(user_id))] = snapshot
         return snapshot
 
@@ -267,6 +268,7 @@ class CanvasContextService:
                     ("id", "tenant_id", "workspace_id", "status", "user_id")}
         with self.db.no_autoflush:
             require_canvas_write(self.db, str(canvas_id), actor)
+            _claim_canvas_context_source(self.db, str(canvas_id), actor["source_material"])
             if agent_material is not None:
                 from core.models import AgentRegistry
                 predicates = []
@@ -1162,6 +1164,64 @@ def _chat_feedback_decision(db, *, user_id, canvas_id, input_summary,
     return result
 
 
+
+def _canvas_context_source_material(db, canvas_id):
+    """Physical source snapshot, including the exact newest audit generation.
+
+    This supplements the shared ownership claim; it is not a new authority
+    policy. SQL NULL and JSON null remain different source material. Physical
+    timestamps avoid SQLite server-default versus bound-datetime formatting
+    aliases. updated_at is excluded because the existing authority fence itself
+    touches it; content, editor state, creation time and latest audit remain bound.
+    """
+    from sqlalchemy import select, cast, Text, desc
+    from sqlalchemy.sql.sqltypes import JSON, DateTime
+    from core.models import Canvas, CanvasAudit
+    def columns(model):
+        return [cast(c,Text).label(c.name)
+                if isinstance(c.type,(JSON,DateTime)) or isinstance(getattr(c.type,"impl",None),JSON) else c
+                for c in model.__table__.columns if c.name != "updated_at"]
+    canvas=db.execute(select(*columns(Canvas)).where(Canvas.id==str(canvas_id))).mappings().first()
+    latest=db.execute(select(*columns(CanvasAudit)).where(CanvasAudit.canvas_id==str(canvas_id))
+        .order_by(desc(CanvasAudit.created_at),desc(CanvasAudit.id)).limit(1)).mappings().first()
+    return {"canvas":dict(canvas) if canvas is not None else None,
+            "audit":dict(latest) if latest is not None else None}
+
+
+def _claim_canvas_context_source(db, canvas_id, snapshot):
+    from sqlalchemy import update, cast, Text
+    from sqlalchemy.sql.sqltypes import JSON, DateTime
+    from core.models import Canvas, CanvasAudit
+    from core.canvas_authority import CanvasAuthorityError
+    def stale():
+        db.rollback()
+        raise CanvasAuthorityError("Canvas source changed before context write",
+                                   status_code=409,code="STALE_SOURCE")
+    for key,model in (("canvas",Canvas),("audit",CanvasAudit)):
+        material=snapshot.get(key)
+        if material is None:
+            continue
+        predicates=[]
+        for column in model.__table__.columns:
+            if column.name not in material:
+                continue
+            value=material[column.name]
+            expression=(cast(column,Text) if isinstance(column.type,(JSON,DateTime))
+                        or isinstance(getattr(column.type,"impl",None),JSON) else column)
+            predicates.append(expression.is_(None) if value is None else expression==value)
+        no_op={"id":model.__table__.c.id}
+        if "updated_at" in model.__table__.c:
+            no_op["updated_at"]=model.__table__.c.updated_at
+        result=db.execute(update(model).where(*predicates).values(**no_op)
+                          .execution_options(synchronize_session=False))
+        if result.rowcount!=1:
+            stale()
+    # The exact prior audit row may still exist after a new audit was appended.
+    # Compare the current latest source AFTER acquiring the existing write
+    # fence; do not silently adopt a newer generation as the authorized input.
+    if _canvas_context_source_material(db,canvas_id)!=snapshot:
+        stale()
+
 def _correction_result_material(db, locator):
     """Private exact SQL readback; only its keyed digest enters the receipt."""
     from sqlalchemy import select, cast, Text
@@ -1176,7 +1236,8 @@ def _correction_result_material(db, locator):
         if identity is None:
             result[key] = None
             continue
-        columns = [cast(c, Text).label(c.name) if isinstance(c.type, JSON) else c
+        columns = [cast(c, Text).label(c.name)
+                   if isinstance(c.type, JSON) or isinstance(getattr(c.type,"impl",None),JSON) else c
                    for c in model.__table__.columns]
         row = db.execute(select(*columns).where(model.id == str(identity))).mappings().first()
         if row is None:
@@ -1186,6 +1247,9 @@ def _correction_result_material(db, locator):
                              else value.astimezone(timezone.utc).isoformat()
                              if isinstance(value, datetime) else value)
                        for name, value in row.items()}
+    context=result.get("context_id")
+    if context is not None:
+        result["canvas_source"]=_canvas_context_source_material(db,context["canvas_id"])
     return result
 
 
