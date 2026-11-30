@@ -1564,8 +1564,8 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
         extra=expected['extra'];target=extra['locator']['agent_id']
         def read(reader):
             scope=decisions._feedback_scope(actor)
-            visible=[item for item in active_canvas_agents(reader,str(canvas_id))
-                     if scoped_agent_for_scope(reader,scope,item['agent_id']) is not None]
+            visible=active_canvas_agents(reader,str(canvas_id),scope=scope,
+                                         tenant_id=expected['target_tenant_id'])
             return {'canvas_id':str(canvas_id),'agent_id':target,'join_status':extra['join_status'],'agents':visible}
         if prepared:return read(db)
         with decisions._fresh_session(db) as fresh:return read(fresh)
@@ -1653,3 +1653,38 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
         try:await coordination.broadcast_agent_join_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),presence.role)
         except Exception as exc:logger.debug('Committed attachment notification unavailable: error_class=%s',type(exc).__name__)
     return result
+
+
+
+def read_canvas_attached_agents(db,*,user_id,canvas_id):
+    """Current-principal public hire list over the existing Canvas/Agent policies."""
+    from types import SimpleNamespace
+    from core.models import UserRole
+    from core.canvas_authority import CanvasAuthorityError
+    from core.agent_coordination import active_canvas_agents
+    import core.agent_decision_write_service as decisions
+    actor=decisions._resolve_actor(db,SimpleNamespace(id=str(user_id)),minimum_role=UserRole.GUEST,
+        authority_label='authenticated Canvas hire read')
+    if not actor.get('ok'):return decisions._actor_refusal(actor)
+    try:
+        with decisions._fresh_session(db) as fresh:
+            service=CanvasContextService(fresh,tenant_id=actor['tenant_id'])
+            authority=service._read_context_authority(str(canvas_id),actor['id'])
+            source=authority['source_material']
+            if source['canvas'] is None:
+                return decisions._refused('Canvas not found',http_status=404,error_code='NOT_FOUND')
+            agents=active_canvas_agents(fresh,str(canvas_id),scope=decisions._feedback_scope(actor),
+                                       tenant_id=source['canvas']['tenant_id'])
+            current=decisions._resolve_actor(fresh,SimpleNamespace(id=actor['id']),minimum_role=UserRole.GUEST,
+                authority_label='authenticated Canvas hire read')
+            fields=('id','status','role','raw_tenant_id','raw_workspace_id')
+            if not current.get('ok') or any(actor.get(key)!=current.get(key) for key in fields):
+                return decisions._refused('Canvas viewer changed; refresh your account',http_status=403,error_code='AUTHORITY_CHANGED')
+            if _canvas_context_source_material(fresh,str(canvas_id))!=source:
+                return decisions._conflict('Canvas source changed during read',code='STALE_SOURCE')
+            return {'status':'verified','data':{'canvas_id':str(canvas_id),'agents':agents}}
+    except CanvasAuthorityError as exc:
+        return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+    except Exception as exc:
+        logger.warning('Canvas hire read unavailable: error_class=%s',type(exc).__name__)
+        return decisions._refused('Canvas hire state unavailable',http_status=503,error_code='READBACK_UNAVAILABLE')

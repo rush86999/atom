@@ -17,7 +17,8 @@ from core.coordinated_strategy_service import CoordinatedStrategyService
 logger = logging.getLogger(__name__)
 
 
-def active_canvas_agents(db: Session, canvas_id: str) -> List[Dict]:
+def active_canvas_agents(db: Session, canvas_id: str, *, scope: Optional[Dict] = None,
+                         tenant_id: Optional[str] = None) -> List[Dict]:
     """The hires explicitly attached to a canvas (AgentCanvasPresence rows
     still ``active``), newest join first, joined to their AgentRegistry row.
 
@@ -25,18 +26,21 @@ def active_canvas_agents(db: Session, canvas_id: str) -> List[Dict]:
     must refuse when a canvas has no hire — the data-load gate and the
     training-context resolution both read it. Created via the attach route
     (POST /api/canvas/{id}/agents) or join_canvas; presence written only by
-    backend internals before those existed stays rare and legacy.
+    backend internals before those existed stays rare and legacy. Authenticated
+    readers pass their authoritative scope and Canvas tenant; omitted keywords
+    retain the existing internal caller contract.
     """
-    pairs = (
+    query = (
         db.query(AgentCanvasPresence, AgentRegistry)
         .join(AgentRegistry, AgentRegistry.id == AgentCanvasPresence.agent_id)
-        .filter(
-            AgentCanvasPresence.canvas_id == canvas_id,
-            AgentCanvasPresence.status == "active",
-        )
-        .order_by(AgentCanvasPresence.joined_at.desc())
-        .all()
-    )
+        .filter(AgentCanvasPresence.canvas_id == canvas_id,
+                AgentCanvasPresence.status == "active"))
+    if scope is not None:
+        from core.agent_access import agent_reader_condition
+        query = query.filter(agent_reader_condition(scope))
+    if tenant_id is not None:
+        query = query.filter(AgentCanvasPresence.tenant_id == str(tenant_id))
+    pairs = query.order_by(AgentCanvasPresence.joined_at.desc()).all()
     agents: List[Dict] = []
     for presence, agent in pairs:
         agents.append({

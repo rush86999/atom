@@ -319,10 +319,12 @@ async def list_canvas_agents(
     db: Session = Depends(get_db),
 ):
     """The hires currently attached to this canvas (newest first)."""
-    from core.agent_coordination import active_canvas_agents
-
-    _get_owned_canvas(db, canvas_id, current_user)
-    return {"success": True, "canvas_id": canvas_id, "agents": active_canvas_agents(db, canvas_id)}
+    from services.canvas_context_service import read_canvas_attached_agents
+    result=read_canvas_attached_agents(db,user_id=str(current_user.id),canvas_id=canvas_id)
+    if result.get("status")!="verified":
+        raise HTTPException(int(result.get("http_status") or 503),detail={
+            "error":result.get("error_code"),"verification":result.get("verification")})
+    return {"success":True,**result["data"]}
 
 
 @router.post("/{canvas_id}/agents")

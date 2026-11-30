@@ -391,3 +391,24 @@ All23attachment controls pass on3.11 (24.99s) and3.14 (25.79s), source frozen.
 The earlier82combined gate remains bound to its declared previous source;
 this follow-up qualifies the metadata correction and expanded attachment gate,
 not an invented82-case rerun or final app acceptance.
+
+
+## Public attached-hire read consumer
+
+The real GET /{canvas_id}/agents consumer reproduces3failures/1valid twin (4.46s):
+an inactive current User still reads, a corrupt legacy foreign-workspace presence
+exposes its Agent, and a presence carrying the wrong Canvas tenant is returned.
+The reader now reuses current-actor resolution, canonical Canvas owner/co-editor
+policy and the same scoped Agent SQL predicate as the writer. It checks current
+actor fields again and rejects a changed Canvas source before returning data.
+No read writes, commits, reclaims a conversation or manufactures a receipt.
+
+active_canvas_agents gains optional keyword scope/tenant filters. Authenticated
+list and attachment receipt responses pass authoritative values, so filtering
+happens in SQL rather than post-loading foreign Agent metadata. Omitted keywords
+preserve existing internal caller behavior; bare data-load/training consumers
+remain explicitly unqualified and must be traced before claiming all reads safe.
+Shared/null Personal hires remain visible via the existing reader policy.
+31 read/attachment/presence controls pass on3.11 (33.39s) and3.14 (34.40s), source
+frozen. This does not close detach, UI original-intent recovery, other context
+receipts, background learning, broad baseline comparisons or served UI proof.
