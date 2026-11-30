@@ -564,3 +564,28 @@ claimed yet. Learning PR1089 separately merged as d2607c9ac after all17
 exact-head checks, both workflows and eight source/artifact integrity checks
 were independently reverified. Its controlled scope remains unchanged;
 post-merge CI is tracked read-only, not inherited.
+
+## Real Canvas browser matrix at cd73f110a
+
+Six auth/delivery cases now pass across **two retained executions** at
+unchanged product source: SDK-bootstrap normal (1 pass, 16.57s), followed by
+the other five previously unexecuted cases (5 passes, 79.23s). The passing
+first case was excluded from the second run. Modes are SDK-cookie-only initial
+input, legacy bearer and legacy cookie; each has normal and response-loss
+delivery. Existing SDK-to-legacy mirroring is explicitly disclosed.
+
+Each case reaches one real feedback row, one training receipt and one clear
+receipt, with no second training write after lost confirmation and reload/GET
+recovery. Controlled document/history and synthetic identity transport are
+disclosed; real feedback SQL, current-user claims and gateway transport run.
+This is not live model quality or real-provider acceptance. The SDK normal
+rendered capture was visually inspected. All run source fingerprints remained
+unchanged; servers stopped and original failures/captures/databases remain.
+
+Further SQL readback found a training-subject fidelity gap not covered by
+those delivery counts: a reply without reasoning text stores an empty
+original_output, while its visible text is only in the step context's
+input_summary. Before final delivery, bind the actual visible reply as the
+training subject and retain reasoning as context. This gap, the legacy
+served feedback callers and remaining evidence/review/hosted gates keep
+the family and whole-app goal open.
