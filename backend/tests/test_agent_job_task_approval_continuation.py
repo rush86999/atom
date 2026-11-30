@@ -199,9 +199,14 @@ def test_settlement_and_notification_failures_do_not_repeat_work(approval_world,
             monkeypatch.setattr(routes, '_broadcast_agent_outcome', unavailable)
         else:
             monkeypatch.setattr(routes, '_finish_job', lambda *args, **kwargs: None)
-        result = client.post('/api/agents/approvals/' + action_id, json={'decision': 'approved'})
-        assert result.status_code == 200, result.text
-        resume = result.json()['data']['resume']
+        # The web surface now acknowledges registered admission before these
+        # late faults occur. Retain the full outcome assertions through the
+        # existing completion-awaiting shared consumer, not the early ACK.
+        import asyncio
+        from core.intervention_service import intervention_service
+        result = asyncio.run(intervention_service.approve_intervention(action_id, 'member-1'))
+        assert result['success'] is True, result
+        resume = result['resume']
         assert resume['execution_id'] == execution and resume['job_id'] == job_id
         assert len(calls) == 1
         if fault == 'broadcast':

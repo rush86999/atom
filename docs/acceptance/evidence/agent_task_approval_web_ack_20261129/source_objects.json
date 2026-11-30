@@ -1,0 +1,13 @@
+{
+  "source": "d61fda5f1554",
+  "git_blob_prefixes": {
+    "backend/api/agent_routes.py": "94e76ab1b40f",
+    "backend/api/approvals_routes.py": "dd49a6cff424",
+    "backend/core/hitl_resume.py": "7df90dddf62d",
+    "backend/tests/test_agent_job_task_approval_continuation.py": "d473fb07d7e1",
+    "backend/tests/test_agent_job_task_approval_web_ack.py": "c466af635ae7",
+    "backend/tests/test_agent_job_task_approval_web_browser.py": "c184a4d771b7",
+    "frontend-nextjs/components/GlobalChatWidget.tsx": "15ac8b4d2249",
+    "frontend-nextjs/components/__tests__/GlobalChatWidgetApprovalAck.test.tsx": "0659979f2b85"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "source": "2e39d74cd51d",
+  "predecessor_pr": 1085,
+  "scope": "local bounded web task-decision recovery; exact-head hosted/final review pending",
+  "broad_gate": {
+    "source": "233175f85",
+    "python311": {
+      "passed": 445,
+      "failed": 2,
+      "deselected": 625
+    },
+    "python314": {
+      "passed": 445,
+      "failed": 2,
+      "deselected": 625
+    },
+    "failures": [
+      "test_every_existing_backend_command_environment_and_setup_is_preserved",
+      "test_layout_negative_controls_reject_coverage_or_ownership_changes"
+    ],
+    "classification": "new CI registration omitted name/layout/order ledgers; corrected, not a baseline or waiver",
+    "monitored_files": 5537,
+    "git_matched": 5537,
+    "changed": []
+  },
+  "followup": {
+    "integrated_source": "2b5c4f062",
+    "python311_mounted_disconnect_alias_authority_and_ci_passed": 92,
+    "python314_mounted_disconnect_alias_authority_and_ci_passed": 92,
+    "frontend_ci_passed": 99,
+    "frontend_source": "233175f85",
+    "frontend_runtime_unchanged_to_product": true,
+    "typescript": "pass"
+  },
+  "browser": {
+    "normal_and_lost_response": {
+      "source": "73ffc66552c6",
+      "passed": 2,
+      "monitored_files": 6768,
+      "changed": [],
+      "reload_while_running": true,
+      "reload_completed_original_result": true
+    },
+    "late_notice_failure": {
+      "source": "2e39d74cd51d",
+      "passed": 1,
+      "monitored_files": 6769,
+      "changed": [],
+      "same_original_result_after_reload": true
+    },
+    "reuse_basis": "parent alias guard repair is unmounted in the primary-router browser fixture; shared widget/panel/primary route runtime unchanged; mounted alias replay separately verified",
+    "identity_transport": "seeded session",
+    "model_transport": "controlled, no live model quality claim"
+  },
+  "boundaries": [
+    "no new runner, queue, table or migration",
+    "opaque cached locator is not authority or a cached result",
+    "no live account/provider/spend/send/deployment",
+    "no PostgreSQL, multi-worker, day-scale or whole-app acceptance"
+  ]
+}

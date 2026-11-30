@@ -378,6 +378,7 @@ async def decide_approval(
         result = await intervention_service.approve_intervention(
             approval_id, user.id, modified_params=body.modified_params,
             reason=body.reason,
+            wait_for_completion=False,
         )
     else:
         result = await intervention_service.reject_intervention(
@@ -413,6 +414,7 @@ async def decide_approval(
                 approved=decision == "approved",
                 reviewer_id=str(user.id),
                 guidance=body.reason,
+                wait_for_task_completion=False,
             )
     except Exception as resume_err:  # noqa: BLE001 — decision already committed
         logger.exception("HITL %s decided but resume failed: %s", approval_id, resume_err)

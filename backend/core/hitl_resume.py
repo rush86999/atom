@@ -832,6 +832,8 @@ async def resume_after_hitl_decision(
     guidance: Optional[str] = None,
     bind: Any = None,
     db: Any = None,
+    *,
+    wait_for_task_completion: bool = True,
 ) -> Dict[str, Any]:
     """Resume whatever the decided action was blocking.
 
@@ -856,7 +858,8 @@ async def resume_after_hitl_decision(
 
             result = await resume_task_admission(
                 action_id, approved=approved, reviewer_id=reviewer_id,
-                bind=action.get("bind"))
+                bind=action.get("bind"),
+                wait_for_completion=wait_for_task_completion)
             if not result.get("handled") and (action.get("params") or {}).get("execution_id"):
                 # Workflow task admissions share this action kind, but do not
                 # have an admitted AgentJob. Preserve their existing consumer.
@@ -904,7 +907,8 @@ async def resume_after_hitl_decision(
         logger.exception("HITL %s decided but resume failed: %s", action_id, exc)
         return {"handled": True, "resumed": False, "error": str(exc)[:500]}
 
-    if result.get("handled") and not result.get("resumed"):
+    if (result.get("handled") and not result.get("resumed")
+            and result.get("status") != "scheduled"):
         logger.warning(
             "HITL %s decided (%s) but work did not resume: %s",
             action_id, "approved" if approved else "rejected", result,
