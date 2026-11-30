@@ -71,3 +71,9 @@ Four durability controls pass on each interpreter:35.04s Python3.11 and38.86s Py
 Two committed-peer controls pass per interpreter (24.06s/25.39s): separate request Sessions let a peer commit the original intent before the outer guard resumes. Same material returns the exact peer winner; changed material refuses409; one creation event and peer bytes remain. This is a deliberately sequenced committed peer, not simultaneous multi-worker qualification. Both complete test files are added to the existing additive CI step.
 
 The post-list browser recheck passes2 controls38.55s atb61d2c54f with7212 monitored sources unchanged. Final full post-list gates remain running.
+
+## Final full gates and advisory adjudication
+
+Post-list full gates pass239 complete-file controls each (422.43s Python3.11;430.32s Python3.14), all18 monitored sources unchanged. Separate durability4 and peer4 controls pass on each interpreter. The expanded peer file includes actual overlapping SQLite requests with independent Sessions and the real durable guard: identical material returns one original candidate; changed material yields one200/one409 with one event (20.25s/20.83s). This is single-process SQLite request concurrency, not PostgreSQL/multi-worker qualification.
+
+A single tool-denied public-source-only GLM Flash advisory completed. Its duplicate-race claim was not reproduced by the actual guard twins; its ORM-expiration claim misidentifies the returned Pydantic snapshot. Proposed automatic POST retry/absence-as-no-effect conclusions are rejected. No advisory code was applied. The ordinary original-intent GET remains conservative when unverified. Source-bound final evidence and hosted review remain required.
