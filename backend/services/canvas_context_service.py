@@ -1491,6 +1491,8 @@ def _attachment_result_material(db,locator):
         if material is None:
             return None
         result[key]=material
+    if locator.get('context_id') is None and locator.get('canvas_id'):
+        result['canvas_source']=_canvas_context_source_material(db,locator['canvas_id'])
     return result
 
 
@@ -1518,7 +1520,7 @@ def canvas_agent_attachment_audit(canvas_id,tenant_id,user_id,canvas_type,action
 
 
 async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
-                                          role='collaborator',operation_id=None,read_only=False,expected_actor_id=None,expected_role=None):
+                                          role='collaborator',operation_id=None,read_only=False,expected_actor_id=None,expected_role=None,detach=False):
     """Atomically attach a scoped hire, context, Canvas audit and sealed receipt."""
     from types import SimpleNamespace
     from core.models import UserRole,AuditLog,AuditEventType,Canvas,AgentCanvasPresence
@@ -1536,7 +1538,7 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
         return decisions._actor_refusal(actor)
     if read_only and not str(operation_id or '').strip():
         return decisions._refused('operation_id is required',http_status=422,error_code='VALIDATION_ERROR')
-    try:operation_id=decisions._operation_id('canvas-attach',operation_id)
+    try:operation_id=decisions._operation_id('canvas-detach' if detach else 'canvas-attach',operation_id)
     except ValueError:return decisions._refused('operation_id is malformed',http_status=422,error_code='VALIDATION_ERROR')
     if expected_actor_id is not None and str(expected_actor_id)!=actor['id']:
         refused=decisions._refused('The signed-in account changed; inspect the original attachment',
@@ -1546,7 +1548,8 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
         if result is not None and result.get('status')=='conflict':
             return {**result,'verification':{**result.get('verification',{}),'replay':'do_not_repeat'}}
         return result
-    action='canvas_agent_attached'
+    action='canvas_agent_detached' if detach else 'canvas_agent_attached'
+    if detach:role=None
     base={'operation_id':operation_id,'schema':decisions.REVIEW_SCHEMA,'action':action,
           'event_type':AuditEventType.UPDATE.value,'target_id':str(canvas_id),'actor_id':actor['id'],
           'request_digest':decisions._request_digest(action,str(canvas_id),{'agent_id':agent_id,'role':role})}
@@ -1555,6 +1558,8 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
     def authority_check(expected):return decisions._feedback_authority_matches(expected,actor)
     def resource_check(metadata):
         locator=(metadata.get('extra') or {}).get('locator') or {}
+        if detach:
+            return isinstance(locator.get('presence_id'),str) and metadata.get('resource')=='canvas_presence:'+locator['presence_id']
         return isinstance(locator.get('context_id'),str) and metadata.get('resource')=='canvas_context:'+locator['context_id']
     def check(expected):
         with decisions._fresh_session(db) as fresh:
@@ -1564,7 +1569,12 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
                 return False
             context=CanvasContextService(fresh,tenant_id=actor['tenant_id']).get_context(str(canvas_id),actor['id'])
             locator=expected['extra']['locator']
-            if context is None or str(context.id)!=locator['context_id'] or context.agent_id!=locator['agent_id']:
+            if detach:
+                if (str(context.id) if context is not None else None)!=locator.get('context_id'):
+                    return False
+                if context is not None and context.agent_id!=expected['extra'].get('context_agent_id'):
+                    return False
+            elif context is None or str(context.id)!=locator['context_id'] or context.agent_id!=locator['agent_id']:
                 return False
             material=_attachment_result_material(fresh,locator)
             return material is not None and decisions._state_digest({'state':material,'decision':expected['extra']})==expected['result_digest']
@@ -1615,8 +1625,12 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
             if canvas is None:
                 return decisions._refused('Canvas not found',http_status=404,error_code='NOT_FOUND')
             canvas_type,canvas_tenant=canvas.canvas_type,canvas.tenant_id
-        context=service.bind_context(str(canvas_id),canvas_type or 'generic',actor['id'],agent_id=str(agent_id),commit=False)
-        prior_material=service._context_material.get(str(context.id),{'context':'absent'})
+        if detach:
+            context=service.get_context(str(canvas_id),actor['id'])
+            service._guard_context_write(str(canvas_id),actor['id'],context,agent_id=str(agent_id))
+        else:
+            context=service.bind_context(str(canvas_id),canvas_type or 'generic',actor['id'],agent_id=str(agent_id),commit=False)
+        prior_material=service._context_material.get(str(context.id),{'context':'absent'}) if context is not None else {'context':'absent'}
         admitted_source=service._context_authority[(str(canvas_id),actor['id'])]['source_material']['canvas']
         if admitted_source is None:
             raise CanvasAuthorityError('Canvas not found',status_code=404,code='NOT_FOUND')
@@ -1624,10 +1638,14 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
         if not decisions._claim_actor(db,actor):
             db.rollback()
             return decisions._conflict('Attachment authority changed',code='AUTHORITY_CHANGED')
-        joined=await coordination.add_agent_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),role,commit=False)
+        if not detach:
+            joined=await coordination.add_agent_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),role,commit=False)
         presences=db.query(AgentCanvasPresence).filter(AgentCanvasPresence.agent_id==str(agent_id),
             AgentCanvasPresence.canvas_id==str(canvas_id),AgentCanvasPresence.tenant_id==str(canvas_tenant),
             AgentCanvasPresence.status=='active').all()
+        if detach and not presences:
+            db.rollback()
+            return decisions._refused('Attached agent not found',http_status=404,error_code='NOT_FOUND')
         if len(presences)!=1:
             db.rollback()
             return decisions._conflict('Attachment presence is ambiguous',code='PRESENCE_AMBIGUOUS')
@@ -1635,22 +1653,33 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
         if not _claim_attachment_presence(db,_attachment_physical_row(db,AgentCanvasPresence,presence.id)):
             db.rollback()
             return decisions._conflict('Attachment presence changed',code='STALE_PRESENCE')
+        if detach:
+            joined=await coordination.remove_agent_from_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),commit=False)
+            if joined['status']!='removed':
+                db.rollback()
+                return decisions._conflict('Presence changed before detach',code='STALE_PRESENCE')
+            if context is not None and context.agent_id==str(agent_id):
+                context.agent_id=None
+                context.last_activity_at=datetime.now(timezone.utc)
         audit=canvas_agent_attachment_audit(str(canvas_id),str(canvas_tenant),actor['id'],canvas_type,
-            'agent_attached',str(agent_id))
+            'agent_detached' if detach else 'agent_attached',str(agent_id))
         audit.created_at=datetime.now(timezone.utc)
         db.add(audit);db.flush()
-        locator={'context_id':str(context.id),'agent_id':str(agent_id),'presence_id':str(presence.id),
+        locator={'context_id':str(context.id) if context is not None else None,'agent_id':str(agent_id),'presence_id':str(presence.id),
                  'attachment_audit_id':str(audit.id)}
         extra={'locator':locator,'join_status':joined['status'],'presence_role':presence.role,
                'actor_workspace_id':actor['raw_workspace_id'],'actor_tenant_id':actor['raw_tenant_id'],
                'actor_status':actor['status'],'actor_role':actor['role']}
+        if detach:
+            locator['canvas_id']=str(canvas_id)
+            extra['context_agent_id']=context.agent_id if context is not None else None
         material=_attachment_result_material(db,locator)
         expected={**base,'target_tenant_id':str(canvas_tenant),'target_workspace_id':admitted_source['workspace_id'],
-                  'agent_name':'Canvas hire attachment','prior_status':'present','result_status':'attached',
+                  'agent_name':'Canvas hire decision','prior_status':'present','result_status':'detached' if detach else 'attached',
                   'prior_digest':decisions._state_digest(prior_material),
                   'result_digest':decisions._state_digest({'state':material,'decision':extra}),
                   'actor_role':actor['role'],'tenant_id':actor['tenant_id'],
-                  'resource':'canvas_context:'+str(context.id),'extra':extra}
+                  'resource':('canvas_presence:'+str(presence.id) if detach else 'canvas_context:'+str(context.id)),'extra':extra}
         success=data(expected,prepared=True)
     except CanvasAuthorityError as exc:
         if exc.code!='CALLER_TRANSACTION_OWNED':db.rollback()
@@ -1665,6 +1694,9 @@ async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
             authority_check=authority_check,resource_check=resource_check)
     except Exception:return decisions._effect_unknown(operation_id,str(canvas_id))
     result=original_result(result)
+    if detach and result.get('status')=='verified':
+        try:await coordination.broadcast_agent_leave_from_canvas(str(agent_id),str(canvas_id),str(canvas_tenant))
+        except Exception as exc:logger.debug('Committed detach notification unavailable: error_class=%s',type(exc).__name__)
     if result.get('status')=='verified' and joined['status']=='joined':
         try:await coordination.broadcast_agent_join_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),presence.role)
         except Exception as exc:logger.debug('Committed attachment notification unavailable: error_class=%s',type(exc).__name__)

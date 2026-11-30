@@ -468,7 +468,8 @@ class MultiAgentCanvasService:
         self,
         agent_id: str,
         canvas_id: str,
-        tenant_id: str
+        tenant_id: str,
+        *, commit: bool = True
     ) -> Dict:
         """Remove an agent from a canvas collaboration session."""
         presence = self.db.query(AgentCanvasPresence).filter(
@@ -484,8 +485,27 @@ class MultiAgentCanvasService:
         presence.status = "left"
         presence.left_at = datetime.now(timezone.utc)
 
-        self.db.commit()
+        if commit:
+            self.db.commit()
+            await self.broadcast_agent_leave_from_canvas(agent_id, canvas_id, tenant_id)
+        else:
+            self.db.flush()
+        return {"status": "removed", "agent_id": agent_id}
 
+    async def broadcast_agent_leave_from_canvas(self, agent_id: str, canvas_id: str, tenant_id: str):
+        """Best-effort delivery only after durable leave; never a permission grant."""
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        from core.agent_decision_write_service import caller_work_pending, _fresh_session
+        if caller_work_pending(self.db) or caller_has_orm_writes(self.db):
+            return False
+        with _fresh_session(self.db) as fresh:
+            remaining = fresh.query(AgentCanvasPresence).filter(
+                AgentCanvasPresence.agent_id == agent_id,
+                AgentCanvasPresence.canvas_id == canvas_id,
+                AgentCanvasPresence.tenant_id == tenant_id,
+                AgentCanvasPresence.status == 'active').first()
+            if remaining is not None:
+                return False
         # Broadcast leave
         from core.websockets import get_connection_manager
         manager = get_connection_manager()
@@ -500,7 +520,7 @@ class MultiAgentCanvasService:
             }
         )
 
-        return {"status": "removed", "agent_id": agent_id}
+        return True
 
     async def coordinate_agents(
         self,
