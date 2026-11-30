@@ -1,0 +1,22 @@
+{
+  "source": "865dfbaaa",
+  "status": "intermediate_primitive_only",
+  "sources": {
+    "backend/core/outbound_operation_claim.py": "bab7b0df5758",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e",
+    "backend/core/contribution_credit.py": "9896be6cdec9",
+    "backend/tests/test_operation_transition_admission.py": "668ed73889c4",
+    "backend/tests/test_operation_transition_effect.py": "b084a86f2dd4",
+    "backend/tests/test_workflow_event_source_claim_allocation.py": "07ed8c6272b6"
+  },
+  "artifacts": {
+    "python-3.11.log": "e88d497a263a",
+    "python-3.14.log": "2f48840371bf"
+  },
+  "final": {
+    "3.11": "30passed47.98s",
+    "3.14": "30passed52.00s"
+  },
+  "correction_followthrough_repaired": false,
+  "app_complete": false
+}
