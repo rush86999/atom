@@ -1,0 +1,47 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_____________ test_original_state_operation_cannot_overwrite_peer ______________
+
+context_world = (<starlette.testclient.TestClient object at 0x13b333810>, Engine(sqlite:////private/tmp/canvas-context-state-receipt-negative-20261130/worlds/test_original_state_operation_0/skill-delete-truth.db), 'u-admin')
+
+    def test_original_state_operation_cannot_overwrite_peer(context_world):
+        client,engine,_=context_world
+        body={'operation_id':'state-original','state_update':{'value':'First'}}
+        first=client.put('/api/canvas/own-canvas/context/state',json=body)
+        assert first.status_code==200,first.text
+        with Session(engine) as peer:
+            row=peer.get(CanvasContext,'own-context');row.current_state={'value':'Peer winner'};peer.commit()
+        replay=client.put('/api/canvas/own-canvas/context/state',json=body)
+        with Session(engine) as fresh:
+>           assert fresh.get(CanvasContext,'own-context').current_state=={'value':'Peer winner'},replay.text
+E           AssertionError: {"success":true,"data":null,"timestamp":"2026-11-30T23:06:39.198473+00:00","message":"State updated"}
+E           assert {'value': 'First'} == {'value': 'Peer winner'}
+E             
+E             Differing items:
+E             {'value': 'First'} != {'value': 'Peer winner'}
+E             Use -v to get more diff
+
+/private/tmp/canvas-context-state-receipt-negative-20261130/test_state_original.py:15: AssertionError
+________________ test_original_state_operation_has_one_receipt _________________
+
+context_world = (<starlette.testclient.TestClient object at 0x141088990>, Engine(sqlite:////private/tmp/canvas-context-state-receipt-negative-20261130/worlds/test_original_state_operation_1/skill-delete-truth.db), 'u-admin')
+
+    def test_original_state_operation_has_one_receipt(context_world):
+        client,engine,_=context_world
+        body={'operation_id':'state-receipt','state_update':{'value':'First'}}
+        first=client.put('/api/canvas/own-canvas/context/state',json=body)
+        again=client.put('/api/canvas/own-canvas/context/state',json=body)
+        assert first.status_code==again.status_code==200
+        with Session(engine) as fresh:
+>           assert fresh.query(AuditLog).count()==1
+E           assert 0 == 1
+E            +  where 0 = count()
+E            +    where count = <sqlalchemy.orm.query.Query object at 0x13b464490>.count
+E            +      where <sqlalchemy.orm.query.Query object at 0x13b464490> = query(AuditLog)
+E            +        where query = <sqlalchemy.orm.session.Session object at 0x13b552c90>.query
+
+/private/tmp/canvas-context-state-receipt-negative-20261130/test_state_original.py:24: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../../../../private/tmp/canvas-context-state-receipt-negative-20261130/test_state_original.py::test_original_state_operation_cannot_overwrite_peer
+FAILED ../../../../../../../private/tmp/canvas-context-state-receipt-negative-20261130/test_state_original.py::test_original_state_operation_has_one_receipt
+2 failed in 11.76s
