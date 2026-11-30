@@ -1645,6 +1645,28 @@ class LearningAuthorityChanged(ValueError):
         super().__init__("authority_changed")
 
 
+class LearningWriteUnknown(RuntimeError):
+    def __init__(self, identity):
+        super().__init__('learning_write_unconfirmed')
+        self.detail = {**identity, 'error': 'LEARNING_WRITE_UNCONFIRMED',
+            'do_not_repeat': True,
+            'verification': {'status': 'unavailable', 'effect': 'unknown'}}
+
+
+def _learning_write_identity(candidate):
+    return {'candidate_id': candidate.candidate_id,
+            'thread_id': candidate.thread_id, 'source_kind': candidate.source_kind,
+            'revision': candidate.revision}
+
+
+def _learning_write_cleanup(db):
+    try:
+        db.rollback()
+        return True
+    except Exception:
+        return False
+
+
 def learning_actor_snapshot(user):
     """Freeze server-read fields only; this DTO is never client authority."""
     return {key: getattr(user, key, None) for key in
@@ -1704,8 +1726,7 @@ def _begin_candidate_write_guard(
     except Exception:
         dialect = ""
     # Release only a clean caller read snapshot; never take caller writes.
-    if caller_has_orm_writes(db):
-        raise ValueError("caller_transaction_pending")
+    # Public write entries checked caller ownership before taking cleanup ownership.
     db.rollback()
     if dialect == "sqlite":
         conn = db.connection()
@@ -1779,6 +1800,8 @@ def _guarded_candidate_mutation(func):
         if caller_has_orm_writes(db):
             raise ValueError('caller_transaction_pending')
         authority = kwargs.pop('authority', None)
+        identity = _learning_write_identity(candidate)
+        commit_attempted = False
         try:
             _begin_candidate_write_guard(db, candidate)
             _claim_learning_authority(db, candidate, authority)
@@ -1792,10 +1815,13 @@ def _guarded_candidate_mutation(func):
                 raise ValueError("candidate_status_changed")
             _adopt_authoritative_candidate(candidate, latest)
             result = func(db, candidate, *args, **kwargs)
+            commit_attempted = True
             db.commit()
             return result
         except Exception:
-            db.rollback()
+            cleaned = _learning_write_cleanup(db)
+            if commit_attempted or not cleaned:
+                raise LearningWriteUnknown(identity) from None
             raise
 
     return wrapper
@@ -1811,14 +1837,19 @@ def save_candidate(
     if authority is not None:
         if caller_has_orm_writes(db):
             raise ValueError('caller_transaction_pending')
+        identity = _learning_write_identity(candidate)
+        commit_attempted = False
         try:
             _begin_candidate_write_guard(db, candidate)
             _claim_learning_authority(db, candidate, authority)
             candidate = refresh_candidate(candidate)
             _append_candidate_event(db, kind, candidate, commit=False)
+            commit_attempted = True
             db.commit()
         except Exception:
-            db.rollback()
+            cleaned = _learning_write_cleanup(db)
+            if commit_attempted or not cleaned:
+                raise LearningWriteUnknown(identity) from None
             raise
     else:
         candidate = refresh_candidate(candidate)

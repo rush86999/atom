@@ -19,6 +19,7 @@ from core.conversation_learning import (
     ConversationEvidence,
     LearningCandidate,
     LearningAuthorityChanged,
+    LearningWriteUnknown,
     learning_actor_snapshot,
     applicable_method_lessons,
     apply_lesson_method,
@@ -188,6 +189,8 @@ def _require_learning_authority(
 def _learning_write(authority, function, *args, **kwargs):
     try:
         return function(*args, authority=authority, **kwargs)
+    except LearningWriteUnknown as exc:
+        raise HTTPException(status_code=503, detail=exc.detail) from None
     except LearningAuthorityChanged as exc:
         raise HTTPException(status_code=403, detail={"error": "AUTHORITY_CHANGED",
             "verification": {"status": "refused", "effect": "none"}}) from exc
