@@ -68,3 +68,66 @@ def test_commented_feedback_keeps_counter_polarity(traced,monkeypatch,polarity,p
     with w.Session() as db:
         learning=db.query(AgentLearning).one()
         assert (learning.total_feedback,learning.positive_feedback,learning.negative_feedback)==(1,positive,negative)
+
+
+def test_reasoning_chain_reads_original_durable_execution_subject(traced):
+    w, client = traced
+    response = client.get('/api/reasoning/chain/own-execution')
+    assert response.status_code == 200, response.text
+    chain = response.json()['data']
+    assert chain['execution_id'] == 'own-execution'
+    assert chain['agent_id'] == 'own-agent'
+    assert chain['steps'][0]['id'] == 'own-step'
+    assert chain['steps'][0]['step_number'] == 1
+    assert chain['steps'][0]['thought'] == 'Synthetic thought'
+
+
+def test_reasoning_chain_never_exposes_unowned_process_global_tracker(traced, monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from core.reasoning_chain import ReasoningChain
+    w, client = traced
+    chain = ReasoningChain(execution_id='peer-execution', agent_id='foreign-agent', started_at=datetime.now(timezone.utc))
+    monkeypatch.setattr('core.reasoning_chain.get_reasoning_tracker', lambda: SimpleNamespace(get_chain=lambda _id: chain))
+    response = client.get('/api/reasoning/chain/peer-execution')
+    assert response.status_code == 404, response.text
+
+
+def test_reasoning_chain_rereads_active_principal(traced):
+    from sqlalchemy import update
+    from core.models import User
+    w, client = traced
+    with w.Session() as db:
+        db.execute(update(User).where(User.id == 'reviewer').values(is_active=False)); db.commit()
+    response = client.get('/api/reasoning/chain/own-execution')
+    assert response.status_code == 403, response.text
+
+
+def test_reasoning_chain_refuses_foreign_step_material(traced):
+    from sqlalchemy import update
+    w, client = traced
+    with w.Session() as db:
+        db.execute(update(AgentReasoningStep).where(AgentReasoningStep.id == 'own-step').values(tenant_id='foreign-account')); db.commit()
+    response = client.get('/api/reasoning/chain/own-execution')
+    assert response.status_code == 404, response.text
+
+
+def test_reasoning_chain_read_writes_no_receipt_or_training(traced):
+    from sqlalchemy import event
+    w, client = traced
+    writes = []
+    def capture(_conn, _cursor, statement, _params, _context, _many):
+        if statement.lstrip().split(' ', 1)[0].upper() in {'INSERT', 'UPDATE', 'DELETE', 'REPLACE'}:
+            writes.append(statement)
+    with w.Session() as db:
+        engine = db.get_bind()
+    event.listen(engine, 'before_cursor_execute', capture)
+    try:
+        response = client.get('/api/reasoning/chain/own-execution')
+        assert response.status_code == 200, response.text
+        assert writes == []
+    finally:
+        event.remove(engine, 'before_cursor_execute', capture)
+    with w.Session() as db:
+        assert db.query(AgentFeedback).count() == 0
+        assert db.query(AuditLog).count() == 1

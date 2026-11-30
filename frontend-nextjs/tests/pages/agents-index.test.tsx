@@ -108,14 +108,9 @@ jest.mock("@/components/Agents/MaturityProgression", () => ({
   MaturityProgression: () => <div data-testid="maturity-progression">Maturity</div>,
 }));
 
-jest.mock("@/components/ReasoningChainViewer", () => ({
+jest.mock("@/components/Agents/AgentReasoningAudit", () => ({
   __esModule: true,
-  default: ({ onStepFeedback }: any) => (
-    <div data-testid="reasoning-viewer">
-      <button onClick={() => onStepFeedback("a1:run1:2", 0.9, "good")}>ThumbsUp</button>
-      <button onClick={() => onStepFeedback("a1:run1:2", 0.1, "bad")}>ThumbsDown</button>
-    </div>
-  ),
+  default: ({ agentId }: any) => <div data-testid="reasoning-viewer">Original audit for {agentId}</div>,
 }));
 
 const AGENTS = [
@@ -664,51 +659,21 @@ describe("AgentsDashboard", () => {
     );
   });
 
-  test("reasoning modal opens and submits thumbs-up feedback", async () => {
+  test("reasoning modal delegates the selected agent to the original-source audit", async () => {
     renderAgents(<AgentsDashboard />);
     await waitFor(() => expect(screen.getByTestId("agent-card-a1")).toBeInTheDocument());
-
     fireEvent.click(screen.getAllByText("Reasoning")[0]);
-    expect(screen.getByTestId("reasoning-viewer")).toBeInTheDocument();
+    expect(screen.getByTestId("reasoning-viewer")).toHaveTextContent('Original audit for a1');
     expect(screen.getByText(/Agent Reasoning Audit: Sales Agent/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText("ThumbsUp"));
-    await waitFor(() => {
-      const feedbackCall = mockFetch.mock.calls.find((c: any[]) =>
-        String(c[0]).includes("/api/reasoning/feedback")
-      );
-      expect(feedbackCall).toBeDefined();
-      const body = JSON.parse((feedbackCall as any[])[1].body);
-      expect(body.feedback_type).toBe("thumbs_up");
-      expect(body.agent_id).toBe("a1");
-      expect(body.run_id).toBe("run1");
-      expect(body.step_index).toBe(2);
-      expect(body.comment).toBe("good");
-    });
-    await waitFor(() =>
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Feedback Recorded" })
-      )
-    );
-
     fireEvent.click(screen.getByText("Close"));
     expect(screen.queryByTestId("reasoning-viewer")).not.toBeInTheDocument();
   });
 
-  test("submits thumbs-down feedback for low score", async () => {
+  test("reasoning modal never treats an agent id as an execution or submits fabricated feedback", async () => {
     renderAgents(<AgentsDashboard />);
     await waitFor(() => expect(screen.getByTestId("agent-card-a1")).toBeInTheDocument());
-
     fireEvent.click(screen.getAllByText("Reasoning")[0]);
-    fireEvent.click(screen.getByText("ThumbsDown"));
-    await waitFor(() => {
-      const feedbackCall = mockFetch.mock.calls.find((c: any[]) =>
-        String(c[0]).includes("/api/reasoning/feedback")
-      );
-      const body = JSON.parse((feedbackCall as any[])[1].body);
-      expect(body.feedback_type).toBe("thumbs_down");
-      expect(body.agent_id).toBe("a1");
-    });
+    expect(mockFetch.mock.calls.filter((call: any[]) => String(call[0]).includes('/api/reasoning/'))).toHaveLength(0);
   });
 
   test("subscribes to workspace channel when websocket connects", async () => {
@@ -881,22 +846,12 @@ describe("AgentsDashboard", () => {
     expect(screen.queryByText("Edit Agent")).not.toBeInTheDocument();
   });
 
-  test("feedback submission network error shows error toast", async () => {
-    mockFetch.mockImplementation((url: any, opts?: any) => {
-      const u = String(url);
-      if (u.includes('/feedback')) return Promise.reject(new Error("offline"));
-      return Promise.resolve(okJson({ success: true, data: AGENTS }));
-    });
+  test("closing the reasoning surface does not issue a feedback write", async () => {
     renderAgents(<AgentsDashboard />);
     await waitFor(() => expect(screen.getByTestId("agent-card-a1")).toBeInTheDocument());
-
     fireEvent.click(screen.getAllByText("Reasoning")[0]);
-    fireEvent.click(screen.getByText("ThumbsUp"));
-    await waitFor(() =>
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Error", description: "Failed to submit feedback" })
-      )
-    );
+    fireEvent.click(screen.getByText("Close"));
+    expect(mockFetch.mock.calls.filter((call: any[]) => String(call[0]).includes('/feedback'))).toHaveLength(0);
   });
 
   test("save changes network error shows error toast", async () => {

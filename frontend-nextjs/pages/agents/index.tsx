@@ -39,7 +39,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Brain } from "lucide-react";
-import ReasoningChainViewer from "@/components/ReasoningChainViewer";
+import AgentReasoningAudit from "@/components/Agents/AgentReasoningAudit";
 import { useProviderStatus } from "@/hooks/useProviderStatus";
 import { ProviderRequiredBanner } from "@/components/shared/ProviderRequiredBanner";
 import { handleSessionExpired } from "@/lib/auth-headers";
@@ -573,46 +573,6 @@ const AgentsDashboard = () => {
         }
     };
 
-    const handleStepFeedback = async (stepId: string, score: number, comment?: string) => {
-        try {
-            // POST to the correct reasoning-step feedback endpoint
-            // (was /api/v1/agents/steps/feedback — 404; correct is /api/reasoning/feedback).
-            // Map the frontend's (stepId, score, comment) to the backend's
-            // ReasoningStepFeedback schema (agent_id, run_id, step_index,
-            // step_content, feedback_type, comment).
-            const feedbackType = score >= 0.5 ? "thumbs_up" : "thumbs_down";
-            const parts = stepId.split(":");
-            const agentId = parts[0] || "atom_main";
-            const runId = parts[1] || stepId;
-            const stepIndex = parseInt(parts[2] || "0", 10);
-            const res = await fetch(`${API_BASE}/api/reasoning/feedback`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${localStorage.getItem('auth_token')}`
-                },
-                body: JSON.stringify({
-                    agent_id: agentId,
-                    run_id: runId,
-                    step_index: stepIndex,
-                    step_content: { thought: "" },
-                    feedback_type: feedbackType,
-                    comment: comment
-                })
-            });
-
-            if (res.status === 401 || res.status === 403) {
-                handleSessionExpired();
-                return;
-            }
-            if (res.ok) {
-                toast({ title: "Feedback Recorded", description: "The agent will learn from this correction." });
-            }
-        } catch (e) {
-            toast({ title: "Error", description: "Failed to submit feedback", variant: "error" });
-        }
-    };
-
     const saveAgentChanges = async () => {
         if (!selectedAgentId) return;
 
@@ -1013,15 +973,12 @@ const AgentsDashboard = () => {
                             Agent Reasoning Audit: {agents.find(a => a.id === selectedReasoningId)?.name}
                         </DialogTitle>
                         <DialogDescription>
-                            Review the agent&apos;s internal thought process and provide corrections to improve its accuracy.
+                            Review recorded reasoning from an audited run and submit feedback on its original steps.
                         </DialogDescription>
                     </DialogHeader>
                     {selectedReasoningId && (
                         <div className="py-2">
-                            <ReasoningChainViewer 
-                                chainId={selectedReasoningId} 
-                                onStepFeedback={handleStepFeedback}
-                            />
+                            <AgentReasoningAudit key={selectedReasoningId} agentId={selectedReasoningId} />
                         </div>
                     )}
                     <DialogFooter>

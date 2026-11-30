@@ -640,3 +640,44 @@ other six suites pass, including both ChatMessage variants and approval
 acknowledgment controls. Final TypeScript passes after turn-identity
 forwarding. Both reasoning suites are added to the existing frontend CI
 step without changing its other commands.
+
+### Original audited execution reader and agent-page join
+
+Failure-first public reads proved two defects: a durable retained own
+execution returned 404 while an unowned process-global tracker chain
+returned 200. The existing chain route now resolves the active current
+User, reuses existing audit execution ownership and agent visibility,
+and prefers durable reasoning steps. Explicit foreign step scope is
+refused. The process tracker only supplements an already-authorized
+execution whose identity and agent match; it never supplies authority.
+Reads run without autoflush and write no receipt, feedback or training.
+
+The agent page now delegates to AgentReasoningAudit: the existing scoped
+audit execution list supplies real opaque execution ids; the original
+source reader supplies original text and step numbers. It uses the shared
+verified feedback component, with current-viewer intent/recovery. Late
+old-agent responses and mismatched source ids cannot render or train.
+No-run/read-error states are explicit. This replaces the obsolete page
+handler that split a step id and sent empty thought material. Existing
+page fixtures now test delegation; six actual component tests cover exact
+positive/negative subjects, late source, empty list, mismatch and lost reply.
+
+The registered frontend gate passes 297 tests in 16 suites (12.002s).
+The full eight-file backend feedback gate passes 132 tests on Python 3.11.
+Python 3.14, legacy route fixture requalification and actual served audit
+browser verification remain pending. The initial legacy read subset
+failed five mock-only fixtures without authoritative rows; fixtures now
+use real scratch current-user/execution/agent rows. A fixture-edit attempt
+put imports before a future declaration and failed collection; that log
+is retained, corrected import order requires a fresh final run. No prior
+failed artifact is erased or represented as a passing run.
+
+Final retained reader checks: Python 3.14 full feedback gate also passes
+132 tests (33.98s; 3.11 33.78s). The five legacy chain-reader cases pass
+with real scratch authority and typed tracker/durable subjects (21.28s).
+An intermediate single missing-chain assertion expected the global app's
+error envelope although the isolated router exposes detail.error; it was
+corrected to check NOT_FOUND, with the failed run retained. No authority
+function was bypassed to satisfy those fixtures. The final frontend gate
+and TypeScript remain green at the declared source; real browser coverage
+of this newly joined agent-audit surface is still outstanding.

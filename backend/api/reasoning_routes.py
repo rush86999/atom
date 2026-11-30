@@ -66,21 +66,65 @@ async def get_reasoning_chain(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Get a reasoning chain by id for the Reasoning Audit dialog.
+    """Read one original execution under the existing audit-owner policy.
 
-    W45: the frontend called /api/v1/voice/reasoning/{chain_id} which never
-    existed (404) — the audit dialog was dead. The tracker is in-memory
-    (core.reasoning_chain.ReasoningTracker), so serve what it holds.
+    Durable steps win over process-global tracker state. A tracker may fill
+    an authorized execution with no retained steps, never establish authority.
     """
     from core.reasoning_chain import get_reasoning_tracker
 
-    chain = get_reasoning_tracker().get_chain(chain_id)
-    if not chain:
-        raise router.not_found_error("ReasoningChain", chain_id)
-    return router.success_response(
-        data=chain.dict() if hasattr(chain, "dict") else chain.__dict__,
-        message="Reasoning chain retrieved",
-    )
+    try:
+        with db.no_autoflush:
+            actor = authoritative_actor(db, current_user)
+            scope = resolve_audit_scope(actor)
+            if not execution_visible_to_scope(db, scope, chain_id):
+                raise router.not_found_error("ReasoningChain", chain_id)
+            execution = db.query(AgentExecution).filter(AgentExecution.id == chain_id).first()
+            if execution is None or not execution.agent_id:
+                raise router.not_found_error("ReasoningChain", chain_id)
+            agent_id = str(execution.agent_id)
+            authorized_feedback_execution(db, scope, chain_id, agent_id)
+            if scoped_agent_for_scope(db, scope, agent_id) is None:
+                raise router.not_found_error("ReasoningChain", chain_id)
+            steps = (db.query(AgentReasoningStep)
+                .filter(AgentReasoningStep.execution_id == chain_id)
+                .order_by(AgentReasoningStep.step_number.asc(), AgentReasoningStep.id.asc()).all())
+            # Compatibility-null step scope follows its proven execution;
+            # explicit foreign step material can never be shown or trained.
+            if any(step.tenant_id not in (None, "", "default", scope["tenant_id"]) for step in steps):
+                raise router.not_found_error("ReasoningChain", chain_id)
+            if steps:
+                payload = {
+                    "execution_id": str(execution.id), "agent_id": agent_id,
+                    "source": "durable", "step_count": len(steps),
+                    "started_at": execution.started_at.isoformat() if execution.started_at else None,
+                    "completed_at": execution.completed_at.isoformat() if execution.completed_at else None,
+                    "total_duration_ms": (execution.duration_seconds or 0) * 1000,
+                    "final_outcome": execution.status, "mermaid_diagram": "",
+                    "steps": [{
+                        "id": step.id, "agent_id": agent_id,
+                        "step_number": step.step_number, "type": step.step_type or "step",
+                        "description": step.thought or step.observation or "",
+                        "thought": step.thought, "action": step.action, "observation": step.observation,
+                        "inputs": {}, "outputs": {}, "confidence": step.confidence,
+                        "duration_ms": step.duration_ms,
+                        "timestamp": step.timestamp.isoformat() if step.timestamp else None,
+                    } for step in steps],
+                }
+            else:
+                chain = get_reasoning_tracker().get_chain(chain_id)
+                if (chain is None or str(chain.execution_id) != chain_id
+                        or str(chain.agent_id or "") != agent_id
+                        or any(step.agent_id not in (None, agent_id) for step in chain.steps)):
+                    raise router.not_found_error("ReasoningChain", chain_id)
+                payload = chain.to_dict()
+                payload["source"] = "tracker"
+            # Do not serve an old principal after a current-row change.
+            if resolve_audit_scope(authoritative_actor(db, current_user)) != scope:
+                raise router.not_found_error("ReasoningChain", chain_id)
+            return router.success_response(data=payload, message="Reasoning chain retrieved")
+    except AuditAccessDenied as exc:
+        raise _audit_denial(exc) from exc
 
 
 def _audit_denial(exc: AuditAccessDenied) -> HTTPException:
