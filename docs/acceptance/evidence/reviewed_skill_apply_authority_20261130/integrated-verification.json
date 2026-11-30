@@ -1,0 +1,26 @@
+{
+  "source": "6c16597dc",
+  "main_base": "bd36cd35f",
+  "qualification": [
+    {
+      "python": "3.11",
+      "passed": 153,
+      "source_files": 21,
+      "source_unchanged": true,
+      "git_matched": true,
+      "exit_code": 0
+    },
+    {
+      "python": "3.14",
+      "passed": 153,
+      "source_files": 21,
+      "source_unchanged": true,
+      "git_matched": true,
+      "exit_code": 0
+    }
+  ],
+  "prior_hosted_failure": "46363947659",
+  "fixture_correction": "0b4440e0e",
+  "live_provider": false,
+  "app_complete": false
+}

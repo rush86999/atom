@@ -1,0 +1,26 @@
+{
+  "source": "b18ff3617",
+  "integrated_source": "6c16597dc",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "f0aba01bd8b6"
+    },
+    {
+      "path": "integrated-source-objects.json",
+      "git_blob_prefix": "972288a38cb1"
+    },
+    {
+      "path": "integrated-verification.json",
+      "git_blob_prefix": "ea6f9743eda2"
+    },
+    {
+      "path": "source_objects.json",
+      "git_blob_prefix": "77efb74bda67"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "fb9d420fc479"
+    }
+  ]
+}
