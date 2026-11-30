@@ -1,0 +1,558 @@
+
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSuccess::test_create_skill_success 
+-------------------------------- live log setup --------------------------------
+2026-11-30 13:38:01 [    INFO] EscalationManager initialized
+2026-11-30 13:38:01 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 13:38:01 [    INFO] EscalationManager initialized
+2026-11-30 13:38:01 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 13:38:01 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 13:38:01 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:03 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [  1%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSuccess::test_create_skill_with_all_fields 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:04 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [  2%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSuccess::test_create_skill_tenant_id_from_admin 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:05 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [  3%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSuccess::test_create_skill_default_author 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:06 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [  4%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSuccess::test_create_skill_without_llm_scan 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:08 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [  5%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesAuth::test_create_skill_requires_super_admin 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:08 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [  7%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesAuth::test_create_skill_unauthenticated 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:10 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+PASSED                                                                   [  8%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesAuth::test_create_skill_inactive_admin 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:11 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+PASSED                                                                   [  9%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesAuth::test_get_super_admin_dependency PASSED [ 10%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSecurity::test_security_scan_static_pass 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:13 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [ 11%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSecurity::test_security_scan_critical_finding 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:14 [ WARNING] API Error: PERMISSION_DENIED - Permission denied: create_skill on Skill
+2026-11-30 13:38:14 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [ 12%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSecurity::test_security_scan_multiple_findings 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:15 [ WARNING] API Error: PERMISSION_DENIED - Permission denied: create_skill on Skill
+2026-11-30 13:38:15 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [ 14%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSecurity::test_llm_scan_enabled 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:16 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [ 15%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSecurity::test_llm_scan_failure_blocks 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:17 [   ERROR] LLM Scan failed: error_class=Exception
+2026-11-30 13:38:17 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [ 16%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesSecurity::test_security_scan_exception 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:18 [ WARNING] Security scan error: error_class=Exception
+2026-11-30 13:38:18 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 200 OK"
+PASSED                                                                   [ 17%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesError::test_create_skill_validation_error 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:19 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 18%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesError::test_create_skill_invalid_scripts 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:20 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 20%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesError::test_create_skill_builder_fails 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:21 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 21%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesError::test_create_skill_unhandled_exception 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:22 [ WARNING] skill package creation failed: error_class=Exception
+2026-11-30 13:38:22 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 22%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesError::test_create_skill_empty_name 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:23 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 23%]
+backend/tests/api/test_admin_skill_routes.py::TestAdminSkillRoutesError::test_create_skill_invalid_capabilities 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 24%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_success 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 25%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_minimal_data 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 27%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_without_capabilities 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 28%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_multiple_scripts 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 29%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_default_tenant_id 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 30%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_admin_author 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 31%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_complex_instructions 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 32%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_special_characters_in_name 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 34%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_blocks_critical_findings 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 35%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_blocks_high_findings 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 36%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_multiple_findings 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 37%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_security_scan_enabled 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 38%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_security_scan_disabled 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 40%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_failure_does_not_block 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 41%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_scan_failure_does_not_block 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 42%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_static_analyzer_scans_combined_content 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 43%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_name 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 44%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_scripts 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 45%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_description 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 47%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_instructions 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 48%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid-name-True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 49%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid_name-True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 50%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid name-True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 51%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[NameWithNumbers123-True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 52%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_empty_name 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 54%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_called_with_correct_metadata 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 55%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_failure_handling 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 56%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_called_with_scripts_dict 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 57%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_exception_handling 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 58%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestAuthorization::test_non_admin_cannot_create_skills 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+PASSED                                                                   [ 60%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestAuthorization::test_admin_without_proper_role_blocked 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 61%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestErrorHandling::test_malformed_json_request 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 62%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestErrorHandling::test_unexpected_exception_handling 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 63%]
+backend/tests/api/test_admin_skill_routes_coverage.py::TestErrorHandling::test_http_exception_propagated 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+FAILED                                                                   [ 64%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_analyze_episode_tool_call_status_mapping PASSED [ 65%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_analyze_episode_not_found PASSED [ 67%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_analyze_episode_import_error 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [ WARNING] Episode models not available
+PASSED                                                                   [ 68%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_propose_code_change_no_llm PASSED [ 69%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_propose_code_change_with_tools_and_failure PASSED [ 70%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_propose_code_change_llm_error 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [   ERROR] Skill generation failed: down
+PASSED                                                                   [ 71%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_validate_change_no_sandbox PASSED [ 72%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_validate_change_sandbox_raises PASSED [ 74%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_validate_change_default_inputs PASSED [ 75%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_generate_skill_candidate_raises_on_bad_analysis PASSED [ 76%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_generate_skill_candidate_full 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:24 [    INFO] Generated skill candidate 'auto_build_csv_parser' from episode ep-gen-1
+PASSED                                                                   [ 77%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_validate_candidate_not_found PASSED [ 78%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_validate_candidate_passed PASSED [ 80%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_validate_candidate_failed PASSED [ 81%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_promote_skill_not_validated PASSED [ 82%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_promote_skill_import_error 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:25 [ WARNING] SkillBuilderService not available
+PASSED                                                                   [ 83%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_promote_skill_success PASSED [ 84%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_analyze_execution_success_trace PASSED [ 85%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_analyze_execution_with_error_message PASSED [ 87%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_analyze_execution_not_found PASSED [ 88%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_analyze_execution_import_error 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:25 [ WARNING] Execution models not available
+PASSED                                                                   [ 89%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_learn_from_execution_analysis_error PASSED [ 90%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_learn_from_execution_llm_failed PASSED [ 91%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_learn_from_execution_cross_workspace_denied PASSED [ 92%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_learn_from_execution_cross_tenant_denied PASSED [ 94%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_learn_from_execution_invalid_name PASSED [ 95%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_learn_from_execution_no_owning_agent_denied PASSED [ 96%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_learn_from_execution_success 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:38:25 [    INFO] Learn endpoint stored pending skill candidate 'auto_parser' from execution exec-x (tenant t-1)
+PASSED                                                                   [ 97%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_suggest_skill_name_fallback PASSED [ 98%]
+backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_suggest_skill_name_derived PASSED [100%]
+
+=================================== FAILURES ===================================
+______________ TestSkillCreationSuccess.test_create_skill_success ______________
+backend/tests/api/test_admin_skill_routes_coverage.py:98: in test_create_skill_success
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_________ TestSkillCreationSuccess.test_create_skill_with_minimal_data _________
+backend/tests/api/test_admin_skill_routes_coverage.py:120: in test_create_skill_with_minimal_data
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_______ TestSkillCreationSuccess.test_create_skill_without_capabilities ________
+backend/tests/api/test_admin_skill_routes_coverage.py:139: in test_create_skill_without_capabilities
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_______ TestSkillCreationSuccess.test_create_skill_with_multiple_scripts _______
+backend/tests/api/test_admin_skill_routes_coverage.py:162: in test_create_skill_with_multiple_scripts
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_________ TestSkillCreationSuccess.test_create_skill_default_tenant_id _________
+backend/tests/api/test_admin_skill_routes_coverage.py:202: in test_create_skill_default_tenant_id
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_________ TestSkillCreationSuccess.test_create_skill_with_admin_author _________
+backend/tests/api/test_admin_skill_routes_coverage.py:225: in test_create_skill_with_admin_author
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_______ TestSkillCreationSuccess.test_create_skill_complex_instructions ________
+backend/tests/api/test_admin_skill_routes_coverage.py:253: in test_create_skill_complex_instructions
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+____ TestSkillCreationSuccess.test_create_skill_special_characters_in_name _____
+backend/tests/api/test_admin_skill_routes_coverage.py:271: in test_create_skill_special_characters_in_name
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_______ TestSecurityScanning.test_security_scan_blocks_critical_findings _______
+backend/tests/api/test_admin_skill_routes_coverage.py:307: in test_security_scan_blocks_critical_findings
+    assert response.status_code == 403
+E   assert 401 == 403
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_________ TestSecurityScanning.test_security_scan_blocks_high_findings _________
+backend/tests/api/test_admin_skill_routes_coverage.py:334: in test_security_scan_blocks_high_findings
+    assert response.status_code == 403
+E   assert 401 == 403
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+__________ TestSecurityScanning.test_security_scan_multiple_findings ___________
+backend/tests/api/test_admin_skill_routes_coverage.py:385: in test_security_scan_multiple_findings
+    assert response.status_code == 403
+E   assert 401 == 403
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_____________ TestSecurityScanning.test_llm_security_scan_enabled ______________
+backend/tests/api/test_admin_skill_routes_coverage.py:411: in test_llm_security_scan_enabled
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_____________ TestSecurityScanning.test_llm_security_scan_disabled _____________
+backend/tests/api/test_admin_skill_routes_coverage.py:430: in test_llm_security_scan_disabled
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+________ TestSecurityScanning.test_security_scan_failure_does_not_block ________
+backend/tests/api/test_admin_skill_routes_coverage.py:447: in test_security_scan_failure_does_not_block
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+__________ TestSecurityScanning.test_llm_scan_failure_does_not_block ___________
+backend/tests/api/test_admin_skill_routes_coverage.py:472: in test_llm_scan_failure_does_not_block
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_______ TestSecurityScanning.test_static_analyzer_scans_combined_content _______
+backend/tests/api/test_admin_skill_routes_coverage.py:493: in test_static_analyzer_scans_combined_content
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_____________ TestRequestValidation.test_create_skill_missing_name _____________
+backend/tests/api/test_admin_skill_routes_coverage.py:519: in test_create_skill_missing_name
+    assert response.status_code == 422  # Validation error
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   assert 401 == 422
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+___________ TestRequestValidation.test_create_skill_missing_scripts ____________
+backend/tests/api/test_admin_skill_routes_coverage.py:531: in test_create_skill_missing_scripts
+    assert response.status_code == 422
+E   assert 401 == 422
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_________ TestRequestValidation.test_create_skill_missing_description __________
+backend/tests/api/test_admin_skill_routes_coverage.py:543: in test_create_skill_missing_description
+    assert response.status_code == 422
+E   assert 401 == 422
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_________ TestRequestValidation.test_create_skill_missing_instructions _________
+backend/tests/api/test_admin_skill_routes_coverage.py:555: in test_create_skill_missing_instructions
+    assert response.status_code == 422
+E   assert 401 == 422
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+______ TestRequestValidation.test_skill_name_validation[valid-name-True] _______
+backend/tests/api/test_admin_skill_routes_coverage.py:580: in test_skill_name_validation
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+______ TestRequestValidation.test_skill_name_validation[valid_name-True] _______
+backend/tests/api/test_admin_skill_routes_coverage.py:580: in test_skill_name_validation
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+______ TestRequestValidation.test_skill_name_validation[valid name-True] _______
+backend/tests/api/test_admin_skill_routes_coverage.py:580: in test_skill_name_validation
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+__ TestRequestValidation.test_skill_name_validation[NameWithNumbers123-True] ___
+backend/tests/api/test_admin_skill_routes_coverage.py:580: in test_skill_name_validation
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+______________ TestRequestValidation.test_create_skill_empty_name ______________
+backend/tests/api/test_admin_skill_routes_coverage.py:600: in test_create_skill_empty_name
+    assert response.status_code in [200, 422, 400]
+E   assert 401 in [200, 422, 400]
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_ TestSkillBuilderIntegration.test_skill_builder_called_with_correct_metadata __
+backend/tests/api/test_admin_skill_routes_coverage.py:627: in test_skill_builder_called_with_correct_metadata
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_______ TestSkillBuilderIntegration.test_skill_builder_failure_handling ________
+backend/tests/api/test_admin_skill_routes_coverage.py:667: in test_skill_builder_failure_handling
+    assert response.status_code == 422
+E   assert 401 == 422
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+___ TestSkillBuilderIntegration.test_skill_builder_called_with_scripts_dict ____
+backend/tests/api/test_admin_skill_routes_coverage.py:690: in test_skill_builder_called_with_scripts_dict
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+______ TestSkillBuilderIntegration.test_skill_builder_exception_handling _______
+backend/tests/api/test_admin_skill_routes_coverage.py:715: in test_skill_builder_exception_handling
+    assert response.status_code == 500  # Internal server error
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   assert 401 == 500
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+___________ TestAuthorization.test_admin_without_proper_role_blocked ___________
+backend/tests/api/test_admin_skill_routes_coverage.py:785: in test_admin_without_proper_role_blocked
+    assert response.status_code == 403
+E   assert 401 == 403
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_____________ TestErrorHandling.test_unexpected_exception_handling _____________
+backend/tests/api/test_admin_skill_routes_coverage.py:828: in test_unexpected_exception_handling
+    assert response.status_code == 200
+E   assert 401 == 200
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+_______________ TestErrorHandling.test_http_exception_propagated _______________
+backend/tests/api/test_admin_skill_routes_coverage.py:853: in test_http_exception_propagated
+    assert response.status_code == 403
+E   assert 401 == 403
+E    +  where 401 = <Response [401 Unauthorized]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/ "HTTP/1.1 401 Unauthorized"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_validate_candidate_passed
+  /Users/rushiparikh/projects/atom/.worktrees/skill-package-create-authority-20261130/backend/tests/test_covpush_autodev2.py:273: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    row = db2.query(SkillCandidate).get("c-val-1")
+
+tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_validate_candidate_failed
+  /Users/rushiparikh/projects/atom/.worktrees/skill-package-create-authority-20261130/backend/tests/test_covpush_autodev2.py:290: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    assert db2.query(SkillCandidate).get("c-val-2").validation_status == "failed"
+
+tests/test_covpush_autodev2.py::TestMementoEngineCoverage::test_promote_skill_success
+  /Users/rushiparikh/projects/atom/.worktrees/skill-package-create-authority-20261130/backend/tests/test_covpush_autodev2.py:334: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    row = db2.query(SkillCandidate).get("c-pro-3")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_success
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_minimal_data
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_without_capabilities
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_multiple_scripts
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_default_tenant_id
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_admin_author
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_complex_instructions
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_special_characters_in_name
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_blocks_critical_findings
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_blocks_high_findings
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_multiple_findings
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_security_scan_enabled
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_security_scan_disabled
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_failure_does_not_block
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_scan_failure_does_not_block
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_static_analyzer_scans_combined_content
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_name
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_scripts
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_description
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_instructions
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid-name-True]
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid_name-True]
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid name-True]
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[NameWithNumbers123-True]
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_empty_name
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_called_with_correct_metadata
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_failure_handling
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_called_with_scripts_dict
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_exception_handling
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestAuthorization::test_admin_without_proper_role_blocked
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestErrorHandling::test_unexpected_exception_handling
+FAILED backend/tests/api/test_admin_skill_routes_coverage.py::TestErrorHandling::test_http_exception_propagated
+================== 32 failed, 53 passed, 4 warnings in 26.16s ==================

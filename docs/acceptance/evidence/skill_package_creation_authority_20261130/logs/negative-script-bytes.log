@@ -1,0 +1,55 @@
+
+backend/tests/test_skill_package_create_authority_contract.py::test_script_bytes_preserve_unicode_and_crlf[plain.py] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 12:44:37 [    INFO] EscalationManager initialized
+2026-11-30 12:44:37 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 12:44:37 [    INFO] EscalationManager initialized
+2026-11-30 12:44:37 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 12:44:37 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 12:44:37 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:44:38 [   ERROR] Skill package publication failed: error_class=ValueError
+2026-11-30 12:44:38 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 50%]
+backend/tests/test_skill_package_create_authority_contract.py::test_script_bytes_preserve_unicode_and_crlf[caf\xe9.py] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 12:44:38 [   ERROR] Skill package publication failed: error_class=ValueError
+2026-11-30 12:44:38 [    INFO] HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+____________ test_script_bytes_preserve_unicode_and_crlf[plain.py] _____________
+backend/tests/test_skill_package_create_authority_contract.py:323: in test_script_bytes_preserve_unicode_and_crlf
+    assert response.status_code == 200,response.text
+E   AssertionError: {"detail":{"error":{"code":"PUBLICATION_REFUSED","message":"Skill package creation not applied"},"operation_id":"skill-package:create:one","audit_id":null,"verification":{"status":"not_applied","effect":"none","replay":"do_not_repeat","audit_id":null}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log setup ------------------------------
+INFO     core.llm.escalation_manager:escalation_manager.py:165 EscalationManager initialized
+INFO     core.llm.cognitive_tier_service:cognitive_tier_service.py:64 CognitiveTierService initialized for workspace: default
+INFO     core.llm.escalation_manager:escalation_manager.py:165 EscalationManager initialized
+INFO     core.llm.cognitive_tier_service:cognitive_tier_service.py:64 CognitiveTierService initialized for workspace: default
+INFO     core.embedding_service:embedding_service.py:131 Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+INFO     core.agent_task_registry:agent_task_registry.py:64 AgentTaskRegistry initialized
+------------------------------ Captured log call -------------------------------
+ERROR    core.skill_builder_service:skill_builder_service.py:383 Skill package publication failed: error_class=ValueError
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+___________ test_script_bytes_preserve_unicode_and_crlf[caf\xe9.py] ____________
+backend/tests/test_skill_package_create_authority_contract.py:323: in test_script_bytes_preserve_unicode_and_crlf
+    assert response.status_code == 200,response.text
+E   AssertionError: {"detail":{"error":{"code":"PUBLICATION_REFUSED","message":"Skill package creation not applied"},"operation_id":"skill-package:create:one","audit_id":null,"verification":{"status":"not_applied","effect":"none","replay":"do_not_repeat","audit_id":null}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+ERROR    core.skill_builder_service:skill_builder_service.py:383 Skill package publication failed: error_class=ValueError
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/admin/skills/?operation_id=one "HTTP/1.1 409 Conflict"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_skill_package_create_authority_contract.py::test_script_bytes_preserve_unicode_and_crlf[plain.py]
+FAILED backend/tests/test_skill_package_create_authority_contract.py::test_script_bytes_preserve_unicode_and_crlf[caf\xe9.py]
+================= 2 failed, 27 deselected, 1 warning in 2.97s ==================

@@ -1,0 +1,55 @@
+{
+  "base": "cabff3664",
+  "executed_main_equivalent": "75cb761e5",
+  "tree_identity_to_main": true,
+  "main": {
+    "passed": 53,
+    "failed": 32
+  },
+  "candidate": {
+    "passed": 53,
+    "failed": 32
+  },
+  "failure_ids": [
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestAuthorization::test_admin_without_proper_role_blocked",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestErrorHandling::test_http_exception_propagated",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestErrorHandling::test_unexpected_exception_handling",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_empty_name",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_description",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_instructions",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_name",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_create_skill_missing_scripts",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[NameWithNumbers123-True]",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid-name-True]",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestRequestValidation::test_skill_name_validation[valid_name-True]",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_scan_failure_does_not_block",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_security_scan_disabled",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_llm_security_scan_enabled",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_blocks_critical_findings",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_blocks_high_findings",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_failure_does_not_block",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_security_scan_multiple_findings",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSecurityScanning::test_static_analyzer_scans_combined_content",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_called_with_correct_metadata",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_called_with_scripts_dict",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_exception_handling",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillBuilderIntegration::test_skill_builder_failure_handling",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_complex_instructions",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_default_tenant_id",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_special_characters_in_name",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_success",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_admin_author",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_minimal_data",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_with_multiple_scripts",
+    "backend/tests/api/test_admin_skill_routes_coverage.py::TestSkillCreationSuccess::test_create_skill_without_capabilities"
+  ],
+  "introduced": [],
+  "resolved": [],
+  "selection": [
+    "backend/tests/api/test_admin_skill_routes.py",
+    "backend/tests/api/test_admin_skill_routes_coverage.py",
+    "backend/tests/test_covpush_autodev2.py::TestMementoEngineCoverage"
+  ],
+  "scope": "Same private leaf model/network guard on both selections; guards LLMAnalyzer construction/inference and sockets, not application authority. Not model-quality evidence."
+}
