@@ -2913,6 +2913,77 @@ def _feedback_success(db, expected):
                 "target_changed": expected["extra"].get("target_changed", True)}
 
 
+def recover_feedback_decision(db: Session, *, actor: Any, agent_id: str,
+                              operation_id: str) -> Dict[str, Any]:
+    """Inspect the original sealed intent without DML, adjudication or callbacks."""
+    authority = _resolve_actor(db, actor, minimum_role=UserRole.GUEST,
+                               authority_label="authenticated feedback")
+    if not authority.get("ok"):
+        return _actor_refusal(authority)
+    if not str(operation_id or "").strip():
+        return _refused("operation_id is required", http_status=422,
+                        error_code="VALIDATION_ERROR")
+    try:
+        operation_id = _operation_id("feedback", operation_id)
+    except ValueError:
+        return _refused("operation_id is malformed", http_status=422,
+                        error_code="VALIDATION_ERROR")
+    not_found = lambda: _refused("Feedback operation not found", http_status=404,
+                                 error_code="NOT_FOUND")
+    observed_receipt = False
+    try:
+        # Never autoflush, commit or roll back a caller's pending work.
+        with _fresh_session(db) as fresh:
+            row = fresh.get(AuditLog, operation_id)
+            if row is None:
+                agent, _ = _feedback_source(fresh, agent_id, authority)
+                return (_effect_unknown(operation_id, str(agent_id))
+                        if agent is not None else not_found())
+            if (row.user_id != authority["id"]
+                    or row.tenant_id != authority["tenant_id"]
+                    or row.action != "agent_feedback_submitted"
+                    or row.resource != f"agent:{agent_id}"):
+                return not_found()
+            observed_receipt = True
+            try:
+                metadata = json.loads(row.metadata_json or "{}")
+            except (TypeError, ValueError):
+                metadata = None
+            expected = (_expected_from_metadata(metadata, operation_id=operation_id)
+                        if isinstance(metadata, dict) else None)
+            uncertain = lambda: _committed_unverified(operation_id,
+                {"status": "refuted", "audit_id": operation_id}, target_id=str(agent_id))
+            if (expected is None or expected["schema"] != REVIEW_SCHEMA
+                    or expected["action"] != "agent_feedback_submitted"
+                    or expected["target_id"] != str(agent_id)
+                    or _verify_audit(fresh, expected)["status"] != "verified"
+                    or not _feedback_authority_matches(expected, authority)):
+                return uncertain()
+            result = _replay(fresh, operation_id, expected, authority=authority,
+                target_check=lambda original: _feedback_readback(fresh, original, authority),
+                success_data=lambda original: _feedback_success(fresh, original),
+                authority_check=lambda original: _feedback_authority_matches(original, authority))
+            if result is None:
+                return uncertain()
+            if result.get("status") == "already_applied":
+                current = _resolve_actor(fresh, actor, minimum_role=UserRole.GUEST,
+                                         authority_label="authenticated feedback")
+                binding = ("id", "role", "status", "raw_tenant_id", "raw_workspace_id")
+                if not current.get("ok") or any(current.get(key) != authority.get(key)
+                                                for key in binding):
+                    return uncertain()
+            if result.get("data") and not result["data"].get("target_changed", True):
+                result["data"]["verification"]["effect"] = "none"
+            return result
+    except Exception as exc:
+        logger.warning("Feedback recovery unavailable: operation_id=%s error_class=%s",
+                       operation_id, type(exc).__name__)
+        if not observed_receipt:
+            return _effect_unknown(operation_id, str(agent_id))
+        return _committed_unverified(operation_id, {"status": "unavailable"},
+                                     target_id=str(agent_id))
+
+
 async def submit_feedback_decision(
     db, *, governance, user_id, agent_id, original_output,
     user_correction, input_context=None, operation_id=None, feedback_trace=None,

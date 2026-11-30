@@ -870,6 +870,21 @@ async def update_agent(
             else "Agent updated successfully"),
     )
 
+@router.get("/{agent_id}/feedback/operations/{operation_id}")
+async def recover_agent_feedback(
+    agent_id: str, operation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Read the original feedback outcome; never resubmit uncertain work."""
+    from core.agent_decision_write_service import recover_feedback_decision
+    result = recover_feedback_decision(db, actor=current_user, agent_id=agent_id,
+                                       operation_id=operation_id)
+    _raise_agent_decision(result)
+    return router.success_response(data=result.get("data"),
+                                   message="Original feedback operation reconciled")
+
+
 @router.post("/{agent_id}/feedback")
 async def submit_agent_feedback(
     agent_id: str,

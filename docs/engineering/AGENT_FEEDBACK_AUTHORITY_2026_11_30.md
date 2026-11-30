@@ -244,3 +244,21 @@ feedback operation, GET `/api/agents/own-agent/feedback/operations/one` returns
 expected (17.21s); the original log remains retained. Implementing the endpoint
 and frontend reconciliation is still required; the family is not ready for
 acceptance. A recovery check must never submit, train, cancel or stamp again.
+
+## Original feedback operation recovery — intermediate successor
+
+GET `/api/agents/{agent_id}/feedback/operations/{operation_id}` now inspects
+the original sealed decision without DML or resubmission. Current active
+authority and exact original intent/result are required; authority is read
+again before returning success to detect changes during readback. Missing
+receipts remain effect unknown, while an owned committed receipt with changed
+or deleted results remains committed unverified. Foreign operation/target
+access is refused. Caller pending edits stay pending and can be committed
+by the caller afterward. Lost confirmation recovers without another learning
+update or callback.
+
+Recovery matrix: **17 passed on Python 3.11 (18.20s) and 3.14 (18.69s)**.
+The original missing-route negative and the additional authority-during-readback
+negative remain retained. SQL observation verifies zero writes for successful
+recovery. This does not complete Canvas-clear recovery or frontend handling;
+combined regression/CI and public-boundary evidence remain pending.
