@@ -177,3 +177,11 @@ events, but root rejected its wrong body-vs-query operation placement, blanket
 409-as-success and reload-unsafe last-ref design. No generated patch was applied.
 Reuse only the synchronous duplicate guard and retry:false ideas after ordinary
 API/component/browser tests. Root remains final verifier and product owner.
+
+## Rollback diagnostic negative
+
+At1e49de5bc, both decisions lose the safe typed commit-uncertainty response
+when rollback itself fails. Two public failure controls finish2failed17.66s
+on Python3.11, log retained privately at
+/private/tmp/atom-review-rollback-error311-20261130.log. Actual commit/audit
+precede the synthetic confirmation and rollback failures. No provider is used.
