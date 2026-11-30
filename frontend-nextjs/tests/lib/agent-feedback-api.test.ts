@@ -72,3 +72,10 @@ test.each([{ ...clear, cleared: false },
     .rejects.toMatchObject({ confirmedNoEffect: false });
   expect(post).toHaveBeenCalledTimes(1);
 });
+
+
+test.each([recoverAgentFeedback, recoverCanvasFeedback])('recovery refusal does not prove the original effect absent', async recover => {
+  get.mockRejectedValue({ response: { status: 404, data: { detail: { verification: { effect: 'none' } } } } });
+  await expect(recover('target-one', 'one')).rejects.toMatchObject({ confirmedNoEffect: false });
+  expect(post).not.toHaveBeenCalled();
+});

@@ -135,6 +135,7 @@ const mockFetch = jest.fn();
 let mockSubmitStepFeedback = jest.fn().mockResolvedValue(undefined);
 let mockFetchSessionTrace = jest.fn().mockResolvedValue({ runs: [] });
 jest.mock("@/lib/agent-trace-api", () => ({
+  ...jest.requireActual("@/lib/agent-trace-api"),
   fetchSessionTrace: (...args: any[]) => mockFetchSessionTrace(...args),
   submitStepFeedback: async (payload: any) => {
     mockSubmitStepFeedback(payload);
@@ -1260,7 +1261,7 @@ describe("CanvasDetailPage", () => {
           feedback: "thumbs_up",
           model: "gpt-x",
           provider: "openai",
-        })
+        }), { retry: false }
       )
     );
     // No agent resolved (no ?agent_id=, no training context) — the training
@@ -1271,9 +1272,22 @@ describe("CanvasDetailPage", () => {
     );
   });
 
+  function provideVerifiedAgentFeedback() {
+    const fallback = mockPost.getMockImplementation();
+    mockPost.mockImplementation((url: string, body: any, config: any) => {
+      if (url === '/api/reasoning/feedback') return Promise.resolve({ data: { data: {
+        feedback_id: 'feedback-one', id: 'feedback-one',
+        operation_id: config.params.operation_id, audit_id: config.params.operation_id,
+        verification: { status: 'verified', effect: 'committed' },
+      } } });
+      return fallback!(url, body, config);
+    });
+  }
+
   test("feedback: with an agent present, thumbs also feed the training loop", async () => {
     mockRouterState.query = { id: "cv1", agent_id: "agent-9" };
     mockPost.mockResolvedValue({ data: { success: true, message: "Done." } });
+    provideVerifiedAgentFeedback();
     render(<CanvasDetailPage />);
     await waitFor(() => expect(screen.getByTestId("canvas-panel")).toBeInTheDocument());
 
@@ -1299,12 +1313,13 @@ describe("CanvasDetailPage", () => {
     );
     expect(mockPost).toHaveBeenCalledWith(
       "/api/chat/feedback",
-      expect.objectContaining({ feedback: "thumbs_down" })
+      expect.objectContaining({ feedback: "thumbs_down" }), { retry: false }
     );
   });
 
   test("feedback: note submits corrective feedback carrying the comment", async () => {
     mockRouterState.query = { id: "cv1", agent_id: "agent-9" };
+    provideVerifiedAgentFeedback();
     render(<CanvasDetailPage />);
     await waitFor(() => expect(screen.getByTestId("canvas-panel")).toBeInTheDocument());
 
@@ -1327,9 +1342,41 @@ describe("CanvasDetailPage", () => {
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith(
         "/api/chat/feedback",
-        expect.objectContaining({ feedback: "thumbs_down", comment: "Use bullets, not prose" })
+        expect.objectContaining({ feedback: "thumbs_down", comment: "Use bullets, not prose" }), { retry: false }
       )
     );
+  });
+
+  test("feedback: uncertain new thumb preserves the old choice and recovers without another write", async () => {
+    mockRouterState.query = { id: 'cv1', agent_id: 'agent-9' };
+    const fallback = mockPost.getMockImplementation();
+    mockPost.mockImplementation((url: string, body: any, config: any) => url === '/api/reasoning/feedback'
+      ? Promise.reject({ response: { status: 503, data: { detail: { verification: { effect: 'unknown' } } } } })
+      : fallback!(url, body, config));
+    const previousGet = mockGet.getMockImplementation();
+    mockGet.mockImplementation((url: string, config: any) => {
+      if (url.includes('/feedback/operations/')) return Promise.resolve({ data: { data: {
+        operation_id: 'agent:feedback:synthetic-canvas-clear', audit_id: 'agent:feedback:synthetic-canvas-clear',
+        feedback_id: 'feedback-one', verification: { status: 'already_applied', effect: 'committed' },
+      } } });
+      if (url.endsWith('/context')) return Promise.resolve({ data: { current_state: { chat_feedback: {
+        'I added a row.': { feedback_type: 'thumbs_down' },
+      } } } });
+      return previousGet!(url, config);
+    });
+    render(<CanvasDetailPage />);
+    await waitFor(() => expect(screen.getByTestId('canvas-panel')).toBeInTheDocument());
+    await sendChatMessage('hi');
+    await screen.findByText('I added a row.');
+    fireEvent.click(screen.getByLabelText('Thumbs down'));
+    const check = await screen.findByRole('button', { name: 'Check original agent feedback' });
+    expect(screen.getByLabelText('Thumbs up')).toBeDisabled();
+    expect(screen.getByLabelText('Thumbs down').querySelector('svg')).not.toHaveClass('text-red-500');
+    fireEvent.click(check);
+    await waitFor(() => expect(screen.getByLabelText('Thumbs down').querySelector('svg')).toHaveClass('text-red-500'));
+    expect(mockPost.mock.calls.filter(([url]: any[]) => url === '/api/reasoning/feedback')).toHaveLength(1);
+    expect(mockPost.mock.calls.filter(([url]: any[]) => url === '/api/chat/feedback')).toHaveLength(0);
+    expect(mockGet).toHaveBeenCalledWith('/api/agents/agent-9/feedback/operations/agent%3Afeedback%3Asynthetic-canvas-clear', { retry: false });
   });
 
   test("feedback: clicking the chosen thumb again clears it without re-sending", async () => {
@@ -1350,7 +1397,7 @@ describe("CanvasDetailPage", () => {
 
     fireEvent.click(screen.getByLabelText("Thumbs up"));
     await waitFor(() =>
-      expect(mockPost).toHaveBeenCalledWith("/api/chat/feedback", expect.anything())
+      expect(mockPost).toHaveBeenCalledWith("/api/chat/feedback", expect.anything(), { retry: false })
     );
     expect(screen.getByLabelText("Thumbs up").querySelector("svg")).toHaveClass("text-green-500");
 
@@ -1387,7 +1434,7 @@ describe("CanvasDetailPage", () => {
     await sendChatMessage('hi');
     await screen.findByText('I added a row.');
     fireEvent.click(screen.getByLabelText('Thumbs up'));
-    await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/chat/feedback', expect.anything()));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/chat/feedback', expect.anything(), { retry: false }));
     fireEvent.click(screen.getByLabelText('Thumbs up'));
     const check = await screen.findByRole('button', { name: 'Check original feedback clear' });
     expect(screen.getByLabelText('Thumbs up')).toBeDisabled();

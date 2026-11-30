@@ -6,11 +6,12 @@ interface PendingFeedbackIntent {
   targetId: string;
   kind: FeedbackIntentKind;
   operationId: string;
+  viewId?: string;
 }
 
 /** Persist only reconciliation identity, never the correction or message body. */
-export function useFeedbackIntent(viewerId: string | null, targetId: string | null, kind: FeedbackIntentKind) {
-  const key = viewerId && targetId ? `atom.feedback-intent.v1:${JSON.stringify([viewerId, kind, targetId])}` : null;
+export function useFeedbackIntent(viewerId: string | null, targetId: string | null, kind: FeedbackIntentKind, viewId?: string) {
+  const key = viewerId && targetId ? `atom.feedback-intent.v1:${JSON.stringify([viewerId, kind, targetId, ...(viewId ? [viewId] : [])])}` : null;
   const scope = useRef(key);
   scope.current = key;
   const mounted = useRef(false);
@@ -24,13 +25,13 @@ export function useFeedbackIntent(viewerId: string | null, targetId: string | nu
     if (!raw) return null;
     const value = JSON.parse(raw);
     const prefix = `agent:${kind === 'agent' ? 'feedback' : 'canvas-feedback'}:`;
-    if (value.viewerId !== viewerId || value.targetId !== targetId || value.kind !== kind
+    if (value.viewerId !== viewerId || value.targetId !== targetId || value.kind !== kind || value.viewId !== viewId
         || typeof value.operationId !== 'string' || !value.operationId.startsWith(prefix)
         || !/^[A-Za-z0-9:_-]+$/.test(value.operationId)) {
       throw new Error('Invalid pending feedback identity');
     }
     return value;
-  }, [key, viewerId, targetId, kind]);
+  }, [key, viewerId, targetId, kind, viewId]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -63,7 +64,7 @@ export function useFeedbackIntent(viewerId: string | null, targetId: string | nu
       }
       if (recover && !pending) return null;
       if (!pending) {
-        const candidate = { viewerId: viewerId!, targetId: targetId!, kind, operationId: feedbackOperationId(kind) };
+        const candidate = { viewerId: viewerId!, targetId: targetId!, kind, operationId: feedbackOperationId(kind), ...(viewId ? { viewId } : {}) };
         // Persistence must succeed BEFORE transport is called.
         sessionStorage.setItem(key, JSON.stringify(candidate));
         pending = candidate;
@@ -87,9 +88,10 @@ export function useFeedbackIntent(viewerId: string | null, targetId: string | nu
     } finally {
       if (lock.current === key) lock.current = null;
     }
-  }, [key, viewerId, targetId, kind, read]);
+  }, [key, viewerId, targetId, kind, viewId, read]);
   const current: typeof state = state.key === key ? state : { key, pending: null, busy: false, ready: false, notice: '' };
   return { ...current,
+    hasPending: () => { try { return !!read(); } catch { return true; } },
     blocked: !current.ready || current.busy || !!current.pending,
     submit: (perform: (operationId: string) => Promise<FeedbackReceipt>) => run(false, perform),
     recover: (perform: (operationId: string) => Promise<FeedbackReceipt>) => run(true, perform),

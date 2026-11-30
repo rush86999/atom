@@ -99,3 +99,19 @@ test('unmount fences a delayed successful response', async () => {
   await act(async () => { finish(receipt); returned = await work; });
   expect(returned).toBeNull();
 });
+
+
+test('same agent in another canvas fences late results from its prior scope', async () => {
+  const { result, rerender } = renderHook(({ view }) => useFeedbackIntent('user-one', 'agent-one', 'agent', view),
+    { initialProps: { view: 'canvas-one' } });
+  let finish!: (r: any) => void;
+  const send = jest.fn(() => new Promise<any>(resolve => { finish = resolve; }));
+  let work!: Promise<any>;
+  act(() => { work = result.current.submit(send); });
+  rerender({ view: 'canvas-two' });
+  let returned: any;
+  await act(async () => { finish(receipt); returned = await work; });
+  expect(returned).toBeNull();
+  expect(result.current.notice).toBe('');
+  expect(result.current.pending).toBeNull();
+});

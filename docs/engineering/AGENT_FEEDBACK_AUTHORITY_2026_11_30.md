@@ -342,3 +342,28 @@ Four frontend suites: **90 passed** (Node 22, 6.254s); full frontend
 TypeScript no-emit check passes. Controlled transport and injected identities
 are used; modern-cookie/live account-transition qualification, ordinary
 new-thumb intent/recovery, browser evidence and final CI remain open.
+
+## New Canvas thumbs — verified ordinary-feedback path
+
+Ordinary Canvas training feedback now uses an explicit operation and verified
+receipt before changing the selected thumb. Its shared pending intent is
+bound to viewer, agent and canvas; double gestures and clear-vs-submit
+overlap are synchronously blocked. Unknown confirmation offers original GET
+recovery and reads the latest durable choice map without repeating training
+or router feedback. The independent best-effort router feedback POST has
+automatic retries disabled and is never invoked by recovery.
+
+`submitVerifiedStepFeedback` shares payload construction with the existing
+trace helper. Correction requests keep their separate request-only audit
+response contract; they cannot enter the ordinary verified helper. A denied
+recovery read never releases an uncertain original intent: a read refusal
+is not proof that the write had no effect.
+
+Five frontend suites: **98 passed** (Node 22, 6.421s); full TypeScript
+no-emit check passes. Mounted Canvas tests cover ordinary feedback, note,
+unknown clear/new-thumb recovery and one-write behavior. Legacy correction
+response compatibility and same-agent/different-canvas fencing are covered.
+Modern-cookie and real account-transition qualification remain open, along
+with browser verification, final CI admission and evidence. Existing trace
+feedback controls outside this Canvas message path retain their previous
+helper contract; no broad qualification of every feedback UI is claimed.

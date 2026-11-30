@@ -27,10 +27,10 @@ import { ChatFeedbackControls, ChatFeedbackType } from "@/components/canvas/Chat
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { ReasoningChain, type ReasoningStep } from "@/components/Agents/ReasoningChain";
 import { reasoningTextToStep } from "@/components/GlobalChat/ChatMessage";
-import { fetchSessionTrace, submitStepFeedback } from "@/lib/agent-trace-api";
+import { fetchSessionTrace, submitStepFeedback, submitVerifiedStepFeedback } from "@/lib/agent-trace-api";
 import { useUserRole } from "@/lib/user-role";
 import { useFeedbackIntent } from "@/hooks/useFeedbackIntent";
-import { clearCanvasFeedback, recoverCanvasFeedback } from "@/lib/agent-feedback-api";
+import { clearCanvasFeedback, recoverCanvasFeedback, recoverAgentFeedback } from "@/lib/agent-feedback-api";
 import { useCanvasStateRegistration } from "@/hooks/useCanvasStateRegistration";
 import { getCurrentUserId } from "@/lib/identity";
 import type { CanvasTrainingContext } from "@/lib/maturity-api";
@@ -87,8 +87,6 @@ export default function CanvasDetailPage() {
         || (mounted ? window.location.pathname.split("/")[2] : undefined);
     const { userId: feedbackViewerId } = useUserRole();
     const clearFeedbackIntent = useFeedbackIntent(feedbackViewerId, canvasId ?? null, 'canvas-clear');
-    const feedbackScope = useRef('');
-    feedbackScope.current = JSON.stringify([feedbackViewerId, canvasId]);
 
     // Legacy identity for the existing chat/history/WS callers below. It is
     // NOT grading authority: grading identity comes only from the canonical
@@ -419,6 +417,11 @@ export default function CanvasDetailPage() {
         chatEndRef.current?.scrollIntoView({ behavior });
     }, [messages, isAgentResponding, sideTab]);
     const [trainingCtx, setTrainingCtx] = useState<CanvasTrainingContext | null>(null);
+    const feedbackAgentId = (typeof router.query.agent_id === 'string' ? router.query.agent_id : undefined) || trainingCtx?.agent?.id;
+    const agentFeedbackIntent = useFeedbackIntent(feedbackViewerId, feedbackAgentId ?? null, 'agent', canvasId);
+    const feedbackGestureLock = useRef<string | null>(null);
+    const trainingFeedbackScope = useRef('');
+    trainingFeedbackScope.current = JSON.stringify([feedbackViewerId, canvasId, feedbackAgentId]);
     // Playbook drafts awaiting review (Playbook Journey P1) — badges the
     // Training tab so corrections that drafted rules are visible from Chat.
     const [playbookDraftCount, setPlaybookDraftCount] = useState(0);
@@ -1188,78 +1191,80 @@ export default function CanvasDetailPage() {
     // A note submits as thumbs_down + text (corrective) so adjudication
     // reads the polarity; clicking the already-chosen thumb just clears it.
     const handleFeedback = async (msg: CanvasMessage, type: ChatFeedbackType, comment?: string) => {
-        if (!comment && msg.feedback === type) {
-            if (!canvasId) return;
-            const result = await clearFeedbackIntent.submit(operationId => clearCanvasFeedback(
-                canvasId, operationId, msg.content.slice(0, 200)));
-            if (result) setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: null } : m));
-            return;
-        }
-        if (clearFeedbackIntent.blocked) return;
-        setMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, feedback: type } : m)));
-        setFeedbackNotice(null);
-        const agentId = (router.query.agent_id as string) || trainingCtx?.agent?.id || undefined;
+        const scope = trainingFeedbackScope.current;
+        if (feedbackGestureLock.current === scope || clearFeedbackIntent.hasPending()
+            || (feedbackAgentId && agentFeedbackIntent.hasPending())) return;
+        feedbackGestureLock.current = scope;
         try {
-            if (agentId) {
-                await submitStepFeedback({
-                    agentId,
-                    runId: chatSessionId || "canvas",
-                    stepIndex: -1,
-                    stepContent: {
-                        input_summary: msg.content.slice(0, 200),
-                        canvas_id: canvasId,
-                        source: "canvas_chat",
-                        // The turn's chain-of-thought — the governance
-                        // feedback's original_output is what training judges.
-                        thought: msg.reasoning,
-                    },
-                    feedbackType: type,
-                    comment,
-                });
+            if (!comment && msg.feedback === type) {
+                if (!canvasId) return;
+                const result = await clearFeedbackIntent.submit(operationId => clearCanvasFeedback(
+                    canvasId, operationId, msg.content.slice(0, 200)));
+                if (result && trainingFeedbackScope.current === scope)
+                    setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: null } : m));
+                return;
+            }
+            if (clearFeedbackIntent.blocked || (feedbackAgentId && agentFeedbackIntent.blocked)) return;
+            setFeedbackNotice(null);
+            if (feedbackAgentId) {
+                const result = await agentFeedbackIntent.submit(operationId => submitVerifiedStepFeedback({
+                    agentId: feedbackAgentId, runId: chatSessionId || "canvas", stepIndex: -1,
+                    stepContent: { input_summary: msg.content.slice(0, 200), canvas_id: canvasId,
+                        source: "canvas_chat", thought: msg.reasoning }, feedbackType: type, comment,
+                }, operationId));
+                if (!result || trainingFeedbackScope.current !== scope) return;
+                setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: type } : m));
             }
             let routingRecorded = false;
             try {
                 const { apiClient } = await import("../../lib/api-client");
                 await apiClient.post("/api/chat/feedback", {
-                    message_id: msg.id,
-                    feedback: type,
-                    comment,
-                    model: msg.model ?? undefined,
-                    provider: msg.provider ?? undefined,
-                    session_id: chatSessionId ?? undefined,
+                    message_id: msg.id, feedback: type, comment, model: msg.model ?? undefined,
+                    provider: msg.provider ?? undefined, session_id: chatSessionId ?? undefined,
                     reasoning: msg.reasoning || undefined,
-                });
+                }, { retry: false });
                 routingRecorded = true;
             } catch {
-                // router-learning feedback is best-effort by design
+                // Independent router feedback has no durable decision receipt.
             }
-            setFeedbackNotice(agentId ? "Agent feedback recorded."
+            if (trainingFeedbackScope.current !== scope) return;
+            if (!feedbackAgentId && routingRecorded)
+                setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: type } : m));
+            setFeedbackNotice(feedbackAgentId ? "Agent feedback recorded."
                 : routingRecorded ? "Model-routing feedback recorded. No agent training feedback was submitted."
-                  : "Feedback confirmation is unavailable.");
-            setTimeout(() => setFeedbackNotice(null), 4000);
-        } catch {
-            setFeedbackNotice("⚠️ Feedback could not be recorded — try again.");
+                  : "Model-routing confirmation is unavailable. No agent feedback was submitted.");
+        } finally {
+            if (feedbackGestureLock.current === scope) feedbackGestureLock.current = null;
         }
     };
 
-    const handleRecoverFeedbackClear = async () => {
-        if (!canvasId) return;
-        const result = await clearFeedbackIntent.recover(operationId => recoverCanvasFeedback(canvasId, operationId));
-        if (!result) return;
-        const scope = feedbackScope.current;
+    const refreshCurrentFeedbackChoices = async () => {
+        const scope = trainingFeedbackScope.current;
         try {
             const { apiClient } = await import("../../lib/api-client");
             const response = await apiClient.get(`/api/canvas/${canvasId}/context`, { retry: false });
             const body = response.data;
             const state = body?.current_state ?? body?.data?.current_state;
             if (!state || typeof state !== 'object') throw new Error('Current choice unavailable');
-            if (feedbackScope.current !== scope) return;
+            if (trainingFeedbackScope.current !== scope) return;
             const choices = state.chat_feedback ?? {};
             setMessages(prev => prev.map(message => ({ ...message,
                 feedback: choices[message.content.slice(0, 200)]?.feedback_type ?? null })));
         } catch {
-            if (feedbackScope.current === scope) setFeedbackNotice("Original clear confirmed. Reload to refresh the current choice.");
+            if (trainingFeedbackScope.current === scope) setFeedbackNotice("Original feedback confirmed. Reload to refresh the current choice.");
         }
+    };
+
+    const handleRecoverTrainingFeedback = async () => {
+        if (!feedbackAgentId) return;
+        const result = await agentFeedbackIntent.recover(operationId => recoverAgentFeedback(feedbackAgentId, operationId));
+        if (result) await refreshCurrentFeedbackChoices();
+    };
+
+    const handleRecoverFeedbackClear = async () => {
+        if (!canvasId) return;
+        const result = await clearFeedbackIntent.recover(operationId => recoverCanvasFeedback(canvasId, operationId));
+        if (result) await refreshCurrentFeedbackChoices();
     };
 
     // Email canvases persist {to, cc, subject, body} in the audit trail; the
@@ -1727,7 +1732,7 @@ export default function CanvasDetailPage() {
                                             )}
                                             <ChatFeedbackControls
                                                 selected={msg.feedback ?? null}
-                                                disabled={clearFeedbackIntent.blocked}
+                                                disabled={clearFeedbackIntent.blocked || (!!feedbackAgentId && agentFeedbackIntent.blocked)}
                                                 onFeedback={(type, comment) => handleFeedback(msg, type, comment)}
                                             />
                                         </>
@@ -1787,6 +1792,11 @@ export default function CanvasDetailPage() {
 
                         {/* Chat input */}
                         <div className="p-3 border-t shrink-0">
+                            {feedbackAgentId && agentFeedbackIntent.notice && <div role="status" className="text-xs pb-2">
+                                <p>{agentFeedbackIntent.notice}</p>
+                                {agentFeedbackIntent.pending && <Button variant="outline" disabled={agentFeedbackIntent.busy}
+                                    onClick={handleRecoverTrainingFeedback}>Check original agent feedback</Button>}
+                            </div>}
                             {clearFeedbackIntent.notice && <div role="status" data-testid="canvas-clear-feedback-notice" className="text-xs pb-2">
                                 <p>{clearFeedbackIntent.notice}</p>
                                 {clearFeedbackIntent.pending && <Button variant="outline" disabled={clearFeedbackIntent.busy}

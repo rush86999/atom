@@ -60,7 +60,7 @@ function receipt(body: unknown, kind: FeedbackIntentKind, operationId: string): 
 }
 
 async function request(kind: FeedbackIntentKind, operationId: string,
-  perform: () => Promise<{ data: any }>): Promise<FeedbackReceipt> {
+  perform: () => Promise<{ data: any }>, readOnly = false): Promise<FeedbackReceipt> {
   try {
     const response = await perform();
     return receipt(kind === 'agent' ? response.data?.data : response.data, kind, operationId);
@@ -68,7 +68,7 @@ async function request(kind: FeedbackIntentKind, operationId: string,
     if (error instanceof FeedbackOutcomeError) throw error;
     const verification = error?.response?.data?.detail?.verification;
     const code = error?.response?.status;
-    const none = code >= 400 && code < 500 && verification?.effect === 'none';
+    const none = !readOnly && code >= 400 && code < 500 && verification?.effect === 'none';
     throw new FeedbackOutcomeError(operationId, none);
   }
 }
@@ -82,7 +82,7 @@ export function submitAgentFeedback(agentId: string, operationId: string, body: 
 export function recoverAgentFeedback(agentId: string, operationId: string) {
   return request('agent', operationId, () => apiClient.get(
     `/api/agents/${encodeURIComponent(agentId)}/feedback/operations/${encodeURIComponent(operationId)}`,
-    { retry: false }));
+    { retry: false }), true);
 }
 
 export function clearCanvasFeedback(canvasId: string, operationId: string, inputSummary: string) {
@@ -94,5 +94,11 @@ export function clearCanvasFeedback(canvasId: string, operationId: string, input
 export function recoverCanvasFeedback(canvasId: string, operationId: string) {
   return request('canvas-clear', operationId, () => apiClient.get(
     `/api/canvas/${encodeURIComponent(canvasId)}/chat-feedback/operations/${encodeURIComponent(operationId)}`,
-    { retry: false }));
+    { retry: false }), true);
+}
+
+
+export function submitReasoningFeedback(operationId: string, body: Record<string, unknown>) {
+  return request('agent', operationId, () => apiClient.post('/api/reasoning/feedback', body,
+    { params: { operation_id: operationId }, retry: false }));
 }
