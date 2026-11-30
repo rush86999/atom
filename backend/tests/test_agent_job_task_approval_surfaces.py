@@ -12,10 +12,16 @@ from tests.test_agent_job_task_approval_recovery import _recovery_store
 
 
 def _alias(state):
+    from fastapi import FastAPI
     from api.approvals_routes import router
-    state.app.router.routes[:] = [r for r in state.app.router.routes
-        if not getattr(r, 'path', '').startswith('/api/agents/approvals')]
-    state.app.include_router(router)
+    # include_router is flattened on some FastAPI versions and composite on
+    # others. Mount the selected consumer first instead of deleting routes.
+    previous = state.app
+    app = FastAPI()
+    app.dependency_overrides.update(previous.dependency_overrides)
+    app.include_router(router)
+    app.include_router(previous.router)
+    state.app = app
 
 
 @pytest.mark.parametrize('decision', ['approved', 'rejected'])
