@@ -1,0 +1,34 @@
+{
+  "source": "49bc36b65",
+  "status": "local integrated qualification complete; hosted review pending",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "e5bac903689d"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "95e9f4ac8569"
+    },
+    {
+      "path": "source_objects.json",
+      "git_blob_prefix": "4f6b4831a0e3"
+    },
+    {
+      "path": "integrated-source-objects.json",
+      "git_blob_prefix": "ce79240e4b58"
+    },
+    {
+      "path": "negative_history.json",
+      "git_blob_prefix": "2e4bb6af16c5"
+    },
+    {
+      "path": "hosted_fixture_followup.json",
+      "git_blob_prefix": "80791f5558d3"
+    },
+    {
+      "path": "main_integration.json",
+      "git_blob_prefix": "89ae9a1975ee"
+    }
+  ]
+}

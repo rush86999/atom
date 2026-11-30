@@ -17,6 +17,12 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## November30 reviewed decisions and web continuation checkpoint
+
+PR1086 merged as e4124610f after17 exact-head checks passed at96534f7aa; its post-merge CI remains separately observed. ParentPR1085 post-merge CI46375553986 and Docker46375554041 both completed successfully. Earlier dated pending observations below are retained as history.
+
+Draft [PR1088](https://github.com/rush86999/atom/pull/1088), including applicantPR1087 and targeting main for hosted checks, binds reviewed-skill decisions to current authority, complete displayed source and an original receipt. Integrated source49bc36b65 passed236 controls on each Python version,31 frontend controls plus TypeScript, and the actual served normal/lost-confirmation browser pair. The [bounded packet](../acceptance/evidence/reviewed_skill_decision_20261130/README.md) records scope and retained negatives. Parent PR1087 is merged as aad7499f0; normal main reconciliation preserves all qualified runtime bytes. Exact new-head hosted checks and final review remain pending. This is not live learning transfer, graduation, day-scale/multi-worker or whole-goal acceptance;143 claim identities,18 goals and app_complete:false remain unchanged.
+
 ## November30 task-continuation parent merged
 
 [PR1085](https://github.com/rush86999/atom/pull/1085) merged as bd36cd35f
@@ -1017,3 +1023,7 @@ Combined Learning source8b0d739be also passes the original review/promotion/meth
 ### November30 — supported Learning identity follow-through
 
 The reproduced legacy-auth Learning dead end is repaired by reusing the existing current-user mechanism with an explicit protected-page cookie-read option; default role callers and backend gates are unchanged.107 UI controls/TypeScript and all six controlled auth/delivery browser cases are qualified across retained runs, plus the original review/promotion2-case pair.18 backend source files remain byte-identical to the239+8-per-version qualification. Packet:docs/acceptance/evidence/conversation_learning_auth_identity_20261130/. Replacement PR1089 hosted checks and final review remain pending;143 claim identities,18 goal states and app_complete:false remain unchanged.
+
+### November 30 reviewed-skill merge and Learning integration
+
+Reviewed-skill decision PR1088 merged as129a91fd9 after17 exact-head checks and final source/evidence review; post-merge main CI is tracked separately. Learning PR1089 priorf568 completed17 checks, then required a normal merge of that new main. Its8 product files are unchanged and additive CI registration passes67 controls; fresh integration-head CI/review remains required. These are bounded learning/review deliveries, not graduation or whole-app completion.

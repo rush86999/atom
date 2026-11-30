@@ -1,0 +1,12 @@
+{
+  "base_main": "aad7499f0",
+  "qualified_reviewer_head": "51f0d6354",
+  "runtime_source_changes": [],
+  "resolution": "Retain versioned decisions and sealed-review claims; nested snapshot claim calls accepted applying-user guard. Runtime files exactly match qualified head.",
+  "ci_registration": {
+    "passed": 67,
+    "deselected": 625,
+    "seconds": 21.99
+  },
+  "status": "normal main merge; exact new-head hosted checks pending"
+}

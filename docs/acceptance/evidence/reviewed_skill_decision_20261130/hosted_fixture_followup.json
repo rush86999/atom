@@ -1,0 +1,29 @@
+{
+  "failed_head": "ad9626d68",
+  "run": 46391048857,
+  "job": 141753303988,
+  "hosted_result": {
+    "failed": 1,
+    "passed": 1051,
+    "skipped": 1
+  },
+  "failure": "test_tool_errors_feed_the_canonical_memento_candidate",
+  "classification": "Direct-route fixture supplied id only; intentional missing-workspace refusal hides skill rows. No authority rule relaxed.",
+  "correction": "Actual active scoped team_lead User row; same real Memento producer; missing-workspace read still returns zero.",
+  "executed_parent": "ad9626d68",
+  "executed_fixture": {
+    "path": "backend/tests/test_tool_error_memento_lifecycle.py",
+    "git_blob_prefix": "bdd968197d91"
+  },
+  "python311": {
+    "passed": 17,
+    "seconds": 28.35
+  },
+  "python314": {
+    "passed": 17,
+    "seconds": 29.01
+  },
+  "runtime_delta": false,
+  "browser_reuse": "Only this backend fixture/evidence changed; the actual browser fixture, served frontend and public review runtime are unchanged. Prior browser pass is reused only at that unchanged scope.",
+  "hosted_successor": "requires fresh exact-head checks; no old green inherited"
+}
