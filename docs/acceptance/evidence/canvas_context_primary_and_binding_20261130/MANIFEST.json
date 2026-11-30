@@ -1,0 +1,37 @@
+{
+  "source": "6e1df0882e34",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "ccb5548f82c8"
+    },
+    {
+      "path": "binding-3.11.log",
+      "git_blob_prefix": "6073a6db8904"
+    },
+    {
+      "path": "binding-3.14.log",
+      "git_blob_prefix": "bf1b329a2408"
+    },
+    {
+      "path": "negative-agent-binding.log",
+      "git_blob_prefix": "f208035d3917"
+    },
+    {
+      "path": "negative-primary-split.log",
+      "git_blob_prefix": "d20d8a853101"
+    },
+    {
+      "path": "primary-3.11.log",
+      "git_blob_prefix": "f5f901a8ecd6"
+    },
+    {
+      "path": "primary-3.14.log",
+      "git_blob_prefix": "7694889ad36e"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "30bdbff93286"
+    }
+  ]
+}
