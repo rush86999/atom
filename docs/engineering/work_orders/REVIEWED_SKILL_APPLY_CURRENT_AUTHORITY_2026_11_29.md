@@ -103,3 +103,11 @@ under agent-control/reviewed-apply-authority-20261130/final-{311,314}; do not
 change their15 monitored paths until both verification.json records are terminal.
 No final gate/hosted acceptance is assumed. PostgreSQL concurrency, arbitrary
 filesystem faults, live model transfer and app-wide completion remain open.
+
+## Final local qualification
+
+At product b18ff3617, both final source-monitored runs finished148passed,
+625deselected, exit0 (Python3.11 and3.14). All15 monitored paths stayed unchanged
+and were independently byte-matched to Git. The source-bound public packet is
+`docs/acceptance/evidence/reviewed_skill_apply_authority_20261130/`. Hosted
+exact-head checks and final acceptance remain pending. No frozen test is live.

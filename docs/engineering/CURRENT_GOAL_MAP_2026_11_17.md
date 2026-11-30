@@ -17,6 +17,19 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## November30 reviewed-skill application checkpoint (submitted scope)
+
+The [current-applicant work order](work_orders/REVIEWED_SKILL_APPLY_CURRENT_AUTHORITY_2026_11_29.md)
+closes two retained controlled negatives locally: a disabled applying user
+could still install a reviewed skill, and lost commit confirmation deleted an
+already-committed package. Product `b18ff3617` binds current applying authority
+inside promotion and preserves the original package under typed uncertainty.
+The [evidence packet](../acceptance/evidence/reviewed_skill_apply_authority_20261130/README.md)
+records148passes on each Python version and15 unchanged Git-matched sources.
+Hosted review remains pending. This does not qualify live learning transfer,
+PostgreSQL concurrency, arbitrary filesystem faults, agent graduation or an
+entire goal;143 original claim identities,18 goals and app_complete:false remain.
+
 ## November29 workflow-source checkpoint (draft)
 
 [PR1082](https://github.com/rush86999/atom/pull/1082) remains a draft. Controlled source delivery now covers separate delegated legacy ownership verification, explicit from-now cutover, preserved original/pending work, canonical proof through renewal/transport/catch-up and no-repeat recovery after scoped grant refresh. The real editor exercised proof-only verification, separate consent, upgrade and reload with synthetic session/Graph transport. The [downstream evidence](../acceptance/evidence/workflow_legacy_ownership_downstream_20261129/README.md) records cross-version gates and the [editor packet](../acceptance/evidence/workflow_legacy_ownership_editor_20261129/README.md) preserves the actual served source.
