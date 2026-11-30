@@ -1,0 +1,320 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 17:26:20 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 17:26:20 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 17:26:20 [    INFO] EscalationManager initialized
+2026-11-30 17:26:20 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 17:26:20 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 17:26:20 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 17:26:20 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 17:26:20 [    INFO] EscalationManager initialized
+2026-11-30 17:26:20 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 17:26:20 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 17:26:20 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 17:26:20 [    INFO] MCP Service initialized
+
+tests/test_canvas_correction_followthrough_authority.py::test_unbound_correction_material_cannot_dispatch_or_journal 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:21 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [  3%]
+tests/test_canvas_correction_followthrough_authority.py::test_confirmed_correction_cannot_append_fallback_after_actor_revocation 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:22 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:22 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:22 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:22 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:22 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [  6%]
+tests/test_canvas_correction_followthrough_authority.py::test_valid_original_retains_teaching_and_parent_proof[distilled] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:23 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:23 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:23 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:23 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:23 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:23 [    INFO] Initialized global governance cache
+2026-11-30 17:26:23 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:followthrough-original "HTTP/1.1 200 OK"
+PASSED                                                                   [  9%]
+tests/test_canvas_correction_followthrough_authority.py::test_valid_original_retains_teaching_and_parent_proof[fallback] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:24 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:24 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:24 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:24 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:24 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:25 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:followthrough-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 12%]
+tests/test_canvas_correction_followthrough_authority.py::test_valid_original_retains_teaching_and_parent_proof[not_teachable] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:26 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:26 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:26 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:26 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:26 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:26 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:followthrough-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 15%]
+tests/test_canvas_correction_followthrough_authority.py::test_actor_revoked_during_model_preserves_primary_and_skips_journal 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:27 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:27 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:27 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:27 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:27 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:27 [   ERROR] outbound claim status update failed (succeeded): ValueError
+PASSED                                                                   [ 18%]
+tests/test_canvas_correction_followthrough_authority.py::test_peer_agent_edit_before_claim_is_not_adopted 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:28 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:28 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:28 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:28 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:28 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:28 [   ERROR] outbound claim status update failed (dispatching): ValueError
+PASSED                                                                   [ 21%]
+tests/test_canvas_correction_followthrough_authority.py::test_lost_dispatch_confirmation_never_serves_or_repeats_model 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:29 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:29 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:29 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:29 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:29 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 25%]
+tests/test_canvas_correction_followthrough_authority.py::test_dispatch_marker_survives_mutable_ledger_status_reset 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:30 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:30 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:30 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:30 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:30 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 28%]
+tests/test_canvas_correction_followthrough_authority.py::test_journal_failure_rolls_back_lesson_child_and_status 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:31 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:31 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:31 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:31 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:31 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:31 [   ERROR] outbound claim status update failed (succeeded): ValueError
+PASSED                                                                   [ 31%]
+tests/test_canvas_correction_followthrough_authority.py::test_wrong_original_target_hint_cannot_dispatch 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:32 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:32 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:32 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:32 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:32 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 34%]
+tests/test_canvas_correction_followthrough_authority.py::test_scoped_model_and_attribution_come_from_current_original 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:33 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:33 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:33 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:33 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:33 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 37%]
+tests/test_canvas_correction_followthrough_authority.py::test_direct_correction_binds_exact_save_source_and_original_identity 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:34 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:34 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:34 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:34 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+PASSED                                                                   [ 40%]
+tests/test_canvas_correction_followthrough_authority.py::test_original_resumes_in_fresh_process_and_second_process_does_not_repeat 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:35 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:35 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:35 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:35 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:35 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 43%]
+tests/test_canvas_correction_followthrough_authority.py::test_public_continue_uses_original_only_and_preserves_ordinary_shape 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:40 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:40 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:40 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:40 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:40 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:40 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:followthrough-original/continue "HTTP/1.1 200 OK"
+2026-11-30 17:26:40 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:followthrough-original/continue "HTTP/1.1 200 OK"
+PASSED                                                                   [ 46%]
+tests/test_canvas_correction_followthrough_authority.py::test_public_continue_foreign_scope_is_pre_effect 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:41 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:41 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:41 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:41 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:41 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:41 [    INFO] HTTP Request: POST http://testserver/api/canvas/peer-canvas/context/corrections/operations/agent:canvas-correction:followthrough-original/continue "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 50%]
+tests/test_canvas_correction_followthrough_authority.py::test_public_continue_dispatch_unknown_is_not_a_success 
+-------------------------------- live log setup --------------------------------
+2026-11-30 17:26:42 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:42 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:42 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:42 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:42 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:42 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:followthrough-original/continue "HTTP/1.1 503 Service Unavailable"
+2026-11-30 17:26:42 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:followthrough-original/continue "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 53%]
+tests/test_canvas_correction_receipt_contract.py::test_same_operation_correction_is_original_only 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:43 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:43 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+2026-11-30 17:26:43 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 56%]
+tests/test_canvas_correction_receipt_contract.py::test_same_operation_changed_correction_refused 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:44 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:44 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+2026-11-30 17:26:44 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 59%]
+tests/test_canvas_correction_receipt_contract.py::test_read_only_recovery_never_reteaches 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:45 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:45 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+2026-11-30 17:26:45 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:receipt-twin "HTTP/1.1 200 OK"
+2026-11-30 17:26:45 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:receipt-twin "HTTP/1.1 200 OK"
+PASSED                                                                   [ 62%]
+tests/test_canvas_correction_receipt_contract.py::test_confirmed_commit_rollback_has_no_teaching_or_receipt 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:46 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:46 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 65%]
+tests/test_canvas_correction_receipt_contract.py::test_lost_commit_confirmation_recovers_only_original 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:47 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:47 [   ERROR] agent decision outcome unknown: operation_id=agent:canvas-correction:receipt-twin target=own-canvas error_class=RuntimeError
+2026-11-30 17:26:47 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 503 Service Unavailable"
+2026-11-30 17:26:47 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:receipt-twin "HTTP/1.1 200 OK"
+2026-11-30 17:26:47 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 68%]
+tests/test_canvas_correction_receipt_contract.py::test_postcommit_audit_readback_failure_is_committed 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:49 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:49 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 71%]
+tests/test_canvas_correction_receipt_contract.py::test_later_context_change_refutes_original_without_overwrite 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:50 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:50 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+2026-11-30 17:26:50 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:receipt-twin "HTTP/1.1 503 Service Unavailable"
+2026-11-30 17:26:50 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 75%]
+tests/test_canvas_correction_receipt_contract.py::test_changed_receipt_seal_cannot_certify_correction 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:51 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:51 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+2026-11-30 17:26:51 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:receipt-twin "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 78%]
+tests/test_canvas_correction_receipt_contract.py::test_recovery_rechecks_current_actor 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:52 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:52 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+2026-11-30 17:26:52 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/context/corrections/operations/agent:canvas-correction:receipt-twin "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [ 81%]
+tests/test_canvas_correction_receipt_contract.py::test_manual_receipt_has_no_raw_teaching_material 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:53 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 17:26:53 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 84%]
+tests/test_correction_lesson_distillation.py::test_distilled_correction_journals_real_lesson 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:54 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:54 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:54 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:54 [    INFO] incident eval prepared: canvas=own-canvas class=identity property=excludes
+2026-11-30 17:26:54 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 87%]
+tests/test_correction_lesson_distillation.py::test_llm_unavailable_falls_back_to_raw_gist 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:56 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:56 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:56 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:56 [    INFO] incident eval prepared: canvas=own-canvas class=identity property=excludes
+2026-11-30 17:26:56 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 90%]
+tests/test_correction_lesson_distillation.py::test_unteachable_diff_skips_the_journal 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:57 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:57 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:57 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:57 [    INFO] incident eval prepared: canvas=own-canvas class=persistence property=changed
+2026-11-30 17:26:57 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [ 93%]
+tests/test_correction_lesson_distillation.py::test_record_correction_schedules_distillation_when_loop_running 
+-------------------------------- live log call ---------------------------------
+2026-11-30 17:26:58 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 17:26:58 [    INFO] Prepared reset of maturity for attach-own:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 17:26:58 [    INFO] autonomy cycle reset prepared: attach-own lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 17:26:58 [    INFO] incident eval prepared: canvas=own-canvas class=identity property=excludes
+PASSED                                                                   [ 96%]
+tests/test_correction_lesson_distillation.py::test_raw_correction_gist_matches_legacy_text PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 32 passed, 5 warnings in 56.85s ========================
