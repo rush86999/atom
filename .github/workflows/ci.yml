@@ -2024,3 +2024,7 @@ jobs:
       - name: Run audit trail selection identity UI controls
         run: npx jest components/Audit/__tests__/AuditTrailExplorer.test.tsx components/Audit/__tests__/AuditTrailExplorer.scope-correction.test.tsx components/Audit/__tests__/AuditTrailExplorer.selection-race.test.tsx --runInBand --no-coverage --watchman=false
 
+
+      - name: Run verified skill package creation consumer recovery controls
+        working-directory: frontend-nextjs
+        run: npx jest tests/pages/__tests__/admin/skills/new.test.tsx --runInBand --no-coverage --watchman=false

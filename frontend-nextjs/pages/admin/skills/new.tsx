@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/router' // Changed from next/navigation for Pages Router
 import { Code, FileText, Save, Terminal, Cpu, CheckCircle, AlertTriangle, ArrowLeft } from 'lucide-react'
@@ -13,10 +13,19 @@ import { Badge } from '@/components/ui/badge'
 import { SecurityScanner } from '@/components/ui/SecurityScanner'
 import { useSecurityScanner } from '@/hooks/useSecurityScanner'
 import { SkillPackageList } from '@/components/admin/skills/SkillPackageList'
+import { beginSkillCreation, readSkillCreationIntent, finishSkillCreation, submitSkillCreation,
+    recoverSkillCreation, SkillCreationError, SkillCreationIntent } from '@/lib/skill-package-create'
+
+const DEFAULT_SCRIPT = '# write your python script here\n\ndef main():\n    print("Hello from Atom Skill!")\n\nif __name__ == "__main__":\n    main()'
 
 export default function NewSkillPage() {
     const { data: session } = useSession() as any
     const router = useRouter()
+    const actorId = typeof session?.user?.id === 'string' ? session.user.id : ''
+    const viewer = useRef(actorId); viewer.current = actorId
+    const activeOperation = useRef<string | null>(null)
+    const [pending, setPending] = useState<SkillCreationIntent | null>(null)
+    const [blocked, setBlocked] = useState(false)
 
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
@@ -30,50 +39,77 @@ export default function NewSkillPage() {
     const [description, setDescription] = useState('')
     const [instructions, setInstructions] = useState('')
     const [capabilitiesInput, setCapabilitiesInput] = useState('')
-    const [scriptContent, setScriptContent] = useState('# write your python script here\n\ndef main():\n    print("Hello from Atom Skill!")\n\nif __name__ == "__main__":\n    main()')
+    const [scriptContent, setScriptContent] = useState(DEFAULT_SCRIPT)
     const [scriptName, setScriptName] = useState('script.py')
+
+    useEffect(() => {
+        activeOperation.current = null
+        setLoading(false); setError(null); setSuccess(null); setPending(null); setBlocked(false)
+        setName(''); setDescription(''); setInstructions(''); setCapabilitiesInput(''); setScriptContent(DEFAULT_SCRIPT); setScriptName('script.py'); setPackagesRefreshSignal(0)
+        if (!actorId) return
+        try { setPending(readSkillCreationIntent(actorId)) }
+        catch { setBlocked(true); setError('The previous creation could not be inspected. Do not submit it again.') }
+    }, [actorId])
+
+    const confirmed = (intent: SkillCreationIntent) => {
+        // An unseen old-view success remains recoverable under its original user.
+        if (viewer.current !== intent.actorId) return
+        finishSkillCreation(intent)
+        setPending(null)
+        setSuccess(`Skill '${intent.requestedName}' created successfully`)
+        setPackagesRefreshSignal((current) => current + 1)
+    }
+
+    const failed = (intent: SkillCreationIntent, err: unknown, allowNone: boolean) => {
+        if (allowNone && err instanceof SkillCreationError && err.effect === 'none') {
+            try {
+                finishSkillCreation(intent)
+                if (viewer.current === intent.actorId) setPending(null)
+            } catch { /* Retain an intent whose local state could not be confirmed. */ }
+        }
+        if (viewer.current === intent.actorId) {
+            setError(err instanceof SkillCreationError ? err.message : 'The original creation is unverified. Check its status before continuing.')
+        }
+    }
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
-        setLoading(true)
-        setError(null)
-        setSuccess(null)
-
+        if (!actorId || activeOperation.current || pending || blocked) return
+        let intent: SkillCreationIntent
+        try { intent = beginSkillCreation(actorId, name) }
+        catch {
+            try { const earlier = readSkillCreationIntent(actorId); setPending(earlier); setBlocked(!earlier) }
+            catch { setBlocked(true) }
+            setError('Could not start a new creation. Check any retained original operation first.')
+            return
+        }
+        activeOperation.current = intent.operationId
+        setPending(intent); setLoading(true); setError(null); setSuccess(null)
+        const payload = { name, description, instructions,
+            capabilities: capabilitiesInput.split(',').map(c => c.trim()).filter(Boolean),
+            scripts: { [scriptName]: scriptContent } }
         try {
-            const capabilities = capabilitiesInput.split(',').map(c => c.trim()).filter(c => c)
+            await submitSkillCreation(intent, payload, session?.backendToken)
+            confirmed(intent)
+        } catch (err) { failed(intent, err, true) }
+        finally {
+            if (activeOperation.current === intent.operationId) activeOperation.current = null
+            if (viewer.current === intent.actorId) setLoading(false)
+        }
+    }
 
-            const payload = {
-                name,
-                description,
-                instructions,
-                capabilities,
-                scripts: {
-                    [scriptName]: scriptContent
-                }
-            }
-
-            const res = await fetch('/api/admin/skills', { // This endpoint matches backend port
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session?.backendToken}`
-                },
-                body: JSON.stringify(payload)
-            })
-
-            const data = await res.json()
-
-            if (!res.ok) {
-                throw new Error(data.detail || 'Failed to create skill')
-            }
-
-            setSuccess(`Skill '${name}' created successfully`)
-            setPackagesRefreshSignal((current) => current + 1)
-
-        } catch (err: any) {
-            setError(err.message)
-        } finally {
-            setLoading(false)
+    const checkOriginal = async () => {
+        const intent = pending
+        if (!intent || activeOperation.current) return
+        activeOperation.current = intent.operationId
+        setLoading(true); setError(null)
+        try {
+            await recoverSkillCreation(intent, session?.backendToken)
+            confirmed(intent)
+        } catch (err) { failed(intent, err, false) }
+        finally {
+            if (activeOperation.current === intent.operationId) activeOperation.current = null
+            if (viewer.current === intent.actorId) setLoading(false)
         }
     }
 
@@ -95,12 +131,12 @@ export default function NewSkillPage() {
                             <Cpu className="text-primary h-8 w-8" />
                             Skill Builder
                         </h1>
-                        <p className="text-zinc-400 mt-1">Create portable &quot;Skill Skill&quot; packages for your agents.</p>
+                        <p className="text-zinc-400 mt-1">Save instructions and scripts for your agents to use in later tasks.</p>
                     </div>
                 </div>
 
                 {error && (
-                    <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-500 flex items-center gap-2">
+                    <div role="alert" className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-500 flex items-center gap-2">
                         <AlertTriangle className="w-5 h-5" />
                         {error}
                     </div>
@@ -114,6 +150,14 @@ export default function NewSkillPage() {
                 )}
 
                 <SkillPackageList refreshSignal={packagesRefreshSignal} />
+
+                {pending && (
+                    <div role="status" className="p-4 rounded-xl border border-amber-500/30 space-y-2">
+                        <p>Original creation: {pending.requestedName}. Check its status before creating another package.</p>
+                        <Button type="button" disabled={loading} onClick={checkOriginal}>Check original creation</Button>
+                    </div>
+                )}
+                {!actorId && <p>Sign in to create a skill package.</p>}
 
                 <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
@@ -195,7 +239,7 @@ export default function NewSkillPage() {
                             onScan={handleSecurityScan}
                         />
 
-                        <Button type="submit" className="w-full" disabled={loading}>
+                        <Button type="submit" className="w-full" disabled={loading || Boolean(pending) || blocked || !actorId}>
                             {loading ? <span className="animate-spin mr-2">⏳</span> : <Save className="w-4 h-4 mr-2" />}
                             {loading ? 'Packaging...' : 'Create Skill Package'}
                         </Button>
@@ -219,7 +263,7 @@ export default function NewSkillPage() {
                                     </div>
                                 </div>
                                 <CardDescription className="text-zinc-400">
-                                    This script will be executed in the secure cloud sandbox.
+                                    Scripts are packaged for later authorized runs.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="p-0 flex-1 relative min-h-[500px]">

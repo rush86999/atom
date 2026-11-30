@@ -151,3 +151,29 @@ first wrong-CWD edit/selector attempt is retained as unqualified harness output.
 No browser, provider/model or script execution was used for this component check.
 The family remains open until receipt validation, persistent original identity
 and original-operation recovery are implemented and qualified at the consumer.
+
+
+### Original-operation consumer checkpoint (not final acceptance)
+
+The creation page now persists only actor, original operation and requested name
+before submission. It validates the correlated verified receipt, blocks repeat
+publication after uncertainty, and restores the original intent on reload.
+Read-only original-operation inspection and explicit receipt-only reconciliation
+reuse the existing package service; neither scans, stages nor republishes scripts.
+Current actor/scope is checked before package access. A changed viewer cannot
+receive an old viewer's success or retained draft. Known pre-effect security
+refusals retain their findings and return the original operation with effect=none.
+No script is executed by creation; page copy states later authorized use.
+
+Updated create plus retained deletion controls:48passed on Python3.11 (37.85s)
+and48passed on3.14 (36.80s). Mounted page controls:18passed (1.864s), including
+receiptless HTTP200 refusal, lost confirmation/remount, original-only settlement,
+viewer switch, storage failure and duplicate-click suppression. TypeScript
+noEmit/incremental=false completed successfully. The page's earlier false-success
+negative remains retained at its declared source; it was not regenerated.
+
+These are service/component results, not a served-browser acceptance. Remaining:
+real page/gateway/SQL/files normal and lost-confirmation recovery in an isolated
+world; updated affected comparison and CI registration checks; source-frozen
+tracked evidence and hosted checks. No live model/provider, script execution,
+new schema, profile broadening or cross-store atomicity claim.

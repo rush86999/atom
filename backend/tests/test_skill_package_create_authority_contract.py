@@ -322,3 +322,124 @@ def test_script_bytes_preserve_unicode_and_crlf(public_create,filename):
     response=create(w,scripts={filename:source})
     assert response.status_code == 200,response.text
     assert (w.package/filename).read_bytes() == source.encode("utf-8")
+
+
+def original_operation(w, *, reconcile=False, operation="one"):
+    url=f"/api/admin/skills/operations/{operation}"
+    return w.client.post(url+"/reconcile") if reconcile else w.client.get(url)
+
+
+def test_original_get_is_read_only_and_binds_actor_and_requested_name(public_create):
+    from sqlalchemy import event
+    w=public_create; assert create(w).status_code == 200
+    writes=[]
+    def observe(connection,cursor,statement,parameters,context,executemany):
+        if statement.lstrip().split(None,1)[0].upper() in {"INSERT","UPDATE","DELETE","REPLACE"}:writes.append(statement)
+    event.listen(w.engine,"before_cursor_execute",observe)
+    try:response=original_operation(w)
+    finally:event.remove(w.engine,"before_cursor_execute",observe)
+    assert response.status_code == 200,response.text
+    data=response.json()["data"]
+    assert data["actor_id"] == w.admin.id
+    assert data["requested_name"] == w.body["name"]
+    assert data["operation_id"] == "skill-package:create:one"
+    assert writes == []
+
+
+def test_original_get_survives_unrelated_actor_email_change(public_create):
+    w=public_create; assert create(w).status_code == 200
+    with Session(w.engine) as peer:
+        peer.execute(update(User).where(User.id==w.admin.id).values(email="changed@example.invalid"));peer.commit()
+    response=original_operation(w)
+    assert response.status_code == 200,response.text
+
+
+def test_original_missing_or_foreign_is_unknown_before_disk_access(public_create,monkeypatch):
+    w=public_create; assert create(w).status_code == 200
+    def forbidden(*args,**kwargs):raise AssertionError("Unowned operation cannot access package paths")
+    monkeypatch.setattr(skill_routes.skill_builder_service,"package_dir",forbidden)
+    response=original_operation(w,operation="missing")
+    assert response.status_code == 404,response.text
+    assert response.json()["detail"]["verification"]["effect"] == "unknown"
+    with Session(w.engine) as peer:other=peer.get(User,"u-admin-b")
+    w.client.app.dependency_overrides[get_current_user]=lambda:other
+    response=original_operation(w)
+    assert response.status_code == 404,response.text
+    assert response.json()["detail"]["verification"]["effect"] == "unknown"
+    assert "authority-probe" not in response.text
+
+
+def test_pending_original_can_finalize_without_scanning_or_publication(public_create,monkeypatch):
+    from sqlalchemy import event
+    w=public_create; original=Session.commit; count=[0]
+    def lose(db):
+        count[0]+=1
+        if count[0]==2:raise RuntimeError("SYNTHETIC_PRIVATE_CONFIRMATION")
+        return original(db)
+    with monkeypatch.context() as scope:
+        scope.setattr(Session,"commit",lose)
+        assert create(w).status_code == 503
+    inode=w.package.stat().st_ino
+    def forbidden(*args,**kwargs):raise AssertionError("Recovery cannot scan or publish")
+    monkeypatch.setattr(skill_routes.skill_builder_service,"create_skill_package",forbidden)
+    monkeypatch.setattr(skill_routes.StaticAnalyzer,"scan_content",forbidden)
+    writes=[]
+    def observe(connection,cursor,statement,parameters,context,executemany):
+        if statement.lstrip().split(None,1)[0].upper() in {"INSERT","UPDATE","DELETE","REPLACE"}:writes.append(statement)
+    event.listen(w.engine,"before_cursor_execute",observe)
+    try:pending=original_operation(w)
+    finally:event.remove(w.engine,"before_cursor_execute",observe)
+    assert pending.status_code == 503,pending.text
+    assert pending.json()["detail"]["can_reconcile"] is True and writes == []
+    response=original_operation(w,reconcile=True)
+    assert response.status_code == 200,response.text
+    assert response.json()["data"]["verification"]["status"] == "already_applied"
+    assert w.package.stat().st_ino == inode
+    with Session(w.engine) as fresh:
+        rows=fresh.query(AuditLog).all();assert len(rows)==1 and rows[0].success
+
+
+def test_original_tamper_is_refused_before_disk_or_receipt_writes(public_create,monkeypatch):
+    w=public_create; assert create(w).status_code == 200
+    with Session(w.engine) as peer:
+        row=peer.query(AuditLog).one();record=json.loads(row.metadata_json)
+        record["expected"]["package"]="foreign";row.metadata_json=json.dumps(record);peer.commit()
+    def forbidden(*args,**kwargs):raise AssertionError("Invalid proof cannot access disk")
+    monkeypatch.setattr(skill_routes.skill_builder_service,"package_dir",forbidden)
+    response=original_operation(w,reconcile=True)
+    assert response.status_code == 503,response.text
+    assert "foreign" not in response.text
+
+
+def test_expected_viewer_mismatch_refuses_before_scan(public_create):
+    w=public_create; response=create(w,expected_actor_id="u-admin-b")
+    assert response.status_code == 403,response.text
+    assert response.json()["detail"]["error"]["code"] == "ACTOR_CHANGED"
+    assert not w.package.exists() and w.scans == []
+    with Session(w.engine) as fresh:assert fresh.query(AuditLog).count()==0
+
+
+def test_recovery_viewer_mismatch_cannot_inspect_or_reconcile(public_create,monkeypatch):
+    w=public_create; assert create(w).status_code==200
+    def forbidden(*args,**kwargs):raise AssertionError("Wrong viewer cannot access package paths")
+    monkeypatch.setattr(skill_routes.skill_builder_service,"package_dir",forbidden)
+    path="/api/admin/skills/operations/one"
+    for method,url in [(w.client.get,path),(w.client.post,path+"/reconcile")]:
+        response=method(url,params={"expected_actor_id":"different-viewer"})
+        assert response.status_code==403,response.text
+        assert response.json()["detail"]["error"]["code"]=="ACTOR_CHANGED"
+
+
+def test_security_refusal_correlates_confirmed_no_effect(public_create,monkeypatch):
+    w=public_create
+    finding=SimpleNamespace(severity=SimpleNamespace(value="CRITICAL"),dict=lambda:{"severity":"CRITICAL","category":"synthetic","description":"Synthetic refused material"})
+    monkeypatch.setattr(skill_routes.StaticAnalyzer,"scan_content",lambda self,content:[finding])
+    response=create(w)
+    assert response.status_code==403,response.text
+    detail=response.json()["detail"]
+    assert detail["error"]["code"]=="PERMISSION_DENIED"
+    assert detail["error"]["details"]["findings"][0]["severity"]=="CRITICAL"
+    assert detail["operation_id"]=="skill-package:create:one"
+    assert detail["verification"]["effect"]=="none" and detail["audit_id"] is None
+    assert not w.package.exists()
+    with Session(w.engine) as fresh:assert fresh.query(AuditLog).count()==0

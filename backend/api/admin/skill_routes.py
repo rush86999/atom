@@ -19,7 +19,7 @@ from core.skill_builder_service import (
     normalize_skill_name,
     skill_builder_service,
 )
-from core.skill_package_delete_service import create_skill_package_verified, delete_skill_package_verified
+from core.skill_package_delete_service import create_skill_package_verified, delete_skill_package_verified, recover_skill_package_creation
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ class CreateSkillRequest(BaseModel):
     instructions: str
     capabilities: List[str] = []
     scripts: Dict[str, str]  # filename -> content
+    expected_actor_id: Optional[str] = None
 
 
 def _tenant_id(admin: User) -> str:
@@ -78,18 +79,38 @@ async def create_new_skill(
     metadata = SkillMetadata(name=request.name, description=request.description,
         instructions=request.instructions, capabilities=request.capabilities, author=admin.email or "Admin")
     result = await create_skill_package_verified(db, actor=admin, metadata=metadata,
-        scripts=request.scripts, operation_id=operation_id, scan=scan, builder=skill_builder_service)
+        scripts=request.scripts, operation_id=operation_id, scan=scan, builder=skill_builder_service,
+        expected_actor_id=request.expected_actor_id)
+    return _creation_response(result)
+
+
+def _creation_response(result):
     if result.get("status") not in ("verified", "already_applied"):
         raise HTTPException(status_code=int(result.get("http_status") or 503), detail={
             "error": {"code": result.get("error_code") or "SKILL_PACKAGE_CREATION_UNVERIFIED",
                       "message": result.get("error") or result.get("message") or "Skill creation refused"},
             "operation_id": result.get("operation_id"), "audit_id": result.get("audit_id"),
             "verification": result.get("verification"),
+            "can_reconcile": result.get("can_reconcile") is True,
         })
     return router.success_response(data=result["data"], message="Skill created successfully", metadata={
         "operation_id": result["operation_id"], "audit_id": result["audit_id"],
         "verification": result["verification"],
     })
+
+
+@router.get("/operations/{operation_id}")
+async def read_original_skill_creation(operation_id: str, expected_actor_id: Optional[str] = None,
+    admin: User = Depends(get_platform_admin), db: Session = Depends(get_db)):
+    return _creation_response(recover_skill_package_creation(db, actor=admin,
+        operation_id=operation_id, builder=skill_builder_service, expected_actor_id=expected_actor_id))
+
+
+@router.post("/operations/{operation_id}/reconcile")
+async def reconcile_original_skill_creation(operation_id: str, expected_actor_id: Optional[str] = None,
+    admin: User = Depends(get_platform_admin), db: Session = Depends(get_db)):
+    return _creation_response(recover_skill_package_creation(db, actor=admin,
+        operation_id=operation_id, reconcile=True, builder=skill_builder_service, expected_actor_id=expected_actor_id))
 
 
 @router.get("/")
