@@ -599,3 +599,12 @@ separate context; the 200-character input-summary limit does not truncate
 the training subject. The real-browser fixture now checks the SQL
 original_output, not just feedback and receipt counts. Browser requalification
 of this changed request body is still pending.
+
+The changed request body was then qualified at 3de4dec8b in one
+controlled six-case browser matrix: 6 passed in 95.64 seconds, unchanged
+source fingerprints. Each normal/lost-response case across SDK-initial,
+legacy bearer and legacy cookie login verifies the actual stored subject
+`Synthetic answer`, one training receipt, and one clear receipt. TypeScript
+also passes. This proves delivery and stored subject fidelity in the controlled
+Canvas fixture; it does not prove model quality or repair the remaining
+legacy reasoning-feedback controls. Original browser worlds remain retained.
