@@ -1,0 +1,25 @@
+{
+  "source": "31f52b490",
+  "status": "intermediate_unaccepted",
+  "sources": {
+    "backend/core/agent_coordination.py": "68a59013a17b",
+    "backend/api/canvas_routes.py": "eb339a222988",
+    "backend/api/zoho_workdrive_routes.py": "9e11d2b2e976",
+    "backend/integrations/gdrive_journey_routes.py": "79e41df454c0",
+    "backend/integrations/onedrive_journey_routes.py": "e0c1a8c49213",
+    "backend/tests/test_canvas_load_hire_authority.py": "1e0df766c898",
+    "backend/tests/test_canvas_attached_agent_read_authority.py": "7613f39b12d6",
+    "backend/services/canvas_context_service.py": "ae8c0f79010b"
+  },
+  "artifacts": {
+    "negative.log": "7099871c55cc",
+    "python-3.11.log": "25831dfa660b",
+    "python-3.14.log": "f8331707aa00"
+  },
+  "negative": "6 failed,3 passed,23.37s",
+  "final": {
+    "3.11": "15 passed,29.39s",
+    "3.14": "15 passed,29.28s"
+  },
+  "app_complete": false
+}
