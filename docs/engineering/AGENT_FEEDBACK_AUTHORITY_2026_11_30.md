@@ -454,3 +454,34 @@ and validator logic remain unchanged. Integrated frontend: **158 passed**
 (9.999s) in eight complete suites. TypeScript no-emit check passes. Hosted
 checks, browser qualification and remaining served feedback caller assessment
 still require their own evidence; this integration does not certify them.
+
+## SDK-only real Canvas negative — browser campaign started
+
+The first actual Canvas campaign uses a real SDK-encoded cookie with no
+localStorage bearer. Document/history and identity transport are controlled;
+feedback SQL/routes and the existing Next gateway are real. The sandbox first
+refused local socket binding before any browser action; that setup log is
+retained separately. The authorized loopback run then rendered Canvas but
+redirected to login during bootstrap: context, history and logic requests
+returned 401. It never reached a feedback gesture. Frozen scratch readback:
+zero AgentFeedback rows and zero AuditLog rows. Servers were stopped.
+
+This is a product-path negative, not browser acceptance. Prior Learning's
+NextAuth-labelled fixture also injected a legacy localStorage bearer, so it
+does not establish this SDK-only case. The remaining matrix has not run.
+
+Trace shows the shared API client injects legacy localStorage credentials
+but not the canonical SDK session used for page admission. Before changing
+this cross-cutting path, inspect all caller/explicit-authorization behavior
+and retain real-session qualification. The existing canonical session already
+reauthorizes against backend /api/auth/me; do not create a second token engine.
+The installed-v4 [official client documentation](https://next-auth.js.org/getting-started/client#getsession)
+provides getSession for reading the active session outside React. Its session
+callback is the existing repo mechanism for projected backend credentials.
+
+A bounded public-source Go GLM Flash advisory completed with zero tool events
+and no fallback. Its unmount/scope-change success-cleanup finding requires a
+regression: an unseen successful response currently clears reconciliation
+identity before discarding the result. Two other suggestions are not accepted:
+same-tick overwrite overlooks synchronous storage before await, and a recovery
+404 cannot certify an earlier write absent. No advisory is self-acceptance.
