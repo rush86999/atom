@@ -1,0 +1,53 @@
+{
+  "source": "f1d1f2199772",
+  "status": "intermediate_unaccepted",
+  "negative": {
+    "result": "1 failed,22 deselected",
+    "seconds": 2.4,
+    "observed_commits": 5
+  },
+  "initial_integration": {
+    "result": "1 failed,22 passed",
+    "seconds": 19.53,
+    "reason": "old primary-only controlled reset returned None; updated its successful stub to True, did not relax real-derived tests"
+  },
+  "positive": [
+    {
+      "python": "3.11",
+      "result": "48 passed",
+      "seconds": 51.3
+    },
+    {
+      "python": "3.14",
+      "result": "48 passed",
+      "seconds": 53.98
+    }
+  ],
+  "sources": {
+    "backend/services/canvas_context_service.py": "6a409c94fba4",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "4c41a061a6f9",
+    "backend/core/incident_eval_service.py": "d2e647282e7e",
+    "backend/core/correction_reflection_service.py": "313cf0d68027",
+    "backend/core/playbook_service.py": "f588c1e0d430",
+    "backend/core/student_learning_service.py": "d17984bda1cf",
+    "backend/core/autonomy_policy.py": "495f09eab83e",
+    "backend/core/capability_graduation_service.py": "4038a5883261",
+    "backend/tests/test_canvas_learning_helper_transactions.py": "ee0e9b71bcc7"
+  },
+  "artifacts": {
+    "negative.log": "e0766c759421",
+    "initial-integration.log": "81fc4e6bf022",
+    "python-3.11.log": "47c62801e80e",
+    "python-3.14.log": "f92ffd5abd25"
+  },
+  "open": [
+    "original operation receipt/replay/readback",
+    "exact source binding",
+    "model distillation and synchronous legacy fallback",
+    "direct binding callers",
+    "affected baseline comparison",
+    "served consumer"
+  ],
+  "app_complete": false,
+  "live_model_calls": 0
+}
