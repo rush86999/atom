@@ -42,6 +42,8 @@ def test_actual_proposal_creation_reload_and_intent_lookup(route_env,tmp_path,mo
             raise HTTPException(status_code=401, detail='Scratch identity transport unavailable')
         return SimpleNamespace(id='user-1')
     app.dependency_overrides[get_current_user]=controlled_actor
+    # The deliberate newer peer request uses the same admitted scratch actor.
+    env['client'].headers['Authorization']='Bearer synthetic-session'
     from api.product_profile_routes import router as profile_router
     app.include_router(profile_router)
     monkeypatch.setenv('ATOM_PRODUCT_PROFILE','core')
