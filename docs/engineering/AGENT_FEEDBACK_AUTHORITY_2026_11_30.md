@@ -485,3 +485,17 @@ regression: an unseen successful response currently clears reconciliation
 identity before discarding the result. Two other suggestions are not accepted:
 same-tick overwrite overlooks synchronous storage before await, and a recovery
 404 cannot certify an earlier write absent. No advisory is self-acceptance.
+
+## Unseen-success intent cleanup repair
+
+The public advisory's unmount case was reproduced: one strengthened hook
+control failed while the other eight passed. A successful response arriving
+after unmount or scope change now leaves its original opaque intent stored
+for GET reconciliation when the view returns. It is not presented as success
+or replaced by a newly generated operation. The same-tick two-consumer
+overwrite suggestion was not reproduced: both consumers share synchronous
+storage and only one transport call occurs.
+
+Three focused frontend suites pass **32 tests** (2.481s). The original
+failing regression remains retained. This client repair does not close the
+separately captured SDK-only bootstrap credential gap or browser acceptance.

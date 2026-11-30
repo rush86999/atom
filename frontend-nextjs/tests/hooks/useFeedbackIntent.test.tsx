@@ -98,6 +98,9 @@ test('unmount fences a delayed successful response', async () => {
   let returned: any;
   await act(async () => { finish(receipt); returned = await work; });
   expect(returned).toBeNull();
+  expect(sessionStorage.length).toBe(1);
+  const restored = setup();
+  expect(restored.result.current.pending?.operationId).toBe(operation);
 });
 
 
@@ -114,4 +117,16 @@ test('same agent in another canvas fences late results from its prior scope', as
   expect(returned).toBeNull();
   expect(result.current.notice).toBe('');
   expect(result.current.pending).toBeNull();
+});
+
+
+test('two mounted consumers cannot split a synchronous gesture into two intents', async () => {
+  const first = setup();
+  const second = setup();
+  let finish!: (r: any) => void;
+  const send = jest.fn(() => new Promise<any>(resolve => { finish = resolve; }));
+  let work!: Promise<any>;
+  act(() => { work = first.result.current.submit(send); void second.result.current.submit(send); });
+  expect(send).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(receipt); await work; });
 });

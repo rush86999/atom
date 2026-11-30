@@ -71,6 +71,9 @@ export function useFeedbackIntent(viewerId: string | null, targetId: string | nu
       }
       update({ key, pending, busy: true, ready: true, notice: '' });
       const result = await perform(pending.operationId);
+      // A receipt discarded by a vanished/different view has not been
+      // presented. Keep its identity for GET reconciliation on return.
+      if (!mounted.current || scope.current !== key) return null;
       const stored = read();
       if (stored?.operationId === pending.operationId) sessionStorage.removeItem(key);
       update({ key, pending: null, busy: false, ready: true, notice: 'Feedback recorded.' });
