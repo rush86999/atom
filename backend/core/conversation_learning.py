@@ -1978,8 +1978,7 @@ def list_candidates(
         )
         .order_by(ConversationEvent.created_at.asc(),
                   ConversationEvent.id.asc())
-        .limit(500)
-        .all()
+        .yield_per(100)
     )
     latest: Dict[str, LearningCandidate] = {}
     for row in rows:
@@ -1993,6 +1992,8 @@ def list_candidates(
         try:
             candidate = LearningCandidate.model_validate(raw)
         except Exception:
+            continue
+        if candidate.thread_id != str(thread_id or ""):
             continue
         if str(candidate.source_kind or SOURCE_KIND_EMAIL) != str(source_kind):
             continue
