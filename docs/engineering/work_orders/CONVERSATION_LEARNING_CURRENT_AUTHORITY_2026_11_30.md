@@ -85,3 +85,7 @@ The existing panel now has a synchronous mutation lock and scopes late replies t
 A response-less proposal with no returned candidate identity can refresh the conversation but cannot certify an arbitrary row; its block remains. This is an explicitly open proposal-identity recovery gap, not successful reconciliation. Full-page reload fetches durable current state and never auto-submits a mutation.
 
 Expanded mounted UI, correction and real-interceptor selection passes88 controls in6suites (Node22/Jest3.647s); TypeScript --noEmit --incremental false completes successfully. The earlier85-pass run had one TypeScript annotation error for the null original candidate id; it was corrected without runtime change. Actual browser, UI source/authority edge breadth, final backend cross-version gates, additive CI registration and source-bound submission remain required. No broad privacy, live identity/model, PostgreSQL or whole-goal acceptance is inferred.
+
+## Actual browser preparation
+
+An explicit opt-in browser fixture serves the unchanged Learning page and real mounted learning routes against owned scratch SQL, with a synthetic session and request-scoped DB sessions. It prepares normal and lost-confirmation twins, exact-candidate GET recovery, reload of confirmed/promoted state, one standing lesson and a declared typed2×7.50=15USD method result. Backend external socket connections are denied and counted. This fixture is prepared, not yet executed or accepted; no browser result is claimed from compilation.
