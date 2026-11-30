@@ -1183,13 +1183,20 @@ async def create_skill_package_verified(db, *, actor, metadata, scripts,
                 if count != 1:
                     refusal[0] = "RECEIPT_CHANGED"
                     raise ValueError("Publication intent changed")
-                if {p.name for p in staging.iterdir()} != {"SKILL.md", *scripts} or any(
-                        (staging / name).read_text(encoding="utf-8") != content for name, content in scripts.items()):
+                # Compare actual bytes, not universal-newline text. Distinct
+                # physical entries also reject case/Unicode filename aliases
+                # without rejecting a valid filesystem-normalized filename.
+                content_digest = _creation_files(staging)
+                inputs = [staging / "SKILL.md", *(staging / name for name in scripts)]
+                identities = {(p.stat().st_dev, p.stat().st_ino) for p in inputs}
+                if (len(list(staging.iterdir())) != len(inputs) or len(identities) != len(inputs)
+                        or any((staging / name).read_bytes() != content.encode("utf-8")
+                               for name, content in scripts.items())):
                     raise ValueError("Staged scripts differ from the request")
                 observed = staging.stat()
                 proof = {"operation_id": operation_id, "request_digest": expected["request_digest"],
                          "target_digest": expected["target_digest"], "device": observed.st_dev,
-                         "inode": observed.st_ino, "content_digest": _creation_files(staging)}
+                         "inode": observed.st_ino, "content_digest": content_digest}
                 proof["seal"] = _creation_seal(proof)
                 (staging / _PUBLICATION_MARKER).write_text(_creation_json(proof), encoding="utf-8")
             result = builder.create_skill_package(tenant_id=authority["tenant_id"], metadata=metadata, scripts=scripts, publication_guard=guard)

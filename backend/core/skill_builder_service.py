@@ -353,7 +353,7 @@ class SkillBuilderService:
                     continue  # Skip unsafe filenames
 
                 script_path = staging / filename
-                script_path.write_text(content, encoding="utf-8")
+                script_path.write_text(content, encoding="utf-8", newline="")
                 saved_scripts.append(filename)
 
             # 4. Publish atomically. A concurrent creator that won the race

@@ -314,3 +314,11 @@ def test_rename_confirmation_failure_can_be_proved_by_exact_readback(public_crea
     assert response.status_code == 200,response.text
     assert response.json()["data"]["verification"]["status"] == "verified"
     assert "SYNTHETIC_PRIVATE_RENAME_CONFIRMATION" not in response.text
+
+
+@pytest.mark.parametrize("filename",["plain.py","café.py"])
+def test_script_bytes_preserve_unicode_and_crlf(public_create,filename):
+    w=public_create; source="label = 'é €'\r\n"
+    response=create(w,scripts={filename:source})
+    assert response.status_code == 200,response.text
+    assert (w.package/filename).read_bytes() == source.encode("utf-8")

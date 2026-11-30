@@ -117,3 +117,14 @@ finished submission while this consumer and broader checks remain open.
 Native reference: [Linux no-replace rename](https://man7.org/linux/man-pages/man2/rename.2.html).
 Mac constants/signature were verified in the installed SDK `sys/stdio.h`:
 RENAME_EXCL0x4 and renamex_np; no guessed fallback is used.
+
+
+### Script byte preservation follow-through
+
+A further valid-input twin exposed universal-newline readback falsely refusing
+CRLF scripts (plain and Unicode filenames):2failed on the runtime checkpoint.
+Script writes now preserve exact UTF-8 bytes and line endings. Validation checks
+actual file identities/count and bytes, not normalized text or guessed filename
+normalization. This also rejects filesystem filename aliases without rejecting a
+single valid Unicode filename. Both exact probes pass (2.82s). Expanded cross-version
+qualification is still required for this successor; prior38results keep their source.
