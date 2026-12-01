@@ -1,0 +1,25 @@
+{
+  "source": "8f6e11a8a",
+  "scope": "admission-to-dispatch loss recovered through original approval replay: one case both Pythons; adjacent approved/lost-wake/lost-confirmation three cases Python3.11",
+  "further_qualification": "peer authority/source/claimed/reconciliation negatives and full affected regression pending",
+  "app_complete": false,
+  "artifacts": {
+    "311_pytest.log": "3660ff6b37b4643b74d7a7b9c4f9c6731970ca6dc0d2e704baf37dcbb2c31fe8",
+    "311_junit.xml": "30e6face02bacd665988637b178e818e812d7e94574c98ff384859e3e1fca604",
+    "adjacent311_STATUS.json": "9c9df5024f5ffa9372c9676eca5d362d19f831023943504ec0f4bfd9af05cb3d",
+    "311_completion0.json": "a6204c165ae4deb0d15c6498c9d84a2d742cab95015691c54882031d6db3ed7f",
+    "adjacent311_START.json": "d559365275ac8a0dcc5ab11c9226479d84b96a4631f010e85d976717b390e96a",
+    "314_pytest.log": "7ee839097cd2d4a4129caa516b6afd736d1e232466f048e8f498fb06f0d7da19",
+    "adjacent311_completion1.json": "dfce543716a5b00c8b8d740e63b0a8ee819dae0003796f51e3999f8a09826e0c",
+    "314_completion0.json": "97e99b0b0601e4dee03cc6213557ef40ebb5dda821b00655cb1bc3fb48a2f2ca",
+    "adjacent311_completion0.json": "f7ee86ea7feb3918def5c34419378013797e223adf16e684f8593b57ba0a9195",
+    "314_STATUS.json": "d94a81995da010594dd401b1b05e08c4e93830508ee43c451630ea7f9c5725bf",
+    "311_START.json": "4126b7fc0523e66fd49392e7556416b7716b001780f5c0ffccc547546e71f700",
+    "314_START.json": "a53ea39379de4d3e2ac21f7a0c78be3f3dce06f89bc176bea72bfae2d4557e93",
+    "adjacent311_completion2.json": "d2fed48d7434b056980b09fdf52be5a16987857998834bc670048de7b3c497e6",
+    "adjacent311_pytest.log": "6b0db410d3906ce7dd9fbe97925991563ddd1195d5697b83444aa0420e0c6bcb",
+    "311_STATUS.json": "9ce52e44d4c84b804ef071ab0b60f290ec79e864f01c839378d7d5e5eb0cdd6e",
+    "adjacent311_junit.xml": "8ca6df5fb62c19f0fa5b0cbcb8990a727c8471166d7279d292aa2f22912804e6",
+    "314_junit.xml": "531f4dd692591cb506f255690985cf645fd61d124373467342c32ed8af248aa8"
+  }
+}

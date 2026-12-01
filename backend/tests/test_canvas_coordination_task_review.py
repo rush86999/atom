@@ -125,3 +125,52 @@ def test_lost_wake_replay_cannot_borrow_changed_authority_or_source(approval_wor
    elif change=='canvas':assert db.get(Canvas,'work-canvas').content=={'peer_source':'changed'}
    else:assert db.get(AgentJob,job_id).status=='cancelled'
   (tmp_path/'lost-wake-peer.json').write_text(json.dumps({'change':change,'http':replay.status_code,'body':replay.json(),'jobs':jobs,'calls':calls},indent=2)+'\n')
+
+
+@pytest.mark.parametrize('change',['actor','canvas','claimed','reconciliation'])
+def test_reserved_child_recovery_preserves_peer_authority_and_initial_claim(approval_world,monkeypatch,tmp_path,change):
+ from core.models import User,Canvas
+ from api import agent_routes as routes
+ state,_=approval_world
+ _,calls,_,_=_prepare(state,monkeypatch,admit=False)
+ with state.db_session() as db:
+  admitted=admit_coordination_plan(db,user_id='member-1',canvas_id='work-canvas',task=TASK,
+   requested_targets=['a1','coord-own2'],agent_ids=['a1','coord-own2'],operation_id='reserved-peer-'+change)
+ assert admitted['status']=='verified',admitted
+ initial=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=admitted['operation_id'],db_factory=state.db_session))
+ assert initial['data']['status']=='waiting' and calls==[],initial
+ with state.SessionLocal() as db:
+  action_id=db.query(HITLAction).filter_by(action_type=policy.NEVER_TASK_ADMISSION_ACTION).one().id
+ dispatch=routes._dispatch_admitted_run
+ async def unavailable(agent_id,*args,**kwargs):
+  if agent_id=='coord-own2':raise RuntimeError('Controlled loss before original child initial claim')
+  return await dispatch(agent_id,*args,**kwargs)
+ monkeypatch.setattr(routes,'_dispatch_admitted_run',unavailable)
+ with _client(state) as client:
+  first=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved'})
+  assert first.status_code==200 and calls==['a1'],first.text
+  with state.SessionLocal() as db:
+   job=db.query(AgentJob).filter_by(agent_id='coord-own2').one()
+   job_id=job.id
+   payload=json.loads(job.result_summary)
+   assert not payload.get('dispatch_started') and not payload.get('execution_id')
+   execution_id=payload['resource_binding']['coordination_execution_id']
+   if change=='actor':db.get(User,'member-1').is_active=False
+   elif change=='canvas':db.get(Canvas,'work-canvas').content={'peer_source':'reserved-change'}
+   elif change=='reconciliation':
+    payload['requires_reconciliation']=True
+    job.result_summary=json.dumps(payload,sort_keys=True)
+   db.commit()
+  if change=='claimed':
+   assert routes._begin_job(job_id,state.engine,agent_id='coord-own2',execution_id=execution_id)
+  with state.SessionLocal() as db:before=db.get(AgentJob,job_id).result_summary
+  monkeypatch.setattr(routes,'_dispatch_admitted_run',dispatch)
+  replay=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved'})
+  with state.SessionLocal() as db:
+   assert calls==['a1'] and db.query(AgentJob).count()==2,(replay.status_code,replay.text,calls)
+   assert db.get(AgentJob,job_id).result_summary==before
+   assert db.query(AgentExecution).count()==1
+   assert db.query(HITLAction).filter_by(action_type=policy.NEVER_TASK_ADMISSION_ACTION).count()==1
+   if change=='actor':assert db.get(User,'member-1').is_active is False
+   if change=='canvas':assert db.get(Canvas,'work-canvas').content=={'peer_source':'reserved-change'}
+  (tmp_path/'reserved-peer.json').write_text(json.dumps({'change':change,'http':replay.status_code,'body':replay.json(),'calls':calls,'job_id':job_id,'original_execution_id':execution_id},indent=2)+'\n')
