@@ -1,0 +1,5 @@
+# Intermediate Canvas-bound run admission
+
+Eleven real SQL/admission/trusted-context controls pass onPython3.11 in26.62s. The working source started atca7df6844; every recorded runner source byte matches committed8502bbad9. The adapter uses existing Canvas authority, exact physical roster CAS and existing AgentJob/Audit commit; digest-only binding metadata is rechecked by original receipt and canonical trusted context. Cases cover valid owned source, foreign Canvas/Agent, changed role/Canvas/roster program, dirty/flushed caller preservation, peer program winner and tampered binding. Models/external transports disabled.
+
+This is an intermediate foundation, not repair of the public coordinate route or execution proof. No specialist dispatch occurred. Last dispatch-boundary race review, ordinary caller regression,3.14, actual coordinated execution/outcome/wait integration and hosted qualification remain open. Original public3failure baseline remains unclosed and protected. Raw/JUnit are retained; passing reproducible fixture DBs may be reclaimed after Git proof, no-open-handle check and hash/restore manifest. No whole-goal acceptance.
