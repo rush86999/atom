@@ -1,0 +1,18 @@
+{
+  "source": "53ed92de6",
+  "result": "one failure: original second job admitted but no execution; original approval replay did not recover its initial dispatch",
+  "original_negative_world_preserved": true,
+  "app_complete": false,
+  "research": [
+    "https://docs.temporal.io/activity-definition",
+    "https://github.com/langchain-ai/docs/blob/main/src/oss/langgraph/functional-api.mdx"
+  ],
+  "design_constraint": "reuse original job identity and canonical initial-dispatch CAS; never repeat started/unknown work or add another runner",
+  "artifacts": {
+    "capture0.json": "d7c7690abcc4c8798803440dfaa7242cab66d40f7d4eeed440d7d9ad466d576d",
+    "pytest.log": "cb5d9ad36ae9290049be9cfa06bff12be39ebc4e820afca9e7e392bc01d90a39",
+    "START.json": "2e24ac787bbfe46413e63e59968c210cba66084ab49e85f727e3d75a0f9efff2",
+    "STATUS.json": "c6ceb8285197e8b7cc0a055d457ce2fc1089b1ee94c0e2362395a2599e161cb1",
+    "junit.xml": "de3a3fff64e2e5cd62ba6a891b3995b725ebb22eade4af658530a0126b651430"
+  }
+}
