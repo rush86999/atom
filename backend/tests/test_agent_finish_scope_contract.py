@@ -35,19 +35,28 @@ def test_uncertain_finish_preserves_relocated_execution(real_env, monkeypatch, f
     assert result is None
     assert len(calls) == 1
 
-def test_uncertain_finish_accepts_original_admitted_scope(real_env, monkeypatch):
+@pytest.mark.parametrize('expired', [False, True])
+def test_uncertain_finish_accepts_original_admitted_scope(real_env, monkeypatch, expired):
     from api.agent_routes import _finish_job
     data, calls, _ = _complete(real_env, monkeypatch)
     with real_env.SessionLocal() as db:
         db.get(AgentJob, data['job_id']).status = 'running'
-        db.get(AgentExecution, data['execution_id']).status = 'running'
+        db.get(AgentExecution, data['execution_id']).status = 'waiting' if expired else 'running'
         db.commit()
-    result = _finish_job(data['job_id'], {'job_status':'failed', 'outcome':'uncertain',
-        'reason':'execution_uncertain', 'next_action':'reconcile', 'requires_reconciliation':True},
-        real_env.engine, execution_id=data['execution_id'], agent_id='a1')
+    outcome = {'job_status':'failed', 'outcome':'uncertain', 'reason':'execution_uncertain',
+               'next_action':'reconcile', 'requires_reconciliation':True}
+    if expired:
+        monkeypatch.setattr('api.agent_routes._deadline_passed', lambda payload: True)
+        outcome.update(job_status='waiting', requires_reconciliation=False,
+                       wait_receipt={'hitl_action_id':'synthetic-expired-action'})
+    result = _finish_job(data['job_id'], outcome, real_env.engine,
+                        execution_id=data['execution_id'], agent_id='a1')
     assert result == 'failed'
     with real_env.SessionLocal() as db:
         execution = db.get(AgentExecution, data['execution_id'])
         assert execution.status == 'failed'
-        assert execution.metadata_json['outcome_uncertainty']['do_not_repeat'] is True
+        if expired:
+            assert 'deadline' in execution.error_message.lower()
+        else:
+            assert execution.metadata_json['outcome_uncertainty']['do_not_repeat'] is True
     assert len(calls) == 1
