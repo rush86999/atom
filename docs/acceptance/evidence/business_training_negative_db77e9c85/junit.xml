@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="3.073" timestamp="2026-12-01T13:10:47.037427-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_agent_execution_start_races" name="test_failed_final_execution_commit_does_not_credit_business_outcome" time="1.819"><failure message="AssertionError: A rejected final execution commit must not credit business maturity&#10;assert [('a1', True)] == []&#10;  &#10;  Left contains one more item: ('a1', True)&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     (...&#10;  &#10;  ...Full output truncated (4 lines hidden), use '-vv' to show">tests/test_agent_execution_start_races.py:104: in test_failed_final_execution_commit_does_not_credit_business_outcome
+    assert outcomes==[], 'A rejected final execution commit must not credit business maturity'
+E   AssertionError: A rejected final execution commit must not credit business maturity
+E   assert [('a1', True)] == []
+E     
+E     Left contains one more item: ('a1', True)
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     (...
+E     
+E     ...Full output truncated (4 lines hidden), use '-vv' to show</failure></testcase></testsuite></testsuites>

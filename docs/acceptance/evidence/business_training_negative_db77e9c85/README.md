@@ -1,0 +1,1 @@
+Actual public worker, SQLAlchemy before_commit failure for final completed execution only. Original running row remains; record_outcome still credited success=True. One failure atdb77e9c85 Python3.11. No live transport. Separate missing-row control passed and disproved a broader conjecture; only the final-commit gap is confirmed here.

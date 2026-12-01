@@ -39,6 +39,13 @@ def test_peer_execution_before_start_is_preserved_without_reasoning(real_env, mo
 
 
 def test_deleted_owned_execution_is_not_recreated_by_final_writer(real_env, monkeypatch):
+    from core.agent_governance_service import AgentGovernanceService
+    outcomes=[]
+    original_outcome=AgentGovernanceService.record_outcome
+    async def outcome(self, agent_id, *args, **kwargs):
+        outcomes.append((agent_id, kwargs.get('success')))
+        return await original_outcome(self, agent_id, *args, **kwargs)
+    monkeypatch.setattr(AgentGovernanceService,'record_outcome',outcome)
     calls=[]; ids=[]
     async def reasoning(self, *args, **kwargs):
         with real_env.SessionLocal() as db:
@@ -58,3 +65,40 @@ def test_deleted_owned_execution_is_not_recreated_by_final_writer(real_env, monk
         assert db.query(AgentJob).count()==1
         assert db.query(AgentJob).one().status != 'success'
     assert response.status_code != 200 or response.json().get('data',{}).get('result',{}).get('status') not in ('success','completed')
+    assert outcomes==[], 'Unverified execution must not change business maturity'
+
+
+
+def test_failed_final_execution_commit_does_not_credit_business_outcome(real_env, monkeypatch):
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+    from core.agent_governance_service import AgentGovernanceService
+    outcomes=[]; failures=[]; reasoning_calls=[]
+    original_outcome=AgentGovernanceService.record_outcome
+    async def outcome(self, agent_id, *args, **kwargs):
+        outcomes.append((agent_id,kwargs.get('success')))
+        return await original_outcome(self,agent_id,*args,**kwargs)
+    monkeypatch.setattr(AgentGovernanceService,'record_outcome',outcome)
+    async def reasoning(self,*args,**kwargs):
+        reasoning_calls.append(True)
+        return ReActStep(thought='controlled final commit loss',final_answer='UNCOMMITTED-RESULT')
+    monkeypatch.setattr(GenericAgent,'_react_step',reasoning)
+    original=GenericAgent._persist_execution_record
+    async def persist(self,input_text,result,context=None,**kwargs):
+        if result.get('status') not in ('success','completed'):
+            return await original(self,input_text,result,context,**kwargs)
+        def fail_commit(session):
+            if session.get_bind() is real_env.engine and any(isinstance(row,AgentExecution)
+                    and row.status in ('success','completed') for row in session.dirty):
+                failures.append(True)
+                raise RuntimeError('Synthetic final execution commit failure')
+        event.listen(Session,'before_commit',fail_commit)
+        try:
+            return await original(self,input_text,result,context,**kwargs)
+        finally:
+            event.remove(Session,'before_commit',fail_commit)
+    monkeypatch.setattr(GenericAgent,'_persist_execution_record',persist)
+    response=_run(real_env,parameters={'sync':True,'task_input':'Controlled final commit failure'},operation_id='final-commit-failure')
+    assert failures==[True], response.text
+    assert reasoning_calls==[True]
+    assert outcomes==[], 'A rejected final execution commit must not credit business maturity'
