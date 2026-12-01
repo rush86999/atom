@@ -30,10 +30,14 @@ coordination:33 distinct canonical/ordinary-wait controls pass3.11 (31+3 with on
 overlap), and the complete33 passes3.14 at clean7d09b0093. Actor/source loss during
 resumed work admits no descendant; original job/execution identities survive.
 [Current controlled evidence](../acceptance/evidence/canvas_coordination_wait33_7d09b0093/README.md).
+Three additional retained peer-SQL probes expose foreign failed-execution joins;
+the repair checks execution scope for every outcome. The expanded36-control
+canonical/ordinary-wait gate passes both interpreters,3.14 at cleanf45d3eeb7.
+[Scope extension evidence](../acceptance/evidence/canvas_coordination_failed_scope36_f45d3eeb7/README.md).
 Reasoning is doubled: this is not model-quality proof or mounted public
 coordination. Original public coordinate3 negatives, strategy admission, actual
-action-approval continuation, never-started crash recovery, failed-execution scope
-edges, restart/affected/hosted gates and whole-family acceptance remain open.
+action-approval continuation, never-started crash recovery, same-agent/same-scope original execution-pointer
+binding before finalization, restart/affected/hosted gates and whole-family acceptance remain open.
 
 The [separate output recovery PR1096](https://github.com/rush86999/atom/pull/1096)
 retains complete admitted-agent output in the existing execution transaction.
