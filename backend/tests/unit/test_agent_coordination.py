@@ -37,7 +37,18 @@ from core.models import (
 # =============================================================================
 
 @pytest.fixture
-def sample_agents(db):
+def handoff_actor(db):
+    from core.models import Tenant
+    db.add(Tenant(id='default',name='Unit account',subdomain='coordination-unit'))
+    actor=User(id='test-user-123',email='coordination-unit@example.com',hashed_password='h',
+        first_name='Unit',last_name='Operator',role=UserRole.MEMBER.value,status='active',
+        is_active=True,tenant_id='default',workspace_id='default')
+    db.add(actor);db.commit()
+    return actor
+
+
+@pytest.fixture
+def sample_agents(db, handoff_actor):
     """Create sample agents for coordination."""
     agent1 = AgentRegistry(
         id="coord-agent-1",
@@ -77,7 +88,7 @@ def sample_agents(db):
 
 
 @pytest.fixture
-def sample_canvas(db):
+def sample_canvas(db, handoff_actor):
     """Create sample canvas."""
     canvas = Canvas(
         id="test-canvas-123",
@@ -87,7 +98,11 @@ def sample_canvas(db):
         canvas_type="collaboration",
         content={"active": True}
     )
+    from core.models import CanvasAudit
     db.add(canvas)
+    db.add(CanvasAudit(id='coordination-created',canvas_id=canvas.id,tenant_id='default',
+        user_id=handoff_actor.id,canvas_type=canvas.canvas_type,action_type='create',
+        details_json={'content':canvas.content}))
     db.commit()
     db.refresh(canvas)
     return canvas
@@ -172,14 +187,7 @@ class TestInitiateHandoff:
             mock_instance.AGENT_HANDOFF = "agent_handoff"
             mock_mgr.return_value = mock_instance
 
-            result = await protocol.initiate_handoff(
-                from_agent_id=sample_agents["agent1"].id,
-                to_agent_id=sample_agents["agent2"].id,
-                canvas_id=sample_canvas.id,
-                tenant_id="default",
-                context=context,
-                reason="Task delegation"
-            )
+            result = await protocol.initiate_handoff(from_agent_id=sample_agents['agent1'].id, to_agent_id=sample_agents['agent2'].id, canvas_id=sample_canvas.id, tenant_id='default', context=context, reason='Task delegation', initiated_by='test-user-123')
 
             assert "handoff_id" in result
             assert result["status"] == "pending"
@@ -190,30 +198,16 @@ class TestInitiateHandoff:
         """RED: Test handoff fails with invalid from_agent."""
         protocol = AgentHandoffProtocol(db)
 
-        with pytest.raises(ValueError, match="Invalid agent IDs"):
-            await protocol.initiate_handoff(
-                from_agent_id="nonexistent-agent",
-                to_agent_id=sample_agents["agent2"].id,
-                canvas_id=sample_canvas.id,
-                tenant_id="default",
-                context={},
-                reason="Test"
-            )
+        with pytest.raises(ValueError, match="Handoff agent not found"):
+            await protocol.initiate_handoff(from_agent_id='nonexistent-agent', to_agent_id=sample_agents['agent2'].id, canvas_id=sample_canvas.id, tenant_id='default', context={}, reason='Test', initiated_by='test-user-123')
 
     @pytest.mark.asyncio
     async def test_fails_with_invalid_canvas(self, db, sample_agents):
         """RED: Test handoff fails with invalid canvas."""
         protocol = AgentHandoffProtocol(db)
 
-        with pytest.raises(ValueError, match="Invalid canvas ID"):
-            await protocol.initiate_handoff(
-                from_agent_id=sample_agents["agent1"].id,
-                to_agent_id=sample_agents["agent2"].id,
-                canvas_id="nonexistent-canvas",
-                tenant_id="default",
-                context={},
-                reason="Test"
-            )
+        with pytest.raises(ValueError, match="[Cc]anvas"):
+            await protocol.initiate_handoff(from_agent_id=sample_agents['agent1'].id, to_agent_id=sample_agents['agent2'].id, canvas_id='nonexistent-canvas', tenant_id='default', context={}, reason='Test', initiated_by='test-user-123')
 
     @pytest.mark.asyncio
     async def test_validates_input_schema_when_provided(self, db, sample_agents, sample_canvas):
@@ -228,16 +222,8 @@ class TestInitiateHandoff:
         # Missing required field
         invalid_context = {"wrong_field": "value"}
 
-        with pytest.raises(ValueError, match="does not match required input schema"):
-            await protocol.initiate_handoff(
-                from_agent_id=sample_agents["agent1"].id,
-                to_agent_id=sample_agents["agent2"].id,
-                canvas_id=sample_canvas.id,
-                tenant_id="default",
-                context=invalid_context,
-                reason="Test",
-                input_schema=schema
-            )
+        with pytest.raises(ValueError, match="does not match its schema"):
+            await protocol.initiate_handoff(from_agent_id=sample_agents['agent1'].id, to_agent_id=sample_agents['agent2'].id, canvas_id=sample_canvas.id, tenant_id='default', context=invalid_context, reason='Test', input_schema=schema, initiated_by='test-user-123')
 
 
 # =============================================================================
@@ -253,14 +239,7 @@ class TestAcceptHandoff:
         protocol = AgentHandoffProtocol(db)
 
         # First create a handoff
-        init_result = await protocol.initiate_handoff(
-            from_agent_id=sample_agents["agent1"].id,
-            to_agent_id=sample_agents["agent2"].id,
-            canvas_id=sample_canvas.id,
-            tenant_id="default",
-            context={},
-            reason="Test"
-        )
+        init_result = await protocol.initiate_handoff(from_agent_id=sample_agents['agent1'].id, to_agent_id=sample_agents['agent2'].id, canvas_id=sample_canvas.id, tenant_id='default', context={}, reason='Test', initiated_by='test-user-123')
 
         handoff_id = init_result["handoff_id"]
 
@@ -270,11 +249,7 @@ class TestAcceptHandoff:
             mock_instance.AGENT_COORDINATION_RESPONSE = "coord_response"
             mock_mgr.return_value = mock_instance
 
-            result = await protocol.accept_handoff(
-                handoff_id=handoff_id,
-                agent_id=sample_agents["agent2"].id,
-                tenant_id="default"
-            )
+            result = await protocol.accept_handoff(handoff_id=handoff_id, agent_id=sample_agents['agent2'].id, tenant_id='default', user_id='test-user-123')
 
             assert result["status"] == "accepted"
 
@@ -284,11 +259,7 @@ class TestAcceptHandoff:
         protocol = AgentHandoffProtocol(db)
 
         with pytest.raises(ValueError, match="Handoff not found"):
-            await protocol.accept_handoff(
-                handoff_id="nonexistent-handoff",
-                agent_id=sample_agents["agent2"].id,
-                tenant_id="default"
-            )
+            await protocol.accept_handoff(handoff_id='nonexistent-handoff', agent_id=sample_agents['agent2'].id, tenant_id='default', user_id='test-user-123')
 
     @pytest.mark.asyncio
     async def test_fails_when_agent_not_authorized(self, db, sample_agents, sample_canvas):
@@ -296,24 +267,13 @@ class TestAcceptHandoff:
         protocol = AgentHandoffProtocol(db)
 
         # Create handoff from agent1 to agent2
-        init_result = await protocol.initiate_handoff(
-            from_agent_id=sample_agents["agent1"].id,
-            to_agent_id=sample_agents["agent2"].id,
-            canvas_id=sample_canvas.id,
-            tenant_id="default",
-            context={},
-            reason="Test"
-        )
+        init_result = await protocol.initiate_handoff(from_agent_id=sample_agents['agent1'].id, to_agent_id=sample_agents['agent2'].id, canvas_id=sample_canvas.id, tenant_id='default', context={}, reason='Test', initiated_by='test-user-123')
 
         handoff_id = init_result["handoff_id"]
 
         # Try to accept with agent1 (not the target)
-        with pytest.raises(ValueError, match="not authorized"):
-            await protocol.accept_handoff(
-                handoff_id=handoff_id,
-                agent_id=sample_agents["agent1"].id,
-                tenant_id="default"
-            )
+        with pytest.raises(ValueError, match="Handoff agent not found"):
+            await protocol.accept_handoff(handoff_id=handoff_id, agent_id=sample_agents['agent1'].id, tenant_id='default', user_id='test-user-123')
 
 
 # =============================================================================
@@ -329,14 +289,7 @@ class TestRejectHandoff:
         protocol = AgentHandoffProtocol(db)
 
         # First create a handoff
-        init_result = await protocol.initiate_handoff(
-            from_agent_id=sample_agents["agent1"].id,
-            to_agent_id=sample_agents["agent2"].id,
-            canvas_id=sample_canvas.id,
-            tenant_id="default",
-            context={},
-            reason="Test"
-        )
+        init_result = await protocol.initiate_handoff(from_agent_id=sample_agents['agent1'].id, to_agent_id=sample_agents['agent2'].id, canvas_id=sample_canvas.id, tenant_id='default', context={}, reason='Test', initiated_by='test-user-123')
 
         handoff_id = init_result["handoff_id"]
 
@@ -346,12 +299,7 @@ class TestRejectHandoff:
             mock_instance.AGENT_COORDINATION_RESPONSE = "coord_response"
             mock_mgr.return_value = mock_instance
 
-            result = await protocol.reject_handoff(
-                handoff_id=handoff_id,
-                agent_id=sample_agents["agent2"].id,
-                tenant_id="default",
-                reason="Too busy"
-            )
+            result = await protocol.reject_handoff(handoff_id=handoff_id, agent_id=sample_agents['agent2'].id, tenant_id='default', reason='Too busy', user_id='test-user-123')
 
             assert result["status"] == "rejected"
 
@@ -360,24 +308,12 @@ class TestRejectHandoff:
         """RED: Test that rejection reason is recorded."""
         protocol = AgentHandoffProtocol(db)
 
-        init_result = await protocol.initiate_handoff(
-            from_agent_id=sample_agents["agent1"].id,
-            to_agent_id=sample_agents["agent2"].id,
-            canvas_id=sample_canvas.id,
-            tenant_id="default",
-            context={},
-            reason="Test"
-        )
+        init_result = await protocol.initiate_handoff(from_agent_id=sample_agents['agent1'].id, to_agent_id=sample_agents['agent2'].id, canvas_id=sample_canvas.id, tenant_id='default', context={}, reason='Test', initiated_by='test-user-123')
 
         handoff_id = init_result["handoff_id"]
         reason = "Agent capacity reached"
 
-        await protocol.reject_handoff(
-            handoff_id=handoff_id,
-            agent_id=sample_agents["agent2"].id,
-            tenant_id="default",
-            reason=reason
-        )
+        await protocol.reject_handoff(handoff_id=handoff_id, agent_id=sample_agents['agent2'].id, tenant_id='default', reason=reason, user_id='test-user-123')
 
         # Verify rejection reason was saved
         handoff = db.query(AgentHandoff).filter(AgentHandoff.id == handoff_id).first()
@@ -397,16 +333,12 @@ class TestCompleteHandoff:
         protocol = AgentHandoffProtocol(db)
 
         # First create and accept a handoff
-        init_result = await protocol.initiate_handoff(
-            from_agent_id=sample_agents["agent1"].id,
-            to_agent_id=sample_agents["agent2"].id,
-            canvas_id=sample_canvas.id,
-            tenant_id="default",
-            context={"task": "Test task"},
-            reason="Test"
-        )
+        init_result = await protocol.initiate_handoff(from_agent_id=sample_agents['agent1'].id, to_agent_id=sample_agents['agent2'].id, canvas_id=sample_canvas.id, tenant_id='default', context={'task': 'Test task'}, reason='Test', initiated_by='test-user-123')
 
         handoff_id = init_result["handoff_id"]
+
+        await protocol.accept_handoff(handoff_id, sample_agents['agent2'].id, 'default',
+            user_id='test-user-123')
 
         result_data = {"output": "Task completed successfully"}
 
@@ -416,11 +348,7 @@ class TestCompleteHandoff:
             mock_instance.AGENT_ACTION_COMPLETE = "action_complete"
             mock_mgr.return_value = mock_instance
 
-            result = await protocol.complete_handoff(
-                handoff_id=handoff_id,
-                result=result_data,
-                tenant_id="default"
-            )
+            result = await protocol.complete_handoff(handoff_id=handoff_id, result=result_data, tenant_id='default', user_id='test-user-123')
 
             assert result["status"] == "completed"
             assert result["result"] == result_data

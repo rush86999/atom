@@ -1,0 +1,44 @@
+{
+  "baseline": "748b3c09e",
+  "candidate_runtime": "52cd0be8b (unchanged at7a73f885c)",
+  "candidate_tests": "working fixture successor; containingcommit binds source prefixes",
+  "selection": "3 files filtered by handoff",
+  "base_counts": {
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 33
+  },
+  "original_candidate_counts": {
+    "failed": 15,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 18
+  },
+  "aligned_candidate_counts": {
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 33
+  },
+  "same33_test_identities": true,
+  "original_failure_ids": [
+    "tests.unit.test_agent_coordination.TestInitiateHandoff::test_initiates_handoff_successfully",
+    "tests.unit.test_agent_coordination.TestInitiateHandoff::test_fails_with_invalid_from_agent",
+    "tests.unit.test_agent_coordination.TestInitiateHandoff::test_fails_with_invalid_canvas",
+    "tests.unit.test_agent_coordination.TestInitiateHandoff::test_validates_input_schema_when_provided",
+    "tests.unit.test_agent_coordination.TestAcceptHandoff::test_accepts_handoff_successfully",
+    "tests.unit.test_agent_coordination.TestAcceptHandoff::test_fails_when_handoff_not_found",
+    "tests.unit.test_agent_coordination.TestAcceptHandoff::test_fails_when_agent_not_authorized",
+    "tests.unit.test_agent_coordination.TestRejectHandoff::test_rejects_handoff_successfully",
+    "tests.unit.test_agent_coordination.TestRejectHandoff::test_includes_rejection_reason",
+    "tests.unit.test_agent_coordination.TestCompleteHandoff::test_completes_handoff_with_result",
+    "tests.test_covpush_agents.TestAgentHandoffProtocol::test_validate_payload_import_error_fallback",
+    "tests.test_covpush_agents.TestAgentHandoffProtocol::test_initiate_handoff_success",
+    "tests.test_covpush_agents.TestAgentHandoffProtocol::test_accept_handoff",
+    "tests.test_covpush_agents.TestAgentHandoffProtocol::test_reject_handoff",
+    "tests.test_covpush_agents.TestAgentHandoffProtocol::test_complete_handoff"
+  ],
+  "source_changes_during_final_run": [],
+  "app_complete": false
+}

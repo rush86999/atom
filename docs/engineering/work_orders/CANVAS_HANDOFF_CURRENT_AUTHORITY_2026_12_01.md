@@ -101,3 +101,5 @@ committing protocol calls still require authenticated identity. This is not
 semantic/model verification and does not close a whole goal.
 
 Final current34-case matrix passes48.39s onPython3.14 at52cd0be8b,9source hashes unchanged. [Packet](../../acceptance/evidence/canvas_handoff_final34_52cd0be8b/README.md) distinguishes the split3.11 runs from the full3.14 gate and prior83 source. Legacy caller comparison, CI/client qualification and final review remain open; no handoff PR or acceptance yet.
+
+Legacy handoff-filtered3file selection main748passes33; originalcandidate7a73has18pass15fail, retained. Two real-shaped fixture/argument/lifecycle alignments plus strict unavailable-schema expectation produce33pass39.52s with identical test identities and unchanged runtime. [Packet](../../acceptance/evidence/canvas_handoff_legacy33_20261201/README.md) distinguishes selected subset from full137file/Python3.14/broader legacy API/CI/client coverage stillopen. No authority bypass or skipped/deleted test.
