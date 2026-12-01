@@ -1,0 +1,43 @@
+{
+  "source": "6727f1b7e",
+  "sources": {
+    "backend/tests/test_canvas_handoff_write_contract.py": "0a66d9ce4479",
+    "backend/core/canvas_handoff_write_service.py": "5ef17542eb06",
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/core/agent_decision_write_service.py": "21799aaebe99",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/api/canvas_routes.py": "5fa947142934",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "82b8cf097d74",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "a0afefe76d44",
+    "backend/tests/conftest.py": "66344a00be23"
+  },
+  "artifacts": {
+    "README.md": "e249c1eda3a7",
+    "controlled311.log": "a19500b35277",
+    "controlled314.log": "96195fa62c16"
+  },
+  "results": {
+    "passed": 34,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "source_changes": [],
+  "app_complete": false,
+  "by_interpreter": {
+    "3.11": {
+      "executed_source": "6727f1b7e",
+      "passed": 34,
+      "seconds": 48.44
+    },
+    "3.14": {
+      "executed_source": "ab4bd24cd",
+      "same_source_bytes": "6727f1b7e",
+      "passed": 34,
+      "seconds": 49.12
+    }
+  }
+}

@@ -146,6 +146,14 @@ class TestAgentCoordinationRoutes:
     @pytest.fixture
     def client(self, db):
         user = self._make_user(db)
+        from core.models import Canvas,CanvasAudit
+        user.workspace_id='ws-1'
+        db.add_all([
+            Canvas(id='c-1',tenant_id='t1',workspace_id='ws-1',created_by=user.id,name='Synthetic Canvas',canvas_type='document',status='active'),
+            CanvasAudit(id='c-1-created',canvas_id='c-1',tenant_id='t1',user_id=user.id,canvas_type='document',action_type='create',details_json={}),
+        ])
+        db.commit()
+        for identity in ('a-1','a-2','a-3'):self._make_agent(db,identity)
         return _auth_client(
             self._router(),
             user=user,
@@ -220,66 +228,40 @@ class TestAgentCoordinationRoutes:
             ).status_code == 403
 
     def test_join_missing_agent_404(self, client, db):
-        resp = client.post("/api/agent-coordination/canvas/c-1/agents/ghost/join")
-        assert resp.status_code == 404
-        assert "Agent" in resp.json()["detail"]["error"]["message"]
+        resp=client.post('/api/agent-coordination/canvas/c-1/agents/ghost/join')
+        assert resp.status_code==404,resp.text
+        assert resp.json()['detail']['verification']['effect']=='none'
 
     def test_join_success_default_role(self, client, db):
         self._make_agent(db)
-        with patch(f"{self.MOD}.MultiAgentCanvasService") as svc_cls:
-            svc = svc_cls.return_value
-            svc.add_agent_to_canvas = AsyncMock(return_value={"added": True})
-            resp = client.post("/api/agent-coordination/canvas/c-1/agents/agent-1/join")
-        assert resp.status_code == 200
-        assert resp.json()["success"] is True
-        assert resp.json()["data"] == {"added": True}
-        svc.add_agent_to_canvas.assert_awaited_once_with(
-            agent_id="agent-1", canvas_id="c-1",
-            tenant_id="t1", role="collaborator",
-        )
+        resp=client.post('/api/agent-coordination/canvas/c-1/agents/agent-1/join')
+        assert resp.status_code==200,resp.text
+        assert resp.json()['data']['role']=='collaborator'
+        assert resp.json()['data']['verification']['status']=='verified'
 
     def test_join_success_explicit_role(self, client, db):
         self._make_agent(db)
-        with patch(f"{self.MOD}.MultiAgentCanvasService") as svc_cls:
-            svc = svc_cls.return_value
-            svc.add_agent_to_canvas = AsyncMock(return_value={})
-            resp = client.post(
-                "/api/agent-coordination/canvas/c-1/agents/agent-1/join?role=reviewer"
-            )
-        assert resp.status_code == 200
-        assert "added to canvas" in resp.json()["message"]
-        svc.add_agent_to_canvas.assert_awaited_once_with(
-            agent_id="agent-1", canvas_id="c-1",
-            tenant_id="t1", role="reviewer",
-        )
+        resp=client.post('/api/agent-coordination/canvas/c-1/agents/agent-1/join?role=reviewer')
+        assert resp.status_code==200,resp.text
+        assert resp.json()['data']['role']=='reviewer'
+        assert resp.json()['data']['verification']['status']=='verified'
 
     def test_join_service_exception_500(self, client, db):
-        self._make_agent(db)
-        with patch(f"{self.MOD}.MultiAgentCanvasService") as svc_cls:
-            svc_cls.return_value.add_agent_to_canvas = AsyncMock(
-                side_effect=RuntimeError("boom")
-            )
-            resp = client.post("/api/agent-coordination/canvas/c-1/agents/agent-1/join")
-        assert resp.status_code == 500
+        with patch('services.canvas_context_service.write_canvas_attachment_decision',new=AsyncMock(side_effect=RuntimeError('synthetic writer failure'))):
+            resp=client.post('/api/agent-coordination/canvas/c-1/agents/agent-1/join')
+        assert resp.status_code==500
 
     def test_remove_success(self, client):
-        with patch(f"{self.MOD}.MultiAgentCanvasService") as svc_cls:
-            svc = svc_cls.return_value
-            svc.remove_agent_from_canvas = AsyncMock(return_value={"removed": True})
-            resp = client.delete("/api/agent-coordination/canvas/c-1/agents/a-1")
-        assert resp.status_code == 200
-        assert resp.json()["data"] == {"removed": True}
-        svc.remove_agent_from_canvas.assert_awaited_once_with(
-            agent_id="a-1", canvas_id="c-1", tenant_id="t1",
-        )
+        first=client.post('/api/agent-coordination/canvas/c-1/agents/a-1/join')
+        assert first.status_code==200,first.text
+        resp=client.delete('/api/agent-coordination/canvas/c-1/agents/a-1')
+        assert resp.status_code==200,resp.text
+        assert resp.json()['data']['verification']['status']=='verified'
 
     def test_remove_service_exception_500(self, client):
-        with patch(f"{self.MOD}.MultiAgentCanvasService") as svc_cls:
-            svc_cls.return_value.remove_agent_from_canvas = AsyncMock(
-                side_effect=RuntimeError("boom")
-            )
-            resp = client.delete("/api/agent-coordination/canvas/c-1/agents/a-1")
-        assert resp.status_code == 500
+        with patch('services.canvas_context_service.write_canvas_attachment_decision',new=AsyncMock(side_effect=RuntimeError('synthetic writer failure'))):
+            resp=client.delete('/api/agent-coordination/canvas/c-1/agents/a-1')
+        assert resp.status_code==500
 
     def test_canvas_agents_empty(self, client):
         resp = client.get("/api/agent-coordination/canvas/c-1/agents")
@@ -346,7 +328,7 @@ class TestAgentCoordinationRoutes:
         proto.initiate_handoff.assert_awaited_once_with(
             from_agent_id="a-1", to_agent_id="a-2", canvas_id="c-1",
             tenant_id="t1", context={"k": "v"}, reason="handoff",
-            initiated_by="user-1",
+            initiated_by="user-1", operation_id=None,
         )
 
     def test_handoff_initiate_context_none_defaults_empty(self, client):
@@ -363,7 +345,7 @@ class TestAgentCoordinationRoutes:
         assert resp.status_code == 200
         proto.initiate_handoff.assert_awaited_once_with(
             from_agent_id="a-1", to_agent_id="a-2", canvas_id="c-1",
-            tenant_id="t1", context={}, reason="handoff", initiated_by="user-1",
+            tenant_id="t1", context={}, reason="handoff", initiated_by="user-1", operation_id=None,
         )
 
     def test_handoff_initiate_missing_reason_422(self, client):
@@ -396,7 +378,7 @@ class TestAgentCoordinationRoutes:
             )
         assert resp.status_code == 200
         proto.accept_handoff.assert_awaited_once_with(
-            handoff_id="h-1", agent_id="a-1", tenant_id="t1",
+            handoff_id="h-1", agent_id="a-1", tenant_id="t1", user_id="user-1", operation_id=None,
         )
 
     def test_handoff_accept_service_exception_500(self, client):
@@ -420,7 +402,7 @@ class TestAgentCoordinationRoutes:
             )
         assert resp.status_code == 200
         proto.reject_handoff.assert_awaited_once_with(
-            handoff_id="h-1", agent_id="a-1", tenant_id="t1", reason="busy",
+            handoff_id="h-1", agent_id="a-1", tenant_id="t1", user_id="user-1", operation_id=None, reason="busy",
         )
 
     def test_handoff_reject_reason_none(self, client):
@@ -433,7 +415,7 @@ class TestAgentCoordinationRoutes:
             )
         assert resp.status_code == 200
         proto.reject_handoff.assert_awaited_once_with(
-            handoff_id="h-1", agent_id="a-1", tenant_id="t1", reason=None,
+            handoff_id="h-1", agent_id="a-1", tenant_id="t1", user_id="user-1", operation_id=None, reason=None,
         )
 
     def test_handoff_reject_service_exception_500(self, client):
@@ -457,7 +439,7 @@ class TestAgentCoordinationRoutes:
             )
         assert resp.status_code == 200
         proto.complete_handoff.assert_awaited_once_with(
-            handoff_id="h-1", result={"result": "ok"}, tenant_id="t1",
+            handoff_id="h-1", result={"result": "ok"}, tenant_id="t1", user_id="user-1", operation_id=None,
         )
 
     def test_handoff_complete_missing_body_422(self, client):
@@ -527,17 +509,12 @@ class TestAgentCoordinationRoutes:
         assert resp.json()["data"][0]["initiated_at"] is None
 
     def test_canvas_handoffs_query_exception_500(self, client, db):
-        from core.models import AgentHandoff
-        real_query = db.query
-
-        def boom(*a, **k):
-            raise RuntimeError("db down")
-        db.query = boom
-        try:
-            resp = client.get("/api/agent-coordination/canvas/c-1/handoffs")
-        finally:
-            db.query = real_query
-        assert resp.status_code == 500
+        # Shared scoped reads return typed unavailable, preserving the legacy ID.
+        with patch('services.canvas_context_service.CanvasContextService._read_context_authority',side_effect=RuntimeError('synthetic unavailable reader')):
+            resp=client.get('/api/agent-coordination/canvas/c-1/handoffs')
+        assert resp.status_code==503,resp.text
+        assert resp.json()['detail']['error']=='READBACK_UNAVAILABLE'
+        assert 'synthetic unavailable reader' not in resp.text
 
     def test_coordinate_success_default_strategy(self, client):
         with patch(f"{self.MOD}.MultiAgentCanvasService") as svc_cls:

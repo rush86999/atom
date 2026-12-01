@@ -1,0 +1,9 @@
+# Current handoff contract matrix
+
+Executed52cd0be8b onPython3.14: **34 passed in48.39s**, no skips, failures or source drift. Nine runtime/test source snapshots match the declared Git blobs. Test process has clean synthetic environment, TESTING=1, an owned scratch DATABASE_URL, worker-local external transport prohibition and disabled actual correction-model transport. Explicit doubles cover notification only; real API/protocol/SQL state and receipts are exercised.
+
+Cases include the three original authority failures and two valid twins; one original row/receipt, replay/recovery and notification deduplication; terminal winners; peer material CAS; pending/flushed caller work; structural result schema and unavailable validator; exact SQL-NULL/JSON-null/empty-object context; confirmed rollback, lost commit confirmation, committed readback failure; later actor refusal, schema recovery availability, Personal-Edition null/default principal; receipt tampering; direct caller identity; WebSocket admission and scoped reads; current-role loss between replay verification and response material.
+
+Python3.11 evidence is split: initial30 at98ef79752 (45.03s), then7 schema/direct controls at the schema-fix successor (24.29s), with overlap. This is not a new full34-case3.11 execution. Prior83 at98ef79752 combines30handoff+53parent on3.14; later schema changes have separate final34 proof here. Full raw logs/JUnit/source snapshots and SQL remain privately retained. Public log is a derived terminal summary; all original negative/prototype worlds are protected.
+
+Affected legacy caller comparison, CI registration/exact-head checks, final review and any served client UI remain open. This is an unsubmitted intermediate branch checkpoint, not whole-family/app acceptance. No model quality/semantic hallucination screening, PostgreSQL/multi-worker, reliable notification delivery, deployment or physical worker-stop claim.

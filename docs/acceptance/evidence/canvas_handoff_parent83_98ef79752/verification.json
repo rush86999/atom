@@ -1,0 +1,29 @@
+{
+  "source": "98ef79752",
+  "sources": {
+    "backend/tests/test_canvas_handoff_write_contract.py": "b41b197eabdc",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "a0afefe76d44",
+    "backend/tests/test_canvas_detachment_receipt_contract.py": "19f1d3ceb6cd",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "91d6ed8298b7",
+    "backend/core/canvas_handoff_write_service.py": "a9e76432a161",
+    "backend/core/agent_coordination.py": "0f5a311d69a3",
+    "backend/core/agent_decision_write_service.py": "21799aaebe99",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/api/canvas_routes.py": "5fa947142934",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256"
+  },
+  "artifacts": {
+    "README.md": "b61de4f73d5a",
+    "controlled314.log": "a002cafe9946"
+  },
+  "results": {
+    "passed": 83,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "source_changes": [],
+  "app_complete": false
+}

@@ -1,0 +1,24 @@
+{
+  "source": "working fixture successor of7a73f885c; runtime unchanged52cd0be8b",
+  "sources": {
+    "backend/tests/unit/test_agent_coordination.py": "dbade5627c2a",
+    "backend/tests/unit/api/test_agent_coordination_routes.py": "2816e45da86e",
+    "backend/tests/test_covpush_agents.py": "b1f41167fda4",
+    "backend/core/canvas_handoff_write_service.py": "f2e791d7f702",
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/core/agent_decision_write_service.py": "21799aaebe99",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/core/models.py": "fb17d71da8d7",
+    "backend/tests/conftest.py": "66344a00be23",
+    "backend/tests/unit/conftest.py": "a47fc3d2b775"
+  },
+  "artifacts": {
+    "base-3.11.log": "c479c5b14e5d",
+    "candidate-aligned-3.11.log": "305f2e5acaa4",
+    "comparison.json": "0f60b7b5356e",
+    "README.md": "cff2f65d9896",
+    "candidate-3.11.log": "ba60683cc116"
+  },
+  "app_complete": false
+}

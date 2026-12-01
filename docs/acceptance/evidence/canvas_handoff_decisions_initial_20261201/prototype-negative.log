@@ -1,0 +1,17 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_______ test_role_loss_between_replay_check_and_response_cannot_certify ________
+../../canvas-handoff-replay-authority-prototype-20261201/test_replay_actor.py:23: in test_role_loss_between_replay_check_and_response_cannot_certify
+    assert response.status_code==503,response.text
+E   AssertionError: {"success":true,"data":{"handoff_id":"handoff-inbox","status":"completed","result":{"total":10},"verification":{"status":"already_applied","effect":"committed","audit_id":"agent:canvas-handoff:transition-original","replay":"do_not_repeat"},"operation_id":"agent:canvas-handoff:transition-original","audit_id":"agent:canvas-handoff:transition-original"},"timestamp":"2026-12-01T01:38:56.151215+00:00","message":"Handoff completed"}
+E   assert 200 == 503
+E    +  where 200 = <Response [200 OK]>.status_code
+=============================== warnings summary ===============================
+core/graphrag_engine.py:196
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../../canvas-handoff-replay-authority-prototype-20261201/test_replay_actor.py::test_role_loss_between_replay_check_and_response_cannot_certify
+1 failed, 1 warning in 3.70s

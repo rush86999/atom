@@ -1,0 +1,30 @@
+{
+  "baseline_source": "ce73f0c94",
+  "fixed_source": "ba8002d02",
+  "sources": {
+    "backend/tests/test_canvas_handoff_write_contract.py": "0a66d9ce4479",
+    "backend/core/canvas_handoff_write_service.py": "5ef17542eb06",
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/core/agent_decision_write_service.py": "21799aaebe99",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/api/canvas_routes.py": "5fa947142934",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256"
+  },
+  "artifacts": {
+    "README.md": "524d42613b3d",
+    "probe.py": "909a04fbfacc",
+    "before.log": "5ec80496f05a",
+    "after.log": "3fa27d72fca7"
+  },
+  "before": {
+    "failed": 2,
+    "passed": 0
+  },
+  "after": {
+    "failed": 0,
+    "passed": 2
+  },
+  "full_goal_complete": false
+}

@@ -1,0 +1,30 @@
+{
+  "source": "6727f1b7e",
+  "sources": {
+    "backend/tests/unit/test_agent_coordination.py": "dbade5627c2a",
+    "backend/tests/unit/api/test_agent_coordination_routes.py": "5d78279d8d4d",
+    "backend/tests/test_covpush_agents.py": "b1f41167fda4",
+    "backend/tests/test_covpush_w78b_api_routes.py": "67fa014d572a",
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/core/agent_decision_write_service.py": "21799aaebe99",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/core/models.py": "fb17d71da8d7",
+    "backend/tests/conftest.py": "66344a00be23",
+    "backend/core/canvas_handoff_write_service.py": "5ef17542eb06",
+    "backend/tests/test_ci_backend_lane_contract.py": "fe2cc9c63900",
+    ".github/workflows/ci.yml": "5826dd7fbdfb",
+    "backend/tests/fixtures/ci_backend_additions.json": "ceb8d3270e9c",
+    "backend/tests/fixtures/ci_backend_before_parallel.json": "aaba0f95c31d"
+  },
+  "artifacts": {
+    "base-3.14.log": "1843c6b39eda",
+    "base-3.11.log": "8b9faa4dc651",
+    "comparison.json": "91d9454d677a",
+    "README.md": "728903351f57",
+    "candidate-3.14.log": "22f79b278fa5",
+    "candidate-3.11.log": "bc053bafbf47",
+    "ci-preservation.log": "e216fa3edca8"
+  },
+  "full_goal_complete": false
+}

@@ -1,0 +1,6 @@
+Retained public API probe at ce73f0c94; Python3.11.
+accept GET original: 422 VALIDATION_ERROR, unknown/do_not_repeat
+reject GET original: 422 VALIDATION_ERROR, unknown/do_not_repeat
+Both failed after assertions confirmed original target status, one AuditLog and one notification.
+2 failed,1 warning in4.56s.
+Full raw log/JUnit/original SQL retained privately; this is a semantic excerpt, not regenerated output.

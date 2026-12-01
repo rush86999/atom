@@ -239,7 +239,7 @@ class CanvasContextService:
         self._context_authority[(str(canvas_id), str(user_id))] = snapshot
         return snapshot
 
-    def _guard_context_write(self, canvas_id, user_id, context=None, agent_id=None):
+    def _guard_context_write(self, canvas_id, user_id, context=None, agent_id=None, *, additional_agent_ids=()):
         """Fence current authority, durable Canvas and exact context material.
 
         No caller work is flushed, committed or rolled back by a refusal of
@@ -258,6 +258,7 @@ class CanvasContextService:
         # proposed one; an existing context is never a scope grant for a new id.
         target_agent_ids = {value for value in
             (context.agent_id if context is not None else None, agent_id) if value}
+        target_agent_ids.update(value for value in additional_agent_ids if value)
         agent_materials = []
         if target_agent_ids:
             from core.agent_access import scoped_agent_for_scope

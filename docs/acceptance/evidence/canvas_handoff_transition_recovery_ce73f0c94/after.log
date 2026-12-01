@@ -1,0 +1,4 @@
+Retained same exact public API probe; Python3.11.
+Executed working-tree bytes at ce73f0c94 now identical to committed ba8002d02 for all9 runner source hashes.
+2 passed, 1 warning in 4.16s
+No source drift; original identity preserved; target/audit/notification counts remain one.

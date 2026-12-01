@@ -1,0 +1,25 @@
+.F.FF                                                                    [100%]
+=================================== FAILURES ===================================
+_______________ test_initiate_requires_scoped_target_agent[True] _______________
+<retained-handoff-world>/test_handoff_boundary.py:28: in test_initiate_requires_scoped_target_agent
+    assert response.status_code in (403,404),response.text
+E   AssertionError: {"success":true,"data":{"handoff_id":"286f4ded-d5ff-4bdc-95e0-131b7acdd417","status":"pending","message":"Handoff initiated from Own hire to Peer hire"},"timestamp":"2026-12-01T01:16:33.965450+00:00","message":"Agent handoff initiated"}
+E   assert 200 in (403, 404)
+E    +  where 200 = <Response [200 OK]>.status_code
+________ test_complete_requires_current_canvas_and_handoff_scope[True] _________
+<retained-handoff-world>/test_handoff_boundary.py:44: in test_complete_requires_current_canvas_and_handoff_scope
+    assert response.status_code in (403,404),response.text
+E   AssertionError: {"success":true,"data":{"status":"completed","result":{"result":"Synthetic result"}},"timestamp":"2026-12-01T01:16:35.721582+00:00","message":"Handoff completed"}
+E   assert 200 in (403, 404)
+E    +  where 200 = <Response [200 OK]>.status_code
+___________ test_permission_grant_does_not_survive_current_role_loss ___________
+<retained-handoff-world>/test_handoff_boundary.py:66: in test_permission_grant_does_not_survive_current_role_loss
+    assert response.status_code in (403,409),response.text
+E   AssertionError: {"success":true,"data":{"status":"completed","result":{"result":"Synthetic result"}},"timestamp":"2026-12-01T01:16:36.542256+00:00","message":"Handoff completed"}
+E   assert 200 in (403, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+=========================== short test summary info ============================
+FAILED ../../../../../../..<retained-handoff-world>/test_handoff_boundary.py::test_initiate_requires_scoped_target_agent[True]
+FAILED ../../../../../../..<retained-handoff-world>/test_handoff_boundary.py::test_complete_requires_current_canvas_and_handoff_scope[True]
+FAILED ../../../../../../..<retained-handoff-world>/test_handoff_boundary.py::test_permission_grant_does_not_survive_current_role_loss
+3 failed, 2 passed in 6.35s

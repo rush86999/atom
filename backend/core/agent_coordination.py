@@ -108,6 +108,10 @@ class AgentHandoffProtocol:
         Validate a handoff payload against a provided JSON schema.
         Reduces 'Coordination Tax' by catching errors early.
         """
+        if schema is None:
+            return True
+        if not isinstance(schema, dict):
+            return False
         if not schema:
             return True
             
@@ -116,236 +120,56 @@ class AgentHandoffProtocol:
             validate(instance=payload, schema=schema)
             return True
         except ImportError:
-            # Fallback if jsonschema not installed: check keys at top level
-            for key in schema.get("required", []):
-                if key not in payload:
-                    logger.error(f"Schema validation failed: missing required key '{key}'")
-                    return False
-            return True
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError('Handoff schema validator unavailable',
+                status_code=503, code='SCHEMA_VALIDATOR_UNAVAILABLE')
         except Exception as e:
-            logger.error(f"Handoff schema validation error: {e}")
+            logger.error("Handoff schema validation error: error_class=%s", type(e).__name__)
             return False
 
 
-    async def initiate_handoff(
-        self,
-        from_agent_id: str,
-        to_agent_id: str,
-        canvas_id: str,
-        tenant_id: str,
-        context: Dict,
-        reason: str,
-        initiated_by: Optional[str] = None,
-        input_schema: Optional[Dict] = None,
-        output_schema: Optional[Dict] = None
-    ) -> Dict:
-        """
-        Initiate handoff from one agent to another.
-        """
-        # Verify agents exist
-        from_agent = self.db.query(AgentRegistry).filter(
-            AgentRegistry.id == from_agent_id
-        ).first()
+    async def _decision(self, **kwargs):
+        from core.canvas_handoff_write_service import write_handoff_decision, HandoffDecisionError
+        outcome = await write_handoff_decision(self.db, **kwargs)
+        if outcome.get('status') not in ('verified', 'already_applied'):
+            from core.agent_decision_write_service import _operation_id, retain_original_refusal
+            original = kwargs.get('operation_id')
+            if original:
+                try:
+                    original = _operation_id('canvas-handoff', original)
+                except ValueError:
+                    original = None
+            outcome = retain_original_refusal(self.db, outcome, operation_id=original,
+                actor_id=kwargs.get('user_id'))
+            raise HandoffDecisionError(outcome)
+        return outcome['data']
 
-        to_agent = self.db.query(AgentRegistry).filter(
-            AgentRegistry.id == to_agent_id
-        ).first()
+    async def initiate_handoff(self, from_agent_id: str, to_agent_id: str,
+            canvas_id: str, tenant_id: str, context: Dict, reason: str,
+            initiated_by: Optional[str] = None, input_schema: Optional[Dict] = None,
+            output_schema: Optional[Dict] = None, *, operation_id: Optional[str] = None) -> Dict:
+        # tenant_id is a compatibility label, not authority. The active principal
+        # and durable Canvas select the effective personal/account scope.
+        return await self._decision(user_id=initiated_by, kind='create', canvas_id=canvas_id,
+            from_agent_id=from_agent_id, to_agent_id=to_agent_id, context=context,
+            reason=reason, input_schema=input_schema, output_schema=output_schema,
+            operation_id=operation_id)
 
-        if not from_agent or not to_agent:
-            raise ValueError("Invalid agent IDs")
+    async def accept_handoff(self, handoff_id: str, agent_id: str, tenant_id: str,
+            *, user_id: Optional[str] = None, operation_id: Optional[str] = None) -> Dict:
+        return await self._decision(user_id=user_id, kind='accept', handoff_id=handoff_id,
+            agent_id=agent_id, operation_id=operation_id)
 
-        # Verify canvas exists
-        canvas = self.db.query(Canvas).filter(
-            Canvas.id == canvas_id,
-            Canvas.tenant_id == tenant_id
-        ).first()
+    async def reject_handoff(self, handoff_id: str, agent_id: str, tenant_id: str,
+            reason: str = None, *, user_id: Optional[str] = None,
+            operation_id: Optional[str] = None) -> Dict:
+        return await self._decision(user_id=user_id, kind='reject', handoff_id=handoff_id,
+            agent_id=agent_id, reason=reason, operation_id=operation_id)
 
-        if not canvas:
-            raise ValueError("Invalid canvas ID")
-
-        # Validate context against input_schema if provided
-        if input_schema and not self.validate_handoff_payload(context, input_schema):
-            raise ValueError("Handoff context does not match required input schema")
-
-        # Create handoff record
-        handoff = AgentHandoff(
-            from_agent_id=from_agent_id,
-            to_agent_id=to_agent_id,
-            canvas_id=canvas_id,
-            tenant_id=tenant_id,
-            context=context,
-            input_schema=input_schema,
-            output_schema=output_schema,
-            reason=reason,
-            status="pending",
-            initiated_at=datetime.now(timezone.utc)
-        )
-
-        self.db.add(handoff)
-        self.db.commit()
-        self.db.refresh(handoff)
-
-        # Broadcast handoff to canvas room
-        from core.websockets import get_connection_manager
-        manager = get_connection_manager()
-
-        await manager.broadcast_event(
-            f"tenant:{tenant_id}:canvas:{canvas_id}",
-            manager.AGENT_HANDOFF,
-            {
-                "handoff_id": str(handoff.id),
-                "from_agent": {
-                    "id": str(from_agent.id),
-                    "name": from_agent.name,
-                    "role": from_agent.category
-                },
-                "to_agent": {
-                    "id": str(to_agent.id),
-                    "name": to_agent.name,
-                    "role": to_agent.category
-                },
-                "canvas_id": canvas_id,
-                "reason": reason,
-                "context": context,
-                "status": "pending",
-                "initiated_by": initiated_by,
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-        )
-
-        logger.info(
-            f"Agent handoff initiated: {from_agent.name} -> {to_agent.name}",
-            extra={
-                "from_agent_id": from_agent_id,
-                "to_agent_id": to_agent_id,
-                "canvas_id": canvas_id,
-                "tenant_id": tenant_id
-            }
-        )
-
-        return {
-            "handoff_id": str(handoff.id),
-            "status": "pending",
-            "message": f"Handoff initiated from {from_agent.name} to {to_agent.name}"
-        }
-
-    async def accept_handoff(
-        self,
-        handoff_id: str,
-        agent_id: str,
-        tenant_id: str
-    ) -> Dict:
-        """Accept handoff request."""
-        handoff = self.db.query(AgentHandoff).filter(
-            AgentHandoff.id == handoff_id
-        ).first()
-
-        if not handoff:
-            raise ValueError("Handoff not found")
-
-        if handoff.to_agent_id != agent_id:
-            raise ValueError("Agent not authorized for this handoff")
-
-        handoff.status = "accepted"
-        handoff.responded_at = datetime.now(timezone.utc)
-
-        self.db.commit()
-
-        # Broadcast acceptance
-        from core.websockets import get_connection_manager
-        manager = get_connection_manager()
-
-        await manager.broadcast_event(
-            f"tenant:{tenant_id}:canvas:{handoff.canvas_id}",
-            manager.AGENT_COORDINATION_RESPONSE,
-            {
-                "handoff_id": handoff_id,
-                "status": "accepted",
-                "agent_id": agent_id,
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-        )
-
-        return {"status": "accepted", "message": "Handoff accepted"}
-
-    async def reject_handoff(
-        self,
-        handoff_id: str,
-        agent_id: str,
-        tenant_id: str,
-        reason: str = None
-    ) -> Dict:
-        """Reject handoff request."""
-        handoff = self.db.query(AgentHandoff).filter(
-            AgentHandoff.id == handoff_id
-        ).first()
-
-        if not handoff:
-            raise ValueError("Handoff not found")
-
-        if handoff.to_agent_id != agent_id:
-            raise ValueError("Agent not authorized for this handoff")
-
-        handoff.status = "rejected"
-        handoff.responded_at = datetime.now(timezone.utc)
-        handoff.rejection_reason = reason
-
-        self.db.commit()
-
-        # Broadcast rejection
-        from core.websockets import get_connection_manager
-        manager = get_connection_manager()
-
-        await manager.broadcast_event(
-            f"tenant:{tenant_id}:canvas:{handoff.canvas_id}",
-            manager.AGENT_COORDINATION_RESPONSE,
-            {
-                "handoff_id": handoff_id,
-                "status": "rejected",
-                "agent_id": agent_id,
-                "reason": reason,
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-        )
-
-        return {"status": "rejected", "message": "Handoff rejected"}
-
-    async def complete_handoff(
-        self,
-        handoff_id: str,
-        result: Dict,
-        tenant_id: str
-    ) -> Dict:
-        """Mark handoff as completed with result."""
-        handoff = self.db.query(AgentHandoff).filter(
-            AgentHandoff.id == handoff_id
-        ).first()
-
-        if not handoff:
-            raise ValueError("Handoff not found")
-
-        handoff.status = "completed"
-        handoff.completed_at = datetime.now(timezone.utc)
-        handoff.result = result
-
-        self.db.commit()
-
-        # Broadcast completion
-        from core.websockets import get_connection_manager
-        manager = get_connection_manager()
-
-        await manager.broadcast_event(
-            f"tenant:{tenant_id}:canvas:{handoff.canvas_id}",
-            manager.AGENT_ACTION_COMPLETE,
-            {
-                "handoff_id": handoff_id,
-                "status": "completed",
-                "result": result,
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-        )
-
-        return {"status": "completed", "result": result}
+    async def complete_handoff(self, handoff_id: str, result: Dict, tenant_id: str,
+            *, user_id: Optional[str] = None, operation_id: Optional[str] = None) -> Dict:
+        return await self._decision(user_id=user_id, kind='complete', handoff_id=handoff_id,
+            result=result, operation_id=operation_id)
 
 
 class MultiAgentCanvasService:
@@ -680,7 +504,8 @@ async def handle_agent_handoff(
             tenant_id=tenant_id,
             context=context,
             reason=reason,
-            initiated_by=user.id
+            initiated_by=user.id,
+            operation_id=data.get("operation_id")
         )
 
         logger.info(f"Agent handoff successful: {result}")
