@@ -1,0 +1,131 @@
+{
+  "result": {
+    "status": "verified",
+    "operation_id": "agent:canvas-coordinate:governed-five-child",
+    "canvas_id": "work-canvas",
+    "data": {
+      "coordination_type": "dynamic",
+      "task": "Opaque original task \n with query?",
+      "status": "completed",
+      "success": true,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "95a1931c-711b-44f5-8e02-1abbca213c07",
+          "execution_id": "7845e312-c461-52cd-9978-b65b0452c96b",
+          "status": "success",
+          "output": "Actual controlled output: a1",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "coord-own2",
+          "job_id": "25202d3b-8ae2-4307-8915-1be5c4c1ac0f",
+          "execution_id": "62733e1a-8862-5a95-99cd-69d23c3231ed",
+          "status": "success",
+          "output": "Actual controlled output: coord-own2",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        }
+      ],
+      "incomplete_agents": [],
+      "requires_reconciliation": false,
+      "do_not_repeat": false,
+      "execution_mode": "governed_dynamic",
+      "planning_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "6109f565-9794-435d-bad4-471908abde36",
+          "execution_id": "0fce0b02-d0e4-5728-ac68-d13416f2acf7",
+          "status": "success",
+          "phase": "descriptor",
+          "output": "{\"query_need\": \"needs source evidence\", \"key_offer\": \"offers source evidence\"}",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "coord-own2",
+          "job_id": "07bccf56-1cb5-44a4-b4f8-da2b0a80fbb9",
+          "execution_id": "4175bc2d-83f8-58d6-b19c-ac30da5af489",
+          "status": "success",
+          "phase": "descriptor",
+          "output": "{\"query_need\": \"needs source evidence\", \"key_offer\": \"offers source evidence\"}",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "a1",
+          "job_id": "54f6e374-edfc-4c9b-8594-2a6ddc8d48e3",
+          "execution_id": "63209dd5-5e16-56fa-b0cf-d147a51a20a7",
+          "status": "success",
+          "phase": "topology",
+          "output": "{\"adjacency\": {\"a1\": [\"coord-own2\"], \"coord-own2\": []}, \"work_order\": [\"coord-own2\", \"a1\"]}",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        }
+      ],
+      "parallel_execution": false,
+      "final_output": "[a1]\nActual controlled output: a1\n\n[coord-own2]\nActual controlled output: coord-own2"
+    },
+    "verification": {
+      "status": "verified",
+      "effect": "committed",
+      "replay": "read_only",
+      "completion_audit_id": "agent:canvas-coordinate-final:5082cba3-34d7-50b8-a628-06ce8e32abde"
+    }
+  },
+  "planning_calls": [
+    [
+      "descriptor",
+      "a1"
+    ],
+    [
+      "descriptor",
+      "coord-own2"
+    ],
+    [
+      "embedding",
+      "a1"
+    ],
+    [
+      "embedding",
+      "a1"
+    ]
+  ],
+  "work_calls": [
+    "coord-own2",
+    "a1"
+  ],
+  "planning_snapshots": [
+    {
+      "plans": 1,
+      "jobs": 1,
+      "executions": 1
+    },
+    {
+      "plans": 1,
+      "jobs": 2,
+      "executions": 2
+    }
+  ],
+  "uncertainty_categories": [],
+  "business_outcome_calls": [
+    "a1",
+    "coord-own2",
+    "a1",
+    "coord-own2",
+    "a1"
+  ],
+  "episode_execution_ids": [
+    "0fce0b02-d0e4-5728-ac68-d13416f2acf7",
+    "4175bc2d-83f8-58d6-b19c-ac30da5af489",
+    "63209dd5-5e16-56fa-b0cf-d147a51a20a7",
+    "62733e1a-8862-5a95-99cd-69d23c3231ed",
+    "7845e312-c461-52cd-9978-b65b0452c96b"
+  ]
+}
