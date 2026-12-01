@@ -173,11 +173,21 @@ def test_public_permission_subject_cannot_substitute_authenticated_actor(real_en
  from types import SimpleNamespace
  task,calls,inputs,_=_prepare(real_env,monkeypatch,admit=False)
  client=_public_client(real_env)
- for route in real_env.app.routes:
-  if getattr(route,'path','')=='/api/agent-coordination/canvas/{canvas_id}/coordinate':
-   permission=next(x.call for x in route.dependant.dependencies if x.name=='user')
-   real_env.app.dependency_overrides[permission]=lambda:SimpleNamespace(id='different-actor',tenant_id='t1')
+ from api.agent_coordination_routes import router as coordination_router
+ # Inspect the defining router: modern FastAPI may lazily wrap included
+ # routers instead of flattening them into app.routes. Never silently skip.
+ targets=[route for route in coordination_router.routes
+  if getattr(route,'path','')=='/api/agent-coordination/canvas/{canvas_id}/coordinate']
+ assert len(targets)==1,targets
+ dependencies=[x.call for x in targets[0].dependant.dependencies if x.name=='user']
+ assert len(dependencies)==1,dependencies
+ invoked=[]
+ def foreign_subject():
+  invoked.append(True)
+  return SimpleNamespace(id='different-actor',tenant_id='t1')
+ real_env.app.dependency_overrides[dependencies[0]]=foreign_subject
  response=client.post('/api/agent-coordination/canvas/work-canvas/coordinate',params={'task':task},json=['a1','coord-own2'])
+ assert invoked==[True], 'the foreign permission subject must reach the actual HTTP consumer'
  assert response.status_code==403,response.text
  assert calls==[]
  with real_env.SessionLocal() as db:assert db.query(AgentJob).count()==db.query(TaskOperationRecord).count()==db.query(AuditLog).count()==0

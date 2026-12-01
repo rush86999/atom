@@ -255,7 +255,14 @@ def test_public_information_answer_advances_original_coordination_without_manual
   job=db.get(AgentJob,job_id);payload=json.loads(job.result_summary);execution_id=payload['execution_id'];correlation=payload['wait_receipt']['correlation_id']
   assert db.query(AgentJob).count()==db.query(AgentExecution).count()==1
  response=_client(real_env).post('/api/agents/a1/jobs/'+job_id+'/answer',json={'answer':'The requested value is 42','correlation_id':correlation})
- assert response.status_code in (200,202),response.text
+ if change_after_resume:
+  # The peer change occurs INSIDE resumed reasoning, before its result can
+  # be certified. Current authority must explicitly refuse that completion.
+  assert response.status_code==409,response.text
+  assert response.json()['error']['code']=='AGENT_EXECUTION_NOT_SUCCESSFUL'
+  assert response.json()['data']['reason']=='execution_authority_denied'
+ else:
+  assert response.status_code in (200,202),response.text
  with real_env.db_session() as db:
   completed=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
  if change_after_resume:
