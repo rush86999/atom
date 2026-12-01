@@ -1,0 +1,68 @@
+{
+  "result": {
+    "status": "verified",
+    "operation_id": "agent:canvas-coordinate:governed-five-child",
+    "canvas_id": "work-canvas",
+    "data": {
+      "coordination_type": "dynamic",
+      "task": "Opaque original task \n with query?",
+      "status": "uncertain",
+      "success": false,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "status": "not_started"
+        },
+        {
+          "agent_id": "coord-own2",
+          "status": "not_started"
+        }
+      ],
+      "incomplete_agents": [
+        "a1",
+        "coord-own2"
+      ],
+      "requires_reconciliation": true,
+      "do_not_repeat": true,
+      "execution_mode": "governed_dynamic",
+      "planning_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "34cda15e-a943-437d-b3e5-768770bb1c1b",
+          "execution_id": "0fce0b02-d0e4-5728-ac68-d13416f2acf7",
+          "status": "uncertain",
+          "phase": "descriptor",
+          "requires_reconciliation": true
+        },
+        {
+          "agent_id": "coord-own2",
+          "status": "not_started",
+          "phase": "descriptor"
+        },
+        {
+          "agent_id": "a1",
+          "status": "not_started",
+          "phase": "topology"
+        }
+      ],
+      "parallel_execution": false
+    },
+    "verification": {
+      "status": "verified",
+      "effect": "committed",
+      "replay": "read_only"
+    }
+  },
+  "planning_calls": [],
+  "work_calls": [],
+  "planning_snapshots": [
+    {
+      "plans": 1,
+      "jobs": 1,
+      "executions": 0
+    }
+  ],
+  "uncertainty_categories": [
+    "COORDINATION_PLANNING_UNAVAILABLE:AssertionError"
+  ]
+}
