@@ -4,7 +4,12 @@
     "passed": 2,
     "failed": 0
   },
-  "python314": "Not executed: minimum 200 MiB disk guard refused launch before pytest. No 3.14 pass claim.",
+  "python314": {
+    "source": "1dd8c223ece89f0bb30a2fc5e0a55196de8ba1bc",
+    "passed": 2,
+    "failed": 0,
+    "earlier_guard_refusal": "Retained; safe completed positive-copy reclaim permitted subsequent launch."
+  },
   "hosted_negative": {
     "run": 46672357048,
     "head": "c8edacab4498b99c6d0ff448df29c4645ca45123",
