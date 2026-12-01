@@ -23,10 +23,11 @@ Draft [PR1093](https://github.com/rush86999/atom/pull/1093) binds Canvas context
 manual correction learning, hire attachment/detachment, scoped reads and recall
 to current authority and original receipts. The [work order](work_orders/CANVAS_CONTEXT_WRITE_CURRENT_AUTHORITY_2026_11_30.md)
 keeps source-bound controlled gates, original negative worlds and actual served
-full-profile normal/lost-response/reload observations separate. The affected
-21-file selection at a30c7d5f2 matches pinned main on both Python versions:
-367 passing and the same55 failing identities. Later refusal-metadata successors
-still require their final-source gates and review; no green is inherited.
+full-profile normal/lost-response/reload observations separate. The final affected
+21-file selection at15702100e matches pinned main on both Python versions:
+367 passing and the same55 failing identities. The focused53 contracts also pass
+on both interpreters. Final-head hosted CI and review remain pending; no green
+is inherited.
 
 This is a draft delivery, not closure of Canvas teaching, live learning transfer,
 graduation, PostgreSQL/multi-worker or an entire goal. All143 original claims,

@@ -110,3 +110,25 @@ effort after verified commit. Controlled SQL and full-profile attachment/reload
 observations are recorded in the [work order](../engineering/work_orders/CANVAS_CONTEXT_WRITE_CURRENT_AUTHORITY_2026_11_30.md);
 live learning transfer, PostgreSQL/multi-worker behavior and whole-app acceptance
 remain open.
+
+
+The primary SQL decision and model-derived follow-through have different proof
+boundaries. This diagram describes the candidate contract above:
+
+```mermaid
+flowchart LR
+  R[Authenticated request and original operation] --> A[Current User and Canvas or Agent scope]
+  A --> C[Claim exact authority, source and prior material]
+  C --> T[SQL target, audit and sealed original receipt]
+  T --> V[Fresh result readback]
+  V --> S[Verified or already applied]
+  T --> U[Unavailable confirmation: retain original]
+  T --> F[Correction follow-through reservation]
+  F --> D[Original dispatch admission and marker]
+  D --> M[Separate model transport]
+  M --> J[Journal and sealed child proof]
+```
+
+A failed readback is not a safe instruction to repeat the write or model call.
+The child proof records an original derived outcome; it does not itself establish
+learning quality, agent graduation or unrestricted autonomy.

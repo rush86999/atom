@@ -555,3 +555,27 @@ Five added controls cover both authority changes, initial refusal without receip
 Final refusal qualification: Python3.14 worker42613 terminal0, 51 passed71.30s. All5newcases included. Python3.11 split48+3 passed. Source-bound packet canvas_attachment_refusal_original_a30c7d5f2 retains baseline2negative/publicprobe +derived terminal summaries; rawlogs/worlds private protected. Affected a30both367/55 exactbaseline IDs packet canvas_affected_comparison_a30c7d5f2; newer refusalbranch not fullaffected-qualified yet.
 
 Parallel coordination follow-up: retained probe at825319792 fails1in3.35s after dependency-granted role loss; two omitted db/actor wrapper arguments repaired. Join/leave twins plus neighborhood53pass65.29s3.11. Packet canvas_coordination_refusal_825319792; final3.14/exactheadCI required. Prior825 final3.11affected367/55 exactlybaseline,79.16s,no sourcechanges. APIreference andgoalmap updatedwith draft scope.
+
+
+## Final review checklist (current draft)
+
+| Requirement | Retained evidence and remaining boundary |
+| --- | --- |
+| Current principal and durable Canvas/Agent scope at write boundary | Controlled original authority/source/material peer winners and valid twins in the combined233 gate; no broader role grant or tenant requirement. |
+| Primary correction and ordinary learning row together | Real SQL commit/rollback controls, with derived follow-through separately labelled. |
+| Original receipts and truthful recovery | Combined context/correction/attachment/detachment gates; later authority-denial edge covered by53 attachment/detachment/coordination controls on each interpreter. |
+| Caller-owned ORM work preserved | Pending and already-flushed caller controls plus helper transaction tests; helpers' default committed behavior retained. |
+| Learning source truth | Manual namespace cannot invent an audited execution or generic graduation credit; original-only child proof and dispatch marker bind follow-through. Live learning transfer remains open. |
+| User-visible attachment after normal/lost response and reload | Actual guarded Next full-profile campaigns at7fca2f95b; original lost-reload failure retained. Refusal-only successors preserve success paths; no claim of a new browser campaign. |
+| Parallel consumers | Current-scope read/recall/training, load connectors, coordination join/remove/list and chat binder controls. Agent handoff/execution families are not certified by these presence controls. |
+| Regression | Final15702100e equals pinned main367/55 on both interpreters; all55 failure identities match, no source drift or new failures. The original357/65 negative is retained. Baseline55 are not relabelled as whole-app success. |
+| Hosted final-source gates | DraftPR1093 exacthead15702100e pending. Four older runs cancelled as superseded, never counted as current green. Controlled Canvas gate added to existing backend-core additive CI catalogue. |
+| Production qualification | PostgreSQL/soak, concurrent workers, live model quality and whole-app completion remain unqualified. No deployment performed. |
+
+Root review traced every `_canvas_attachment_response` caller: ordinary attach,
+detach and both recovery handlers, plus coordination join/remove. All now pass
+the authenticated subject and current session. The late parallel negative is
+retained rather than hidden by the earlier53-scope count. Final53 on3.11 passes
+65.29s and3.14 passes74.92s; the two new parallel controls are included in both.
+
+Final source15702100e affected3.11 worker62820 completes367/55 in79.02s;3.14 worker15012 completes367/55 in74.50s. Both exactlymatch pinnedmain failureIDs with unchangedsource. Packet canvas_final_regression_15702100e publishes counts/IDs/sourceblobprefixes/workertransportguard and derived summaries; private rawlogs/JUnit/worlds retained. Final255-case hosted Canvas selection remains pending, not locally re-executed as an entire new dual-runtime gate.

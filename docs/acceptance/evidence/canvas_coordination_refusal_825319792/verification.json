@@ -9,14 +9,17 @@
     "backend/tests/test_canvas_detachment_receipt_contract.py": "19f1d3ceb6cd"
   },
   "artifacts": {
+    "fixed314.log": "29a5057de4be",
     "negative.log": "f2804d2d35b0",
     "negative-probe.py": "2ce37fc3178b",
     "fixed311.log": "78a23e275673",
-    "README.md": "96aa99b7c003"
+    "README.md": "5acda5a9429c"
   },
   "results": {
     "negative": "1 failed in 3.35s",
-    "fixed311": "================== 53 passed, 5 warnings in 65.29s (0:01:05) ==================="
+    "fixed311": "================== 53 passed, 5 warnings in 65.29s (0:01:05) ===================",
+    "fixed314": "================== 53 passed, 6 warnings in 74.92s (0:01:14) ==================="
   },
-  "app_complete": false
+  "app_complete": false,
+  "executed_final_source": "15702100e"
 }
