@@ -277,3 +277,26 @@ def test_public_information_answer_advances_original_coordination_without_manual
  replay=_client(real_env).post('/api/agents/a1/jobs/'+job_id+'/answer',json={'answer':'The requested value is 42','correlation_id':correlation})
  assert replay.status_code in (200,202),replay.text
  assert calls==['a1','a1','coord-own2']
+
+@pytest.mark.parametrize('foreign_part',['agent','workspace','tenant'])
+def test_failed_child_cannot_join_foreign_execution_before_parent_finalization(real_env,monkeypatch,foreign_part):
+ import api.agent_routes as routes
+ import core.canvas_coordination_execution as coordination
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ async def foreign_result(agent_id,parameters,job_id,prior_status,bind,**kwargs):
+  assert agent_id=='a1'
+  outcome=routes._execution_outcome({'status':'failed'})
+  assert routes._finish_job(job_id,outcome,bind,agent_id=agent_id)=='failed'
+  routes._restore_agent_status(agent_id,prior_status,bind)
+  with real_env.SessionLocal() as peer:
+   peer.add(AgentExecution(id='peer-execution',agent_id='a2' if foreign_part=='agent' else 'a1',workspace_id='ws2' if foreign_part=='workspace' else 'ws1',tenant_id='t2' if foreign_part=='tenant' else 't1',status='failed',output_summary='Private peer result'))
+   job=peer.get(AgentJob,job_id);payload=json.loads(job.result_summary);payload.update(execution_id='peer-execution',dispatch_execution_id='peer-execution');job.result_summary=json.dumps(payload,sort_keys=True);peer.commit()
+ monkeypatch.setattr(routes,'_dispatch_admitted_run',foreign_result)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert result['status']=='committed_unverified',result
+ assert result['verification']['replay']=='do_not_repeat'
+ assert calls==[] and 'Private peer result' not in json.dumps(result)
+ with real_env.SessionLocal() as db:
+  assert db.query(AgentJob).count()==db.query(AgentExecution).count()==1
+  assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==0
+  assert db.get(AgentExecution,'peer-execution').output_summary=='Private peer result'
