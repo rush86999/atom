@@ -1583,6 +1583,7 @@ jobs:
           git rev-parse HEAD
           python -m pytest -p tests.controlled_network_guard \
             tests/test_admitted_action_maturity_boundary.py \
+            tests/test_admitted_maturity_preflight.py \
             tests/test_agent_run_outcome_join_contract.py \
             tests/test_agent_job_claim_interleaving.py \
             tests/test_bpe_governance_tier_issuance.py \
