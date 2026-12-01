@@ -227,3 +227,35 @@ def test_terminal_child_without_execution_seals_original_outcome_once(real_env,m
   changed=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
   assert changed['status']=='committed_unverified' and changed['verification']['replay']=='do_not_repeat',changed
  assert calls==expected_calls
+
+
+def test_public_information_answer_advances_original_coordination_without_manual_retry(real_env,monkeypatch):
+ from core.react_models import InformationWaitRequest
+ from tests.test_agent_run_outcome_join_contract import _client
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ async def reasoning(self,task_input,memory,history,context=None,utility_delta=None):
+  calls.append(self.id);inputs[self.id]=json.loads(task_input)
+  if self.id=='a1' and calls.count('a1')==1:
+   return ReActStep(thought='Need a fact before continuing',information_wait=InformationWaitRequest(question='What is the missing value?',missing_fact='requested_value'))
+  return ReActStep(thought='Use actual completed work',final_answer='Actual resumed output: '+self.id)
+ monkeypatch.setattr('core.generic_agent.GenericAgent._react_step',reasoning)
+ initial=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert initial['status']=='verified' and initial['data']['status']=='waiting',initial
+ assert calls==['a1']
+ job_id=initial['data']['agent_results'][0]['job_id']
+ with real_env.SessionLocal() as db:
+  job=db.get(AgentJob,job_id);execution_id=json.loads(job.result_summary)['execution_id']
+  assert db.query(AgentJob).count()==db.query(AgentExecution).count()==1
+ response=_client(real_env).post('/api/agents/a1/jobs/'+job_id+'/answer',json={'answer':'The requested value is 42'})
+ assert response.status_code in (200,202),response.text
+ with real_env.db_session() as db:
+  completed=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+ assert completed['status']=='verified' and completed['data']['status']=='completed',completed
+ assert calls==['a1','a1','coord-own2']
+ assert inputs['coord-own2']['prior_specialist_outputs']==[{'agent_id':'a1','output':'Actual resumed output: a1'}]
+ with real_env.SessionLocal() as db:
+  assert db.query(AgentJob).count()==db.query(AgentExecution).count()==2
+  assert json.loads(db.get(AgentJob,job_id).result_summary)['execution_id']==execution_id
+ replay=_client(real_env).post('/api/agents/a1/jobs/'+job_id+'/answer',json={'answer':'The requested value is 42'})
+ assert replay.status_code in (200,202),replay.text
+ assert calls==['a1','a1','coord-own2']
