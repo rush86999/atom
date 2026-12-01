@@ -1,0 +1,32 @@
+[
+  {
+    "id": "0fce0b02-d0e4-5728-ac68-d13416f2acf7",
+    "agent_id": "a1",
+    "status": "success",
+    "phase": "descriptor"
+  },
+  {
+    "id": "4175bc2d-83f8-58d6-b19c-ac30da5af489",
+    "agent_id": "coord-own2",
+    "status": "success",
+    "phase": "descriptor"
+  },
+  {
+    "id": "63209dd5-5e16-56fa-b0cf-d147a51a20a7",
+    "agent_id": "a1",
+    "status": "success",
+    "phase": "topology"
+  },
+  {
+    "id": "62733e1a-8862-5a95-99cd-69d23c3231ed",
+    "agent_id": "coord-own2",
+    "status": "success",
+    "phase": null
+  },
+  {
+    "id": "7845e312-c461-52cd-9978-b65b0452c96b",
+    "agent_id": "a1",
+    "status": "success",
+    "phase": null
+  }
+]
