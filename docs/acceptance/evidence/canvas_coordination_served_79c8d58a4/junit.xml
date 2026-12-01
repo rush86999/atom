@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="195.119" timestamp="2026-12-01T13:48:18.060019-05:00" hostname="MacBook-Pro.local"><testcase classname="atom-agent-cli.coordination-served-browser-20261201.test_served" name="test_real_canvas_original_and_lost_confirmation_browser" time="191.843"><failure message="AssertionError: assert ['coord-own2'...d-own2', 'a1'] == ['a1', 'coord... 'coord-own2']&#10;  &#10;  At index 0 diff: 'coord-own2' != 'a1'&#10;  Use -v to get more diff">../../atom-agent-cli/coordination-served-browser-20261201/test_served.py:62: in test_real_canvas_original_and_lost_confirmation_browser
+    assert calls==['a1','coord-own2','a1','coord-own2']
+E   AssertionError: assert ['coord-own2'...d-own2', 'a1'] == ['a1', 'coord... 'coord-own2']
+E     
+E     At index 0 diff: 'coord-own2' != 'a1'
+E     Use -v to get more diff</failure></testcase></testsuite></testsuites>

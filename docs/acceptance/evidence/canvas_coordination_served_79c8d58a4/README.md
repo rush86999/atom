@@ -1,0 +1,9 @@
+# Served canvas coordination — bounded controlled proof
+
+Executed product source79c8d58a4. Real canvas page, existing API adapter, real public coordination/job routes and scratch SQL rows; session transport, reasoning and unrelated memory/budget interfaces are controlled. System Chrome and the existing installed dependencies were used, with the supported Webpack dev mode. No live provider or real-account login claim.
+
+Browser assertions passed: ordinary completion shows both actual controlled specialist outputs; page reload uses the original GET and adds no POST; a committed response is deliberately dropped, then reload recovers that original result without another task submission. Two total POSTs create exactly four jobs/four executions/two groups. The task travels only in JSON; the retained browser intent stores identity/roster, not task text or a token. Both screenshots were visually inspected.
+
+The outer pytest wrapper remains **one failed**: it hardcoded a1 before coord-own2, while the actual selected/UI roster was coord-own2 before a1. Original STATUS/JUnit are unchanged. Independent read-only checks of retained plans, exact child execution rows, original task/prior-output material and browser checkpoints pass (RETAINED_VERIFICATION.json). No repeat browser campaign was run to turn that wrapper count green. Earlier attempts are retained privately: unsupported Turbopack symlink setup; then a driver implicit-navigation wait timeout after two successful committed jobs. Their original worlds/logs/harnesses remain intact.
+
+Unrelated auxiliary fixture endpoints return404; this is the ordinary coordination boundary, not whole-app bootstrap coverage. Paused-answer browser operation, server restart/day scale, real model quality, PostgreSQL/multiworker and whole-app acceptance remain open. Raw session/process logs and frozen databases remain private. No deployment or live account/provider operation.

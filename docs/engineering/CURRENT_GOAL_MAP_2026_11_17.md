@@ -19,7 +19,11 @@ layer over them.
 
 ## December 1 coordination execution candidate (in progress)
 
-Latest candidate runtime: `d9091d9cb`, including the nullable-scope repair
+Current submitted parent is draft PR1099 at4f34f72a5; exact-head hosted backend qualification remains in progress. Separate web successor79c8d58a4 adds private JSON task input, current-user matching, original-operation browser recovery and existing job review/information controls. Its local canvas neighborhood passes110 controls; [served controlled proof](../acceptance/evidence/canvas_coordination_served_79c8d58a4/README.md) verifies completion, reload and lost-confirmation recovery from retained browser/SQL records. The outer harness's incorrect fixed-order assertion remains disclosed, not rewritten. Paused-answer browser/day-scale/live-model/full-goal acceptance remains open. These submissions do not change143 claims,18 goals or app_complete:false.
+
+The precursor observations below retain their original dated source scope.
+
+Earlier frozen candidate runtime: `d9091d9cb`, including the nullable-scope repair
 `bedf87824`, batch-attribution API `fc80ab509`, and main topology merge
 `beca74942` integrated at `fcb735999`. The public scoped/personal information-wait answer
 twins pass 2/2 on each Python version after a hosted failure exposed a runtime

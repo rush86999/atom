@@ -1,0 +1,37 @@
+{
+  "verification": "passed retained-record checks; no rerun",
+  "source": "79c8d58a4990311344b9e4078d984b1e03ae2045",
+  "browser_assertions_passed": true,
+  "outer_pytest": "1 failed: hardcoded order assumption, original log unchanged",
+  "selected_rosters": [
+    [
+      "coord-own2",
+      "a1"
+    ],
+    [
+      "coord-own2",
+      "a1"
+    ]
+  ],
+  "counts": {
+    "jobs": 4,
+    "executions": 4,
+    "groups": 2,
+    "users": 2
+  },
+  "normal_posts": 1,
+  "reload_posts": 1,
+  "lost_confirmation_posts": 2,
+  "opaque_task_and_supplier_outputs_bound": true,
+  "same_source_no_changes": true,
+  "auth_scope": "synthetic web issuer/backend auth transport; current principal/claims real",
+  "unqualified": [
+    "live model quality",
+    "real login/provider authentication",
+    "unrelated fixture404 endpoints",
+    "paused answer browser",
+    "server restart/day scale",
+    "PostgreSQL/multiworker",
+    "whole-app"
+  ]
+}
