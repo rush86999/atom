@@ -1,0 +1,1 @@
+Failure-first late uncertain finish scope probe: 2 failed at runtime source 50a1e617c on Python 3.11. A peer execution relocated to a foreign tenant or workspace is overwritten as failed by _finish_job. Controlled reasoning only; no external transport. Original negative logs retained.

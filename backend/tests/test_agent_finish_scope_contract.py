@@ -1,0 +1,31 @@
+"""Late uncertain completion must preserve a relocated execution peer."""
+import json
+import pytest
+from core.models import AgentJob, AgentExecution
+from tests.test_agent_run_outcome_join_contract import real_env
+from tests.test_agent_complete_output_readback import no_network_transport, _complete
+
+@pytest.mark.parametrize('field,value', [('tenant_id','foreign-tenant'), ('workspace_id','foreign-workspace')])
+def test_uncertain_finish_preserves_relocated_execution(real_env, monkeypatch, field, value):
+    from api.agent_routes import _finish_job
+    data, calls, _ = _complete(real_env, monkeypatch)
+    with real_env.SessionLocal() as db:
+        job = db.get(AgentJob, data['job_id'])
+        job.status = 'running'
+        execution = db.get(AgentExecution, data['execution_id'])
+        execution.status = 'running'
+        setattr(execution, field, value)
+        db.commit()
+        before = {key:getattr(execution,key) for key in ('tenant_id','workspace_id','status','metadata_json','error_message','completed_at')}
+        before_job = job.result_summary
+    outcome = {'job_status':'failed', 'outcome':'uncertain', 'reason':'execution_uncertain',
+               'next_action':'reconcile', 'requires_reconciliation':True}
+    result = _finish_job(data['job_id'], outcome, real_env.engine,
+                         execution_id=data['execution_id'], agent_id='a1')
+    with real_env.SessionLocal() as db:
+        execution = db.get(AgentExecution, data['execution_id'])
+        after = {key:getattr(execution,key) for key in before}
+        assert after == before
+        assert db.get(AgentJob, data['job_id']).result_summary == before_job
+    assert result is None
+    assert len(calls) == 1
