@@ -1,0 +1,28 @@
+{
+  "runtime": "bedf87824",
+  "records": [
+    {
+      "python": "311",
+      "source": "fcb73599917a98fc925e62d91032be4a58818251",
+      "passed": 3
+    },
+    {
+      "python": "314",
+      "source": "c8edacab4498b99c6d0ff448df29c4645ca45123",
+      "passed": 3
+    }
+  ],
+  "scope": "foreign target dispatch refused, foreign/settled wait cannot certify, original actor/workspace receipt retained;3 existing guards per version",
+  "full_qualification": "hosted full source c8edacab4 pending; all shared/affected/central gates not certified by this subset",
+  "app_complete": false,
+  "artifacts": {
+    "311_pytest.log": "f7dd9ef75df4a4bc4ac4cfe7839cf9a31993c299e871b9e78dbe2fdded67598f",
+    "311_junit.xml": "136c1aadff4b68966c762d05890090d1a4d14ed01e7017a8ab15b1866ead1b5c",
+    "314_pytest.log": "c267700abb1ec962855835ec5e475128c23ec6c4606997e2f2b5d05cdaa9512f",
+    "314_STATUS.json": "4e0a597f5b6dd211574303266dec753e390bdfc9ba5951863f0aee032629c70a",
+    "311_START.json": "468a0046615812e2ad9d173cd7236b44491a7ade81373821eaf7c62c069c3fc5",
+    "314_START.json": "84920e1054ec201b421f8e644a4768412054cd098eb0d546f774e5cf94605536",
+    "311_STATUS.json": "f69c66c7c32c55a021f277628118f33ea4413136f74b0b6f213d45b34115cf73",
+    "314_junit.xml": "cfd3bdf09844d40d897463f197d4217b4fbc210bb6fc2a6e2bd820b92ebc1d14"
+  }
+}
