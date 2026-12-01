@@ -1,0 +1,3 @@
+Current hosted failure reproduction and read-only scope trace
+
+Current five controls:4fail/1pass on311, sourceaecdd735d/runtime01aae27ab; foreign-subject control passes locally. Two stale success-status assertions reject the current explicit409 authority refusal. Two real personal-null coordination controls fail on second shared/default hire. Read-only trace at4966a2d7e: signed receipt/scope and actor checks succeed; original coordination binding rejects. SQL confirms second raw agent tenant=default while job and signed effective scope tenant=None. _owned_child still compares against raw tenant instead of signed effective namespace. Preserve legacy formula and raw-target checks; do not introduce null wildcard. Diagnostics only; no pass/acceptance claim.

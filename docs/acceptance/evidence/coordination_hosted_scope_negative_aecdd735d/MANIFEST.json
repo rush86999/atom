@@ -1,0 +1,14 @@
+{
+  "canvas_scope_trace_20261201.py": "1272e892ffa821655c1bc940bde84ab7ea1fb9379653ac6a1aa7dd7b23546d96",
+  "README.md": "dfda3b980ac2c8e03b5b875265f04fa1bb60b7f4a9f9dc7bc92b36698844c2ff",
+  "trace/pytest.log": "98e168801251236d3fa466a866910d587f7f9cefd88a1f8681336cb22239b50a",
+  "trace/run.py": "47b12bfeb2037dc7d020e555d9b7385d0c9d23b2b61fd5536e2368114470e3c1",
+  "trace/START.json": "49010174f8aa6c038fc2e51ba30f1ecbd6a34b9da40a06171473ca2e211b04ac",
+  "trace/STATUS.json": "525b880e849b48ce6f1dc09217255b2de492b103844308318fb663a02d1ee8c6",
+  "trace/junit.xml": "ca447e1e9a56e36f9b96b1d885b12ef28057d24be0d369456158da8d079ec4cd",
+  "five/pytest.log": "4aedbb87f7f410ed090957c8b291998eea73da59d5d29c067f798f419795a421",
+  "five/run.py": "16b7fd989f7d7836edc969d6180eafc904f5ae418f7bd7588e4548c597fad5bb",
+  "five/START.json": "af582b25c9ef462e4bd034bc34b4286c40ccded865adb22ab3c31f26c234e8e7",
+  "five/STATUS.json": "1298c66e4fdc946150aa8fe0e2e4f57bdeb66c163bd094132c7e2fc860d3cc73",
+  "five/junit.xml": "4e59a294a088a50b0def90a657e59a110ebc8b78132cd9ef32995ee722fdb806"
+}
