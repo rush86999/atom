@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="3" time="6.517" timestamp="2026-12-01T04:26:11.642949-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_foreign_specialty_cannot_be_recruited_to_owned_canvas" time="1.280" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_missing_specialty_refuses_before_strategy_or_presence_effect" time="0.675" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_public_strategy_executes_owned_roster_and_joins_actual_contributions" time="1.670"><failure message="AssertionError: assert ['a-global', 'coord-own2'] == ['a1', 'coord-own2']&#10;  &#10;  At index 0 diff: 'a-global' != 'a1'&#10;  &#10;  Full diff:&#10;    [&#10;  -     'a1',&#10;  +     'a-global',&#10;        'coord-own2',&#10;    ]">tests/test_canvas_coordination_strategy_work.py:55: in test_public_strategy_executes_owned_roster_and_joins_actual_contributions
+    assert calls==['a1','coord-own2']
+E   AssertionError: assert ['a-global', 'coord-own2'] == ['a1', 'coord-own2']
+E     
+E     At index 0 diff: 'a-global' != 'a1'
+E     
+E     Full diff:
+E       [
+E     -     'a1',
+E     +     'a-global',
+E           'coord-own2',
+E       ]</failure></testcase></testsuite></testsuites>

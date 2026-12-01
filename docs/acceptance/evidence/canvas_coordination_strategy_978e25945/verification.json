@@ -1,0 +1,124 @@
+{
+  "runtime": "978e25945",
+  "proof": {
+    "original_negative3": {
+      "parent_git_ref": "766e3effd",
+      "source_hashes_verified": 21,
+      "counts": {
+        "passed": 0,
+        "failed": 3,
+        "errors": 0,
+        "skipped": 0
+      },
+      "overlays_preserved": true
+    },
+    "fixture_ambiguous_roster": {
+      "parent_git_ref": "766e3effd",
+      "source_hashes_verified": 21,
+      "counts": {
+        "passed": 2,
+        "failed": 1,
+        "errors": 0,
+        "skipped": 0
+      },
+      "overlays_preserved": true
+    },
+    "fixture_assertion_and_null": {
+      "parent_git_ref": "766e3effd",
+      "source_hashes_verified": 21,
+      "counts": {
+        "passed": 10,
+        "failed": 2,
+        "errors": 0,
+        "skipped": 0
+      },
+      "overlays_preserved": true
+    },
+    "fixture_stale_auth": {
+      "parent_git_ref": "766e3effd",
+      "source_hashes_verified": 21,
+      "counts": {
+        "passed": 11,
+        "failed": 1,
+        "errors": 0,
+        "skipped": 0
+      },
+      "overlays_preserved": true
+    },
+    "full13_311": {
+      "parent_git_ref": "978e25945",
+      "source_hashes_verified": 21,
+      "counts": {
+        "passed": 13,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "overlays_preserved": true
+    }
+  },
+  "full_family": "unqualified",
+  "app_complete": false,
+  "artifacts": {
+    "full13_311_capture_1.json": "eec635320a06dee89d22c06706708056fe33ac791a806b48cc07e00411da5b03",
+    "fixture_stale_auth_capture_2.json": "1a0d3d052f78e1b158c2b30e43b6bfe1d9a91495594c15f29fa51f78dff2a60e",
+    "fixture_assertion_and_null_pytest.log": "f50a36b0c330d0c23dc4bac66b297e0cf4e6eb77bd46c7885908524f127d6a11",
+    "full13_311_STATUS.json": "09a59845d2350f17e623c72266d1b6c238753668ce307bb0dbafd54e84b9aac9",
+    "fixture_assertion_and_null_capture_0.json": "841fb084ef1f6066d37638489b94de9d341be1cfb28148c5609c9a136d7fe70c",
+    "fixture_ambiguous_roster_capture_2.json": "5234408acd0210041d7f60f15d0c75dccd07183e23e5a445eacd6b8433ee4b02",
+    "fixture_assertion_and_null_capture_1.json": "eec635320a06dee89d22c06706708056fe33ac791a806b48cc07e00411da5b03",
+    "fixture_stale_auth_START.json": "8ea84f1590bf61fc7fad05de9c8e3f45e32cf3f35d0719dc9e72f7ccabd844ef",
+    "fixture_stale_auth_capture_3.json": "8fd524a55437ccb7373fdcc3a44f4580c61afd6255811b78b308caa6c12de955",
+    "full13_311_capture_0.json": "841fb084ef1f6066d37638489b94de9d341be1cfb28148c5609c9a136d7fe70c",
+    "fixture_ambiguous_roster_START.json": "5f8897481ebf452c9ba6cc39470cbd62df009c5670fc1aeac403d4a29df858c1",
+    "fixture_stale_auth_junit.xml": "643c0e658897127a9207eac24ea3d40d1684e395c74bba9164a7fabc7a464da5",
+    "full13_311_START.json": "6271b5624b7018193d4cd7901c9be3ac85d869a513fd96593194a3abe9400f13",
+    "fixture_stale_auth_capture_4.json": "5d618428a1ebf9f21cb637733c921363c8a8c4312960ec7286ff30434e8e264c",
+    "fixture_assertion_and_null_capture_6.json": "940ec89a8a6b81149c4f275a3515cded3b8ea356cbe8c0ed049d5b6af2fc5c84",
+    "fixture_stale_auth_capture_5.json": "160b0db87e86258c170dff2d34e7b463ecb61c975c4b4ffff8d4c1c7cc949282",
+    "full13_311_capture_6.json": "940ec89a8a6b81149c4f275a3515cded3b8ea356cbe8c0ed049d5b6af2fc5c84",
+    "original_negative3_pytest.log": "b93d983dea4dff648fea8d45ee92d9c7d793f0756c95cd9d346cc931f7e6e8ff",
+    "fixture_ambiguous_roster_STATUS.json": "3bc05a53958bd6a0a7cb6d8bad3278e8f57bfd7e41b7b3543cf5d19c5f60eb62",
+    "fixture_stale_auth_STATUS.json": "2365cef61a6aaaf30c8fc949b8685bf0de014002cde67d3b6bb1b073e61eb47d",
+    "original_negative3_capture_2.json": "946bf09863058e2e9ac584b2440343d9c69cd9b0e6e628e90e65ffe20dff99f1",
+    "README.md": "0e95283bf77701d14be4239908139f677327829cb0d8754d30002bfe04dc0397",
+    "original_negative3_capture_1.json": "54b4751f019e7cb950b7708127667c2b7add8545a9c9de6e8abd5b4dc3710aca",
+    "fixture_ambiguous_roster_junit.xml": "bc13184b5307b807bb47f620618977f983c2509d6c1c80c2b06e832d681cec3c",
+    "fixture_assertion_and_null_START.json": "63745a236da6eba7400922b1a697978aa7e8704f1f11598abca94d0a8ff558d0",
+    "fixture_assertion_and_null_capture_4.json": "5d618428a1ebf9f21cb637733c921363c8a8c4312960ec7286ff30434e8e264c",
+    "fixture_stale_auth_capture_6.json": "940ec89a8a6b81149c4f275a3515cded3b8ea356cbe8c0ed049d5b6af2fc5c84",
+    "full13_311_capture_5.json": "160b0db87e86258c170dff2d34e7b463ecb61c975c4b4ffff8d4c1c7cc949282",
+    "full13_311_capture_4.json": "5d618428a1ebf9f21cb637733c921363c8a8c4312960ec7286ff30434e8e264c",
+    "fixture_stale_auth_pytest.log": "69a6d159e781b3613e331baadb3b389d0b506517f1f4227fbb4fbd1c0048e2fb",
+    "fixture_assertion_and_null_capture_5.json": "160b0db87e86258c170dff2d34e7b463ecb61c975c4b4ffff8d4c1c7cc949282",
+    "original_negative3_capture_0.json": "ea186c0f8cbf3a45e5f26a8645207de160e908aea09a6f4e74fd4d14c4c408a8",
+    "full13_311_pytest.log": "9aebd0c2524d1660c4abec644ea763272af343a1a617e6ede6717f1104f70970",
+    "fixture_assertion_and_null_capture_2.json": "8fcf24e4aa049680094dc89902b0f3387755a51a200253b2341438b971ea5044",
+    "fixture_stale_auth_capture_0.json": "841fb084ef1f6066d37638489b94de9d341be1cfb28148c5609c9a136d7fe70c",
+    "full13_311_capture_3.json": "dc933fadd9eee9576adbb2cdd2dde0e74bd4897b424eff4e82cebbd86c0c128b",
+    "fixture_ambiguous_roster_pytest.log": "99f401422aeb6e7f22e67fe087afc7ca52139b70884051f3dbf5ae179685ed3a",
+    "fixture_ambiguous_roster_capture_1.json": "f4bdaa0ca73051b4855f3b239ec9279814c0671f4df10002b500a4d637859759",
+    "fixture_ambiguous_roster_capture_0.json": "2a61fdb6101cc5746b10e4b9ae7110bd28321faa400d8d299e36e2b7b1a0d364",
+    "original_negative3_STATUS.json": "917b29d95775342f44864d5a641adaa60ddd9de637152ad14d3f9dcad387fe5b",
+    "original_negative3_junit.xml": "3c8f1c61a761b563f46b9aab1d9ad50e7c6d00dbde265d56958d576a6087a92c",
+    "full13_311_junit.xml": "c55356854f857178ef47194069668e7a2d52ee6231a98271adf91ce8822f7fea",
+    "fixture_assertion_and_null_junit.xml": "bcb5d758dccc70fd345dd7f3fb535c9318da389736bd1d017d339d30e0844fe4",
+    "full13_311_capture_2.json": "657dbafe01dd49c5b80a21ebd3f5e6154df22bd7c785b8b0148602fb4b978934",
+    "fixture_stale_auth_capture_1.json": "eec635320a06dee89d22c06706708056fe33ac791a806b48cc07e00411da5b03",
+    "fixture_assertion_and_null_capture_3.json": "3a98df5e57df5db567ce3526a18c35d253655267d10f4e5d4cb8f99f8c82c9b6",
+    "original_negative3_START.json": "591029533c611540381b61f682b4acceac04a0977ec266c597a059ae355f8038",
+    "fixture_assertion_and_null_STATUS.json": "9db4f9c075ef6471bdbd9a4fa637a3952417f83640e1215fd0c7281b33d2059d",
+    "fixture_stale_auth_executed_source/backend/core/coordinated_strategy_service.py": "5f0abd6cb2b100e38dab781368e5449ae0ab31d466185da30333f8c0d955dc86",
+    "fixture_stale_auth_executed_source/backend/core/agent_coordination.py": "03e717a921c4174dd00da6a0fe13ff6ad1a709a1998abec09c7252e31b8f7efe",
+    "fixture_stale_auth_executed_source/backend/core/canvas_coordination_execution.py": "217d4389475af3be45a3e618d8b539c275878f8b3444337da204c552b0960077",
+    "fixture_stale_auth_executed_source/backend/tests/test_canvas_coordination_strategy_work.py": "0888e09492f43333b470debc4787b9a4aff1125345e2542aeb294c89c6856617",
+    "fixture_assertion_and_null_executed_source/backend/core/coordinated_strategy_service.py": "5f0abd6cb2b100e38dab781368e5449ae0ab31d466185da30333f8c0d955dc86",
+    "fixture_assertion_and_null_executed_source/backend/core/agent_coordination.py": "08d41e78ae99a68f7f14fe395e96f4b0fdf7b6a071ee9259a49e8c70427368d7",
+    "fixture_assertion_and_null_executed_source/backend/core/canvas_coordination_execution.py": "217d4389475af3be45a3e618d8b539c275878f8b3444337da204c552b0960077",
+    "fixture_assertion_and_null_executed_source/backend/tests/test_canvas_coordination_strategy_work.py": "933e9676f234ced308c7089bfe324290a434a654aaa1cd4f5c00334f2ebe196e",
+    "fixture_ambiguous_roster_executed_source/backend/core/coordinated_strategy_service.py": "ecf8413eef14a5c4b8c350891ea0a465226fc5a4fe42aa434209ed217f327c52",
+    "fixture_ambiguous_roster_executed_source/backend/core/agent_coordination.py": "4bd9bfb0f4ecdf9503666af69ede33de76709c8b970ff8a807ca8f4d53077dbd",
+    "fixture_ambiguous_roster_executed_source/backend/core/canvas_coordination_execution.py": "217d4389475af3be45a3e618d8b539c275878f8b3444337da204c552b0960077",
+    "fixture_ambiguous_roster_executed_source/backend/tests/test_canvas_coordination_strategy_work.py": "3a56fae59f5d990048ead801cf21de173c7016ec083f3d51f92d48193577e994"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "http_status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "strategy_id": "e8e876c4-91a1-44eb-b3fd-2b36bd247d6f",
+      "status": "negotiation_active",
+      "recruited_partners": [
+        {
+          "agent_id": "a1",
+          "specialty": "operations"
+        },
+        {
+          "agent_id": "coord-own2",
+          "specialty": "finance"
+        }
+      ]
+    },
+    "timestamp": "2026-12-01T09:21:45.624821+00:00",
+    "message": "Coordination state"
+  },
+  "calls": [],
+  "strategies": [
+    {
+      "id": "e8e876c4-91a1-44eb-b3fd-2b36bd247d6f",
+      "tenant_id": "t1",
+      "status": "negotiating",
+      "objective": "Opaque original task \n with query?"
+    }
+  ],
+  "contributions": [],
+  "presence": [
+    {
+      "agent_id": "a1",
+      "canvas_id": "work-canvas",
+      "tenant_id": "t1"
+    },
+    {
+      "agent_id": "coord-own2",
+      "canvas_id": "work-canvas",
+      "tenant_id": "t1"
+    }
+  ],
+  "audits": 0,
+  "jobs": 0,
+  "executions": 0,
+  "plans": 0
+}

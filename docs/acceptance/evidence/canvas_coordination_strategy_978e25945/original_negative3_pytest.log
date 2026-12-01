@@ -1,0 +1,149 @@
+
+----------------------------- live log collection ------------------------------
+2026-12-01 04:21:41 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:21:41 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:21:41 [    INFO] EscalationManager initialized
+2026-12-01 04:21:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:21:41 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:21:41 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:21:41 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:21:41 [    INFO] EscalationManager initialized
+2026-12-01 04:21:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:21:41 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:21:41 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:21:42 [    INFO] MCP Service initialized
+
+tests/test_canvas_coordination_strategy_work.py::test_foreign_specialty_cannot_be_recruited_to_owned_canvas 
+-------------------------------- live log setup --------------------------------
+2026-12-01 04:21:43 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:21:44 [    INFO] Initiated coordinated strategy 33783d89-1482-480c-a654-954a37d1f056 by agent system
+2026-12-01 04:21:44 [    INFO] Selected specialty partner a2 for strategy 33783d89-1482-480c-a654-954a37d1f056
+2026-12-01 04:21:44 [ WARNING] [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t1:canvas:work-canvas'. type='agent:join'
+2026-12-01 04:21:44 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=coordinated_strategy&operation_id=strategy-foreign "HTTP/1.1 200 OK"
+FAILED                                                                   [ 33%]
+tests/test_canvas_coordination_strategy_work.py::test_missing_specialty_refuses_before_strategy_or_presence_effect 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:21:44 [    INFO] Initiated coordinated strategy 05aab008-d72e-4a80-be62-b653c18607a9 by agent system
+2026-12-01 04:21:44 [    INFO] Selected specialty partner a1 for strategy 05aab008-d72e-4a80-be62-b653c18607a9
+2026-12-01 04:21:44 [ WARNING] [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t1:canvas:work-canvas'. type='agent:join'
+2026-12-01 04:21:44 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=coordinated_strategy&operation_id=strategy-missing "HTTP/1.1 200 OK"
+FAILED                                                                   [ 66%]
+tests/test_canvas_coordination_strategy_work.py::test_public_strategy_executes_owned_roster_and_joins_actual_contributions 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:21:45 [    INFO] Initiated coordinated strategy e8e876c4-91a1-44eb-b3fd-2b36bd247d6f by agent system
+2026-12-01 04:21:45 [    INFO] Selected specialty partner a1 for strategy e8e876c4-91a1-44eb-b3fd-2b36bd247d6f
+2026-12-01 04:21:45 [ WARNING] [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t1:canvas:work-canvas'. type='agent:join'
+2026-12-01 04:21:45 [    INFO] Selected specialty partner coord-own2 for strategy e8e876c4-91a1-44eb-b3fd-2b36bd247d6f
+2026-12-01 04:21:45 [ WARNING] [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t1:canvas:work-canvas'. type='agent:join'
+2026-12-01 04:21:45 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=coordinated_strategy&operation_id=strategy-actual "HTTP/1.1 200 OK"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+__________ test_foreign_specialty_cannot_be_recruited_to_owned_canvas __________
+tests/test_canvas_coordination_strategy_work.py:29: in test_foreign_specialty_cannot_be_recruited_to_owned_canvas
+    assert response.status_code==404,material
+E   AssertionError: {'audits': 0, 'body': {'data': {'recruited_partners': [{'agent_id': 'a2', 'specialty': 'finance'}], 'status': 'negotiation_active', 'strategy_id': '33783d89-1482-480c-a654-954a37d1f056'}, 'message': 'Coordination state', 'success': True, 'timestamp': '2026-12-01T09:21:44.136330+00:00'}, 'calls': [], 'contributions': [], ...}
+E   assert 200 == 404
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log setup ------------------------------
+INFO     core.agent_task_registry:agent_task_registry.py:64 AgentTaskRegistry initialized
+------------------------------ Captured log call -------------------------------
+INFO     core.coordinated_strategy_service:coordinated_strategy_service.py:61 Initiated coordinated strategy 33783d89-1482-480c-a654-954a37d1f056 by agent system
+INFO     core.coordinated_strategy_service:coordinated_strategy_service.py:95 Selected specialty partner a2 for strategy 33783d89-1482-480c-a654-954a37d1f056
+WARNING  core.websockets:websockets.py:172 [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t1:canvas:work-canvas'. type='agent:join'
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=coordinated_strategy&operation_id=strategy-foreign "HTTP/1.1 200 OK"
+______ test_missing_specialty_refuses_before_strategy_or_presence_effect _______
+tests/test_canvas_coordination_strategy_work.py:39: in test_missing_specialty_refuses_before_strategy_or_presence_effect
+    assert response.status_code==404,material
+E   AssertionError: {'audits': 0, 'body': {'data': {'recruited_partners': [{'agent_id': 'a1', 'specialty': 'operations'}], 'status': 'negotiation_active', 'strategy_id': '05aab008-d72e-4a80-be62-b653c18607a9'}, 'message': 'Coordination state', 'success': True, 'timestamp': '2026-12-01T09:21:44.957954+00:00'}, 'calls': [], 'contributions': [], ...}
+E   assert 200 == 404
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     core.coordinated_strategy_service:coordinated_strategy_service.py:61 Initiated coordinated strategy 05aab008-d72e-4a80-be62-b653c18607a9 by agent system
+INFO     core.coordinated_strategy_service:coordinated_strategy_service.py:95 Selected specialty partner a1 for strategy 05aab008-d72e-4a80-be62-b653c18607a9
+WARNING  core.websockets:websockets.py:172 [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t1:canvas:work-canvas'. type='agent:join'
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=coordinated_strategy&operation_id=strategy-missing "HTTP/1.1 200 OK"
+__ test_public_strategy_executes_owned_roster_and_joins_actual_contributions ___
+tests/test_canvas_coordination_strategy_work.py:53: in test_public_strategy_executes_owned_roster_and_joins_actual_contributions
+    assert report['status']=='completed' and report['success'] is True,material
+E   AssertionError: {'audits': 0, 'body': {'data': {'recruited_partners': [{'agent_id': 'a1', 'specialty': 'operations'}, {'agent_id': 'coord-own2', 'specialty': 'finance'}], 'status': 'negotiation_active', 'strategy_id': 'e8e876c4-91a1-44eb-b3fd-2b36bd247d6f'}, 'message': 'Coordination state', 'success': True, 'timestamp': '2026-12-01T09:21:45.624821+00:00'}, 'calls': [], 'contributions': [], ...}
+E   assert ('negotiation_active' == 'completed'
+E     
+E     - completed
+E     + negotiation_active)
+------------------------------ Captured log call -------------------------------
+INFO     core.coordinated_strategy_service:coordinated_strategy_service.py:61 Initiated coordinated strategy e8e876c4-91a1-44eb-b3fd-2b36bd247d6f by agent system
+INFO     core.coordinated_strategy_service:coordinated_strategy_service.py:95 Selected specialty partner a1 for strategy e8e876c4-91a1-44eb-b3fd-2b36bd247d6f
+WARNING  core.websockets:websockets.py:172 [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t1:canvas:work-canvas'. type='agent:join'
+INFO     core.coordinated_strategy_service:coordinated_strategy_service.py:95 Selected specialty partner coord-own2 for strategy e8e876c4-91a1-44eb-b3fd-2b36bd247d6f
+WARNING  core.websockets:websockets.py:172 [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t1:canvas:work-canvas'. type='agent:join'
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=coordinated_strategy&operation_id=strategy-actual "HTTP/1.1 200 OK"
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+core/graphrag_engine.py:196
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-strategy-negative3-311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== short test summary info ============================
+FAILED tests/test_canvas_coordination_strategy_work.py::test_foreign_specialty_cannot_be_recruited_to_owned_canvas
+FAILED tests/test_canvas_coordination_strategy_work.py::test_missing_specialty_refuses_before_strategy_or_presence_effect
+FAILED tests/test_canvas_coordination_strategy_work.py::test_public_strategy_executes_owned_roster_and_joins_actual_contributions
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 3 failed, 6 warnings in 20.20s ========================

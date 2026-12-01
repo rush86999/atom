@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="12" time="17.665" timestamp="2026-12-01T04:30:07.624927-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_foreign_specialty_cannot_be_recruited_to_owned_canvas" time="1.270" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_missing_specialty_refuses_before_strategy_or_presence_effect" time="0.699" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_public_strategy_executes_owned_roster_and_joins_actual_contributions[a1]" time="1.776" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_public_strategy_executes_owned_roster_and_joins_actual_contributions[a-global]" time="1.722"><failure message="AssertionError: assert ({'agent_resul...': False, ...} == {'agent_resul...': False, ...}&#10;  &#10;  Omitting 14 identical items, use -vv to show&#10;  &#10;  Full diff:&#10;    {&#10;        'agent_results': [&#10;            {...&#10;  &#10;  ...Full output truncated (161 lines hidden), use '-vv' to show and ['a-global', 'coord-own2'] == ['a1', 'coord-own2']&#10;  &#10;  At index 0 diff: 'a-global' != 'a1'&#10;  &#10;  Full diff:&#10;    [&#10;  -     'a1',&#10;  +     'a-global',&#10;        'coord-own2',&#10;    ])">tests/test_canvas_coordination_strategy_work.py:80: in test_public_strategy_executes_owned_roster_and_joins_actual_contributions
+    assert repeated.json()['data']==report and calls==['a1','coord-own2']
+E   AssertionError: assert ({'agent_resul...': False, ...} == {'agent_resul...': False, ...}
+E     
+E     Omitting 14 identical items, use -vv to show
+E     
+E     Full diff:
+E       {
+E           'agent_results': [
+E               {...
+E     
+E     ...Full output truncated (161 lines hidden), use '-vv' to show and ['a-global', 'coord-own2'] == ['a1', 'coord-own2']
+E     
+E     At index 0 diff: 'a-global' != 'a1'
+E     
+E     Full diff:
+E       [
+E     -     'a1',
+E     +     'a-global',
+E           'coord-own2',
+E       ])</failure></testcase><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_selection_trait_change_before_claim_preserves_peer_and_has_no_effect" time="0.727" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_strategy_admission_commit_failure_rolls_back_all_rows" time="0.775" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_strategy_postcommit_readback_failure_keeps_original_and_never_dispatches" time="0.737" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_strategy_replay_never_overwrites_changed_original_rows[contribution]" time="1.473" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_strategy_replay_never_overwrites_changed_original_rows[strategy]" time="1.533" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_strategy_replay_never_overwrites_changed_original_rows[presence]" time="1.413" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_strategy_replay_never_overwrites_changed_original_rows[selection]" time="1.630" /><testcase classname="tests.test_canvas_coordination_strategy_work" name="test_personal_null_scope_strategy_runs_and_replays_without_new_provisioning" time="0.781"><failure message="sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)&#10;(sqlite3.IntegrityError) NOT NULL constraint failed: canvases.tenant_id&#10;[SQL: UPDATE canvases SET tenant_id=?, workspace_id=?, updated_at=CURRENT_TIMESTAMP WHERE canvases.id = ?]&#10;[parameters: (None, None, 'work-canvas')]&#10;(Background on this error at: https://sqlalche.me/e/20/gkpj)">/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+E   sqlite3.IntegrityError: NOT NULL constraint failed: canvases.tenant_id
+
+The above exception was the direct cause of the following exception:
+tests/test_canvas_coordination_strategy_work.py:185: in test_personal_null_scope_strategy_runs_and_replays_without_new_provisioning
+    db.get(CanvasAudit,'work-create').tenant_id=None
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:3653: in get
+    return self._get_impl(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:3833: in _get_impl
+    return db_load_fn(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:690: in load_on_pk_identity
+    session.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2308: in execute
+    return self._execute_internal(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2169: in _execute_internal
+    ) = compile_state_cls.orm_pre_session_exec(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/context.py:551: in orm_pre_session_exec
+    session._autoflush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:3021: in _autoflush
+    raise e.with_traceback(sys.exc_info()[2])
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:3010: in _autoflush
+    self.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:85: in save_obj
+    _emit_update_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:909: in _emit_update_statements
+    c = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:516: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2343: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+E   sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+E   (sqlite3.IntegrityError) NOT NULL constraint failed: canvases.tenant_id
+E   [SQL: UPDATE canvases SET tenant_id=?, workspace_id=?, updated_at=CURRENT_TIMESTAMP WHERE canvases.id = ?]
+E   [parameters: (None, None, 'work-canvas')]
+E   (Background on this error at: https://sqlalche.me/e/20/gkpj)</failure></testcase></testsuite></testsuites>
