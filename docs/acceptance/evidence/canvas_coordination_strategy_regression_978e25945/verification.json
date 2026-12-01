@@ -65,6 +65,19 @@
       "source_hashes_verified": 21,
       "passed": true,
       "run": "/private/tmp/canvas-coordination-strategy-reg-public12-311-20261201"
+    },
+    {
+      "label": "public12_314",
+      "expected_passed": 12,
+      "counts": {
+        "passed": 12,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_hashes_verified": 21,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-strategy-reg-public12-314-20261201"
     }
   ],
   "full_family": "unqualified",
@@ -75,6 +88,7 @@
     "original16_311_junit.xml": "55675dd771d69b5e64ac09876eee3226e20523d38cf77f25edfb5e54eeee4128",
     "transport_guard.py": "7c39635fda9bcab36648c026fa54335622cb1904e587920b7ac2f7aebc0dbc3f",
     "canonical46_314_pytest.log": "ae3d9674d1f6209a35fde63ab39b52260b9dd735f90c1da6ab2a78eedc3767c7",
+    "public12_314_pytest.log": "43711c11798969e58e955a58cdba2e273d0b67a81d5726552dfd573bd66a0820",
     "canonical46_311_junit.xml": "d22e06b5a59ab14e9cd599f5ad74767d7681848ad99808d34d0835c4fe2cb617",
     "original16_311_STATUS.json": "abd7479bd2501000f6f96e7967c9cddcf6437f4e439846cf1838ffe664b4ced6",
     "public12_311_junit.xml": "84be9e59e30181dec31c3197ef70e6bf7ecfd17e053ced138ff151606d130f28",
@@ -83,10 +97,13 @@
     "original16_311_pytest.log": "d8938c4641f12506c20e1a1a1d2479cd30cdf469645ef53ab44e802f936fed96",
     "README.md": "969714332df51b6ecb35a290f89718d7db9ffb4cda1a2f5afd038c8c69fbcca3",
     "canonical46_311_START.json": "517ae35f9f5ab5c67a47bc91f294b8374c05ae2a19cc2221d626b9510bd98450",
+    "public12_314_STATUS.json": "01b565012479e05a8d7344c70e730bf9192f5b02d386d5d80886cf945d4e5af2",
     "public12_311_START.json": "1f73f047220beb91754e2ae4cf828299f9efd461a40819bdf86398f345ebd331",
     "public12_311_STATUS.json": "c38a0492cc5076948c6c9748236d63038972e0a2c83add7edc7c73d6e193f421",
     "canonical46_314_START.json": "a263760c9d162f9783320f3223405805f496dcd3ff7371717eeb2f6ac3a1ce92",
     "canonical46_314_junit.xml": "b1b6fb207cc4eae072e469de4f8665dafa82992e34c17872330ebe895e80831b",
+    "public12_314_START.json": "d80cacae8f328bf13a4edd84a294da0077705767d7faab9996cb8a242272578d",
+    "public12_314_junit.xml": "00f30e05ee7b58637d17415589876d66a9482f40a1776e0582c7231dde739f85",
     "original16_314_START.json": "8358c0d3e16922d2628249c729c2381e88c1824f83fcd679e05bcf3bed38bfcb",
     "canonical46_311_STATUS.json": "2cc2773685bfedf4002be23e98c0faff468204ac0f4d3be6ddea401f976da6fd",
     "canonical46_314_STATUS.json": "63b64b80bbcd35f7d88cb6184f900d0309056f784e1a897aec948664542078d5",
