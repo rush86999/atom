@@ -1,0 +1,15 @@
+{
+  "backend/core/llm/model_provenance.py": "88f21220d6c83d561ff66141559661c29a0d9441",
+  "backend/tests/test_canvas_coordination_canonical_work.py": "71c9d645975780d9a05d2053858ce5636048b721",
+  "backend/tests/test_canvas_coordination_original_admission.py": "9f72b6faab2260fa08ccf8b1454a4ce48f811283",
+  "backend/core/canvas_coordination_execution.py": "0830c49380cf29e3f872f9c9161f942ab774d197",
+  "backend/core/canvas_run_resource.py": "c5c26e4c25d1b367750102b7c8e290f76093503c",
+  "backend/tests/test_canvas_handoff_write_contract.py": "0a66d9ce4479e411222b21694ec04f93e4e97a95",
+  "backend/tests/test_agent_complete_output_readback.py": "0c3416284aa8373537e8fdbc4c89ece291915541",
+  "backend/core/generic_agent.py": "8d8712464ea22267f87e93af9d445e0a0f22ea72",
+  "backend/api/agent_routes.py": "88898a1e77e57dc8fbaea8028f17f3a8bc4041e9",
+  "backend/core/agent_decision_write_service.py": "166074275d5c8f29690792f3cfd8b41ca9025114",
+  "backend/core/models.py": "fb17d71da8d7bdaee14721cc7dc4ac964ec807c5",
+  "backend/tests/conftest.py": "66344a00be23fbc7e61f5297c0ed2202e7435f2e",
+  "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bcee877986aae7dc84a4d1a5b87f5eb"
+}
