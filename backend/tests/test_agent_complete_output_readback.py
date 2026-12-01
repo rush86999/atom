@@ -3,8 +3,19 @@ import asyncio
 import json
 import pytest
 from core.models import AgentExecution
+from sqlalchemy import update
 from core.react_models import ReActStep
 from tests.test_agent_run_outcome_join_contract import real_env,_run,_client
+
+@pytest.fixture(autouse=True)
+def no_network_transport(monkeypatch):
+ import socket
+ def denied(*args,**kwargs):
+  raise AssertionError('Network transport is prohibited in controlled output tests')
+ monkeypatch.setattr(socket.socket,'connect',denied)
+ monkeypatch.setattr(socket.socket,'connect_ex',denied)
+ monkeypatch.setattr(socket,'getaddrinfo',denied)
+
 
 @pytest.mark.parametrize('long',[False,True])
 def test_real_worker_job_readback_keeps_complete_answer(real_env,monkeypatch,tmp_path,long):
@@ -61,11 +72,16 @@ def test_historical_summary_is_explicitly_incomplete_without_regeneration(real_e
  assert result['requires_reconciliation'] is True
  assert len(calls)==1
 
-@pytest.mark.parametrize('field,value',[('schema',0),('execution_id','foreign-execution'),('status','failed'),('output',None)])
+@pytest.mark.parametrize('field,value',[('schema',0),('schema',True),('execution_id','foreign-execution'),('status','failed'),('output',None)])
 def test_malformed_public_record_never_falls_back_to_a_success_summary(real_env,monkeypatch,field,value):
  data,calls,_=_complete(real_env,monkeypatch)
  with real_env.SessionLocal() as db:
-  row=db.get(AgentExecution,data['execution_id']);metadata=dict(row.metadata_json);public=dict(metadata['public_output']);public[field]=value;metadata['public_output']=public;row.metadata_json=metadata;db.commit()
+  row=db.get(AgentExecution,data['execution_id']);metadata=dict(row.metadata_json);public=dict(metadata['public_output']);public[field]=value;metadata['public_output']=public
+  # Python considers True == 1; force the physical JSON change so the
+  # corruption twin cannot pass against an unchanged integer schema.
+  db.execute(update(AgentExecution).where(AgentExecution.id==row.id)
+   .values(metadata_json=metadata).execution_options(synchronize_session=False))
+  db.commit()
  result=_read(real_env,data)
  assert 'result' not in result
  assert result['result_status']=='unavailable' and result['do_not_repeat'] is True
@@ -91,4 +107,51 @@ def test_producer_clears_prior_public_output_on_non_success_update(real_env,monk
  with real_env.SessionLocal() as db:
   row=db.get(AgentExecution,data['execution_id']);assert row.status==status
   assert 'public_output' not in (row.metadata_json or {})
+ assert len(calls)==1
+
+
+@pytest.mark.parametrize('field',['workspace_id','tenant_id'])
+def test_missing_execution_scope_cannot_certify_scoped_output(real_env,monkeypatch,field):
+ data,calls,_=_complete(real_env,monkeypatch)
+ with real_env.SessionLocal() as db:
+  db.execute(update(AgentExecution).where(AgentExecution.id==data['execution_id'])
+   .values(**{field:None}).execution_options(synchronize_session=False));db.commit()
+ result=_read(real_env,data)
+ assert 'result' not in result
+ assert result['result_status']=='unavailable' and result['do_not_repeat'] is True
+ assert len(calls)==1
+
+@pytest.mark.parametrize('field,value',[('agent_id','a2'),('workspace_id','ws2'),('tenant_id','t2'),('workspace_id',None)])
+def test_producer_preserves_foreign_or_unscoped_execution_row(real_env,monkeypatch,field,value):
+ data,calls,runners=_complete(real_env,monkeypatch)
+ def material(row):
+  return {key:getattr(row,key) for key in ['agent_id','workspace_id','tenant_id','status','output_summary','metadata_json','completed_at']}
+ with real_env.SessionLocal() as db:
+  db.execute(update(AgentExecution).where(AgentExecution.id==data['execution_id'])
+   .values(**{field:value}).execution_options(synchronize_session=False));db.commit()
+  before=material(db.get(AgentExecution,data['execution_id']))
+ saved=asyncio.run(runners[0]._persist_execution_record('Synthetic unrelated input',
+  {'status':'success','output':'DO-NOT-OVERWRITE-PEER'},
+  {'execution_id':data['execution_id'],'workspace_id':'ws1','tenant_id':'t1'},force=True))
+ with real_env.SessionLocal() as db:
+  after=material(db.get(AgentExecution,data['execution_id']))
+ assert saved is False
+ assert after==before
+ assert len(calls)==1
+
+
+@pytest.mark.parametrize('tenant',[None,'t1'])
+def test_exact_nullable_scope_remains_valid_for_internal_output_writer_and_reader(real_env,monkeypatch,tenant):
+ data,calls,runners=_complete(real_env,monkeypatch)
+ with real_env.SessionLocal() as db:
+  db.execute(update(AgentExecution).where(AgentExecution.id==data['execution_id'])
+   .values(tenant_id=tenant).execution_options(synchronize_session=False));db.commit()
+ saved=asyncio.run(runners[0]._persist_execution_record('Synthetic exact scope',
+  {'status':'success','output':'Exact nullable scope output'},
+  {'execution_id':data['execution_id'],'workspace_id':'ws1','tenant_id':tenant},force=True))
+ assert saved is True
+ from api.agent_routes import _durable_public_result
+ recovered=_durable_public_result(real_env.engine,data['execution_id'],agent_id='a1',
+  namespace={'workspace_id':'ws1','tenant_id':tenant})
+ assert recovered=={'status':'success','output':'Exact nullable scope output'}
  assert len(calls)==1
