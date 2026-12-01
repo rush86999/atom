@@ -1,0 +1,401 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 15:11:02 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:11:02 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:11:02 [    INFO] EscalationManager initialized
+2026-11-30 15:11:02 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:11:02 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:11:02 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:11:02 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:11:02 [    INFO] EscalationManager initialized
+2026-11-30 15:11:02 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:11:02 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:11:02 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 15:11:02 [    INFO] MCP Service initialized
+
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[content-state] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 15:11:02 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:03 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [  2%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[content-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:03 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [  4%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[audit_details-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:04 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [  7%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[audit_details-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:05 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [  9%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[new_audit-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:06 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 11%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[new_audit-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:06 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 14%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_same_operation_correction_is_original_only 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:07 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+2026-11-30 15:11:07 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 16%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_same_operation_changed_correction_refused 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:08 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+2026-11-30 15:11:08 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 19%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_read_only_recovery_never_reteaches 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:09 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 21%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_confirmed_commit_rollback_has_no_teaching_or_receipt 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:10 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 23%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_lost_commit_confirmation_recovers_only_original 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:10 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 26%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_postcommit_audit_readback_failure_is_committed 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:11 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 28%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_later_context_change_refutes_original_without_overwrite 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:12 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 30%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_changed_receipt_seal_cannot_certify_correction 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:13 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 33%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_recovery_rechecks_current_actor 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:14 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 35%]
+backend/tests/test_canvas_correction_receipt_contract.py::test_manual_receipt_has_no_raw_teaching_material 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:14 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 38%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:15 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 40%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:16 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 42%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:17 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 45%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:18 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 47%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:18 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 50%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:19 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 52%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:20 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 54%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:21 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 57%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[own-canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:21 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 59%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[peer-canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:22 [    INFO] HTTP Request: POST http://testserver/api/canvas/peer-canvas/context "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 61%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_peer_context_edit_wins_the_exact_material_claim[state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:23 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 64%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_peer_context_edit_wins_the_exact_material_claim[correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:24 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 66%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_caller_work_is_not_committed_or_rolled_back[False] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:24 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 69%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_caller_work_is_not_committed_or_rolled_back[True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:25 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 71%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_new_context_and_initial_state_have_one_commit 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:26 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 73%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_context_appearing_before_creation_claim_is_preserved 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:27 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 76%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_correction_cannot_commit_training_after_its_authority_transaction 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:28 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 78%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_context_creation_requires_actual_agent_binding[own-agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:29 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 80%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_context_creation_requires_actual_agent_binding[foreign-agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:30 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 83%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_context_creation_requires_actual_agent_binding[missing-agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:30 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 85%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_agent_change_while_claiming_binding_preserves_peer[peer_change0] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:31 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 88%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_agent_change_while_claiming_binding_preserves_peer[peer_change1] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:32 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 90%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_local_derived_learning_is_in_the_original_correction_commit 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:11:33 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+FAILED                                                                   [ 92%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_derived_learning_failure_rolls_back_the_entire_local_unit[incident] FAILED [ 95%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_derived_learning_failure_rolls_back_the_entire_local_unit[reflection] FAILED [ 97%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_derived_learning_failure_rolls_back_the_entire_local_unit[journal] FAILED [100%]
+
+=================================== FAILURES ===================================
+_______________ test_same_operation_correction_is_original_only ________________
+backend/tests/test_canvas_correction_receipt_contract.py:16: in test_same_operation_correction_is_original_only
+    assert first.status_code==second.status_code==200,(first.text,second.text)
+E   AssertionError: ('{"detail":{"error":"STALE_SOURCE","operation_id":null,"verification":{"status":"not_attempted","effect":"none"}}}', '{"detail":{"error":"STALE_SOURCE","operation_id":null,"verification":{"status":"not_attempted","effect":"none"}}}')
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+________________ test_same_operation_changed_correction_refused ________________
+backend/tests/test_canvas_correction_receipt_contract.py:29: in test_same_operation_changed_correction_refused
+    assert first.status_code==200,first.text
+E   AssertionError: {"detail":{"error":"STALE_SOURCE","operation_id":null,"verification":{"status":"not_attempted","effect":"none"}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+___________________ test_read_only_recovery_never_reteaches ____________________
+backend/tests/test_canvas_correction_receipt_contract.py:42: in test_read_only_recovery_never_reteaches
+    operation=first.json()['data']['operation_id']
+              ^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'data'
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+_____________ test_lost_commit_confirmation_recovers_only_original _____________
+backend/tests/test_canvas_correction_receipt_contract.py:73: in test_lost_commit_confirmation_recovers_only_original
+    assert response.status_code==503,response.text
+E   AssertionError: {"detail":{"error":"STALE_SOURCE","operation_id":null,"verification":{"status":"not_attempted","effect":"none"}}}
+E   assert 409 == 503
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+_____________ test_postcommit_audit_readback_failure_is_committed ______________
+backend/tests/test_canvas_correction_receipt_contract.py:91: in test_postcommit_audit_readback_failure_is_committed
+    assert response.status_code==503,response.text
+E   AssertionError: {"detail":{"error":"STALE_SOURCE","operation_id":null,"verification":{"status":"not_attempted","effect":"none"}}}
+E   assert 409 == 503
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+_________ test_later_context_change_refutes_original_without_overwrite _________
+backend/tests/test_canvas_correction_receipt_contract.py:101: in test_later_context_change_refutes_original_without_overwrite
+    operation=first.json()['data']['operation_id']
+              ^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'data'
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+_____________ test_changed_receipt_seal_cannot_certify_correction ______________
+backend/tests/test_canvas_correction_receipt_contract.py:117: in test_changed_receipt_seal_cannot_certify_correction
+    operation=first.json()['data']['operation_id']
+              ^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'data'
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+_____________________ test_recovery_rechecks_current_actor _____________________
+backend/tests/test_canvas_correction_receipt_contract.py:130: in test_recovery_rechecks_current_actor
+    operation=first.json()['data']['operation_id']
+              ^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'data'
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+_______________ test_manual_receipt_has_no_raw_teaching_material _______________
+backend/tests/test_canvas_correction_receipt_contract.py:142: in test_manual_receipt_has_no_raw_teaching_material
+    operation=first.json()['data']['operation_id']
+              ^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'data'
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+____ test_public_context_write_rechecks_authority_before_commit[None-state] ____
+backend/tests/test_canvas_context_write_authority_contract.py:52: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code==200,response.text
+E   AssertionError: {"detail":{"error":{"code":"STALE_SOURCE","message":"Canvas source changed before context write"},"verification":{"status":"refused","effect":"none"}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+_ test_public_context_write_rechecks_authority_before_commit[None-correction] __
+backend/tests/test_canvas_context_write_authority_contract.py:52: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code==200,response.text
+E   AssertionError: {"detail":{"error":"STALE_SOURCE","operation_id":null,"verification":{"status":"not_attempted","effect":"none"}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+_____ test_public_context_creation_requires_its_durable_canvas[own-canvas] _____
+backend/tests/test_canvas_context_write_authority_contract.py:65: in test_public_context_creation_requires_its_durable_canvas
+    else:assert response.status_code==200,response.text
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: {"detail":{"error":{"code":"STALE_SOURCE","message":"Canvas source changed before context write"},"verification":{"status":"refused","effect":"none"}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+______________ test_new_context_and_initial_state_have_one_commit ______________
+backend/tests/test_canvas_context_write_authority_contract.py:113: in test_new_context_and_initial_state_have_one_commit
+    assert response.status_code==200,response.text
+E   AssertionError: {"detail":{"error":{"code":"STALE_SOURCE","message":"Canvas source changed before context write"},"verification":{"status":"refused","effect":"none"}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+____ test_correction_cannot_commit_training_after_its_authority_transaction ____
+backend/tests/test_canvas_context_write_authority_contract.py:168: in test_correction_cannot_commit_training_after_its_authority_transaction
+    assert response.status_code in (200,503),response.text
+E   AssertionError: {"detail":{"error":"STALE_SOURCE","operation_id":null,"verification":{"status":"not_attempted","effect":"none"}}}
+E   assert 409 in (200, 503)
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+________ test_context_creation_requires_actual_agent_binding[own-agent] ________
+backend/tests/test_canvas_context_write_authority_contract.py:187: in test_context_creation_requires_actual_agent_binding
+    assert response.status_code==200,response.text
+E   AssertionError: {"detail":{"error":{"code":"STALE_SOURCE","message":"Canvas source changed before context write"},"verification":{"status":"refused","effect":"none"}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+_______ test_local_derived_learning_is_in_the_original_correction_commit _______
+backend/tests/test_canvas_context_write_authority_contract.py:238: in test_local_derived_learning_is_in_the_original_correction_commit
+    assert response.status_code==200,response.text
+E   AssertionError: {"detail":{"error":"STALE_SOURCE","operation_id":null,"verification":{"status":"not_attempted","effect":"none"}}}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+___ test_derived_learning_failure_rolls_back_the_entire_local_unit[incident] ___
+backend/tests/test_canvas_context_write_authority_contract.py:269: in test_derived_learning_failure_rolls_back_the_entire_local_unit
+    service.record_user_correction('own-canvas',actor_id,{'content':'Old value'},{'content':'New value'})
+backend/services/canvas_context_service.py:458: in record_user_correction
+    self._guard_context_write(canvas_id, user_id, context)
+backend/services/canvas_context_service.py:271: in _guard_context_write
+    _claim_canvas_context_source(self.db, str(canvas_id), actor["source_material"])
+backend/services/canvas_context_service.py:1209: in _claim_canvas_context_source
+    stale()
+backend/services/canvas_context_service.py:1194: in stale
+    raise CanvasAuthorityError("Canvas source changed before context write",
+E   core.canvas_authority.CanvasAuthorityError: Canvas source changed before context write
+__ test_derived_learning_failure_rolls_back_the_entire_local_unit[reflection] __
+backend/tests/test_canvas_context_write_authority_contract.py:269: in test_derived_learning_failure_rolls_back_the_entire_local_unit
+    service.record_user_correction('own-canvas',actor_id,{'content':'Old value'},{'content':'New value'})
+backend/services/canvas_context_service.py:458: in record_user_correction
+    self._guard_context_write(canvas_id, user_id, context)
+backend/services/canvas_context_service.py:271: in _guard_context_write
+    _claim_canvas_context_source(self.db, str(canvas_id), actor["source_material"])
+backend/services/canvas_context_service.py:1209: in _claim_canvas_context_source
+    stale()
+backend/services/canvas_context_service.py:1194: in stale
+    raise CanvasAuthorityError("Canvas source changed before context write",
+E   core.canvas_authority.CanvasAuthorityError: Canvas source changed before context write
+___ test_derived_learning_failure_rolls_back_the_entire_local_unit[journal] ____
+backend/tests/test_canvas_context_write_authority_contract.py:269: in test_derived_learning_failure_rolls_back_the_entire_local_unit
+    service.record_user_correction('own-canvas',actor_id,{'content':'Old value'},{'content':'New value'})
+backend/services/canvas_context_service.py:458: in record_user_correction
+    self._guard_context_write(canvas_id, user_id, context)
+backend/services/canvas_context_service.py:271: in _guard_context_write
+    _claim_canvas_context_source(self.db, str(canvas_id), actor["source_material"])
+backend/services/canvas_context_service.py:1209: in _claim_canvas_context_source
+    stale()
+backend/services/canvas_context_service.py:1194: in stale
+    raise CanvasAuthorityError("Canvas source changed before context write",
+E   core.canvas_authority.CanvasAuthorityError: Canvas source changed before context write
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_same_operation_correction_is_original_only
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_same_operation_changed_correction_refused
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_read_only_recovery_never_reteaches
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_lost_commit_confirmation_recovers_only_original
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_postcommit_audit_readback_failure_is_committed
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_later_context_change_refutes_original_without_overwrite
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_changed_receipt_seal_cannot_certify_correction
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_recovery_rechecks_current_actor
+FAILED backend/tests/test_canvas_correction_receipt_contract.py::test_manual_receipt_has_no_raw_teaching_material
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-state]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-correction]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[own-canvas]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_new_context_and_initial_state_have_one_commit
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_correction_cannot_commit_training_after_its_authority_transaction
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_context_creation_requires_actual_agent_binding[own-agent]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_local_derived_learning_is_in_the_original_correction_commit
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_derived_learning_failure_rolls_back_the_entire_local_unit[incident]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_derived_learning_failure_rolls_back_the_entire_local_unit[reflection]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_derived_learning_failure_rolls_back_the_entire_local_unit[journal]
+================== 19 failed, 23 passed, 1 warning in 36.82s ===================

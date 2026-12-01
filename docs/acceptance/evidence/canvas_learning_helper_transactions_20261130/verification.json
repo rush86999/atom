@@ -1,0 +1,57 @@
+{
+  "source": "7d282827d9bb",
+  "status": "helper_primitives_qualified_full_canvas_family_still_open",
+  "app_complete": false,
+  "results": {
+    "python3.11": "41 passed in18.26s",
+    "python3.14": "41 passed in19.01s"
+  },
+  "source_unchanged": true,
+  "source_objects": [
+    {
+      "path": "backend/core/incident_eval_service.py",
+      "git_blob_prefix": "d2e647282e7e"
+    },
+    {
+      "path": "backend/core/correction_reflection_service.py",
+      "git_blob_prefix": "313cf0d68027"
+    },
+    {
+      "path": "backend/core/playbook_service.py",
+      "git_blob_prefix": "f588c1e0d430"
+    },
+    {
+      "path": "backend/tests/test_canvas_learning_helper_transactions.py",
+      "git_blob_prefix": "1f293df2fcde"
+    },
+    {
+      "path": "backend/tests/test_playbook_hybrid_retrieval.py",
+      "git_blob_prefix": "f84b34a2f32a"
+    },
+    {
+      "path": "backend/tests/test_playbook_review_value.py",
+      "git_blob_prefix": "433478b3b6f0"
+    },
+    {
+      "path": "backend/tests/test_playbook_draft_editing.py",
+      "git_blob_prefix": "e441a9e3717d"
+    },
+    {
+      "path": "backend/tests/test_playbook_eval_gate.py",
+      "git_blob_prefix": "b84019c89f62"
+    }
+  ],
+  "selection": [
+    "backend/tests/test_canvas_learning_helper_transactions.py",
+    "backend/tests/test_playbook_hybrid_retrieval.py",
+    "backend/tests/test_playbook_review_value.py",
+    "backend/tests/test_playbook_draft_editing.py",
+    "backend/tests/test_playbook_eval_gate.py"
+  ],
+  "scope": "Real scratch SQL with controlled embedding. 11 transaction ownership controls and30 existing Playbook controls. No application model/provider call.",
+  "limits": [
+    "Flags are not yet wired through all Canvas derived effects.",
+    "No original correction receipt/replay/recovery qualification yet.",
+    "No full UI, live model, PostgreSQL or multi-worker acceptance."
+  ]
+}

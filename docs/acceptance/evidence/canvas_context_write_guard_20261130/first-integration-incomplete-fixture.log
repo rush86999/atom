@@ -1,0 +1,177 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 13:59:41 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:59:41 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:59:41 [    INFO] EscalationManager initialized
+2026-11-30 13:59:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 13:59:41 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:59:41 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:59:41 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:59:41 [    INFO] EscalationManager initialized
+2026-11-30 13:59:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 13:59:41 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 13:59:41 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 13:59:41 [    INFO] MCP Service initialized
+
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-state] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 13:59:42 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:42 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 10%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:43 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 20%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:44 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 30%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:45 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 40%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:45 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 50%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:46 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 60%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:47 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 70%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:48 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 80%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[own-canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:49 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 404 Not Found"
+FAILED                                                                   [ 90%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[peer-canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 13:59:49 [    INFO] HTTP Request: POST http://testserver/api/canvas/peer-canvas/context "HTTP/1.1 404 Not Found"
+PASSED                                                                   [100%]
+
+=================================== FAILURES ===================================
+____ test_public_context_write_rechecks_authority_before_commit[None-state] ____
+backend/tests/test_canvas_context_write_authority_contract.py:50: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code==200,response.text
+E   AssertionError: {"detail":{"error":{"code":"CANVAS_NOT_AUTHORIZED","message":"Canvas own-canvas not found"},"verification":{"status":"refused","effect":"none"}}}
+E   assert 404 == 200
+E    +  where 404 = <Response [404 Not Found]>.status_code
+------------------------------ Captured log setup ------------------------------
+INFO     core.agent_task_registry:agent_task_registry.py:64 AgentTaskRegistry initialized
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 404 Not Found"
+_ test_public_context_write_rechecks_authority_before_commit[None-correction] __
+backend/tests/test_canvas_context_write_authority_contract.py:50: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code==200,response.text
+E   AssertionError: {"detail":{"error":{"code":"CANVAS_NOT_AUTHORIZED","message":"Canvas own-canvas not found"},"verification":{"status":"refused","effect":"none"}}}
+E   assert 404 == 200
+E    +  where 404 = <Response [404 Not Found]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 404 Not Found"
+__ test_public_context_write_rechecks_authority_before_commit[change1-state] ___
+backend/tests/test_canvas_context_write_authority_contract.py:46: in test_public_context_write_rechecks_authority_before_commit
+    assert all(getattr(actor,k)==v for k,v in change.items())
+E   assert False
+E    +  where False = all(<generator object test_public_context_write_rechecks_authority_before_commit.<locals>.<genexpr> at 0x156820f40>)
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 404 Not Found"
+_ test_public_context_write_rechecks_authority_before_commit[change1-correction] _
+backend/tests/test_canvas_context_write_authority_contract.py:46: in test_public_context_write_rechecks_authority_before_commit
+    assert all(getattr(actor,k)==v for k,v in change.items())
+E   assert False
+E    +  where False = all(<generator object test_public_context_write_rechecks_authority_before_commit.<locals>.<genexpr> at 0x156958d60>)
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 404 Not Found"
+__ test_public_context_write_rechecks_authority_before_commit[change2-state] ___
+backend/tests/test_canvas_context_write_authority_contract.py:46: in test_public_context_write_rechecks_authority_before_commit
+    assert all(getattr(actor,k)==v for k,v in change.items())
+E   assert False
+E    +  where False = all(<generator object test_public_context_write_rechecks_authority_before_commit.<locals>.<genexpr> at 0x156a905e0>)
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 404 Not Found"
+_ test_public_context_write_rechecks_authority_before_commit[change2-correction] _
+backend/tests/test_canvas_context_write_authority_contract.py:46: in test_public_context_write_rechecks_authority_before_commit
+    assert all(getattr(actor,k)==v for k,v in change.items())
+E   assert False
+E    +  where False = all(<generator object test_public_context_write_rechecks_authority_before_commit.<locals>.<genexpr> at 0x156b9e7a0>)
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 404 Not Found"
+__ test_public_context_write_rechecks_authority_before_commit[change3-state] ___
+backend/tests/test_canvas_context_write_authority_contract.py:46: in test_public_context_write_rechecks_authority_before_commit
+    assert all(getattr(actor,k)==v for k,v in change.items())
+E   assert False
+E    +  where False = all(<generator object test_public_context_write_rechecks_authority_before_commit.<locals>.<genexpr> at 0x156cdcd60>)
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 404 Not Found"
+_ test_public_context_write_rechecks_authority_before_commit[change3-correction] _
+backend/tests/test_canvas_context_write_authority_contract.py:46: in test_public_context_write_rechecks_authority_before_commit
+    assert all(getattr(actor,k)==v for k,v in change.items())
+E   assert False
+E    +  where False = all(<generator object test_public_context_write_rechecks_authority_before_commit.<locals>.<genexpr> at 0x156def2e0>)
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 404 Not Found"
+_____ test_public_context_creation_requires_its_durable_canvas[own-canvas] _____
+backend/tests/test_canvas_context_write_authority_contract.py:63: in test_public_context_creation_requires_its_durable_canvas
+    else:assert response.status_code==200,response.text
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: {"detail":{"error":{"code":"CANVAS_NOT_AUTHORIZED","message":"Canvas own-canvas not found"},"verification":{"status":"refused","effect":"none"}}}
+E   assert 404 == 200
+E    +  where 404 = <Response [404 Not Found]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 404 Not Found"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-state]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-correction]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-state]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-correction]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-state]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-correction]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-state]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-correction]
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[own-canvas]
+==================== 9 failed, 1 passed, 1 warning in 9.06s ====================

@@ -417,7 +417,7 @@ class CapabilityGraduationService:
             expected_configuration=expected_configuration)
 
     def reset_maturity(self, agent_id: str, capability_name: str,
-                       reason: str) -> bool:
+                       reason: str, *, commit: bool = True) -> bool:
         """Reset capability maturity to STUDENT and open a fresh epoch.
 
         Uses the same conditional-UPDATE discipline as :meth:`record_usage`, so
@@ -429,6 +429,8 @@ class CapabilityGraduationService:
         counters stay intact and auditable) without inventing failure counts or
         an ``autonomy_revocations`` regression marker. Only successes after the
         reset can re-graduate through the normal 5/20/50 ladder.
+        With commit=False the existing CAS prepares caller-owned SQL without
+        ending its transaction; the caller must commit before reporting success.
         """
         def _reset(config: dict) -> dict:
             maturities = config.get("capability_maturities")
@@ -456,10 +458,10 @@ class CapabilityGraduationService:
             return config
 
         changed = self._mutate_configuration(
-            agent_id, _reset, commit=True)
+            agent_id, _reset, commit=commit)
         if changed:
             logger.info(
-                f"Reset maturity for {agent_id}:{capability_name} to STUDENT. "
+                f"{'Reset' if commit else 'Prepared reset of'} maturity for {agent_id}:{capability_name} to STUDENT. "
                 f"Reason: {reason}")
         return changed
 

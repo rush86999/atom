@@ -82,7 +82,11 @@ def _canvas_load_role_or_409(
 
     if not _verify_canvas_owner(db, canvas_id, str(current_user.id)):
         raise HTTPException(status_code=404, detail=f"Canvas {canvas_id} not found")
-    role = canvas_load_role(db, canvas_id)
+    from core.canvas_authority import CanvasAuthorityError
+    try:
+        role = canvas_load_role(db, canvas_id, user_id=str(current_user.id))
+    except CanvasAuthorityError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={'error': exc.code}) from exc
     if not role:
         # Same structured body BaseAPIRouter.error_response produces, so the
         # UI handles one error shape across every gate.

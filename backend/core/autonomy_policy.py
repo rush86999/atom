@@ -278,7 +278,7 @@ def autonomy_cycle(db: Any, agent_id: Optional[str], topic: str) -> Dict[str, An
 
 
 def reset_autonomy_cycle(db: Any, agent_id: Optional[str], topic: str,
-                         reason: str = "human correction") -> bool:
+                         reason: str = "human correction", *, commit: bool = True) -> bool:
     """A human correction resets the hire's EARNED autonomy for one topic:
     the capability tier drops to student and a new verified-success baseline
     is bound at the reset, so ``auto_until_corrected`` topics propose again
@@ -286,15 +286,18 @@ def reset_autonomy_cycle(db: Any, agent_id: Optional[str], topic: str,
     5/20/50 ladder (lifetime counters stay auditable but cannot be reused).
     Returns False for unknown topics/hires or when the reset could not be
     persisted. Other modes never consult the entry, so resetting under
-    human_always/auto_if_mature remains inert bookkeeping."""
+    human_always/auto_if_mature remains inert bookkeeping. commit=False returns
+    whether the reset was prepared; its caller owns durable confirmation.
+    """
     if not agent_id or topic not in TOPIC_GATES:
         return False
     try:
         from core.capability_graduation_service import CapabilityGraduationService
 
+        transaction_options = {} if commit else {"commit": False}
         changed = CapabilityGraduationService(db).reset_maturity(
             agent_id, TOPIC_GATES[topic].get("trust_domain") or topic,
-            reason=reason,
+            reason=reason, **transaction_options,
         )
         if not changed:
             # Unknown hire or a contended CAS: the correction was not
@@ -303,7 +306,8 @@ def reset_autonomy_cycle(db: Any, agent_id: Optional[str], topic: str,
                 "autonomy cycle reset not applied for %s:%s", agent_id, topic)
             return False
         logger.info(
-            "autonomy cycle reset: %s lost earned %s autonomy (%s)",
+            "autonomy cycle %s: %s lost earned %s autonomy (%s)",
+            "reset" if commit else "reset prepared",
             agent_id, topic, reason,
         )
         return True

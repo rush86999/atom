@@ -1,0 +1,33 @@
+{
+  "source": "b684a6154",
+  "results": "1passed1failed116.08s",
+  "normal": "one POST,receipt,presence,context and reload verified",
+  "lost": "POST200 asserted before abort; pending captured before reload; recovery button absent after reload",
+  "source_files_checked": 2834,
+  "source_changes": [],
+  "sources": {
+    "frontend-nextjs/pages/canvas/[id].tsx": "3682338cd004",
+    "frontend-nextjs/components/canvas/AgentAttachModal.tsx": "2770a16eac5d",
+    "frontend-nextjs/lib/canvas-attachment-intent.ts": "8e4670952a16",
+    "frontend-nextjs/lib/canvas-api.ts": "b4f72d1e5cc6",
+    "backend/api/canvas_routes.py": "33cd9d630175",
+    "backend/services/canvas_context_service.py": "e5d5ece58ef9",
+    "backend/core/agent_decision_write_service.py": "34734133f12e",
+    "backend/core/canvas_authority.py": "51495a725445",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256"
+  },
+  "artifacts": {
+    "retained-before-reload.json": "468838a5b6ae",
+    "browser.log": "19a18747415d",
+    "browser-launcher.py": "b05c811e7451",
+    "lost-after-reload.png": "7b7c753b6cf3",
+    "lost-before-reload.png": "c8af0732a1c4",
+    "normal-verification.json": "c4253fd768d2",
+    "normal-confirmed.png": "764863f0a3ce",
+    "lost-after-reload-visible.txt": "548d0dc17d86",
+    "served-browser-probe.py": "57cf84f8c1e5",
+    "frozen-sql-readback.json": "86e0ba3f4a9e"
+  },
+  "app_complete": false
+}

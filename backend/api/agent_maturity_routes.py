@@ -563,6 +563,16 @@ async def get_canvas_training_context(
       agent's most recent ACTIVE session (draft canvases still train).
     """
     from core.models import AgentRegistry, Canvas, CanvasAudit
+    from core.audit_access import authoritative_actor, resolve_audit_scope, AuditAccessDenied
+    from core.agent_access import agent_reader_condition
+    from core.agent_coordination import current_canvas_agents
+    from core.canvas_authority import CanvasAuthorityError
+    try:
+        current_user = authoritative_actor(db, current_user)
+        scope = resolve_audit_scope(current_user)
+    except (AuditAccessDenied, CanvasAuthorityError) as exc:
+        raise HTTPException(status_code=exc.status_code, detail={'error': exc.code}) from exc
+
 
     # Role flag, not a gate: employees legitimately open this panel (teach +
     # progress only); the UI hides supervisor controls when False.
@@ -578,6 +588,11 @@ async def get_canvas_training_context(
     # guard as get_training_session_canvases).
     if not canvas or (canvas.tenant_id or "default") != tenant_id:
         raise HTTPException(status_code=404, detail=f"Canvas {canvas_id} not found")
+
+    try:
+        attached = current_canvas_agents(db, canvas_id, str(current_user.id))
+    except CanvasAuthorityError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={'error': exc.code}) from exc
 
     content = canvas.content if isinstance(canvas.content, dict) else {}
     audit_rows = (
@@ -596,7 +611,7 @@ async def get_canvas_training_context(
             seen_session_ids.add(row.session_id)
             candidate = (
                 db.query(TrainingSession)
-                .filter(TrainingSession.id == row.session_id)
+                .filter(TrainingSession.id == row.session_id, TrainingSession.tenant_id == tenant_id)
                 .first()
             )
             if candidate:
@@ -626,10 +641,9 @@ async def get_canvas_training_context(
     # outranks every heuristic: the supervisor put THIS hire on THIS canvas.
     # Then the client hint, then canvas provenance (audit rows); the
     # training-canvas content and the linked session carry it too.
-    from core.agent_coordination import active_canvas_agents
 
     agent: Optional[AgentRegistry] = None
-    attached_ids = [a["agent_id"] for a in active_canvas_agents(db, canvas_id)]
+    attached_ids = [a["agent_id"] for a in attached]
     candidate_agent_ids = (
         attached_ids
         + [agent_id]
@@ -644,8 +658,8 @@ async def get_canvas_training_context(
     for candidate_id in candidate_agent_ids:
         if not candidate_id:
             continue
-        row = db.query(AgentRegistry).filter(AgentRegistry.id == candidate_id).first()
-        if row is not None and (row.tenant_id or "default") == tenant_id:
+        row = db.query(AgentRegistry).filter(AgentRegistry.id == candidate_id, agent_reader_condition(scope)).populate_existing().first()
+        if row is not None:
             agent = row
             break
 
@@ -656,7 +670,7 @@ async def get_canvas_training_context(
     # to another agent's session (hint/audit resolved hire A, linkage found
     # hire B's session) would let the supervisor edit and complete B's
     # session under A's name — shown data must match the shown agent.
-    session = linked
+    session = linked if agent is not None else None
     if session is not None and agent is not None and session.agent_id != agent.id:
         session = None
     if session is None or (session.status or "").lower() not in _ACTIVE_SESSION_STATUSES:
@@ -666,6 +680,7 @@ async def get_canvas_training_context(
                 db.query(TrainingSession)
                 .filter(
                     TrainingSession.agent_id == agent.id,
+                    TrainingSession.tenant_id == tenant_id,
                     TrainingSession.status.in_(_ACTIVE_SESSION_STATUSES),
                 )
                 .order_by(TrainingSession.started_at.desc())
@@ -673,7 +688,7 @@ async def get_canvas_training_context(
             )
         session = active or (
             linked
-            if linked is not None and (agent is None or linked.agent_id == agent.id)
+            if linked is not None and agent is not None and linked.agent_id == agent.id
             else None
         )
 
@@ -683,6 +698,7 @@ async def get_canvas_training_context(
             db.query(AgentProposal)
             .filter(
                 AgentProposal.agent_id == agent.id,
+                AgentProposal.tenant_id == tenant_id,
                 AgentProposal.proposal_type == ProposalType.WORKFLOW.value,
                 AgentProposal.status == ProposalStatus.PENDING_APPROVAL.value,
             )

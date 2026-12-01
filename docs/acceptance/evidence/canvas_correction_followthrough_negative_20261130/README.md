@@ -1,0 +1,3 @@
+# Correction follow-through — unrepaired negative
+
+Product runtime `26e420ec5`, exact test/source snapshot `b71a73faf`. Two controls fail on Python3.11: unbound material reaches a controlled model/journal, and deferred fallback appends real SQL learning after current-user revocation. These are failures, not a green gate or independent acceptance. Runtime was not changed in this checkpoint. The original SQL worlds and log are retained. No real provider/model, account, credential or deployment action was used. The work order records the existing-ledger design, ownership ordering and required positive/negative twins before repair.

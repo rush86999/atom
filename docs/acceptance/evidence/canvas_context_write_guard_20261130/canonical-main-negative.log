@@ -1,0 +1,53 @@
+..FFFFFF.F                                                               [100%]
+=================================== FAILURES ===================================
+__ test_public_context_write_rechecks_authority_before_commit[change1-state] ___
+/private/tmp/atom_canvas_context_canonical_baseline_20261130.py:49: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'State updated', 'success': True, 'timestamp': '2026-11-30T19:03:51.049794+00:00'}, {'value': 'Unauthorized replacement'}, [])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+_ test_public_context_write_rechecks_authority_before_commit[change1-correction] _
+/private/tmp/atom_canvas_context_canonical_baseline_20261130.py:49: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'Correction recorded for learning', 'success': True, 'timestamp': '2026-11-30T19:03:51...: {'value': 'Unverified lesson'}, 'original': {'value': 'Original'}, 'timestamp': '2026-11-30T19:03:51.955460+00:00'}])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+__ test_public_context_write_rechecks_authority_before_commit[change2-state] ___
+/private/tmp/atom_canvas_context_canonical_baseline_20261130.py:49: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'State updated', 'success': True, 'timestamp': '2026-11-30T19:03:52.716327+00:00'}, {'value': 'Unauthorized replacement'}, [])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+_ test_public_context_write_rechecks_authority_before_commit[change2-correction] _
+/private/tmp/atom_canvas_context_canonical_baseline_20261130.py:49: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'Correction recorded for learning', 'success': True, 'timestamp': '2026-11-30T19:03:53...: {'value': 'Unverified lesson'}, 'original': {'value': 'Original'}, 'timestamp': '2026-11-30T19:03:53.445992+00:00'}])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+__ test_public_context_write_rechecks_authority_before_commit[change3-state] ___
+/private/tmp/atom_canvas_context_canonical_baseline_20261130.py:49: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'State updated', 'success': True, 'timestamp': '2026-11-30T19:03:54.232822+00:00'}, {'value': 'Unauthorized replacement'}, [])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+_ test_public_context_write_rechecks_authority_before_commit[change3-correction] _
+/private/tmp/atom_canvas_context_canonical_baseline_20261130.py:49: in test_public_context_write_rechecks_authority_before_commit
+    assert response.status_code in (401,403,404,409),(response.status_code,response.json(),row.current_state,row.user_corrections)
+E   AssertionError: (200, {'data': None, 'message': 'Correction recorded for learning', 'success': True, 'timestamp': '2026-11-30T19:03:55...: {'value': 'Unverified lesson'}, 'original': {'value': 'Original'}, 'timestamp': '2026-11-30T19:03:55.021598+00:00'}])
+E   assert 200 in (401, 403, 404, 409)
+E    +  where 200 = <Response [200 OK]>.status_code
+____ test_public_context_creation_requires_its_durable_canvas[peer-canvas] _____
+/private/tmp/atom_canvas_context_canonical_baseline_20261130.py:63: in test_public_context_creation_requires_its_durable_canvas
+    assert response.status_code in (403,404),(response.status_code,response.json(),row.id if row else None)
+E   AssertionError: (200, {'data': {'canvas_id': 'peer-canvas', 'context_id': 'f8136b1f-976f-41c3-a357-eae18d24e1c4'}, 'message': 'Canvas ...nitialized', 'success': True, 'timestamp': '2026-11-30T19:03:56.766166+00:00'}, 'f8136b1f-976f-41c3-a357-eae18d24e1c4')
+E   assert 200 in (403, 404)
+E    +  where 200 = <Response [200 OK]>.status_code
+=========================== short test summary info ============================
+FAILED ../../../../../../private/tmp/atom_canvas_context_canonical_baseline_20261130.py::test_public_context_write_rechecks_authority_before_commit[change1-state]
+FAILED ../../../../../../private/tmp/atom_canvas_context_canonical_baseline_20261130.py::test_public_context_write_rechecks_authority_before_commit[change1-correction]
+FAILED ../../../../../../private/tmp/atom_canvas_context_canonical_baseline_20261130.py::test_public_context_write_rechecks_authority_before_commit[change2-state]
+FAILED ../../../../../../private/tmp/atom_canvas_context_canonical_baseline_20261130.py::test_public_context_write_rechecks_authority_before_commit[change2-correction]
+FAILED ../../../../../../private/tmp/atom_canvas_context_canonical_baseline_20261130.py::test_public_context_write_rechecks_authority_before_commit[change3-state]
+FAILED ../../../../../../private/tmp/atom_canvas_context_canonical_baseline_20261130.py::test_public_context_write_rechecks_authority_before_commit[change3-correction]
+FAILED ../../../../../../private/tmp/atom_canvas_context_canonical_baseline_20261130.py::test_public_context_creation_requires_its_durable_canvas[peer-canvas]
+7 failed, 3 passed, 6 deselected in 14.04s

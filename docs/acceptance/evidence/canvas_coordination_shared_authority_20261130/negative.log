@@ -1,0 +1,120 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 16:48:30 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:48:30 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:48:30 [    INFO] EscalationManager initialized
+2026-11-30 16:48:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 16:48:30 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:48:30 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:48:30 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:48:30 [    INFO] EscalationManager initialized
+2026-11-30 16:48:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 16:48:30 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:48:30 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 16:48:30 [    INFO] MCP Service initialized
+
+tests/test_canvas_coordination_scope_contract.py::test_parallel_join_refuses_stale_authority_and_foreign_targets[inactive] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 16:48:30 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:48:31 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/own-canvas/agents/attach-own/join?operation_id=coord-original "HTTP/1.1 200 OK"
+FAILED                                                                   [ 14%]
+tests/test_canvas_coordination_scope_contract.py::test_parallel_join_refuses_stale_authority_and_foreign_targets[demoted] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:48:31 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/own-canvas/agents/attach-own/join?operation_id=coord-original "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [ 28%]
+tests/test_canvas_coordination_scope_contract.py::test_parallel_join_refuses_stale_authority_and_foreign_targets[foreign_agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:48:32 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/own-canvas/agents/attach-peer/join?operation_id=coord-original "HTTP/1.1 200 OK"
+FAILED                                                                   [ 42%]
+tests/test_canvas_coordination_scope_contract.py::test_parallel_join_refuses_stale_authority_and_foreign_targets[foreign_canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:48:33 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/peer-canvas/agents/attach-own/join?operation_id=coord-original "HTTP/1.1 500 Internal Server Error"
+FAILED                                                                   [ 57%]
+tests/test_canvas_coordination_scope_contract.py::test_parallel_join_and_leave_share_original_receipts 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:48:34 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/own-canvas/agents/attach-own/join?operation_id=coord-original "HTTP/1.1 200 OK"
+2026-11-30 16:48:34 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/own-canvas/agents/attach-own/join?operation_id=coord-original "HTTP/1.1 200 OK"
+FAILED                                                                   [ 71%]
+tests/test_canvas_coordination_scope_contract.py::test_parallel_read_uses_current_scoped_canvas_reader[inactive] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:48:35 [    INFO] HTTP Request: GET http://testserver/api/agent-coordination/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+FAILED                                                                   [ 85%]
+tests/test_canvas_coordination_scope_contract.py::test_parallel_read_uses_current_scoped_canvas_reader[foreign_agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:48:35 [    INFO] HTTP Request: GET http://testserver/api/agent-coordination/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+/Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/tests/test_canvas_coordination_scope_contract.py:33: AssertionError: {"success":true,"data":{"status":"joined","agent_id":"attach-own","canvas_id":"own-canvas","role":"collaborator"},"timestamp":"2026-11-30T21:48:31.249908+00:00","message":"Agent Own hire added to canvas"}
+/Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/tests/test_canvas_coordination_scope_contract.py:33: AssertionError: {"success":true,"data":{"status":"joined","agent_id":"attach-peer","canvas_id":"own-canvas","role":"collaborator"},"timestamp":"2026-11-30T21:48:32.735008+00:00","message":"Agent Peer hire added to canvas"}
+/Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/tests/test_canvas_coordination_scope_contract.py:33: AssertionError: Internal Server Error
+/Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/tests/test_canvas_coordination_scope_contract.py:41: KeyError: 'verification'
+/Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/tests/test_canvas_coordination_scope_contract.py:57: AssertionError: {"success":true,"data":[{"agent_id":"attach-peer","name":"Peer hire","role":null,"joined_at":"2026-11-30T21:48:35"}],"timestamp":"2026-11-30T21:48:35.106621+00:00","message":"Retrieved 1 agents on canvas","metadata":{"total":1}}
+/Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/tests/test_canvas_coordination_scope_contract.py:60: AssertionError: {"success":true,"data":[{"agent_id":"attach-peer","name":"Peer hire","role":null,"joined_at":"2026-11-30T21:48:35"}],"timestamp":"2026-11-30T21:48:35.952185+00:00","message":"Retrieved 1 agents on canvas","metadata":{"total":1}}
+=============================== warnings summary ===============================
+../../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== short test summary info ============================
+FAILED tests/test_canvas_coordination_scope_contract.py::test_parallel_join_refuses_stale_authority_and_foreign_targets[inactive]
+FAILED tests/test_canvas_coordination_scope_contract.py::test_parallel_join_refuses_stale_authority_and_foreign_targets[foreign_agent]
+FAILED tests/test_canvas_coordination_scope_contract.py::test_parallel_join_refuses_stale_authority_and_foreign_targets[foreign_canvas]
+FAILED tests/test_canvas_coordination_scope_contract.py::test_parallel_join_and_leave_share_original_receipts
+FAILED tests/test_canvas_coordination_scope_contract.py::test_parallel_read_uses_current_scoped_canvas_reader[inactive]
+FAILED tests/test_canvas_coordination_scope_contract.py::test_parallel_read_uses_current_scoped_canvas_reader[foreign_agent]
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=================== 6 failed, 1 passed, 5 warnings in 21.82s ===================

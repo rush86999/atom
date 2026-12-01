@@ -1,6 +1,6 @@
 import logging
 from typing import Any, Dict, List, Optional
-from fastapi import Depends, Query
+from fastapi import Depends, Query, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -186,7 +186,11 @@ def _canvas_load_role_or_409(
 
     if not _verify_canvas_owner(db, canvas_id, str(current_user.id)):
         raise router.not_found_error("Canvas", canvas_id)
-    role = canvas_load_role(db, canvas_id)
+    from core.canvas_authority import CanvasAuthorityError
+    try:
+        role = canvas_load_role(db, canvas_id, user_id=str(current_user.id))
+    except CanvasAuthorityError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={'error': exc.code}) from exc
     if not role:
         raise router.error_response(
             error_code="NO_AGENT_ON_CANVAS",

@@ -1,0 +1,33 @@
+{
+  "source": "d1c649c59",
+  "status": "intermediate_controlled_repair",
+  "sources": {
+    "backend/core/canvas_correction_followthrough.py": "074b19fed980",
+    "backend/services/canvas_context_service.py": "a48d3b09a387",
+    "backend/core/student_learning_service.py": "e4060722dcbb",
+    "backend/core/agent_decision_write_service.py": "46f5fd37c2a7",
+    "backend/core/outbound_operation_claim.py": "bab7b0df5758",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e",
+    "backend/core/agent_access.py": "e3ce5a9ab173",
+    "backend/core/canvas_authority.py": "51495a725445",
+    "backend/core/llm_service.py": "7ab1b5cbdc7a",
+    "backend/core/contribution_credit.py": "9896be6cdec9",
+    "backend/api/canvas_routes.py": "888d368e1c8a",
+    "backend/tests/test_canvas_correction_followthrough_authority.py": "7879dc46cbe9",
+    "backend/tests/test_canvas_correction_receipt_contract.py": "58a946bd5b76",
+    "backend/tests/test_correction_lesson_distillation.py": "0e4d1d8a8773"
+  },
+  "artifacts": {
+    "python-3.11.log": "1cf476d6e006",
+    "python-3.14.log": "9a4bb96ecd2d",
+    "frozen-cold-world-readback.json": "7a3b22129064"
+  },
+  "original_negative_packet": "../canvas_correction_followthrough_negative_20261130/",
+  "original_negative": "2failed17.71sPython3.11",
+  "final": {
+    "3.11": "32passed56.85s",
+    "3.14": "32passed59.43s"
+  },
+  "model_behavior": "controlled doubles; fallback cold processes disable model accessor",
+  "app_complete": false
+}

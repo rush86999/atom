@@ -1,0 +1,40 @@
+{
+  "rows": [
+    {
+      "python": "3.11",
+      "exit_code": 0,
+      "args": [
+        "/usr/local/bin/python3.11",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:randomly",
+        "-p",
+        "no:rerunfailures",
+        "backend/tests/test_canvas_chat_binding_authority_contract.py",
+        "--basetemp=/private/tmp/canvas-chat-binding-final-20261130-xu1enn7r/worlds-3.11",
+        "--tb=short"
+      ]
+    },
+    {
+      "python": "3.14",
+      "exit_code": 0,
+      "args": [
+        "/usr/local/bin/python3.14",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:randomly",
+        "-p",
+        "no:rerunfailures",
+        "backend/tests/test_canvas_chat_binding_authority_contract.py",
+        "--basetemp=/private/tmp/canvas-chat-binding-final-20261130-xu1enn7r/worlds-3.14",
+        "--tb=short"
+      ]
+    }
+  ],
+  "changed": [],
+  "source_unchanged": true
+}

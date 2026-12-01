@@ -1,0 +1,14 @@
+{
+  "provenance": "Read-only frozen scratch DB after browser run; not an in-run capture",
+  "receipts": [
+    {
+      "id": "agent:canvas-attach:e6bc4906-a09f-477a-97c4-0d0ccd3a5e01",
+      "action": "canvas_agent_attached"
+    }
+  ],
+  "context": {
+    "id": "own-context",
+    "agent_id": "browser-canvas-hire"
+  },
+  "presence_count": 1
+}

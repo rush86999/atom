@@ -1,0 +1,41 @@
+{
+  "source": "d3955aab3402",
+  "status": "intermediate_unaccepted",
+  "sources": {
+    "backend/services/canvas_context_service.py": "6c20be8dd85d",
+    "backend/api/canvas_routes.py": "6691e1777b39",
+    "backend/core/agent_decision_write_service.py": "39918fbdf094",
+    "backend/core/agent_coordination.py": "1049f3beb433",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "a64514b10be0",
+    "backend/tests/test_canvas_chat_binding_authority_contract.py": "5b1e36c226c0",
+    "backend/tests/test_canvas_presence_helper_transactions.py": "c860acfc6e8f",
+    "backend/tests/test_canvas_context_source_material_contract.py": "26a7e88e467f",
+    "backend/tests/test_canvas_correction_receipt_contract.py": "58a946bd5b76",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "4c41a061a6f9"
+  },
+  "artifacts": {
+    "negative.log": "841f6a2c39a2",
+    "initial-five-pass.log": "21537c7b2457",
+    "expanded-thirteen-pass.log": "b92d78c0e7bf",
+    "python-3.11.log": "8f22550f6b84",
+    "python-3.14.log": "6460457c07a7",
+    "gate-verification.json": "41ba475f3030"
+  },
+  "negative": "4failed1passed5.53s",
+  "initial": "5passed5.39s",
+  "expanded": "13passed11.65s",
+  "final": {
+    "3.11": "82passed106.59s",
+    "3.14": "82passed92.45s"
+  },
+  "source_frozen_and_matches_git": true,
+  "app_complete": false,
+  "bounds": [
+    "controlled SQL/public handler",
+    "WebSocket leaf controlled",
+    "no app model/provider",
+    "no PostgreSQL/multiworker/soak",
+    "nullable raw target metadata follow-up open",
+    "consumer/list/detach/learning work open"
+  ]
+}

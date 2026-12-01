@@ -1,0 +1,109 @@
+```diff
+--- a/backend/core/agent_coordination.py
++++ b/backend/core/agent_coordination.py
+@@
+     async def add_agent_to_canvas(
+         self,
+         agent_id: str,
+         canvas_id: str,
+         tenant_id: str,
+-        role: str = "collaborator"
++        role: str = "collaborator",
++        commit: bool = True
+     ) -> Dict:
+         """
+         Add an agent to a canvas collaboration session.
++        If commit=False, the presence row is prepared and flushed but the
++        caller owns the transaction commit and subsequent verified broadcast
++        (via broadcast_agent_join_to_canvas).
+         """
+         agent = self.db.query(AgentRegistry).filter(
+             AgentRegistry.id == agent_id
+         ).first()
+@@
+         if existing:
+             return {"status": "already_present", "message": "Agent already on canvas"}
+ 
++        # Check for an existing uncommitted active presence in this session
++        pending = self.db.query(AgentCanvasPresence).filter(
++            AgentCanvasPresence.agent_id == agent_id,
++            AgentCanvasPresence.canvas_id == canvas_id,
++            AgentCanvasPresence.status == "active"
++        ).first()
++        if pending:
++            return {"status": "already_present", "message": "Agent already on canvas"}
++
+         # Add presence
+         presence = AgentCanvasPresence(
+             agent_id=agent_id,
+             canvas_id=canvas_id,
+@@
+             joined_at=datetime.now(timezone.utc)
+         )
+ 
+         self.db.add(presence)
+-        self.db.commit()
++        if commit:
++            self.db.commit()
++        else:
++            self.db.flush()
+ 
+-        # Broadcast join
++        if commit:
++            await self.broadcast_agent_join_to_canvas(
++                agent_id=agent_id,
++                canvas_id=canvas_id,
++                tenant_id=tenant_id,
++                role=role,
++                agent_name=agent.name,
++                agent_category=agent.category,
++            )
++
++        return {
++            "status": "joined",
++            "agent_id": agent_id,
++            "canvas_id": canvas_id,
++            "role": role
++        }
++
++    async def broadcast_agent_join_to_canvas(
++        self,
++        agent_id: str,
++        canvas_id: str,
++        tenant_id: str,
++        role: str,
++        agent_name: str,
++        agent_category: str,
++    ) -> None:
++        """
++        Broadcast an agent-join event for a canvas.
++        Extracted from add_agent_to_canvas so callers may invoke it AFTER a
++        verified commit (e.g. when using commit=False). Do not call before
++        the presence row is durably committed.
++        """
+         from core.websockets import get_connection_manager
+         manager = get_connection_manager()
+ 
+         await manager.broadcast_event(
+@@
+             manager.AGENT_JOIN_CANVAS,
+             {
+                 "agent_id": agent_id,
+-                "agent_name": agent.name,
+-                "agent_role": agent.category,
+-                "canvas_role": role,
++                "agent_name": agent_name,
++                "agent_role": agent_category,
++                "canvas_role": role,
+                 "status": "active",
+                 "timestamp": datetime.now(timezone.utc).isoformat()
+             }
+         )
+-
+-        return {
+-            "status": "joined",
+-            "agent_id": agent_id,
+-            "canvas_id": canvas_id,
+-            "role": role
+-        }
+```

@@ -1,0 +1,50 @@
+{
+  "source": "01fedca34479",
+  "status": "intermediate_guard_not_submitted_or_accepted",
+  "app_complete": false,
+  "controls": {
+    "python3.11": "16 passed in13.54s",
+    "python3.14": "16 passed in16.55s",
+    "same_canonical_fixture_main": "7 failed,3 passed,6 unselected in14.04s"
+  },
+  "initial_fixture_followthrough": "First integration9fail1pass lacked authoritative creation audit. Real audit fixture added; same seven failures still reproduce on accepted main. No authority bypass.",
+  "source_objects": [
+    {
+      "path": "backend/api/canvas_routes.py",
+      "git_blob_prefix": "c1d6a6d78812"
+    },
+    {
+      "path": "backend/services/canvas_context_service.py",
+      "git_blob_prefix": "eae998fb714a"
+    },
+    {
+      "path": "backend/tests/test_canvas_context_write_authority_contract.py",
+      "git_blob_prefix": "78f68ca281c0"
+    },
+    {
+      "path": "backend/core/canvas_authority.py",
+      "git_blob_prefix": "51495a725445"
+    },
+    {
+      "path": "backend/tools/canvas_crud_tool.py",
+      "git_blob_prefix": "ff064322f1e8"
+    },
+    {
+      "path": "backend/core/orm_transaction_ownership.py",
+      "git_blob_prefix": "f71b0f6f737e"
+    },
+    {
+      "path": "backend/core/agent_decision_write_service.py",
+      "git_blob_prefix": "1d6779ec3e42"
+    }
+  ],
+  "open": [
+    "Original receipt/replay/recovery and lost-confirmation contract",
+    "Atomic/truthful correction learning and incident effects",
+    "Direct agent-binding caller stamps",
+    "Full Canvas material and agent authority",
+    "Read consistency and affected compatibility",
+    "Served consumer qualification"
+  ],
+  "scope": "Real public/service scratch SQL with controlled entry identity. No attached agent/model/provider/live DB/deployment."
+}

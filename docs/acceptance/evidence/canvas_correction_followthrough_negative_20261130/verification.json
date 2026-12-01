@@ -1,0 +1,20 @@
+{
+  "source": "b71a73faf",
+  "runtime_base": "26e420ec5",
+  "runtime_changed": false,
+  "status": "unrepaired_negative",
+  "sources": {
+    "backend/services/canvas_context_service.py": "3f6cd065d52f",
+    "backend/core/student_learning_service.py": "d17984bda1cf",
+    "backend/tests/test_canvas_correction_followthrough_authority.py": "da11b1fd0c30",
+    "backend/core/outbound_operation_claim.py": "f8ca85059e1b",
+    "backend/core/contribution_credit.py": "9896be6cdec9",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e"
+  },
+  "artifacts": {
+    "negative.log": "722338cee71c"
+  },
+  "result": "2failed17.71sPython3.11",
+  "provider_calls": "controlled model double only",
+  "app_complete": false
+}

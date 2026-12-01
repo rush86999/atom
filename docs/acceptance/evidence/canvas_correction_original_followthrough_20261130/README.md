@@ -1,0 +1,9 @@
+# Original correction follow-through — controlled repair
+
+Source `d1c649c59` closes the two original dispatch/journal negatives in the controlled gate. One manual-namespaced reservation commits with the primary correction. Current User, Canvas/source, exact context and scoped Agent material are admitted before dispatch and journal. A sealed dispatch marker prevents a mutable-status reset from repeating a possibly served call. Journal/confidence update, terminal ledger result and sealed child proof are atomic. Parent replay verifies legitimate child lineage; peer changes are not adopted. Model inputs come from the sealed original, with current-principal provider scope and attribution.
+
+Distilled/fallback/unteachable behavior and all five original lesson tests remain, using real User/Canvas/hire/original fixtures. Direct correction and document-save adapters use the sealed writer; save learning binds its exact source-audit identity. GET never dispatches. Authenticated POST continuation verifies the original, starts only a never-dispatched reservation and returns503 for uncertainty. It mints no new correction identity.
+
+The32-control correction/receipt/lesson gate passes on both interpreters. It includes fresh Python-process fallback/resolution, revocation, stale peer configuration, lost confirmation, journal rollback, status reset, explicit continuation and parent/child replay. Frozen SQL readback is labeled separately from in-run evidence. Model behavior is doubled; no actual provider quality/idempotency claim. Manual teaching is not execution, contribution or graduation credit.
+
+No table, migration, new runner, live model/provider/account, credential action, spend, deployment or new48h wait. Shared-caller/affected comparisons, served Canvas UI, remaining context receipts, PostgreSQL/multi-worker qualification and whole-app completion remain open. This is not independent acceptance.

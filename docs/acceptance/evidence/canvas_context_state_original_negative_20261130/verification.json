@@ -1,0 +1,16 @@
+{
+  "source": "6664e2a48",
+  "result": "2 failed in 11.76s",
+  "status": "unrepaired_negative",
+  "sources": {
+    "backend/services/canvas_context_service.py": "a48d3b09a387",
+    "backend/api/canvas_routes.py": "888d368e1c8a",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256"
+  },
+  "artifacts": {
+    "test_state_original.py": "2e3c9b8f07e5",
+    "pytest.log": "444214e23a39"
+  },
+  "app_complete": false
+}

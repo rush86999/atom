@@ -1,0 +1,43 @@
+{
+  "commands": {
+    "3.11": [
+      "/usr/local/bin/python3.11",
+      "-m",
+      "pytest",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:rerunfailures",
+      "-p",
+      "tests.canvas_no_model_gate",
+      "tests/test_canvas_context_operation_receipt_contract.py",
+      "tests/test_canvas_context_lifecycle_receipt_contract.py",
+      "tests/test_canvas_context_write_authority_contract.py",
+      "tests/test_canvas_context_source_material_contract.py",
+      "-q",
+      "--basetemp=/private/tmp/canvas-context-operation-gate-20261130/3.11/worlds"
+    ],
+    "3.14": [
+      "/usr/local/bin/python3.14",
+      "-m",
+      "pytest",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:rerunfailures",
+      "-p",
+      "tests.canvas_no_model_gate",
+      "tests/test_canvas_context_operation_receipt_contract.py",
+      "tests/test_canvas_context_lifecycle_receipt_contract.py",
+      "tests/test_canvas_context_write_authority_contract.py",
+      "tests/test_canvas_context_source_material_contract.py",
+      "-q",
+      "--basetemp=/private/tmp/canvas-context-operation-gate-20261130/3.14/worlds"
+    ]
+  },
+  "environment": {
+    "TESTING": "1",
+    "DATABASE_URL": "unique scratch SQLite for each run"
+  },
+  "reuse": "Use new scratch basetemp and DB, never retained paths; actual correction model leaf disabled by explicit plugin."
+}

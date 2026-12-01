@@ -1377,6 +1377,7 @@ class StudentLearningService:
         observation_type: str,
         summary: str,
         details: Optional[Dict[str, Any]] = None,
+        *, commit: bool = True,
     ) -> Dict[str, Any]:
         """Record something the student learned by watching the workspace.
 
@@ -1395,7 +1396,7 @@ class StudentLearningService:
             "details": details or {},
             "learned_at": datetime.now(timezone.utc).isoformat(),
         }
-        return self._apply_learning(student, entry, boost=_OBSERVATION_BOOST)
+        return self._apply_learning(student, entry, boost=_OBSERVATION_BOOST, commit=commit)
 
     def observe_workspace(
         self,
@@ -1846,16 +1847,18 @@ class CorrectionLesson(BaseModel):
     lesson: str = ""
 
 
-def _correction_llm():
-    """Best-effort shared LLM accessor (same contract as the eval runner
-    and exchange_memory_maintenance): None when no provider is configured,
-    so the caller falls back to journaling the raw diff instead."""
-    try:
-        from core.incident_eval_runner import _default_llm_service
-
-        return _default_llm_service()
-    except Exception:
+def _correction_llm(*, db=None, workspace_id=None, tenant_id=None):
+    """Use only the current original correction's explicit provider scope."""
+    if not workspace_id or not tenant_id:
         return None
+    try:
+        from core.llm_service import LLMService
+        service=LLMService(db=db,workspace_id=workspace_id,tenant_id=tenant_id)
+        if getattr(service._get_handler(),'clients',None):
+            return service
+    except Exception:
+        pass
+    return None
 
 
 def raw_correction_gist(corrected_action: Any) -> str:
@@ -1867,68 +1870,17 @@ def raw_correction_gist(corrected_action: Any) -> str:
 
 
 async def distill_and_journal_correction(
-    agent_id: str,
-    original_content: Any,
-    corrected_content: Any,
-    canvas_id: Optional[str] = None,
-    canvas_type: Optional[str] = None,
-    canvas_title: Optional[str] = None,
+    agent_id: str, original_content: Any, corrected_content: Any,
+    canvas_id: Optional[str] = None, canvas_type: Optional[str] = None,
+    canvas_title: Optional[str] = None, *, operation_id=None, user_id=None,
+    db_factory=None, allow_model=True,
 ) -> Dict[str, Any]:
-    """Distill a supervisor's canvas correction into ONE imperative rule and
-    journal it as a permanent ``human_correction`` lesson — fire-and-forget
-    from the correction-recording path (own DB session, like auto_observe).
-
-    The distilled lesson is what the hire actually uses: get_agent_lessons
-    feeds it into every canvas edit plan and the Training panel shows it as
-    a teaching point. When no LLM is reachable the legacy raw-diff gist is
-    journaled instead, so learning is never LOST — only less readable. A
-    diff the LLM judges UNTEACHABLE (pure formatting, no-op) journals
-    nothing: junk lessons crowd out real ones in the bounded work-time
-    lesson list.
-    """
-    try:
-        outcome, lesson_text = "fallback", None
-        llm = _correction_llm()
-        if llm is not None:
-            try:
-                outcome, lesson_text = await _distill_with_llm(
-                    llm, original_content, corrected_content,
-                    canvas_type, canvas_title,
-                )
-            except Exception as distill_err:
-                # A dead/timed-out distill call must not lose the lesson:
-                # degrade to the raw gist (same as no provider at all).
-                logger.debug(f"correction distill call failed: {distill_err}")
-                outcome, lesson_text = "unavailable", None
-        if outcome == "unteachable":
-            logger.info("correction distillation: diff judged unteachable — not journaled")
-            return {"status": "not_teachable"}
-        if outcome != "distilled" or not lesson_text:
-            outcome, lesson_text = "fallback", raw_correction_gist(corrected_content)
-
-        from core.database import SessionLocal
-
-        session = SessionLocal()
-        try:
-            result = StudentLearningService(session).learn_from_observation(
-                agent_id,
-                "human_correction",
-                lesson_text,
-                details={
-                    "canvas_id": canvas_id,
-                    "canvas_type": canvas_type,
-                    "distilled": outcome == "distilled",
-                },
-            )
-        finally:
-            session.close()
-        logger.info(
-            f"[LEARNING] correction lesson ({outcome}) journaled for {agent_id}"
-        )
-        return {"status": outcome, "journal": result, "lesson": lesson_text}
-    except Exception as e:
-        logger.debug(f"correction distillation skipped: {e}")
-        return {"status": "error", "reason": str(e)}
+    """Reconcile a sealed original; raw material alone grants no dispatch."""
+    if not operation_id or not user_id or db_factory is None:
+        return {'status':'refused','reason':'ORIGINAL_OPERATION_REQUIRED'}
+    from core.canvas_correction_followthrough import run
+    return await run(user_id=user_id,operation_id=operation_id,
+        db_factory=db_factory,allow_model=allow_model,expected_agent_id=agent_id,expected_canvas_id=canvas_id)
 
 
 async def _distill_with_llm(
@@ -1937,6 +1889,7 @@ async def _distill_with_llm(
     corrected_content: Any,
     canvas_type: Optional[str],
     canvas_title: Optional[str],
+    *, user_id: Optional[str] = None, agent_id: Optional[str] = None,
 ) -> tuple:
     """One cheap structured call: BEFORE → AFTER diff ⇒ one imperative rule.
     Returns (outcome, lesson_text): ("distilled", rule) when the diff taught
@@ -1964,11 +1917,13 @@ async def _distill_with_llm(
         "imperative voice, from the assistant's perspective: \"Always …\", "
         "\"Never …\")."
     )
+    attribution={key:value for key,value in (("user_id",user_id),("agent_id",agent_id)) if value is not None}
     plan = await llm.generate_structured_response(
         prompt=prompt,
         response_model=CorrectionLesson,
         system_instruction="You return only the requested JSON object.",
         temperature=0.0,
+        **attribution,
     )
     if plan is None:
         return "unavailable", None

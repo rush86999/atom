@@ -1,0 +1,24 @@
+{
+  "source": "7816452ee",
+  "sources": {
+    "backend/services/canvas_context_service.py": "e056850647ff",
+    "backend/core/agent_decision_write_service.py": "423ab136a27e",
+    "backend/integrations/chat_routes.py": "7b21efcf2cc2",
+    "backend/integrations/chat_orchestrator.py": "34d9d769d79b",
+    "backend/tests/test_canvas_binding_receipt_contract.py": "45001b001e2f",
+    "backend/tests/test_canvas_chat_binding_authority_contract.py": "5b1e36c226c0",
+    "backend/tests/test_canvas_context_operation_receipt_contract.py": "daca06de8e68",
+    "backend/tests/test_canvas_context_lifecycle_receipt_contract.py": "9b4797715de0",
+    "backend/tests/canvas_no_model_gate.py": "9e940bf18c26"
+  },
+  "artifacts": {
+    "python-3.11.log": "6b8558e9e6c4",
+    "python-3.14.log": "2dce690fdaed"
+  },
+  "results": {
+    "3.11": "35 passed, 6 warnings in 48.12s",
+    "3.14": "35 passed, 7 warnings in 50.95s"
+  },
+  "capture": "3.14 start hashes match Git781;3.11 ran identical repair files before freeze commit. Both handles terminal0 before later recall edits. No fabricated after-run current-tree hash claim.",
+  "app_complete": false
+}

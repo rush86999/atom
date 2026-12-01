@@ -27,99 +27,58 @@ logger = logging.getLogger(__name__)
 router = BaseAPIRouter(prefix="/api/agent-coordination", tags=["Agent Coordination"])
 
 
+def _same_coordination_subject(user: User, current_user: User):
+    if str(user.id) != str(current_user.id):
+        raise HTTPException(status_code=403, detail='Coordination principal changed')
+
+
 @router.post("/canvas/{canvas_id}/agents/{agent_id}/join")
-async def add_agent_to_canvas(
-    canvas_id: str,
-    agent_id: str,
+async def add_agent_to_canvas(canvas_id: str, agent_id: str,
     role: str = Query("collaborator", description="Agent role on canvas"),
     user: User = Depends(require_permission(Permission.AGENT_RUN)),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """
-    Add an agent to a canvas collaboration session.
-    """
-    # Verify agent exists
-    agent = db.query(AgentRegistry).filter(
-        AgentRegistry.id == agent_id
-    ).first()
-    if not agent:
-        raise router.not_found_error("Agent", agent_id)
-
-    # Add agent to canvas
-    service = MultiAgentCanvasService(db)
-    result = await service.add_agent_to_canvas(
-        agent_id=agent_id,
-        canvas_id=canvas_id,
-        tenant_id=user.tenant_id,
-        role=role
-    )
-
-    return router.success_response(
-        data=result,
-        message=f"Agent {agent.name} added to canvas"
-    )
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    operation_id: Optional[str] = None):
+    """Delegate to the shared current-authority presence decision."""
+    from services.canvas_context_service import write_canvas_attachment_decision
+    from api.canvas_routes import _canvas_attachment_response
+    _same_coordination_subject(user,current_user)
+    result=await write_canvas_attachment_decision(db,user_id=str(current_user.id),canvas_id=canvas_id,
+        agent_id=agent_id,role=role,operation_id=operation_id,required_permission=Permission.AGENT_RUN)
+    payload=_canvas_attachment_response(result,operation_id,db=db,actor_id=str(current_user.id))
+    return router.success_response(data={**payload,'status':payload['join_status'],'role':role},
+        message='Agent added to canvas')
 
 
 @router.delete("/canvas/{canvas_id}/agents/{agent_id}")
-async def remove_agent_from_canvas(
-    canvas_id: str,
-    agent_id: str,
+async def remove_agent_from_canvas(canvas_id: str, agent_id: str,
     user: User = Depends(require_permission(Permission.AGENT_RUN)),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """Remove an agent from a canvas collaboration session."""
-    service = MultiAgentCanvasService(db)
-    result = await service.remove_agent_from_canvas(
-        agent_id=agent_id,
-        canvas_id=canvas_id,
-        tenant_id=user.tenant_id
-    )
-
-    return router.success_response(
-        data=result,
-        message="Agent removed from canvas"
-    )
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    operation_id: Optional[str] = None):
+    from services.canvas_context_service import write_canvas_attachment_decision
+    from api.canvas_routes import _canvas_attachment_response
+    _same_coordination_subject(user,current_user)
+    result=await write_canvas_attachment_decision(db,user_id=str(current_user.id),canvas_id=canvas_id,
+        agent_id=agent_id,operation_id=operation_id,detach=True,required_permission=Permission.AGENT_RUN)
+    payload=_canvas_attachment_response(result,operation_id,'canvas-detach',db=db,actor_id=str(current_user.id))
+    return router.success_response(data={**payload,'status':payload['join_status']},
+        message='Agent removed from canvas')
 
 
 @router.get("/canvas/{canvas_id}/agents")
-async def get_canvas_agents(
-    canvas_id: str,
+async def get_canvas_agents(canvas_id: str,
     user: User = Depends(require_permission(Permission.AGENT_VIEW)),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """Get all agents currently active on a canvas."""
-    service = MultiAgentCanvasService(db)
-    # Note: get_canvas_agents might not be implemented in MultiAgentCanvasService yet, 
-    # but we'll follow the SaaS pattern.
-    # Looking at core/agent_coordination.py, it seems it's not there.
-    # Let's check AgentCanvasPresence directly.
-    from core.models import AgentCanvasPresence
-    
-    agents = db.query(AgentCanvasPresence).filter(
-        AgentCanvasPresence.canvas_id == canvas_id,
-        AgentCanvasPresence.tenant_id == user.tenant_id,
-        AgentCanvasPresence.status == "active"
-    ).all()
-
-    agent_list = []
-    for p in agents:
-        agent = db.query(AgentRegistry).filter(AgentRegistry.id == p.agent_id).first()
-        if agent:
-            agent_list.append({
-                "agent_id": agent.id,
-                "name": agent.name,
-                "role": p.role,
-                "joined_at": p.joined_at.isoformat() if p.joined_at else None
-            })
-
-    return router.success_list_response(
-        items=agent_list,
-        total=len(agent_list),
-        message=f"Retrieved {len(agent_list)} agents on canvas"
-    )
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from services.canvas_context_service import read_canvas_attached_agents
+    _same_coordination_subject(user,current_user)
+    result=read_canvas_attached_agents(db,user_id=str(current_user.id),canvas_id=canvas_id,
+        required_permission=Permission.AGENT_VIEW)
+    if result.get('status')!='verified':
+        raise HTTPException(status_code=int(result.get('http_status') or 503),
+            detail={'error':result.get('error_code'),'verification':result.get('verification')})
+    items=[{'agent_id':agent['agent_id'],'name':agent['name'],'role':agent['presence_role'],
+            'joined_at':agent['joined_at']} for agent in result['data']['agents']]
+    return router.success_list_response(items=items,total=len(items),
+        message=f'Retrieved {len(items)} agents on canvas')
 
 
 @router.post("/canvas/{canvas_id}/handoffs")

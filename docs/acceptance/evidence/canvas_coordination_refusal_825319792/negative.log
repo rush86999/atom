@@ -1,0 +1,12 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__________ test_original_join_is_preserved_after_dependency_role_loss __________
+<retained-negative-world>/test_parallel_refusal.py:23: in test_original_join_is_preserved_after_dependency_role_loss
+    assert proof.get('replay')=='do_not_repeat',response.text
+E   AssertionError: {"detail":{"error":"PERMISSION_DENIED","operation_id":"agent:canvas-attach:coord-original","verification":{"status":"not_attempted","effect":"none"}}}
+E   assert None == 'do_not_repeat'
+E    +  where None = <built-in method get of dict object at 0x143a326c0>('replay')
+E    +    where <built-in method get of dict object at 0x143a326c0> = {'effect': 'none', 'status': 'not_attempted'}.get
+=========================== short test summary info ============================
+FAILED ../../../../../../..<retained-negative-world>/test_parallel_refusal.py::test_original_join_is_preserved_after_dependency_role_loss
+1 failed in 3.35s

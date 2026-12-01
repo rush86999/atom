@@ -1,0 +1,34 @@
+{
+  "source": "1364b4c8845f",
+  "status": "intermediate_unaccepted",
+  "sources": {
+    "backend/core/agent_coordination.py": "1049f3beb433",
+    "backend/tests/test_canvas_presence_helper_transactions.py": "c860acfc6e8f",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e",
+    "backend/core/agent_decision_write_service.py": "73974fe806fc",
+    "backend/core/models.py": "fb17d71da8d7"
+  },
+  "artifacts": {
+    "python-3.11.log": "b8213d3872d2",
+    "python-3.14.log": "efe6863857a5",
+    "gate-verification.json": "2472b559758b",
+    "startup-config-error-3.11.log": "f9db6cba4a84",
+    "startup-config-error-3.14.log": "499278a0f7d4",
+    "initial-three-cases-3.11.log": "a0e528de88ba",
+    "initial-three-cases-3.14.log": "1e018a29abee",
+    "public-source-proof.json": "adab0bbf225d",
+    "public-proposal.diff": "92e0723ee67f",
+    "proposal-review.json": "6e58e0c19502"
+  },
+  "source_frozen_and_matches_git": true,
+  "final": {
+    "3.11": "4passed4.43s",
+    "3.14": "4passed4.90s"
+  },
+  "initial": {
+    "3.11": "3passed5.63s",
+    "3.14": "3passed6.32s"
+  },
+  "startup_attempt": "exit4 both; no tests executed; unsuitable in-memory startup URL pool options",
+  "app_complete": false
+}

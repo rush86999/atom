@@ -1,0 +1,17 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+____________________ test_binding_original_has_one_receipt _____________________
+
+binding_world = (<starlette.testclient.TestClient object at 0x13af27e50>, Engine(sqlite:////private/tmp/canvas-bind-original-negative-20261130/worlds/test_binding_original_has_one_0/skill-delete-truth.db), 'u-admin')
+
+    def test_binding_original_has_one_receipt(binding_world):
+     client,engine,user_id=binding_world;db=client.app.dependency_overrides[get_db]()
+     service=CanvasContextService(db,tenant_id='t-a')
+     for _ in range(2):
+>     service.bind_context('own-canvas','document',user_id,'binding-own','binding-session',operation_id='original-turn')
+E     TypeError: CanvasContextService.bind_context() got an unexpected keyword argument 'operation_id'
+
+/private/tmp/canvas-bind-original-negative-20261130/test_bind_original.py:13: TypeError
+=========================== short test summary info ============================
+FAILED ../../../../../../../private/tmp/canvas-bind-original-negative-20261130/test_bind_original.py::test_binding_original_has_one_receipt
+1 failed in 3.11s

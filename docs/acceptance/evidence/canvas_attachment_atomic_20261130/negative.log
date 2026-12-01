@@ -1,0 +1,132 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 15:36:45 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:36:45 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:36:45 [    INFO] EscalationManager initialized
+2026-11-30 15:36:45 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:36:45 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:36:45 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:36:45 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:36:45 [    INFO] EscalationManager initialized
+2026-11-30 15:36:45 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:36:45 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:36:45 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 15:36:45 [    INFO] MCP Service initialized
+
+backend/tests/test_canvas_attachment_receipt_contract.py::test_valid_owned_attachment_retains_ordinary_response 
+-------------------------------- live log setup --------------------------------
+2026-11-30 15:36:45 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:36:46 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 20%]
+backend/tests/test_canvas_attachment_receipt_contract.py::test_inactive_current_actor_cannot_attach 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:36:46 [ WARNING] canvas context agent stamp skipped: Acting user is not active
+2026-11-30 15:36:46 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+FAILED                                                                   [ 40%]
+backend/tests/test_canvas_attachment_receipt_contract.py::test_foreign_workspace_hire_cannot_be_attached 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:36:47 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+FAILED                                                                   [ 60%]
+backend/tests/test_canvas_attachment_receipt_contract.py::test_presence_context_audit_and_receipt_commit_once 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:36:48 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+FAILED                                                                   [ 80%]
+backend/tests/test_canvas_attachment_receipt_contract.py::test_original_attachment_replay_never_rejoins_or_announces 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:36:49 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+2026-11-30 15:36:49 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+__________________ test_inactive_current_actor_cannot_attach ___________________
+backend/tests/test_canvas_attachment_receipt_contract.py:40: in test_inactive_current_actor_cannot_attach
+    assert response.status_code==403,response.text
+E   AssertionError: {"success":true,"canvas_id":"own-canvas","agent_id":"attach-own","join_status":"joined","agents":[{"agent_id":"attach-own","canvas_id":"own-canvas","name":"Own hire","description":null,"category":"operations","maturity":"student","confidence":0.35,"presence_role":"collaborator","joined_at":"2026-11-30T20:36:46.876191"}]}
+E   assert 200 == 403
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+WARNING  api.canvas_routes:canvas_routes.py:380 canvas context agent stamp skipped: Acting user is not active
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+________________ test_foreign_workspace_hire_cannot_be_attached ________________
+backend/tests/test_canvas_attachment_receipt_contract.py:50: in test_foreign_workspace_hire_cannot_be_attached
+    assert response.status_code==404,response.text
+E   AssertionError: {"success":true,"canvas_id":"own-canvas","agent_id":"attach-peer","join_status":"joined","agents":[{"agent_id":"attach-peer","canvas_id":"own-canvas","name":"Peer hire","description":null,"category":"operations","maturity":"student","confidence":0.35,"presence_role":"collaborator","joined_at":"2026-11-30T20:36:47.778966"}]}
+E   assert 200 == 404
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+_____________ test_presence_context_audit_and_receipt_commit_once ______________
+backend/tests/test_canvas_attachment_receipt_contract.py:69: in test_presence_context_audit_and_receipt_commit_once
+    assert snapshots==[(1,'attach-own',1,1)],snapshots
+E   AssertionError: [(1, None, 0, 0), (1, 'attach-own', 0, 0), (1, 'attach-own', 1, 0)]
+E   assert [(1, None, 0,...h-own', 1, 0)] == [(1, 'attach-own', 1, 1)]
+E     
+E     At index 0 diff: (1, None, 0, 0) != (1, 'attach-own', 1, 1)
+E     Left contains 2 more items, first extra item: (1, 'attach-own', 0, 0)
+E     
+E     Full diff:
+E       [
+E     +     (...
+E     
+E     ...Full output truncated (21 lines hidden), use '-vv' to show
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+__________ test_original_attachment_replay_never_rejoins_or_announces __________
+backend/tests/test_canvas_attachment_receipt_contract.py:79: in test_original_attachment_replay_never_rejoins_or_announces
+    assert fresh.query(CanvasAudit).filter(CanvasAudit.action_type=='agent_attached').count()==1
+E   AssertionError: assert 2 == 1
+E    +  where 2 = count()
+E    +    where count = <sqlalchemy.orm.query.Query object at 0x152b132d0>.count
+E    +      where <sqlalchemy.orm.query.Query object at 0x152b132d0> = filter(<sqlalchemy.orm.attributes.InstrumentedAttribute object at 0x1449e9620> == 'agent_attached')
+E    +        where filter = <sqlalchemy.orm.query.Query object at 0x152a2abd0>.filter
+E    +          where <sqlalchemy.orm.query.Query object at 0x152a2abd0> = query(CanvasAudit)
+E    +            where query = <sqlalchemy.orm.session.Session object at 0x152a803d0>.query
+E    +        and   <sqlalchemy.orm.attributes.InstrumentedAttribute object at 0x1449e9620> = CanvasAudit.action_type
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_canvas_attachment_receipt_contract.py::test_inactive_current_actor_cannot_attach
+FAILED backend/tests/test_canvas_attachment_receipt_contract.py::test_foreign_workspace_hire_cannot_be_attached
+FAILED backend/tests/test_canvas_attachment_receipt_contract.py::test_presence_context_audit_and_receipt_commit_once
+FAILED backend/tests/test_canvas_attachment_receipt_contract.py::test_original_attachment_replay_never_rejoins_or_announces
+==================== 4 failed, 1 passed, 1 warning in 5.53s ====================

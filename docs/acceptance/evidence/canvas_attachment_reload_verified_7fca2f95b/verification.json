@@ -1,0 +1,43 @@
+{
+  "source": "7fca2f95b",
+  "profile": "full only",
+  "sources": {
+    "frontend-nextjs/pages/canvas/[id].tsx": "3682338cd004",
+    "frontend-nextjs/components/canvas/AgentAttachModal.tsx": "a75f4180e9aa",
+    "frontend-nextjs/components/canvas/__tests__/AgentAttachModal.test.tsx": "a1fab2a57d98",
+    "frontend-nextjs/lib/canvas-attachment-intent.ts": "8e4670952a16",
+    "frontend-nextjs/lib/canvas-api.ts": "b4f72d1e5cc6",
+    "backend/api/canvas_routes.py": "33cd9d630175",
+    "backend/services/canvas_context_service.py": "e5d5ece58ef9",
+    "backend/core/agent_decision_write_service.py": "34734133f12e",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256"
+  },
+  "artifacts": {
+    "normal-verified.json": "c4253fd768d2",
+    "retained-before-reload.json": "1f9294977cc5",
+    "normal-source-verification.json": "8f26e03d6844",
+    "browser-launcher.py": "b05c811e7451",
+    "normal-browser.log": "6ec552772963",
+    "lost-before-reload.png": "ec463839d99d",
+    "typecheck.log": "e69de29bb2d1",
+    "ui-tests.log": "7fd444904fa2",
+    "lost-confirmed.png": "0f9abec20ef0",
+    "lost-browser.log": "0705e400c068",
+    "normal-confirmed.png": "0186e6b29a30",
+    "served-browser-probe.py": "59c1b34a3e88",
+    "frozen-sql-readback.json": "757ca1c4d094",
+    "retained-after-reload.json": "1f9294977cc5",
+    "lost-verified.json": "d4957f2c3740",
+    "lost-source-verification.json": "8f26e03d6844"
+  },
+  "results": {
+    "normal": "1passed24.41s",
+    "lost": "1passed27.72s",
+    "UI": "39passed1.544s",
+    "typescript": "exit0"
+  },
+  "source_files_unchanged_per_browser_run": 2834,
+  "backend_233_gate_sources_identical": true,
+  "app_complete": false
+}

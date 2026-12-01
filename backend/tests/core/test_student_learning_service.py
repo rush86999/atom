@@ -415,6 +415,19 @@ class TestCanvasContextLessons:
         assert "taught on canvas" not in format_lessons_block(lessons)
 
 
+def _seed_canvas_teacher_source(db, canvas_id):
+    from core.models import User, Canvas, CanvasAudit
+    if db.get(User, "user-1") is None:
+        db.add(User(id="user-1", email="canvas-teacher@example.invalid", first_name="Canvas",
+            last_name="Teacher", role="member", status="active", is_active=True,
+            tenant_id="default", workspace_id="default"))
+    db.add_all([Canvas(id=canvas_id, created_by="user-1", tenant_id="default", workspace_id="default",
+        name="Teaching fixture", canvas_type="email", status="active"),
+        CanvasAudit(id="create-"+canvas_id, canvas_id=canvas_id, user_id="user-1",
+            tenant_id="default", canvas_type="email", action_type="create", details_json={"content":{}})])
+    db.commit()
+
+
 class TestTeachingCircuit:
     """A teaching point must travel the WHOLE circuit: journal + confidence,
     pedagogy mastery (so scaffolding withdraws), and — for supervisor
@@ -458,6 +471,7 @@ class TestTeachingCircuit:
         from services.canvas_context_service import CanvasContextService
 
         student = _make_student(db_session)
+        _seed_canvas_teacher_source(db_session, "cv-circ")
         db_session.add(CanvasContext(
             canvas_id="cv-circ",
             tenant_id="default",
@@ -510,6 +524,7 @@ class TestTeachingCircuit:
         from services.canvas_context_service import CanvasContextService
 
         student = _make_student(db_session)
+        _seed_canvas_teacher_source(db_session, "cv-rt")
         db_session.add(CanvasContext(
             canvas_id="cv-rt",
             tenant_id="default",
