@@ -1,0 +1,77 @@
+{
+  "source": "2eed85edeba7",
+  "processes": {
+    "crashed_exit": 79,
+    "fresh_recovery_exit": 0
+  },
+  "original_job_id": "8af4b3c2-4d27-4112-b7a7-9deb0760b615",
+  "original_execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+  "original_operation_id": "agent:canvas-coordinate:phase-resume-a1",
+  "original_work": [
+    "coord-own2",
+    "a1"
+  ],
+  "planning_calls": [
+    [
+      "descriptor",
+      "a1"
+    ],
+    [
+      "descriptor",
+      "coord-own2"
+    ],
+    [
+      "embedding",
+      "a1"
+    ],
+    [
+      "embedding",
+      "a1"
+    ]
+  ],
+  "first_recovery": {
+    "examined": 1,
+    "resumed": 1,
+    "skipped": 0,
+    "refused": 0,
+    "uncertain": 0,
+    "details": [
+      {
+        "status": "resumed",
+        "reason": "original_coordination_reconciled",
+        "job_id": "8af4b3c2-4d27-4112-b7a7-9deb0760b615",
+        "execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+        "action_id": "ad3a9aad-0d65-4f96-ae66-7f476dd14dbd"
+      }
+    ],
+    "pages": 6,
+    "scanned_jobs": 5,
+    "complete": true
+  },
+  "repeat": {
+    "examined": 1,
+    "resumed": 0,
+    "skipped": 1,
+    "refused": 0,
+    "uncertain": 0,
+    "details": [
+      {
+        "status": "skipped",
+        "reason": "original_coordination_already_finalized",
+        "action_id": "ad3a9aad-0d65-4f96-ae66-7f476dd14dbd"
+      }
+    ],
+    "pages": 6,
+    "scanned_jobs": 5,
+    "complete": true
+  },
+  "final_status": "completed",
+  "counts": {
+    "jobs": 5,
+    "executions": 5,
+    "receipts": 1
+  },
+  "generation_forbidden_during_recovery": true,
+  "storage": "Readonly SQLite snapshot copy preserves crashed original DB; new interpreter uses same original durable identities",
+  "limits": "Controlled last-child abrupt os._exit, real HTTP route via TestClient, not SIGKILL, full main lifespan, first-child fresh generation, PostgreSQL, multi-worker or live model"
+}

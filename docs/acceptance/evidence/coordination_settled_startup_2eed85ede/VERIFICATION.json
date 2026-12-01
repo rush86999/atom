@@ -30,11 +30,13 @@
   "app_complete": false,
   "accepted": false,
   "not_claimed": [
-    "actual new kill/restart campaign",
     "first-child generation in fresh interpreter",
     "deadline after child settlement",
     "large-history performance",
     "PostgreSQL or multi-worker",
-    "whole goal or whole app completion"
-  ]
+    "whole goal or whole app completion",
+    "SIGKILL rather than controlled os._exit",
+    "full main application lifespan"
+  ],
+  "hard_exit_process": "HARD_EXIT_PROCESS.json"
 }

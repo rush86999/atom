@@ -11,8 +11,11 @@
     "BASELINE.json": "407f4a27d316",
     "CONTROLLED_OUTCOMES.json": "a08ec9de3a89",
     "FRESH_PROCESS.json": "0adefbbaf7de",
-    "README.md": "3d6fe27ef835",
-    "VERIFICATION.json": "e19d342602ec"
+    "HARD_EXIT_PROCESS.json": "172117171495",
+    "README.md": "05cd442b2ced",
+    "VERIFICATION.json": "a5a1ce475c2f",
+    "hard_exit_producer.py": "d57f0a6c86b7",
+    "hard_exit_recovery.py": "f70a182dc862"
   },
   "hash_format": "Git blob prefix (12); original full hashes and raw source-bound records retained locally; no credentials"
 }
