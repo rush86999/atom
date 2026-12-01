@@ -4,7 +4,7 @@ import pytest
 from core.generic_agent import GenericAgent
 from core.governance_tier import admitted_coordination_declaration
 from core.react_models import ReActStep, InformationWaitRequest
-from core.models import AgentJob, AgentExecution
+from core.models import AgentJob, AgentExecution, AuditLog, TaskOperationRecord
 from core.canvas_coordination_execution import read_original_coordination
 from tests.test_agent_run_outcome_join_contract import real_env, _client
 from tests.test_agent_complete_output_readback import no_network_transport
@@ -13,7 +13,8 @@ from tests.test_canvas_coordination_public_work import _public_client
 
 
 @pytest.mark.parametrize('waiting_agent',['coord-own2','a1'])
-def test_public_dynamic_answer_joins_exact_business_execution(real_env,monkeypatch,tmp_path,waiting_agent):
+@pytest.mark.parametrize('mismatch',[None,'wrong_execution','planning_execution','planning_job','foreign_agent'])
+def test_public_dynamic_answer_joins_exact_business_execution(real_env,monkeypatch,tmp_path,waiting_agent,mismatch):
  import core.dytopo_router as topology
  monkeypatch.setattr(topology,'DYTOPO_ROUTING_ENABLED',True)
  task,work,inputs,planning,snapshots,uncertain,outcomes,entries,audits=prepare_planning_world(real_env,monkeypatch)
@@ -37,6 +38,24 @@ def test_public_dynamic_answer_joins_exact_business_execution(real_env,monkeypat
  with real_env.SessionLocal() as db:
   job=db.get(AgentJob,row['job_id']);payload=json.loads(job.result_summary);execution=payload['execution_id'];receipt=payload['wait_receipt']
   assert db.query(AgentJob).filter_by(agent_id=waiting_agent).count()>=2
+ if mismatch:
+  import asyncio
+  from core.canvas_coordination_execution import continue_after_information_wait
+  planned=next(x for x in report['planning_results'] if x['agent_id']==waiting_agent and x['phase']=='descriptor')
+  def snapshot():
+   with real_env.SessionLocal() as db:
+    return json.dumps({'jobs':[(j.id,j.status,j.result_summary) for j in db.query(AgentJob).order_by(AgentJob.id)],
+      'executions':[(e.id,e.status,e.metadata_json) for e in db.query(AgentExecution).order_by(AgentExecution.id)],
+      'audits':[(a.id,a.action,a.metadata_json) for a in db.query(AuditLog).order_by(AuditLog.id)],
+      'groups':[(g.id,g.status,g.result_json) for g in db.query(TaskOperationRecord).order_by(TaskOperationRecord.id)]},sort_keys=True)
+  before=snapshot();before_work=list(work);before_planning=list(planning)
+  result=asyncio.run(continue_after_information_wait(bind=real_env.engine,actor_id='member-1',
+    agent_id='foreign-agent' if mismatch=='foreign_agent' else waiting_agent,
+    job_id=planned['job_id'] if mismatch=='planning_job' else row['job_id'],
+    execution_id='foreign-execution' if mismatch=='wrong_execution' else planned['execution_id'] if mismatch=='planning_execution' else execution))
+  assert result['status']=='committed_unverified' and result['verification']['replay']=='do_not_repeat',result
+  assert snapshot()==before and work==before_work and planning==before_planning
+  return
  public=_client(real_env)
  answer={'answer':'Reference R42','correlation_id':receipt['correlation_id']}
  answered=public.post('/api/agents/'+waiting_agent+'/jobs/'+row['job_id']+'/answer',json=answer)
