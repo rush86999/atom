@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="4.789" timestamp="2026-12-01T03:51:50.882033-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_canvas_coordination_canonical_work" name="test_completed_child_and_parent_remain_readable_while_next_original_child_runs" time="3.216"><failure message="AssertionError: {'child_status': 404, 'parent': {'audit_id': None, 'data': None, 'message': 'The agent decision committed but its audit/target readback did not verify. Reconcile the original operation.', 'operation_id': 'agent:canvas-coordinate:actual-original', ...}}&#10;assert ('committed_unverified' == 'verified'&#10;  &#10;  - verified&#10;  + committed_unverified)">tests/test_canvas_coordination_canonical_work.py:474: in test_completed_child_and_parent_remain_readable_while_next_original_child_runs
+    asyncio.run(run())
+/usr/local/Cellar/python@3.11/3.11.16/Frameworks/Python.framework/Versions/3.11/lib/python3.11/asyncio/runners.py:190: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/usr/local/Cellar/python@3.11/3.11.16/Frameworks/Python.framework/Versions/3.11/lib/python3.11/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/Cellar/python@3.11/3.11.16/Frameworks/Python.framework/Versions/3.11/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests/test_canvas_coordination_canonical_work.py:468: in run
+    assert parent['status']=='verified' and parent['data']['status']=='running',{'parent':parent,'child_status':child.status_code}
+E   AssertionError: {'child_status': 404, 'parent': {'audit_id': None, 'data': None, 'message': 'The agent decision committed but its audit/target readback did not verify. Reconcile the original operation.', 'operation_id': 'agent:canvas-coordinate:actual-original', ...}}
+E   assert ('committed_unverified' == 'verified'
+E     
+E     - verified
+E     + committed_unverified)</failure></testcase></testsuite></testsuites>
