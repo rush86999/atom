@@ -185,3 +185,44 @@ def test_private_completed_execution_change_refutes_original_without_exposing_pr
  assert read['status']=='committed_unverified',read
  assert 'Synthetic peer failure material' not in json.dumps(read)
  assert calls==['a1','coord-own2']
+
+@pytest.mark.parametrize('stopped_agent',['a1','coord-own2'])
+@pytest.mark.parametrize('terminal',['failed','cancelled'])
+def test_terminal_child_without_execution_seals_original_outcome_once(real_env,monkeypatch,stopped_agent,terminal):
+ """Canonical admission/finish; transport refuses before an execution exists."""
+ import api.agent_routes as routes
+ import core.canvas_coordination_execution as coordination
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ dispatch=routes._dispatch_admitted_run;dispatches=[]
+ async def transport(agent_id,parameters,job_id,prior_status,bind,**kwargs):
+  dispatches.append(agent_id)
+  if agent_id==stopped_agent:
+   outcome=routes._execution_outcome({'status':terminal})
+   assert routes._finish_job(job_id,outcome,bind,agent_id=agent_id)==terminal
+   return
+  return await dispatch(agent_id,parameters,job_id,prior_status,bind,**kwargs)
+ monkeypatch.setattr(routes,'_dispatch_admitted_run',transport)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ expected='cancelled' if terminal=='cancelled' else 'partial' if stopped_agent=='coord-own2' else 'failed'
+ assert result['status']=='verified' and result['data']['status']==expected,result
+ assert result['data']['success'] is False
+ expected_calls=[] if stopped_agent=='a1' else ['a1']
+ assert calls==expected_calls
+ with real_env.SessionLocal() as db:
+  assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==1
+  root=db.query(TaskOperationRecord).filter_by(operation_type='canvas:coordination').one()
+  assert root.status==expected and root.result_json['outcome']==result['data']
+  assert db.query(AgentExecution).count()==len(expected_calls)
+  job=db.query(AgentJob).filter_by(agent_id=stopped_agent).one()
+  assert not json.loads(job.result_summary).get('execution_id')
+ with real_env.db_session() as db:
+  assert read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])['data']==result['data']
+ replay=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert replay['data']==result['data'] and calls==expected_calls
+ assert dispatches==(['a1'] if stopped_agent=='a1' else ['a1','coord-own2'])
+ with real_env.SessionLocal() as peer:
+  job=peer.query(AgentJob).filter_by(agent_id=stopped_agent).one();job.status='pending';peer.commit()
+ with real_env.db_session() as db:
+  changed=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+  assert changed['status']=='committed_unverified' and changed['verification']['replay']=='do_not_repeat',changed
+ assert calls==expected_calls
