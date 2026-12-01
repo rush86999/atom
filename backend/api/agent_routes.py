@@ -2987,8 +2987,8 @@ def _durable_public_result(
 ) -> Optional[Dict[str, Any]]:
     """Return the durable, public-facing output of a completed execution.
 
-    The admitted job row carries status/outcome truth but not the final text;
-    the execution row is the durable public output.  It must still belong to
+    The admitted job row carries status/outcome truth; the execution row owns
+    the public text. Its display summary is not a complete deliverable. It must still belong to
     the same agent and admitted scope.  Internal scores, audit payloads and
     resume material are never projected.
     """
@@ -2998,6 +2998,8 @@ def _durable_public_result(
         return None
     execution = _safe_get(bind, AgentExecution, execution_id)
     if execution is None or str(execution.agent_id or "") != str(agent_id):
+        return None
+    if str(execution.status or "") not in _RESULT_SUCCESS_STATUSES:
         return None
     ns_workspace = namespace.get("workspace_id")
     execution_workspace = getattr(execution, "workspace_id", None)
@@ -3015,10 +3017,25 @@ def _durable_public_result(
         and str(execution_tenant) != str(ns_tenant)
     ):
         return None
+    metadata = getattr(execution, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        metadata = {}
+    if "public_output" in metadata:
+        public = metadata["public_output"]
+        if (not isinstance(public, dict) or public.get("schema") != 1
+                or public.get("execution_id") != str(execution_id)
+                or public.get("status") not in _RESULT_SUCCESS_STATUSES
+                or not isinstance(public.get("output"), str)
+                or not public["output"].strip()):
+            return None
+        return {"status": "success", "output": public["output"]}
     output = str(getattr(execution, "output_summary", "") or "").strip()
     if not output:
         return None
-    return {"status": "success", "output": output[:20000]}
+    # Historical rows cannot recover text that was never stored. Expose the
+    # retained excerpt honestly without another model/worker invocation.
+    return {"status": "success", "output": output,
+        "output_complete": False, "reason": "complete_output_unavailable"}
 
 
 def _begin_job(
@@ -5491,6 +5508,12 @@ async def read_agent_job(
         )
         if result is not None:
             data["result"] = result
+            if result.get('output_complete') is False:
+                data.update(result_status='summary_only', requires_reconciliation=True,
+                    next_action='review_original_result', do_not_repeat=True)
+        else:
+            data.update(result_status='unavailable', requires_reconciliation=True,
+                next_action='reconcile_original_result', do_not_repeat=True)
     elif job_status == AgentJobStatus.RUNNING.value:
         # A running job may also have one durable human decision pending.
         # This is a read-only presence flag; the job status and lifecycle

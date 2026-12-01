@@ -1,0 +1,94 @@
+"""Real public worker/readback output durability; reasoning controlled."""
+import asyncio
+import json
+import pytest
+from core.models import AgentExecution
+from core.react_models import ReActStep
+from tests.test_agent_run_outcome_join_contract import real_env,_run,_client
+
+@pytest.mark.parametrize('long',[False,True])
+def test_real_worker_job_readback_keeps_complete_answer(real_env,monkeypatch,tmp_path,long):
+ expected=('Synthetic section: useful result.\n'*80+'FINAL-DELIVERABLE-MARKER') if long else 'Short synthetic result.'
+ calls=[]
+ async def reasoning(self,*args,**kwargs):
+  calls.append(True)
+  return ReActStep(thought='Synthetic output durability',final_answer=expected)
+ monkeypatch.setattr('core.generic_agent.GenericAgent._react_step',reasoning)
+ first=_run(real_env,parameters={'sync':True,'task_input':'Synthetic complete deliverable'},operation_id='complete-output-original')
+ assert first.status_code==200,first.text
+ data=first.json()['data'];assert data['result']['output']==expected,first.text
+ recovered=_client(real_env).get('/api/agents/a1/jobs/'+data['job_id'])
+ with real_env.SessionLocal() as db:
+  execution=db.get(AgentExecution,data['execution_id'])
+  capture={'long':long,'post_status':first.status_code,'read_status':recovered.status_code,'expected_characters':len(expected),'summary_characters':len(execution.output_summary or ''),'metadata_keys':sorted((execution.metadata_json or {}).keys()),'returned':recovered.json(),'reasoning_calls':len(calls)}
+ (tmp_path/'full-output-readback.json').write_text(json.dumps(capture,indent=2)+'\n')
+ assert recovered.status_code==200,recovered.text
+ assert recovered.json()['data']['result']['output']==expected,recovered.text
+ assert len(calls)==1
+
+
+def _complete(env,monkeypatch,output='Synthetic durable output'):
+ calls=[];runners=[]
+ async def reasoning(self,*args,**kwargs):
+  calls.append(True);runners.append(self)
+  return ReActStep(thought='Controlled complete output',final_answer=output)
+ monkeypatch.setattr('core.generic_agent.GenericAgent._react_step',reasoning)
+ response=_run(env,parameters={'sync':True,'task_input':'Synthetic complete output'},operation_id='full-output-original')
+ assert response.status_code==200,response.text
+ return response.json()['data'],calls,runners
+
+def _read(env,data):
+ response=_client(env).get('/api/agents/a1/jobs/'+data['job_id'])
+ assert response.status_code==200,response.text
+ return response.json()['data']
+
+def test_readback_does_not_silently_cap_a_large_public_answer(real_env,monkeypatch):
+ expected='Synthetic result section.\n'*1000+'COMPLETE-END'
+ assert len(expected)>20000
+ data,calls,_=_complete(real_env,monkeypatch,expected)
+ assert _read(real_env,data)['result']=={'status':'success','output':expected}
+ assert _read(real_env,data)['result']['output']==expected
+ assert len(calls)==1
+
+def test_historical_summary_is_explicitly_incomplete_without_regeneration(real_env,monkeypatch):
+ data,calls,_=_complete(real_env,monkeypatch,'Synthetic historical answer. '*80)
+ with real_env.SessionLocal() as db:
+  row=db.get(AgentExecution,data['execution_id']);metadata=dict(row.metadata_json or {});metadata.pop('public_output');row.metadata_json=metadata;summary=row.output_summary;db.commit()
+ result=_read(real_env,data)
+ assert result['result']['output']==summary
+ assert result['result']['output_complete'] is False
+ assert result['result_status']=='summary_only' and result['do_not_repeat'] is True
+ assert result['requires_reconciliation'] is True
+ assert len(calls)==1
+
+@pytest.mark.parametrize('field,value',[('schema',0),('execution_id','foreign-execution'),('status','failed'),('output',None)])
+def test_malformed_public_record_never_falls_back_to_a_success_summary(real_env,monkeypatch,field,value):
+ data,calls,_=_complete(real_env,monkeypatch)
+ with real_env.SessionLocal() as db:
+  row=db.get(AgentExecution,data['execution_id']);metadata=dict(row.metadata_json);public=dict(metadata['public_output']);public[field]=value;metadata['public_output']=public;row.metadata_json=metadata;db.commit()
+ result=_read(real_env,data)
+ assert 'result' not in result
+ assert result['result_status']=='unavailable' and result['do_not_repeat'] is True
+ assert result['requires_reconciliation'] is True
+ assert len(calls)==1
+
+@pytest.mark.parametrize('status',['failed','cancelled','waiting'])
+def test_non_success_execution_cannot_expose_stale_success_text(real_env,monkeypatch,status):
+ data,calls,_=_complete(real_env,monkeypatch)
+ with real_env.SessionLocal() as db:
+  row=db.get(AgentExecution,data['execution_id']);row.status=status;db.commit()
+ result=_read(real_env,data)
+ assert 'result' not in result and result['result_status']=='unavailable'
+ assert len(calls)==1
+
+@pytest.mark.parametrize('status',['waiting','failed'])
+def test_producer_clears_prior_public_output_on_non_success_update(real_env,monkeypatch,status):
+ data,calls,runners=_complete(real_env,monkeypatch)
+ saved=asyncio.run(runners[0]._persist_execution_record('Synthetic original',
+  {'status':status,'output':'Synthetic non-success text'},
+  {'execution_id':data['execution_id'],'workspace_id':'ws1','tenant_id':'t1'},force=True))
+ assert saved is True
+ with real_env.SessionLocal() as db:
+  row=db.get(AgentExecution,data['execution_id']);assert row.status==status
+  assert 'public_output' not in (row.metadata_json or {})
+ assert len(calls)==1
