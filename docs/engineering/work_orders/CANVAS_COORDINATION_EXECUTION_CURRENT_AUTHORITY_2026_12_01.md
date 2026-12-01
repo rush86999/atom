@@ -1,0 +1,107 @@
+# Canvas coordination: current authority and real outcomes
+
+Status: measured baseline frozen; implementation and qualification open.
+Branch: codex/canvas-coordination-current-authority-20261201, based on frozen
+handoff candidate792b285cb (PR1095), itself dependent on PR1093. Existing idle
+isolated worktree is reused to avoid another disk-heavy checkout. No previous
+submission is edited. Original143 claims/18 goals remain; main web app first,
+mobile last, single-tenant/personal use first-class.
+
+## Measured boundary
+
+[Baseline](../../acceptance/evidence/canvas_coordinate_baseline_792b285cb/README.md):
+3failed/1validcontrol on both interpreters, five relevant functions AST-identical
+current main4a4c9c22d. Foreign Canvas requests return200; coordinated_strategy
+commits a strategy row before any Canvas authority check; current actor demotion
+is ignored. Valid sequential returns initiated with zero AgentExecution rows.
+Original SQL, API captures, raw logs and JUnit are protected. That valid control
+is not evidence that useful specialist work happened.
+
+## Full intended result
+
+An authorized user can request coordinated work on their active Canvas, identify
+or recruit suitable scoped specialists through existing mechanisms, and receive
+actual attributed outputs or a truthful durable pending/failure/wait state.
+Current role/source loss, foreign agents, stale plans and cancellation must not
+create or dispatch new work. A plan/recruitment response is not a completed task.
+Long-running work can preserve its original identity across restart and missing
+information; this family must compose with existing TASK-WAIT/approval paths,
+not invent a separate waiting engine or assume completion within one HTTP call.
+
+## Engineering requirements
+
+1. Trace all strategy/protocol/REST callers before edits. Reuse CanvasContextService
+   current creator/co-editor policy and scoped Agent reader, the sealed decision
+   frame, existing AgentJob/AgentExecution admission/worker, TaskOperationRecord,
+   DelegationChain and FleetAdmiral/GenericAgent execution as applicable. Inspect
+   their transaction/claim/recovery contracts before choosing the integration.
+   Do not add a competing runner, table, permission engine or scheduler.
+2. Resolve the authoritative current active User and effective personal scope;
+   bind the same authenticated subject at the route and service. Claim current
+   actor, exact Canvas source and all admitted Agent material before strategy,
+   contribution, presence, job, receipt or provider effects. Entry tenant labels
+   and the old hardcoded system initiator grant no authority.
+3. Preserve supported strategy semantics while making their target vocabulary
+   explicit: agent IDs and requested specialties cannot be silently interchanged.
+   Scope diverse recruitment before selection; an empty/no-suitable roster is an
+   explicit non-success. A disabled dynamic planner may use a supported execution
+   path, but a placeholder initiated response cannot certify executed work.
+4. Persist one original admitted task/roster/strategy/scope and receipt atomically
+   using the established frame. Bind opaque task text and exact roster/basis.
+   Preserve peer winners and pending/already-flushed caller work. Confirmed
+   rollback has no effect; committed readback and genuinely lost confirmation
+   remain distinct. Later denial must retain an owned original's uncertainty.
+5. Execute admitted specialists through the existing canonical worker/governance,
+   capability, configured-budget and BYOK path, with exact canonical execution
+   identity and truthful terminal state. Never bypass approval, policy or maturity
+   just to make a doubled worker run. Capture served provenance from actual dispatch.
+6. Original replay/recovery cannot duplicate a plan, job, execution, paid attempt,
+   notification or specialist effect. Use existing durable original-only admission
+   and result joins; fail closed on uncertain in-flight work. Re-check current
+   authority/source before dispatch; cancellation before dispatch gives zero calls.
+   In-flight cancellation is not a physical-stop guarantee. Peer terminal outcomes
+   cannot be overwritten or revived by cached success.
+7. Return or expose actual attributed specialist work. Partial success lists missing
+   work; all-failed/empty/budget/cancelled/wait outcomes are explicit non-success or
+   pending, not a fleet win. Recovery may read durable results without executing.
+   Preserve original request/response shapes where meaningful and add typed metadata.
+8. Compare all affected existing tests to pinned main and the immediate parent.
+   Include route/protocol/strategy/dynamic-router/fleet/job/approval consumers;
+   retain failures and fix real regressions, never broaden roles or skip controls.
+   Add an additive CI gate using existing catalogues; keep immutable coverage.
+
+## Decisive evidence before completion
+
+- Retained baseline failure-first cases plus valid owned/personal twins.
+- Foreign target/Agent, actor/source changes between resolution and claim/dispatch,
+  mismatched permission subject, exact roster/task material, stale/peer/terminal,
+  rollback, committed-unverified and unknown-original cases.
+- Real public API -> canonical durable admission -> actual shared worker path with
+  controlled specialist transport -> attributed result/durable execution readback.
+  Instrument that common path; no counter callback masquerading as execution.
+- Duplicate request and lost response/reload/restart recover the same operation
+  without another worker/provider attempt; cancellation cannot revive cached work.
+- Partial/all-failed and approval/missing-information wait/resume integration.
+- Both supported interpreter gates, affected baseline comparison, source/artifact
+  integrity and exact-head hosted checks. No live model/provider/spend/send authority
+  is granted by this work order; controlled proof is not model quality acceptance.
+- API/reference/diagram and goal-map delivery update. A guard-only intermediate
+  checkpoint does not close this family or the full app goal.
+
+## Established practice and repository fit
+
+[Temporal Activity guidance](https://docs.temporal.io/activity-definition) explains
+why retryable effects need stable idempotency identities. [LangGraph replay
+and fault tolerance](https://github.com/langchain-ai/docs/blob/main/src/oss/langgraph/fault-tolerance.mdx)
+requires durable keys before effects and warns that retry policies can re-invoke
+nodes. These support original admission before dispatch and truthful uncertainty;
+they do not make Atom's side effects exactly once. Use Atom's existing durable
+records and worker rather than adding either framework or a distributed guarantee.
+
+## Explicit open boundaries
+
+Actual live served-model quality, unbounded multi-day/general domain judgment,
+PostgreSQL/multi-worker/soak and whole-app acceptance remain unqualified. No
+commercial-provider call, credential action, spend, send, deployment or authority
+broadening is included. The user-facing end state remains real useful coordinated
+work, with governance and original recovery, not a smaller safety-only substitute.

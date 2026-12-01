@@ -1,0 +1,3 @@
+Derived terminal summary at792b285cb. Full raw/JUnit/original SQL retained privately.
+3 failed, 1 passed, 1 warning in 5.85s
+Five relevant functions AST-identical current main4a4c9c22d; no source drift, no model/provider dispatch.

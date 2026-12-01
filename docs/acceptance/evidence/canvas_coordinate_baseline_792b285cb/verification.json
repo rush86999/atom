@@ -1,0 +1,28 @@
+{
+  "executed_source": "792b285cb",
+  "main_source": "4a4c9c22d",
+  "sources": {
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/core/coordinated_strategy_service.py": "ba11fae1e7fd",
+    "backend/tests/test_canvas_handoff_write_contract.py": "0a66d9ce4479",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "82b8cf097d74",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256"
+  },
+  "artifacts": {
+    "main-ast-equivalence.json": "477eada6a665",
+    "frozen-api-sql-readback.json": "8d2ed288b4fd",
+    "negative-probe.py": "49a78153520b",
+    "README.md": "e9aefbdaca5a",
+    "negative-3.11.log": "97dee9ba1339",
+    "negative-3.14.log": "0cb91363298c"
+  },
+  "both_interpreters": {
+    "failed": 3,
+    "passed": 1,
+    "errors": 0,
+    "skipped": 0
+  },
+  "runtime_repair": false,
+  "app_complete": false
+}

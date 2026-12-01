@@ -1,0 +1,246 @@
+[
+  {
+    "interpreter": "3.11",
+    "case": "test_foreign_canvas_is_refused0",
+    "provenance": "frozen retained API plus fresh SQL readback",
+    "capture": {
+      "http_status": 200,
+      "body": {
+        "success": true,
+        "data": {
+          "coordination_type": "sequential",
+          "task": "Synthetic coordination boundary",
+          "status": "initiated",
+          "required_agents": [
+            "handoff-peer-to"
+          ]
+        },
+        "timestamp": "2026-12-01T03:15:21.873900+00:00",
+        "message": "Coordination initiated"
+      },
+      "strategies": [],
+      "audit_rows": 0,
+      "execution_rows": 0,
+      "roles": {
+        "u-admin": "workspace_admin",
+        "u-admin-b": "workspace_admin"
+      },
+      "notification_count": 0
+    }
+  },
+  {
+    "interpreter": "3.11",
+    "case": "test_foreign_canvas_is_refused1",
+    "provenance": "frozen retained API plus fresh SQL readback",
+    "capture": {
+      "http_status": 200,
+      "body": {
+        "success": true,
+        "data": {
+          "strategy_id": "4f4887da-fb2c-48a9-a718-94b8a2f1955a",
+          "status": "negotiation_active",
+          "recruited_partners": []
+        },
+        "timestamp": "2026-12-01T03:15:22.646095+00:00",
+        "message": "Coordination initiated"
+      },
+      "strategies": [
+        {
+          "id": "4f4887da-fb2c-48a9-a718-94b8a2f1955a",
+          "tenant_id": "t-a",
+          "status": "negotiating",
+          "objective": "Synthetic coordination boundary"
+        }
+      ],
+      "audit_rows": 0,
+      "execution_rows": 0,
+      "roles": {
+        "u-admin": "workspace_admin",
+        "u-admin-b": "workspace_admin"
+      },
+      "notification_count": 0
+    }
+  },
+  {
+    "interpreter": "3.11",
+    "case": "test_permission_grant_cannot_s0",
+    "provenance": "frozen retained API plus fresh SQL readback",
+    "capture": {
+      "http_status": 200,
+      "body": {
+        "success": true,
+        "data": {
+          "coordination_type": "sequential",
+          "task": "Synthetic role-loss boundary",
+          "status": "initiated",
+          "required_agents": [
+            "attach-own",
+            "handoff-own2"
+          ]
+        },
+        "timestamp": "2026-12-01T03:15:23.386460+00:00",
+        "message": "Coordination initiated"
+      },
+      "strategies": [],
+      "audit_rows": 0,
+      "execution_rows": 0,
+      "roles": {
+        "u-admin": "viewer",
+        "u-admin-b": "workspace_admin"
+      },
+      "notification_count": 0
+    }
+  },
+  {
+    "interpreter": "3.11",
+    "case": "test_valid_owned_sequential_cu0",
+    "provenance": "frozen retained API plus fresh SQL readback",
+    "capture": {
+      "http_status": 200,
+      "body": {
+        "success": true,
+        "data": {
+          "coordination_type": "sequential",
+          "task": "Synthetic valid target",
+          "status": "initiated",
+          "required_agents": [
+            "attach-own",
+            "handoff-own2"
+          ]
+        },
+        "timestamp": "2026-12-01T03:15:24.171248+00:00",
+        "message": "Coordination initiated"
+      },
+      "strategies": [],
+      "audit_rows": 0,
+      "execution_rows": 0,
+      "roles": {
+        "u-admin": "workspace_admin",
+        "u-admin-b": "workspace_admin"
+      },
+      "notification_count": 0
+    }
+  },
+  {
+    "interpreter": "3.14",
+    "case": "test_foreign_canvas_is_refused0",
+    "provenance": "frozen retained API plus fresh SQL readback",
+    "capture": {
+      "http_status": 200,
+      "body": {
+        "success": true,
+        "data": {
+          "coordination_type": "sequential",
+          "task": "Synthetic coordination boundary",
+          "status": "initiated",
+          "required_agents": [
+            "handoff-peer-to"
+          ]
+        },
+        "timestamp": "2026-12-01T03:16:18.716861+00:00",
+        "message": "Coordination initiated"
+      },
+      "strategies": [],
+      "audit_rows": 0,
+      "execution_rows": 0,
+      "roles": {
+        "u-admin": "workspace_admin",
+        "u-admin-b": "workspace_admin"
+      },
+      "notification_count": 0
+    }
+  },
+  {
+    "interpreter": "3.14",
+    "case": "test_foreign_canvas_is_refused1",
+    "provenance": "frozen retained API plus fresh SQL readback",
+    "capture": {
+      "http_status": 200,
+      "body": {
+        "success": true,
+        "data": {
+          "strategy_id": "b8c04ff2-67ec-49b6-8232-f23ff797ea16",
+          "status": "negotiation_active",
+          "recruited_partners": []
+        },
+        "timestamp": "2026-12-01T03:16:19.642781+00:00",
+        "message": "Coordination initiated"
+      },
+      "strategies": [
+        {
+          "id": "b8c04ff2-67ec-49b6-8232-f23ff797ea16",
+          "tenant_id": "t-a",
+          "status": "negotiating",
+          "objective": "Synthetic coordination boundary"
+        }
+      ],
+      "audit_rows": 0,
+      "execution_rows": 0,
+      "roles": {
+        "u-admin": "workspace_admin",
+        "u-admin-b": "workspace_admin"
+      },
+      "notification_count": 0
+    }
+  },
+  {
+    "interpreter": "3.14",
+    "case": "test_permission_grant_cannot_s0",
+    "provenance": "frozen retained API plus fresh SQL readback",
+    "capture": {
+      "http_status": 200,
+      "body": {
+        "success": true,
+        "data": {
+          "coordination_type": "sequential",
+          "task": "Synthetic role-loss boundary",
+          "status": "initiated",
+          "required_agents": [
+            "attach-own",
+            "handoff-own2"
+          ]
+        },
+        "timestamp": "2026-12-01T03:16:20.410442+00:00",
+        "message": "Coordination initiated"
+      },
+      "strategies": [],
+      "audit_rows": 0,
+      "execution_rows": 0,
+      "roles": {
+        "u-admin": "viewer",
+        "u-admin-b": "workspace_admin"
+      },
+      "notification_count": 0
+    }
+  },
+  {
+    "interpreter": "3.14",
+    "case": "test_valid_owned_sequential_cu0",
+    "provenance": "frozen retained API plus fresh SQL readback",
+    "capture": {
+      "http_status": 200,
+      "body": {
+        "success": true,
+        "data": {
+          "coordination_type": "sequential",
+          "task": "Synthetic valid target",
+          "status": "initiated",
+          "required_agents": [
+            "attach-own",
+            "handoff-own2"
+          ]
+        },
+        "timestamp": "2026-12-01T03:16:21.156802+00:00",
+        "message": "Coordination initiated"
+      },
+      "strategies": [],
+      "audit_rows": 0,
+      "execution_rows": 0,
+      "roles": {
+        "u-admin": "workspace_admin",
+        "u-admin-b": "workspace_admin"
+      },
+      "notification_count": 0
+    }
+  }
+]

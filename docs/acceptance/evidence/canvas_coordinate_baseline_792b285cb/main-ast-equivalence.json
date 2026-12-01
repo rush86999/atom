@@ -1,0 +1,15 @@
+{
+  "executed_source": "792b285cb",
+  "main_source": "4a4c9c22d",
+  "equal_methods": {
+    "backend/core/agent_coordination.py": [
+      "_coordinate_diverse_strategy",
+      "_coordinate_dynamic",
+      "_coordinate_sequential",
+      "coordinate_agents"
+    ],
+    "backend/api/agent_coordination_routes.py": [
+      "coordinate_agents"
+    ]
+  }
+}
