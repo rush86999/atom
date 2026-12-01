@@ -1,0 +1,18 @@
+{
+  "source": "fc80ab509",
+  "scope": "two real shared API/reservation/settlement controls on each Python; OpenAI/Cohere transport and pricing controlled, agent identity asserted before physical call and on same settled attempt",
+  "limits": "attribution only; not actor authority, governed dynamic planning, live provider quality or full budget-lane requalification",
+  "legacy_compatibility": "still pending focused existing controls",
+  "app_complete": false,
+  "artifacts": {
+    "311_pytest.log": "30947b43d0efb4cc72987bbfe73b3dcfc75ecdc53770d7fe1491695fdbcbbfd2",
+    "311_junit.xml": "221c93542f006143a5ebc6d95763e0903c6225a2e0ff0bbc0b7d53a1f9519df3",
+    "314_pytest.log": "6ddee2c1a9484ae5594eb5c32f71bdada20dbd146ac660881d8d664956688a73",
+    "LEDGER_READBACK.json": "67e92ef442a3528d06c3aeccb9a481ab6f82f7fb5062eb06c556fd3e6d35f32d",
+    "314_STATUS.json": "f6bce988d2ad3cb1be218589dbfae17ed5c68e472fafd2c791b110a99a444769",
+    "311_START.json": "292784acac74142388460f38cabead71edaac0b95fbf37ce37847d44c921aba9",
+    "314_START.json": "6e309e387d541bf36a86de235e7863a80e7b8cf63edd913c024709eee396fa8a",
+    "311_STATUS.json": "9938a5b3460da36be6cddd506cb732f08837fa6d2d3dfaa9343b9f7a300832ee",
+    "314_junit.xml": "ddb2f76425bface80d1aeab8675e1363ede34966cc00ca9f04f974a50c3eb027"
+  }
+}

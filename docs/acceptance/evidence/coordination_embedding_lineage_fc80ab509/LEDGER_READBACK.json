@@ -1,0 +1,62 @@
+{
+  "311": [
+    {
+      "agent_id": "planning-embedding-agent",
+      "provider_id": "openai",
+      "model_name": "text-embedding-3-small",
+      "tenant_id": "tenant-goal9-physical",
+      "workspace_id": "ws-goal9-physical",
+      "prompt_tokens": 7,
+      "completion_tokens": 0,
+      "cost_usd": 7e-06,
+      "reserved_cost_usd": 0.0,
+      "reservation_status": "settled",
+      "pricing_status": "priced",
+      "billed": 1
+    },
+    {
+      "agent_id": "planning-embedding-agent",
+      "provider_id": "cohere",
+      "model_name": "embed-english-v3.0",
+      "tenant_id": "tenant-goal9-physical",
+      "workspace_id": "ws-goal9-physical",
+      "prompt_tokens": 7,
+      "completion_tokens": 0,
+      "cost_usd": 7e-06,
+      "reserved_cost_usd": 0.0,
+      "reservation_status": "settled",
+      "pricing_status": "priced",
+      "billed": 1
+    }
+  ],
+  "314": [
+    {
+      "agent_id": "planning-embedding-agent",
+      "provider_id": "openai",
+      "model_name": "text-embedding-3-small",
+      "tenant_id": "tenant-goal9-physical",
+      "workspace_id": "ws-goal9-physical",
+      "prompt_tokens": 7,
+      "completion_tokens": 0,
+      "cost_usd": 7e-06,
+      "reserved_cost_usd": 0.0,
+      "reservation_status": "settled",
+      "pricing_status": "priced",
+      "billed": 1
+    },
+    {
+      "agent_id": "planning-embedding-agent",
+      "provider_id": "cohere",
+      "model_name": "embed-english-v3.0",
+      "tenant_id": "tenant-goal9-physical",
+      "workspace_id": "ws-goal9-physical",
+      "prompt_tokens": 7,
+      "completion_tokens": 0,
+      "cost_usd": 7e-06,
+      "reserved_cost_usd": 0.0,
+      "reservation_status": "settled",
+      "pricing_status": "priced",
+      "billed": 1
+    }
+  ]
+}
