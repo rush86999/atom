@@ -1,0 +1,33 @@
+{
+  "revoke": true,
+  "http": 409,
+  "body": {
+    "success": false,
+    "error": {
+      "code": "AGENT_EXECUTION_NOT_SUCCESSFUL",
+      "message": "The run stopped because the admitted actor or workspace authority is no longer valid. The refused operation applied no effect. Review earlier results and refresh authority before retrying."
+    },
+    "data": {
+      "agent_id": "a1",
+      "job_id": "a103c8f0-4b9c-4cb3-8c02-198d2488cd02",
+      "execution_id": "bdf7252d-1421-4d5d-82a8-6c99093f587b",
+      "job_status": "failed",
+      "outcome": "blocked",
+      "reason": "execution_authority_denied",
+      "next_action": "review_authority",
+      "requires_reconciliation": false,
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "audit_id": "agent:run:inflight-final-True"
+      }
+    }
+  },
+  "calls": [
+    "a1"
+  ],
+  "jobs": [
+    "failed"
+  ],
+  "actor_active": false
+}
