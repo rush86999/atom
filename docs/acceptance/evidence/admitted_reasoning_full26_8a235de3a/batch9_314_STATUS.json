@@ -1,0 +1,13 @@
+{
+  "phase": "complete",
+  "source": "bc73cb9dd039d06246021c0567809e1bad7aacbc",
+  "exit_code": 0,
+  "counts": {
+    "passed": 2,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "source_changes": [],
+  "at": "2026-12-01T13:57:26.735662+00:00"
+}
