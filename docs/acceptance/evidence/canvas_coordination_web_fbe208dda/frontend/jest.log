@@ -1,0 +1,9 @@
+PASS tests/pages/canvas-detail.test.tsx
+PASS lib/__tests__/canvas-attachment-intent.test.ts
+PASS components/canvas/__tests__/CanvasCoordinationPanel.test.tsx
+PASS lib/__tests__/canvas-coordination-intent.test.ts
+
+Test Suites: 4 passed, 4 total
+Tests:       109 passed, 109 total
+Snapshots:   0 total
+Time:        5.724 s

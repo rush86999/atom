@@ -1,0 +1,13 @@
+{
+  "source": "fbe208dda3e199e62fa8a8f40f5689c9a3326559",
+  "hashes": {
+    "frontend-nextjs/components/canvas/CanvasCoordinationPanel.tsx": "91f8139a5d77e6c9b86d85bb36076da4e99c82a1c4ac9a67f3f5852a50acebec",
+    "frontend-nextjs/components/canvas/__tests__/CanvasCoordinationPanel.test.tsx": "27b73f1aa78637dbc729250d75bca51c3a3db7a7829adf14dd10c8827bc92fbb",
+    "frontend-nextjs/lib/canvas-coordination-intent.ts": "c1fb3f900a038decfcb7d89d1c739cd9c2298abe20aa282bdc0d9c228a091db8",
+    "frontend-nextjs/lib/__tests__/canvas-coordination-intent.test.ts": "62c2eee007315ff963ca219bf3b237d49e19911249902fa08188df03fe60eabb",
+    "frontend-nextjs/pages/canvas/[id].tsx": "69cba26d5aa2cea2c77f77fd0a23d7a4058adee58f45118d563ae77e6c73e844",
+    "backend/api/agent_coordination_routes.py": "cc815ad2306a41db209f9f63b960e5f6f781abfb3c317fb54e9394fddd9ad851",
+    "backend/tests/test_canvas_coordination_json_input.py": "08dbe46e023a92d124a38f5b8d60cadefc7f4a2ad38d08a59778c64970829ff3"
+  },
+  "network": "API fetch mocked; no live model/provider or browser"
+}
