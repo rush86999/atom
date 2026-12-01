@@ -195,6 +195,15 @@ class MultiAgentCanvasService:
         commit=False prepares SQL only; the caller commits/rolls back and may
         invoke broadcast_agent_join_to_canvas after verified durable readback.
         """
+        result = self.prepare_agent_presence(agent_id, canvas_id, tenant_id, role=role)
+        if result["status"] == "joined" and commit:
+            self.db.commit()
+            await self.broadcast_agent_join_to_canvas(agent_id, canvas_id, tenant_id, role)
+        return result
+
+    def prepare_agent_presence(self, agent_id: str, canvas_id: str, tenant_id: str,
+                               role: str = "collaborator", *, presence_id=None):
+        """Existing presence preparation; never commits or emits a notification."""
         agent = self.db.query(AgentRegistry).filter(
             AgentRegistry.id == agent_id
         ).first()
@@ -219,6 +228,7 @@ class MultiAgentCanvasService:
 
         # Add presence
         presence = AgentCanvasPresence(
+            **({"id": presence_id} if presence_id is not None else {}),
             agent_id=agent_id,
             canvas_id=canvas_id,
             tenant_id=tenant_id,
@@ -228,18 +238,9 @@ class MultiAgentCanvasService:
         )
 
         self.db.add(presence)
-        if commit:
-            self.db.commit()
-            await self.broadcast_agent_join_to_canvas(agent_id, canvas_id, tenant_id, role)
-        else:
-            self.db.flush()
-
-        return {
-            "status": "joined",
-            "agent_id": agent_id,
-            "canvas_id": canvas_id,
-            "role": role
-        }
+        self.db.flush()
+        return {"status": "joined", "agent_id": agent_id,
+                "canvas_id": canvas_id, "role": role}
 
     async def broadcast_agent_join_to_canvas(
         self, agent_id: str, canvas_id: str, tenant_id: str, role: str,
@@ -384,21 +385,26 @@ class MultiAgentCanvasService:
                 str(actor["raw_tenant_id"]), str(actor["tenant_id"])):
             raise CanvasAuthorityError("Coordination scope changed", status_code=403,
                                        code="AUTHORITY_CHANGED")
-        if coordination_strategy == "sequential":
+        if coordination_strategy in ("sequential", "coordinated_strategy"):
             decision = admit_coordination_plan(self.db, user_id=actor["id"],
                 canvas_id=canvas_id, task=task, requested_targets=required_agents,
-                agent_ids=required_agents, strategy=coordination_strategy, operation_id=operation_id)
+                agent_ids=(None if coordination_strategy == "coordinated_strategy" else required_agents),
+                strategy=coordination_strategy, operation_id=operation_id)
             if decision.get("status") not in ("verified", "already_applied"):
                 raise CoordinationDecisionError(decision)
             identity = decision["operation_id"]
             if decision["status"] == "already_applied":
                 return coordination_data(read_original_coordination(self.db,
                     user_id=actor["id"], operation_id=identity))
+            if coordination_strategy == "coordinated_strategy":
+                from core.coordinated_strategy_service import notify_strategy_joins
+                try:
+                    await notify_strategy_joins(self.db, user_id=actor["id"], operation_id=identity)
+                except Exception as exc:
+                    logger.warning("Committed strategy join notification unavailable: error_class=%s", type(exc).__name__)
             bind = self.db.get_bind()
             return coordination_data(await execute_original_sequential(user_id=actor["id"],
                 operation_id=identity, db_factory=lambda: Session(bind=bind)))
-        elif coordination_strategy == "coordinated_strategy":
-            return await self._coordinate_diverse_strategy(canvas_id, tenant_id, task, required_agents)
         elif coordination_strategy == "dynamic":
             return await self._coordinate_dynamic(canvas_id, tenant_id, task, required_agents)
         else:
@@ -421,44 +427,11 @@ class MultiAgentCanvasService:
             "required_agents": required_agents
         }
 
-    async def _coordinate_diverse_strategy(
-        self,
-        canvas_id: str,
-        tenant_id: str,
-        task: str,
-        required_specialties: List[str]
-    ) -> Dict:
-        """
-        Initiates a coordinated strategy and recruits diverse specialty partners.
-        """
-        strategy_service = CoordinatedStrategyService(self.db)
-        
-        # 1. Identify initiator (system or first active agent)
-        initiator_id = "system" # Default
-        
-        # 2. Initiate strategy
-        strategy = strategy_service.initiate_strategy(
-            tenant_id=tenant_id,
-            title=f"Strategic Plan: {task[:50]}...",
-            objective=task,
-            initiator_agent_id=initiator_id
-        )
-        
-        # 3. Recruit partners
-        recruited = []
-        for specialty in required_specialties:
-            partner = strategy_service.recruit_diverse_partner(
-                strategy.id, specialty
-            )
-            if partner:
-                await self.add_agent_to_canvas(str(partner.id), canvas_id, tenant_id, role="strategic_partner")
-                recruited.append({"agent_id": str(partner.id), "specialty": specialty})
-                
-        return {
-            "strategy_id": strategy.id,
-            "status": "negotiation_active",
-            "recruited_partners": recruited
-        }
+    async def _coordinate_diverse_strategy(self, canvas_id: str, tenant_id: str,
+        task: str, required_specialties: List[str], *, user_id=None, operation_id=None) -> Dict:
+        """Compatibility wrapper over the same authenticated original-plan entry."""
+        return await self.coordinate_agents(canvas_id, tenant_id, task, required_specialties,
+            coordination_strategy="coordinated_strategy", user_id=user_id, operation_id=operation_id)
 
     async def _coordinate_dynamic(
         self,

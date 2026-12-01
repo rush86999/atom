@@ -49,11 +49,15 @@ def _material(db, record_id):
         return None
     # Mutable controller progress is deliberately separate from the original
     # intent. It cannot replace the task/roster/basis certified by this receipt.
-    return {"id": row.id, "workspace_id": row.workspace_id,
+    material = {"id": row.id, "workspace_id": row.workspace_id,
             "tenant_id": row.tenant_id, "run_id": row.run_id,
             "idempotency_key": row.idempotency_key,
             "operation_id": row.operation_id, "operation_type": row.operation_type,
             "payload_sha256": row.payload_sha256, "plan": plan}
+    if plan.get("strategy_record"):
+        from core.coordinated_strategy_service import strategy_intent_material
+        material["strategy_intent"] = strategy_intent_material(db, plan)
+    return material
 
 
 def admit_coordination_plan(db, *, user_id, canvas_id, task, requested_targets,
@@ -87,12 +91,13 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
     if not RBACService.check_permission(SimpleNamespace(role=actor["role"]), Permission.AGENT_RUN):
         return decisions._refused("Current role cannot run agents", http_status=403,
                                   error_code="PERMISSION_DENIED")
+    resolve_specialties = strategy == "coordinated_strategy" and agent_ids is None
     if (strategy not in STRATEGIES or not isinstance(task, str) or not task.strip()
             or not isinstance(requested_targets, list) or not requested_targets
             or not all(isinstance(x, str) and x.strip() for x in requested_targets)
-            or not isinstance(agent_ids, list) or not agent_ids
-            or not all(isinstance(x, str) and x.strip() for x in agent_ids)
-            or len(set(agent_ids)) != len(agent_ids)):
+            or (not resolve_specialties and (not isinstance(agent_ids, list) or not agent_ids
+                or not all(isinstance(x, str) and x.strip() for x in agent_ids)
+                or len(set(agent_ids)) != len(agent_ids)))):
         return decisions._refused("Explicit task, targets and unique resolved roster required",
                                   http_status=422, error_code="VALIDATION_ERROR")
     request = copy.deepcopy({"task": task, "requested_targets": requested_targets,
@@ -145,6 +150,10 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         from services.canvas_context_service import CanvasContextService
         service = CanvasContextService(db, tenant_id=actor["tenant_id"])
         scope = service._read_context_authority(canvas_id, user_id)
+        selection = None
+        if resolve_specialties:
+            from core.coordinated_strategy_service import resolve_scoped_specialties
+            agent_ids, selection = resolve_scoped_specialties(db, scope["agent_scope"], requested_targets)
         from_agent = scoped_agent_for_scope(db, scope["agent_scope"], agent_ids[0])
         if from_agent is None:
             raise CanvasAuthorityError("Agent not found", status_code=404, code="NOT_FOUND")
@@ -152,6 +161,10 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         if binding["source_commitment"] != decisions._state_digest(scope["source_material"]):
             raise CanvasAuthorityError("Canvas source changed before admission", status_code=409,
                                        code="STALE_SOURCE")
+        if selection is not None:
+            from core.coordinated_strategy_service import strategy_selection_matches
+            if not strategy_selection_matches(db, {"strategy_record": {"selection": selection}}, claim=True):
+                raise CanvasAuthorityError("Specialty selection changed", status_code=409, code="STALE_ROSTER")
         canvas = scope["source_material"]["canvas"]
         raw_content = canvas.get("content")
         canvas_context = {"id": canvas_id, "name": canvas.get("name"),
@@ -161,12 +174,17 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
             raise CanvasAuthorityError("Current authority changed", status_code=409,
                                        code="AUTHORITY_CHANGED")
         plan = {"schema": 1, "actor_id": actor["id"], "canvas_id": canvas_id,
-                **request, "binding": binding, "canvas_context": canvas_context,
+                **request, "agent_ids": list(agent_ids), "binding": binding, "canvas_context": canvas_context,
                 "children": [{"agent_id": identity, "operation_id": str(uuid.uuid5(
                     uuid.NAMESPACE_URL, operation_id + ":" + str(index) + ":" + identity)),
                     "execution_id": str(uuid.uuid5(uuid.NAMESPACE_URL,
                         operation_id + ":execution:" + str(index) + ":" + identity))}
                     for index, identity in enumerate(agent_ids)]}
+        if selection is not None:
+            from core.coordinated_strategy_service import prepare_coordination_strategy
+            plan["strategy_record"] = prepare_coordination_strategy(db,
+                operation_id=operation_id, actor=actor, canvas_id=canvas_id,
+                task=task, agent_ids=agent_ids, selection=selection)
         row = allocate_generic_operation_record(db, workspace_id=actor["workspace_id"],
             tenant_id=actor["raw_tenant_id"], operation_id=operation_id,
             action=ACTION, payload_hash=request_digest, scope_id="canvas:" + canvas_id,
@@ -287,6 +305,17 @@ def _child_namespace(db, plan, child, job, payload, receipt):
 def _current_plan(db, plan, operation_id):
     """Allow only this plan's one active sequential child to be running."""
     from core.models import AgentRegistry
+    if plan.get("strategy_record"):
+        from core.coordinated_strategy_service import strategy_selection_matches, strategy_state
+        if not strategy_selection_matches(db, plan):
+            return False
+        parent_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "canvas-coordination:" + operation_id))
+        parent = db.get(TaskOperationRecord, parent_id, populate_existing=True)
+        if parent is not None and parent.status == "claimed":
+            state = strategy_state(db, plan)
+            if (state["strategy"] is None or state["strategy"]["status"] != "negotiating"
+                    or state["strategy"]["approved_at"] is not None or state["contributions"]):
+                return False
     running = []
     for entry, child in zip(plan["binding"]["agents"], plan["children"]):
         agent = db.get(AgentRegistry, entry["id"], populate_existing=True)
@@ -406,6 +435,10 @@ def _read_current_coordination(db, *, user_id, operation_id):
                 "incomplete_agents": [x["agent_id"] for x in results if x["status"] not in _RESULT_SUCCESS_STATUSES],
                 "requires_reconciliation": status == "uncertain",
                 "do_not_repeat": status == "uncertain"}
+            if plan.get("strategy_record"):
+                report["strategy_id"] = plan["strategy_record"]["id"]
+                report["recruited_partners"] = [{"agent_id": child["agent_id"], "specialty": specialty}
+                    for child, specialty in zip(plan["children"], plan["requested_targets"])]
             if successful:
                 report["final_output"] = "\n\n".join(
                     "[" + x["agent_id"] + "]\n" + x["output"] for x in successful)
@@ -579,9 +612,12 @@ def _final_material(db, record_id):
     row = db.get(TaskOperationRecord, record_id, populate_existing=True)
     if row is None or not isinstance(row.result_json, dict):
         return None
-    return {"intent": _material(db, record_id), "status": row.status,
+    material = {"intent": _material(db, record_id), "status": row.status,
             "outcome": row.result_json.get("outcome"),
             "child_state": row.result_json.get("child_state")}
+    if row.result_json.get("plan", {}).get("strategy_record"):
+        material["strategy_state"] = row.result_json.get("strategy_state")
+    return material
 
 
 def _final_request(plan, identity):
@@ -630,6 +666,10 @@ def read_original_coordination(db, *, user_id, operation_id):
                     or decisions._state_digest(current["data"])
                         != decisions._state_digest(material["outcome"])):
                 raise ValueError("Original coordination result changed")
+            if plan.get("strategy_record"):
+                from core.coordinated_strategy_service import strategy_state
+                if decisions._state_digest(strategy_state(fresh, plan)) != decisions._state_digest(material["strategy_state"]):
+                    raise ValueError("Original strategy result changed")
             # Neither a cached SQL row nor a preceding capture certifies a
             # peer change committed during readback.
             latest = _read_current_coordination(db, user_id=user_id, operation_id=identity)
@@ -673,6 +713,13 @@ def finalize_original_coordination(*, user_id, operation_id, db_factory):
                 if payload.get("execution_id"):
                     snapshots.append((AgentExecution, payload["execution_id"],
                         _attachment_physical_row(db, AgentExecution, payload["execution_id"])))
+            if plan.get("strategy_record"):
+                from core.models import CoordinatedStrategy, AgentCanvasPresence
+                snapshots.append((CoordinatedStrategy, plan["strategy_record"]["id"],
+                    _attachment_physical_row(db, CoordinatedStrategy, plan["strategy_record"]["id"])))
+                for presence_id in plan["strategy_record"]["presence_ids"]:
+                    snapshots.append((AgentCanvasPresence, presence_id,
+                        _attachment_physical_row(db, AgentCanvasPresence, presence_id)))
             current = _read_current_coordination(db, user_id=user_id, operation_id=identity)
             if current.get("status") != "verified" or current["data"]["status"] not in TERMINAL_STATUSES:
                 return read_original_coordination(db, user_id=user_id, operation_id=identity)
@@ -694,10 +741,17 @@ def finalize_original_coordination(*, user_id, operation_id, db_factory):
             if record.status != "claimed":
                 raise ValueError("Original outcome already has a winner")
             before = _final_material(db, record_id)
+            if plan.get("strategy_record"):
+                from core.coordinated_strategy_service import prepare_actual_contributions
+                prepare_actual_contributions(db, plan, current["data"], identity)
             record.status = current["data"]["status"]
             record.result_json = {**record.result_json, "outcome": copy.deepcopy(current["data"]),
                                   "child_state": _child_states(db, plan, identity)}
             db.flush()
+            if plan.get("strategy_record"):
+                from core.coordinated_strategy_service import strategy_state
+                record.result_json = {**record.result_json, "strategy_state": strategy_state(db, plan)}
+                db.flush()
             parent = db.get(AuditLog, identity)
             original = decisions._expected_from_metadata(json.loads(parent.metadata_json), operation_id=identity)
             expected = {**original, "operation_id": _final_id(identity), "action": FINAL_ACTION,
