@@ -399,6 +399,23 @@ async def resume_task_admission(action_id, *, approved, reviewer_id=None, bind=N
     return await asyncio.shield(child)
 
 
+async def _continue_original_coordination(prepared, bind, status):
+    """Wake only a server-bound original parent after known child settlement."""
+    payload = (prepared.get('binding') or {}).get('payload') or {}
+    resource = payload.get('resource_binding') if isinstance(payload, dict) else None
+    if status is None or not isinstance(resource, dict) or not resource.get('coordination_operation_id'):
+        return None
+    try:
+        from core.canvas_coordination_execution import continue_after_information_wait
+        return await continue_after_information_wait(bind=bind,
+            actor_id=prepared['actor_id'], agent_id=prepared['agent_id'],
+            job_id=prepared['job_id'], execution_id=prepared['execution_id'])
+    except Exception:
+        # This downstream wake cannot relabel or repeat the settled child.
+        return dict(status='unavailable', do_not_repeat=True,
+            requires_reconciliation=True)
+
+
 async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bind=None,
         ownership_signal=None):
     from api import agent_routes as routes
@@ -460,9 +477,16 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             resume_owner=task_identity['claim_owner'], registry_task_id=task_id):
             agent_task_registry.unregister_task(task_id)
             current=routes._job_outcome_projection(prepared['job_id'],bind) or {}
-            return dict(handled=True,resumed=False,status='already_claimed_or_settled',
+            response = dict(handled=True,resumed=False,status='already_claimed_or_settled',
                 job_id=prepared['job_id'],execution_id=prepared['execution_id'],
                 job_status=current.get('job_status'),do_not_repeat=True)
+            if (current.get('job_status') in routes._RESULT_SUCCESS_STATUSES
+                    and not current.get('requires_reconciliation')):
+                coordination = await _continue_original_coordination(
+                    prepared, bind, current['job_status'])
+                if coordination is not None:
+                    response['coordination'] = coordination
+            return response
         if ownership_signal is not None:
             ready, ownership = ownership_signal
             ownership.update(handled=True, resumed=False, status='scheduled',
@@ -493,18 +517,7 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             # Announcement is downstream of durable settlement. Failure is
             # observable without rewriting a persisted completion as unknown.
             notification_status='unavailable'
-        coordination = None
-        if status is not None:
-            try:
-                from core.canvas_coordination_execution import continue_after_information_wait
-                coordination = await continue_after_information_wait(bind=bind,
-                    actor_id=prepared['actor_id'], agent_id=prepared['agent_id'],
-                    job_id=prepared['job_id'], execution_id=prepared['execution_id'])
-            except Exception:
-                # The child is already settled. A downstream wake failure must
-                # not relabel it or authorize another child execution attempt.
-                coordination = dict(status='unavailable', do_not_repeat=True,
-                    requires_reconciliation=True)
+        coordination = await _continue_original_coordination(prepared, bind, status)
         response = dict(handled=True,resumed=status is not None,kind='agent_job',
             notification_status=notification_status,
             status='resumed' if status is not None else 'resume_unverified',
