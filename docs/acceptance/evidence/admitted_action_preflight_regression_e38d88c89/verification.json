@@ -221,6 +221,23 @@
         "tests/test_admitted_action_maturity_boundary.py::test_matching_job_and_receipt_edits_cannot_invent_a_higher_tier",
         "tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[False]"
       ]
+    },
+    {
+      "label": "batch7_314",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 27,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-preflight-batch7_314-20261201",
+      "selected": [
+        "tests/test_admitted_action_maturity_boundary.py::test_copied_context_cannot_outlive_finished_runner",
+        "tests/test_admitted_action_maturity_boundary.py::test_matching_job_and_receipt_edits_cannot_invent_a_higher_tier",
+        "tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[False]"
+      ]
     }
   ],
   "full_family": "unqualified",
@@ -241,11 +258,13 @@
     "batch6_311_junit.xml": "62cc1b59e690dd8ee16252a276eed45da6d26d4402125c3ce83e4bee55fa4f6c",
     "batch3_314_junit.xml": "00e2dbf76a7c92f28bc6d2794def688dbd861030f36b9f29bef8ec45762d3027",
     "batch1_314_pytest.log": "a5486cc5dae1ce34447d4817f197c64c8620e5436ecb95e70df1b1e235e38f48",
+    "batch7_314_junit.xml": "36c3962783e26ee96377ef8558acc32a5fd3fa41bebab3ff8ecce07896498885",
     "batch2_311_junit.xml": "1ccc7a6428c7ade508ad443b9caf6ccef3a80de8ab2f2e522b0627b833df6903",
     "batch7_311_pytest.log": "dadc727dd94cdf5c1f8238a62efc68b9ec7ed57370d724029234fbc4b84bfa5f",
     "batch5_311_STATUS.json": "7ae6e70c9d8f26d70548456304b398164e02f7bb2f7b8c20d5a4710cae76f333",
     "batch6_314_pytest.log": "cc3e1d5a2f392c532406a042e72aa6e824793f3c633baf9357fd5ee34cc2fcb0",
     "batch2_314_STATUS.json": "b2bff779e184c268a905e7e960d073751ec73c29d77a628525267512ad988345",
+    "batch7_314_pytest.log": "4f5ce52596d20e9d053cd3ed4eb015ae849ff9008fec53b41b3ba8d43453ac41",
     "batch5_314_STATUS.json": "9713bf4eaa8af07b26f397e2bf30f72c5c09edaf80d7f052efede2fdd1015a06",
     "batch2_311_STATUS.json": "94779aa4849ff4f3462b4df04fd317f91d30891f7a7c4487ed6fdace20973177",
     "batch6_311_pytest.log": "bccc68bc85675a53675d5af2e1623d43213db4f621d535a45ca973a3dc0dc502",
@@ -269,10 +288,12 @@
     "batch7_311_boundary0.json": "f10f5b0daad39a55d433d937194587b53a6746fd1706134d713775251f0d704c",
     "batch2_314_junit.xml": "9d9291e0274e75ead527aa9295d38758846706f634f1d96ea56b594bcbbf955b",
     "batch7_311_junit.xml": "d570c69ef0ef8758c998ebd6a640fa0e2f7d56520230153b8d8a5ade06bf427f",
+    "batch7_314_STATUS.json": "34a488e8b7b781b6e71c7241323d8459e5bdc90a7ca286decaa6e2eeb4e5ad2c",
     "batch3_314_START.json": "d8f10d63a261de15fac0d5ebd2120541e87a18dbec5207ce331087700ad1fef1",
     "batch5_311_START.json": "a982f2e0f21b9be4a42d297633e857618c1b8d5afeb70d1559d5d23c5bd46705",
     "batch1_314_boundary0.json": "e3e578f72e3dd1e8c4adecd0e450b3739b3553b55f65eed92e0d011f6178b0ab",
     "batch4_314_START.json": "47e06def1d9da10ee85483cb7b8535995ec5f888ba224a0849e024d9ce769962",
+    "batch7_314_boundary0.json": "c0d4a76ee0b88e7ce6c6e29b8dca51ba88e9e196f9482c96a936e0c541684a57",
     "batch7_311_START.json": "f6f6c741ed84f8e21f253957bb8ce17583816f112c141d849c2869768fbdc85b",
     "batch1_311_STATUS.json": "4bead3979d8c642a46d1c4e5333fdb035a613ade22f7e3b2a4aaecf4140dbe86",
     "batch6_314_START.json": "054c01deb1631ad80dfbebaab41e88cc3301748edaf63ec3d442d9d1ecbb77d9",
@@ -282,6 +303,7 @@
     "batch1_311_START.json": "468dcad5a6eddda44d21b67e3aaa57de49400c9c02bdc393d66f1c4f984c5b69",
     "batch1_311_boundary1.json": "e35c6572a5cb8dbb3d5e359b14dbc9764d51894f9b0aff850d025e9a6413bdc4",
     "batch1_314_STATUS.json": "7453bbaf4cd1470250d543e16f8139278e1e8df27806c6f6b8558cf160110208",
+    "batch7_314_START.json": "fb3d36b2f7a98a3f621b8ce6e0e9c44d6398f364cfc396cedc947d06148c69ed",
     "batch6_311_STATUS.json": "b98e4e2ba1c977843fa7279f2101d2da2642f8dd43e44f47aaed19dd8c61601a",
     "batch6_311_START.json": "505215b8770fa03ca71ec9f06bfc12c9283d20de81cb862141c397e677fd43f9"
   }
