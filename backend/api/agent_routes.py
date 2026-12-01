@@ -2811,6 +2811,8 @@ def _admitted_action_verifier(bind, trusted, agent_id):
                     or agent.tenant_id != scope.get('agent_tenant_id')):
                 return None
             execution = proof.get(AgentExecution, str(expected['execution_id']))
+            if payload.get('execution_start_recorded') and execution is None:
+                return None
             if execution is not None and (
                     execution.agent_id != agent_id
                     or execution.workspace_id != expected['workspace_id']

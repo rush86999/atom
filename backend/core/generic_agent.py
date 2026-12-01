@@ -508,6 +508,17 @@ class GenericAgent:
                         reason="execution_wait_persistence_unavailable"), context)
             return self._carry_unresolved_effects(_never_admission, context)
 
+        # Initial admitted work must have its original execution durably visible
+        # before memory/model transport. Direct unbound callers keep their path.
+        from core.governance_tier import admitted_action_tier
+        _bound_start, _ = admitted_action_tier(None, agent_id=self.id,
+            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+        if _bound_start and not await self._persist_execution_record(
+                task_input, {"status": "running"}, context, force=True, starting=True):
+            return self._carry_unresolved_effects({"status": "uncertain",
+                "output": "Execution start could not be verified",
+                "reason": "execution_start_unverified", "requires_reconciliation": True}, context)
+
         # Governance maturity is NOT the same as the transient execution-state
         # row (``running`` while this admitted job executes). Use only the
         # server-owned tier frozen by admission/dispatch, then let a current
@@ -4205,7 +4216,7 @@ What is your next step?"""
             return f"Tool Execution Failed: {error_msg}. You can try to correct parameters or move to next step."
 
     async def _persist_execution_record(self, input_text: str, result: Dict,
-                                        context: Dict = None, *, force=False):
+                                        context: Dict = None, *, force=False, starting=False):
         """Use the canonical execution writer without memory or graduation.
 
         Pre-work review waits need a durable execution even though no model,
@@ -4230,6 +4241,44 @@ What is your next step?"""
                         or uuid.uuid4())
                     _existing = db.query(AgentExecution).filter(
                         AgentExecution.id == _execution_id).first()
+                    if not starting and _existing is None and (context or {}).get('job_id'):
+                        from core.models import AgentJob
+                        original_job = db.get(AgentJob, str(context['job_id']))
+                        original_payload = json.loads(original_job.result_summary or '{}') if original_job else {}
+                        if original_payload.get('execution_start_recorded') == _execution_id:
+                            return False  # Missing after an owned start is never a recreate grant.
+                    if starting:
+                        from sqlalchemy import update
+                        from core.models import AgentJob
+                        from core.governance_tier import admitted_action_tier
+                        bound, tier = admitted_action_tier(db, agent_id=self.id,
+                            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+                        if not bound or tier is None or result.get('status') != 'running':
+                            return False
+                        job = db.get(AgentJob, str((context or {}).get('job_id') or ''))
+                        if job is None or job.agent_id != self.id or job.status != 'running':
+                            return False
+                        summary = job.result_summary
+                        payload = json.loads(summary or '{}')
+                        if payload.get('dispatch_execution_id') != _execution_id:
+                            return False
+                        if payload.get('resume_claim'):
+                            # The review/information consumer owns that existing
+                            # waiting row; never reconstruct one here on resume.
+                            return bool(_existing is not None and _existing.status == 'waiting'
+                                and _existing.agent_id == self.id
+                                and _existing.workspace_id == self.workspace_id
+                                and _existing.tenant_id == self.tenant_id)
+                        if _existing is not None or payload.get('execution_start_recorded'):
+                            return False
+                        payload['execution_start_recorded'] = _execution_id
+                        if db.execute(update(AgentJob).where(AgentJob.id == job.id,
+                                AgentJob.agent_id == self.id, AgentJob.status == 'running',
+                                AgentJob.result_summary == summary).values(
+                                    result_summary=json.dumps(payload, sort_keys=True))
+                                .execution_options(synchronize_session=False)).rowcount != 1:
+                            db.rollback()
+                            return False
                     if _existing is not None:
                         from sqlalchemy import update
 
@@ -4261,6 +4310,14 @@ What is your next step?"""
                     _metadata = dict(
                         (_existing.metadata_json if _existing is not None
                          else None) or {})
+                    _was_started = bool(_existing is not None and _existing.status == 'running'
+                        and _metadata.get('canonical_execution_start') == {
+                            'job_id': (context or {}).get('job_id'), 'execution_id': _execution_id})
+                    if starting:
+                        _metadata['canonical_execution_start'] = {
+                            'job_id': context['job_id'], 'execution_id': _execution_id}
+                    elif persisted_status != 'waiting':
+                        _metadata.pop('canonical_execution_start', None)
                     # A wait keeps the SAME execution identity and the useful
                     # prior work.  A later pass updates that same row instead
                     # of inserting a duplicate/forged execution.
@@ -4356,8 +4413,22 @@ What is your next step?"""
                         else:
                             _exec.completed_at = datetime.now(timezone.utc)
                     db.commit()
-                    if persisted_status != "waiting" and (
-                            _existing is None or _was_waiting):
+                    if starting:
+                        with get_db_session() as check:
+                            stored = check.get(AgentExecution, _execution_id)
+                            if (stored is None or stored.status != 'running'
+                                    or stored.agent_id != self.id
+                                    or stored.workspace_id != self.workspace_id
+                                    or stored.tenant_id != self.tenant_id
+                                    or (stored.metadata_json or {}).get('canonical_execution_start') != {
+                                        'job_id': context['job_id'], 'execution_id': _execution_id}):
+                                return False
+                            _, fresh_tier = admitted_action_tier(check, agent_id=self.id,
+                                workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+                            if fresh_tier is None:
+                                return False
+                    if not starting and persisted_status != "waiting" and (
+                            _existing is None or _was_waiting or _was_started):
                         from core.episode_service import EpisodeService
 
                         # R83: must be awaited — this is a coroutine. The bare
