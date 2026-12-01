@@ -202,10 +202,26 @@ Source `978e25945` separately completed the model-free 162-control general batch
 on each interpreter. Do not relabel those historical results as new-source gates.
 No full-family acceptance or app-goal closure is granted.
 
+Successor: fallback product `0e614e3ba` and tests `52e58898c` pass the combined
+49-control selection on both interpreters; evidence is pushed at `a24604674`.
+Flag-off work and flag-change replay now use the original canonical children,
+with truthful sequential fallback metadata. Enabled planner execution is open.
+
+Before enabling planning, repair the reproduced shared admitted-action maturity
+boundary: `admitted_action_maturity_negative_a24604674` records an autonomous
+runner with effective autonomous tier whose actual governance consumer reads
+`running` and refuses plan. Student remains refused. Preserve the running latch,
+current demotion/revocation, current actor/scope/receipt and all independent
+budget/never-autonomous/tool gates; no request/context string may grant a tier.
+Qualify ordinary admitted runs, waits/resumption and all shared consumers before
+using any repair to authorize dynamic planning. The probe controls reasoning
+transport and budget only; it does not prove an actual tool dispatch.
+
 Next: qualify dynamic requests with the flag off and on through canonical
 current-authority/budgeted work; preserve actual topology semantics and truthful
 fallback attribution. The current private dynamic implementation still has an
-initiated-only fallback and bare planner path. Then complete action-approval
+bare enabled planner path. The initiated-only fallback was repaired above.
+Then complete action-approval
 triggers, never-started recovery and the remaining restart/affected/CI gates.
 
 Run prepared decisive runtime probes before expensive broad regression. Once a

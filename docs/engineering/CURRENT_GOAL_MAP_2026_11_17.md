@@ -19,7 +19,21 @@ layer over them.
 
 ## December 1 coordination execution candidate (in progress)
 
-Current repaired source: `7037b3476`. Public sequential coordination and scoped
+Current fallback product: `0e614e3ba`, expanded controls `52e58898c`, dual-interpreter
+evidence `a24604674`. Its combined 49 controls pass on Python 3.11 and 3.14.
+Flag-disabled dynamic requests execute the original durable canonical children;
+replay after a flag change reconciles the original receipt without new planning.
+Foreign specialists are refused before planner construction. Enabled dynamic
+planning remains unqualified. [Fallback evidence](../acceptance/evidence/canvas_dynamic_fallback_0e614e3ba/README.md).
+
+A new actual public-run probe exposes a shared maturity-consumer dependency:
+an admitted autonomous runner correctly retains its tier, but the action checker
+reads the transient `running` registry status and refuses `plan` as student.
+The student refusal twin passes. This is an open defect, not repaired authority
+or actual tool-dispatch qualification.
+[Failure-first evidence](../acceptance/evidence/admitted_action_maturity_negative_a24604674/README.md).
+
+Preceding read-fence source: `7037b3476`. Public sequential coordination and scoped
 specialty coordination now return real canonical worker outputs under current
 actor/Canvas/roster authority. Strategy/presence/original intent/audit admission
 is atomic; actual contributions and strategy state join the original terminal
