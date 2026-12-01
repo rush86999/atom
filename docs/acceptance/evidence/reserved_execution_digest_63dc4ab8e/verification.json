@@ -1,0 +1,17 @@
+{
+  "source": "63dc4ab8e0992a9e85052326b6f007557eccc9d4",
+  "python311": {
+    "passed": 2,
+    "failed": 0
+  },
+  "python314": "Not executed: minimum 200 MiB disk guard refused launch before pytest. No 3.14 pass claim.",
+  "hosted_negative": {
+    "run": 46672357048,
+    "head": "c8edacab4498b99c6d0ff448df29c4645ca45123",
+    "job": 142730750780,
+    "failed": 7,
+    "passed": 107,
+    "classification": "Six original-row recovery failures compare obsolete digest; one legacy process exit failure may share refusal cause but remains unqualified."
+  },
+  "complete": false
+}

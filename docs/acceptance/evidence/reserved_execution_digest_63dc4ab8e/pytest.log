@@ -1,0 +1,92 @@
+
+tests/test_agent_job_task_approval_legacy_execution.py::test_legacy_wait_materializes_only_its_original_reserved_execution[approved] 
+-------------------------------- live log setup --------------------------------
+2026-12-01 11:15:37 [    INFO] EscalationManager initialized
+2026-12-01 11:15:37 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 11:15:37 [    INFO] EscalationManager initialized
+2026-12-01 11:15:37 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 11:15:37 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 11:15:37 [    INFO] AgentTaskRegistry initialized
+2026-12-01 11:15:39 [    INFO] MCP Service initialized
+2026-12-01 11:15:39 [ WARNING] Failed to initialize SES client: An HTTP Client raised an unhandled exception: External transport prohibited in Canvas comparison
+-------------------------------- live log call ---------------------------------
+2026-12-01 11:15:40 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 11:15:40 [    INFO] EscalationManager initialized
+2026-12-01 11:15:40 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 11:15:40 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 11:15:40 [    INFO] EscalationManager initialized
+2026-12-01 11:15:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 11:15:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 11:15:40 [    INFO] Executing ReAct loop: agent=a1 input_characters=123
+2026-12-01 11:15:40 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=late-task-review "HTTP/1.1 202 Accepted"
+2026-12-01 11:15:40 [    INFO] Registered task task-admission:c72f24f5-790a-43e9-91fd-8a197328865d for agent a1, run bbe6d671-f336-4df5-bb26-357352c80cf4
+2026-12-01 11:15:40 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 11:15:40 [    INFO] EscalationManager initialized
+2026-12-01 11:15:40 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 11:15:40 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 11:15:40 [    INFO] EscalationManager initialized
+2026-12-01 11:15:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 11:15:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 11:15:40 [    INFO] Executing ReAct loop: agent=a1 input_characters=123
+2026-12-01 11:15:40 [    INFO] never-autonomous task admission reused durable HITL 106a9c38-7ca7-4f7a-bc9a-3fffe63f5e2b for execution bbe6d671-f336-4df5-bb26-357352c80cf4
+2026-12-01 11:15:40 [    INFO] Starting agent task: agent=a1 input_characters=123
+2026-12-01 11:15:40 [    INFO] EscalationManager initialized
+2026-12-01 11:15:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 11:15:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 11:15:40 [    INFO] LanceDBHandler initialized. ID: 5581374800. LANCEDB_AVAILABLE: True
+2026-12-01 11:15:40 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 11:15:40 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 11:15:40 [    INFO] LanceDB connected successfully
+2026-12-01 11:15:40 [    INFO] Recorded outcome for a1: success
+2026-12-01 11:15:40 [    INFO] EscalationManager initialized
+2026-12-01 11:15:40 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 11:15:40 [    INFO] Unregistered task task-admission:c72f24f5-790a-43e9-91fd-8a197328865d
+2026-12-01 11:15:40 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/106a9c38-7ca7-4f7a-bc9a-3fffe63f5e2b "HTTP/1.1 200 OK"
+PASSED                                                                   [ 50%]
+tests/test_agent_job_task_approval_legacy_execution.py::test_missing_legacy_admission_receipt_cannot_reconstruct_an_execution 
+-------------------------------- live log call ---------------------------------
+2026-12-01 11:15:41 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 11:15:41 [    INFO] EscalationManager initialized
+2026-12-01 11:15:41 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 11:15:41 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 11:15:41 [    INFO] EscalationManager initialized
+2026-12-01 11:15:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 11:15:41 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 11:15:41 [    INFO] Executing ReAct loop: agent=a1 input_characters=123
+2026-12-01 11:15:41 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=late-task-review "HTTP/1.1 202 Accepted"
+2026-12-01 11:15:41 [ WARNING] HITL 9a7471bd-91fa-48c2-9651-bf4ca3f6b44e decided (approved) but work did not resume: {'handled': True, 'resumed': False}
+2026-12-01 11:15:41 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/9a7471bd-91fa-48c2-9651-bf4ca3f6b44e "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_agent_job_task_approval_legacy_execution.py::test_legacy_wait_materializes_only_its_original_reserved_execution[approved]
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-reserved-execution-digest2-311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 2 passed, 6 warnings in 21.04s ========================
