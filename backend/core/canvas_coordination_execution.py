@@ -187,7 +187,7 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
 
 def _owned_child(db, plan, child, parent_operation):
     """Resolve this plan's original canonical admission, never an id-only job."""
-    from core.models import AuditLog, AgentJob
+    from core.models import AuditLog, AgentJob, AgentRegistry
     identity = decisions._operation_id("run", child["operation_id"])
     receipt = db.get(AuditLog, identity)
     if receipt is None:
@@ -202,6 +202,12 @@ def _owned_child(db, plan, child, parent_operation):
     job = db.get(AgentJob, expected["extra"]["job_id"], populate_existing=True)
     if job is None or job.agent_id != child["agent_id"]:
         raise ValueError("Original child job unavailable")
+    agent = db.get(AgentRegistry, child["agent_id"], populate_existing=True)
+    if (agent is None or expected["target_tenant_id"] != agent.tenant_id
+            or expected["target_workspace_id"] != agent.workspace_id
+            or job.tenant_id != (agent.tenant_id if agent.tenant_id is not None
+                else plan["binding"]["actor"]["raw_tenant_id"])):
+        raise ValueError("Original child scope changed")
     payload = json.loads(job.result_summary or "{}")
     binding = dict(payload.get("resource_binding") or {})
     parent = binding.pop("coordination_operation_id", None)
@@ -279,7 +285,11 @@ def read_original_coordination(db, *, user_id, operation_id):
                     item["requires_reconciliation"] = True
                 elif payload.get("outcome") in _RESULT_CANCELLED_STATUSES:
                     item["status"] = "cancelled"
-                if job.status in _RESULT_SUCCESS_STATUSES:
+                elif job.status not in (_RESULT_SUCCESS_STATUSES | _JOB_WAITING_STATUSES
+                                        | {"pending", "running", "failed"}):
+                    item["status"] = "uncertain"
+                    item["requires_reconciliation"] = True
+                if item["status"] in _RESULT_SUCCESS_STATUSES:
                     output = _durable_public_result(fresh.get_bind(), payload.get("execution_id"),
                         agent_id=job.agent_id, namespace={
                             "workspace_id": receipt["target_workspace_id"]
@@ -370,10 +380,41 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                 sort_keys=True, allow_nan=False), "coordination": {
                 "operation_id": identity, "canvas_id": plan["canvas_id"]}}
             def guard(session, authority, agent):
+                from core.canvas_correction_followthrough import _exact_claim
+                from services.canvas_context_service import _attachment_physical_row
+                from core.models import AgentJob, AgentExecution, AuditLog
+                from api.agent_routes import _durable_public_result
                 binding = canvas_run_guard(plan["canvas_id"], plan["agent_ids"])(session, authority, agent)
                 if binding != plan["binding"]:
                     raise CanvasAuthorityError("Original coordination basis changed", status_code=409,
                                                code="STALE_SOURCE")
+                # Bind the original intent and prerequisite outputs inside the
+                # SAME transaction as canonical child admission. A stale read
+                # outside this transaction is never a dispatch grant.
+                record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "canvas-coordination:" + identity))
+                snapshots = [(model, key, _attachment_physical_row(session, model, key))
+                    for model, key in ((TaskOperationRecord, record_id), (AuditLog, identity))]
+                current_plan, _ = _load_original(session, user_id=user_id, operation_id=identity)
+                if decisions._state_digest(current_plan) != decisions._state_digest(plan):
+                    raise ValueError("Original coordination intent changed")
+                for item in prior:
+                    snapshots.extend((model, key, _attachment_physical_row(session, model, key))
+                        for model, key in ((AgentJob, item["job_id"]), (AgentExecution, item["execution_id"])))
+                    original_child = next(x for x in plan["children"] if x["agent_id"] == item["agent_id"])
+                    original_job = _owned_child(session, plan, original_child, identity)
+                    if (original_job is None or original_job[0].status not in _RESULT_SUCCESS_STATUSES
+                            or original_job[0].id != item["job_id"]
+                            or original_job[1].get("execution_id") != item["execution_id"]):
+                        raise ValueError("Prerequisite child changed")
+                    output = _durable_public_result(session.get_bind(), item["execution_id"],
+                        agent_id=item["agent_id"], namespace={
+                            "workspace_id": original_job[2]["target_workspace_id"]
+                                or authority["raw_workspace_id"] or "default",
+                            "tenant_id": original_job[0].tenant_id})
+                    if output is None or output.get("output") != item["output"] or output.get("output_complete") is False:
+                        raise ValueError("Prerequisite output changed")
+                for model, key, snapshot in snapshots:
+                    _exact_claim(session, model, key, snapshot)
                 return {**binding, "coordination_operation_id": identity,
                         "coordination_plan_digest": decisions._state_digest(plan)}
             admitted = decisions.admit_agent_run(db, actor=SimpleNamespace(id=str(user_id)),

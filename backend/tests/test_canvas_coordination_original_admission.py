@@ -106,3 +106,17 @@ def test_peer_change_before_claim_preserves_peer_without_reservation(handoff_wor
   assert db.query(TaskOperationRecord).count()==db.query(AuditLog).count()==db.query(AgentJob).count()==0
   if change=='actor':assert db.get(User,handoff_world[2]).role=='viewer'
   else:assert db.get(AgentRegistry,'handoff-own2').configuration=={'peer':'winner'}
+
+
+def test_spliced_original_metadata_is_refused_by_existing_receipt_seal(handoff_world):
+ import json
+ from core.canvas_coordination_execution import read_original_coordination
+ first=admit(handoff_world);second=admit(handoff_world,operation_id='other-original')
+ assert first['status']==second['status']=='verified'
+ with Session(handoff_world[1]) as peer:
+  original=peer.get(AuditLog,first['operation_id']);other=peer.get(AuditLog,second['operation_id']);one=json.loads(original.metadata_json);two=json.loads(other.metadata_json)
+  one['extra']['record_id']=two['extra']['record_id'];one['result_digest']=two['result_digest'];original.metadata_json=json.dumps(one);peer.commit()
+ client,engine,actor_id,_=handoff_world
+ read=read_original_coordination(client.app.dependency_overrides[get_db](),user_id=actor_id,operation_id=first['operation_id'])
+ assert read['status']=='committed_unverified',read
+ with Session(engine) as db:assert db.query(TaskOperationRecord).count()==db.query(AuditLog).count()==2

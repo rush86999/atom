@@ -145,3 +145,16 @@ Public route wiring, final parent outcome commitment, wait-completion triggers,
 restart/refusal/partial/cancel matrices, recruitment/dynamic semantics, current
 dual-version and affected/hosted qualification remain required. The original
 three public negatives still apply; no family acceptance or PR is claimed.
+
+## Reconciliation findings before public integration
+
+Full original-admission/canonical-context17 pass on6e445ede2 (3.11). Further
+review probes reproduce3failure/1validsealcontrol. Unknown child states and
+relocated Job/Execution scope are now refused, with3targeted passing controls;
+canonical child admission claims exact original parent and prior output material
+inside its existing transaction. [Evidence](../../acceptance/evidence/canvas_coordination_reconciliation_6e445ede2/README.md).
+Same-scope changed completed output remains OPEN: final parent result sealing
+and first-writer reconciliation are the next required implementation, not an
+accepted limitation. Public route is still unwired; automatic wait-completion
+trigger, restart, strategy semantics, full current dual-version/affected/hosted
+qualification and original3public negatives all remain required.
