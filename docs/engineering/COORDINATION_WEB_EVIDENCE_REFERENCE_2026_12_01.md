@@ -1,0 +1,15 @@
+# Canvas team-task web successor — compact evidence reference
+
+The 14 executable/test/CI changes in this stacked successor are byte-identical to [frozen source892b2c4ec](https://github.com/rush86999/atom/tree/892b2c4ec47d55b44a361f1bde69c1dc0eff420d). The adjacent JSON lists their exact blobs and SHA-256. The base is compact runtime PR #1101. Original PR #1100 and its branch remain retained, with [all original evidence](https://github.com/rush86999/atom/tree/892b2c4ec47d55b44a361f1bde69c1dc0eff420d/docs/acceptance/evidence). No source/test relaxation, history rewrite or original evidence deletion occurred. Fresh current-head hosted/security qualification is required; retarget to main after the parent is accepted and merged.
+
+## Behavior
+
+An ordinary canvas task sends private JSON input, retains one original operation before submission, displays actual specialist outputs and recovers via the original status read. Reads never dispatch; the canonical answer owner automatically continues its original group, while admitted work has explicit continuation. Current-user matching, stale account/canvas suppression and exact fresh no-effect refusal handling preserve ambiguity rather than duplicating work. Shared task-wait controls use the existing origin-aware cookie-session credential selector; stale/unmounted credential lookups cannot dispatch, and switching jobs clears source state.
+
+## Source-bound qualification and limits
+
+Historical source41529018d passes216 shared auth/task-wait/Agents/canvas controls and TypeScript. JSON/legacy/current-user API controls retain their source-scoped8-pass record. Normal/reload/lost-confirmation browser proof at79c8d58a4 retains its incorrect outer roster assertion as failed; separate retained browser/SQL joins pass. The distinct paused browser135f69c59 records wait/answer/automatic completion but failed its wrong intermediate-state assertion and did not reach reload. Neither original wrapper was rewritten or called green.
+
+Process control0a3102652: Python3.11 new+ordinary twin2passed; Python3.14 new1passed. A real SIGKILL/new interpreter preserves the pending original plan/job/execution; the exact answer completes the original group and one real oracle-verified local task effect. Duplicate/changed-answer controls pass. Three days is only a controlled age-display projection; expiry/answer timestamps remain unmodified. CI registration6cfb6b424 preserves existing commands/lanes (3controls passed). Source changes after those gates are test/evidence/delivery packaging, not changes to the tested behavior.
+
+Original evidence folders are canvas_coordination_served_79c8d58a4, canvas_coordination_paused_135f69c59, job_wait_session_76468ad12, job_wait_source_switch_41529018d and canvas_coordination_wait_process_0a3102652. Each manifest binds the original executed source. Authentication/model transport are controlled. Paused reload, fresh-refusal served journey, real multi-day soak, full-app startup, live-model quality, PostgreSQL/multiworker and full143-claim/18-goal completion remain open. No deployment or live provider operation.

@@ -279,7 +279,7 @@ describe("AgentJobWaitPanel", () => {
     fireEvent.click(submit);
     fireEvent.click(submit);
 
-    expect(postCalls(fetchMock)).toHaveLength(1);
+    await waitFor(() => expect(postCalls(fetchMock)).toHaveLength(1));
     resolvePost({
       ok: true,
       status: 200,

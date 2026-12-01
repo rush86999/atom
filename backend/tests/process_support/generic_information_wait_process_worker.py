@@ -36,6 +36,21 @@ PHASE_FILE = SCRATCH / "phase.json"
 BOARD_ID = os.environ["GENERIC_WAIT_BOARD_ID"]
 COLUMN_ID = os.environ["GENERIC_WAIT_COLUMN_ID"]
 ANSWER = os.environ["GENERIC_WAIT_ANSWER"]
+COORDINATION_MODE = os.environ.get("GENERIC_WAIT_COORDINATION") == "1"
+if COORDINATION_MODE:
+    # Child interpreters do not inherit parent pytest socket patches.
+    import socket
+    import tests.controlled_network_guard as transport_guard
+    assert DB_URL == f"sqlite:///{SCRATCH / 'probe.db'}", "Coordination worker must use its scratch DB"
+    assert socket.socket.connect is transport_guard._connect
+    with socket.socket() as blocked:
+        try:
+            blocked.connect(("192.0.2.1", 9))
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("Child external transport guard is ineffective")
+
 TASK_ADMISSION_MODE = os.environ.get("GENERIC_WAIT_TASK_ADMISSION") == "1"
 SOURCE_MODE = str(os.environ.get("GENERIC_WAIT_SOURCE_MODE") or "").strip()
 SOURCE_MARKER = str(os.environ.get("GENERIC_WAIT_SOURCE_MARKER") or "")
@@ -93,6 +108,22 @@ def _seed() -> None:
                             position=0),
             ])
         session.commit()
+        if COORDINATION_MODE:
+            from core.models import Canvas, CanvasAudit
+            if session.get(Canvas, "process-canvas") is None:
+                session.add_all([
+                    Canvas(id="process-canvas", tenant_id="t1", workspace_id="ws1",
+                        created_by="member-1", name="Restart team task", canvas_type="document",
+                        status="active", content={"source_marker":"PROCESS-CONTEXT"}),
+                    CanvasAudit(id="process-canvas-create", canvas_id="process-canvas",
+                        tenant_id="t1", user_id="member-1", canvas_type="document",
+                        action_type="create", details_json={"content":{"source_marker":"PROCESS-CONTEXT"}}),
+                    AgentRegistry(id="coord-second", name="Second worker", description="second",
+                        category="operations", module_path="agents.two", class_name="GenericAgent",
+                        status="autonomous", capabilities=[], promotion_episode_floor=None,
+                        tenant_id="t1", workspace_id="ws1", configuration={}, enabled=True),
+                ])
+                session.commit()
         source_id = str(os.environ.get("GENERIC_WAIT_SOURCE_ID") or "")
         if source_id and session.get(IngestedDocument, source_id) is None:
             source_path = os.environ["GENERIC_WAIT_SOURCE_PATH"]
@@ -344,6 +375,20 @@ if os.environ.get("GENERIC_WAIT_RECOVER_ACCEPTED") == "1":
 app = FastAPI()
 app.include_router(agent_router)
 app.include_router(document_ingestion_router)
+if COORDINATION_MODE:
+    from api.agent_coordination_routes import router as coordination_router
+    app.include_router(coordination_router)
+    # Control ONLY the displayed age, not expiry or accepted-answer timestamps.
+    days = int(os.environ.get("GENERIC_WAIT_COORDINATION_CLOCK_DAYS", "0"))
+    if days:
+        from datetime import datetime, timedelta, timezone
+        import api.agent_routes as routes
+        original_age = routes._waiting_age_seconds
+        def elapsed_wait_age(payload, *, now=None):
+            return original_age(payload, now=now or (
+                datetime.now(timezone.utc) + timedelta(days=days)))
+        routes._waiting_age_seconds = elapsed_wait_age
+
 
 
 def _session_dep():
