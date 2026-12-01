@@ -105,7 +105,7 @@ async def write_handoff_decision(db, *, user_id, kind, operation_id=None, handof
     except ValueError:
         return decisions._refused('operation_id is malformed', http_status=422, error_code='VALIDATION_ERROR')
     context, result, input_schema, output_schema = copy.deepcopy((context, result, input_schema, output_schema))
-    if kind in ('accept', 'reject') and not agent_id:
+    if not read_only and kind in ('accept', 'reject') and not agent_id:
         return decisions._refused('Receiving agent is required', http_status=422, error_code='VALIDATION_ERROR')
     target_id = str(canvas_id if kind == 'create' else handoff_id)
     payload = ({'from_agent_id': from_agent_id, 'to_agent_id': to_agent_id, 'context': context,

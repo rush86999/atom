@@ -115,6 +115,12 @@ def test_transition_original_is_verified_and_not_repeated(handoff_world,kind):
     first=transition(client,kind,result={'total':10});assert first.status_code==200,first.text
     repeated=transition(client,kind,result={'total':10});assert repeated.status_code==200,repeated.text
     assert repeated.json()['data']['verification']['status']=='already_applied'
+    # Recovery binds the original receipt, without requiring new mutation inputs.
+    original=first.json()['data']['operation_id']
+    recovered=client.get('/api/agent-coordination/handoffs/operations/'+kind+'/'+original)
+    assert recovered.status_code==200,recovered.text
+    assert recovered.json()['data']['operation_id']==original
+    assert recovered.json()['data']['verification']['status']=='already_applied'
     with Session(engine) as db:assert db.query(AuditLog).count()==1
     assert len(events)==1
 
