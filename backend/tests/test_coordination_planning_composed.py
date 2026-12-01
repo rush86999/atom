@@ -34,8 +34,18 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
         return {'allowed': True}
     monkeypatch.setattr(AgentGovernanceService, '_check_budget_async', controlled_budget)
     planning_calls = []
+    planning_snapshots = []
+    uncertainty_categories = []
+    original_uncertain = GenericAgent._record_uncertain_operation
+    def capture_uncertain(self, context, tool, operation, evidence):
+        uncertainty_categories.append(evidence)
+        return original_uncertain(self, context, tool, operation, evidence)
+    monkeypatch.setattr(GenericAgent, '_record_uncertain_operation', capture_uncertain)
     async def structured(self, prompt, response_model, **kwargs):
         with real_env.SessionLocal() as db:
+            planning_snapshots.append({'plans': db.query(TaskOperationRecord).filter_by(
+                operation_type='canvas:coordination').count(), 'jobs': db.query(AgentJob).count(),
+                'executions': db.query(AgentExecution).count()})
             assert db.query(TaskOperationRecord).filter_by(operation_type='canvas:coordination').count() == 1
             assert db.query(AgentJob).count() == db.query(AgentExecution).count() >= 1
         planning_calls.append(('descriptor', kwargs['agent_id']))
@@ -55,7 +65,9 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
     result = asyncio.run(execute_original_sequential(user_id='member-1',
         operation_id=admitted['operation_id'], db_factory=real_env.db_session))
     (tmp_path / 'composed-capture.json').write_text(json.dumps({'result': result,
-        'planning_calls': planning_calls, 'work_calls': work_calls}, indent=2)+'\n')
+        'planning_calls': planning_calls, 'work_calls': work_calls,
+        'planning_snapshots': planning_snapshots,
+        'uncertainty_categories': uncertainty_categories}, indent=2)+'\n')
     assert result['status'] == 'verified', result
     report = result['data']
     assert report['status'] == 'completed', result
