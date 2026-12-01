@@ -1,0 +1,28 @@
+{
+  "change": "deactivate_actor",
+  "status": 200,
+  "captured": [
+    {
+      "before": {
+        "allowed": true,
+        "reason": "Maturity check passed.",
+        "agent_status": "autonomous",
+        "action_complexity": 2,
+        "required_status": "intern",
+        "requires_human_approval": false,
+        "confidence": 0.35
+      },
+      "capabilities": {
+        "maturity_level": "autonomous",
+        "confidence_score": 0.35
+      },
+      "after": {
+        "allowed": false,
+        "reason": "Current execution authority is unavailable",
+        "requires_human_approval": false,
+        "status_code": "EXECUTION_AUTHORITY_CHANGED"
+      },
+      "after_capabilities": null
+    }
+  ]
+}
