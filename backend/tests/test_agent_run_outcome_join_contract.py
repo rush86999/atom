@@ -898,7 +898,7 @@ def test_receiptless_duplicate_dispatch_cannot_enter_runner(env):
     assert sum(result is not None for result in results) == 1
     job, payload = _job_payload(env, "race-job")
     assert job.status == "failed"
-    assert payload["outcome"] == "failed"
+    assert payload["outcome"] == "blocked"
 
     with env.SessionLocal() as session:
         assert session.query(AgentJob).count() == 1
