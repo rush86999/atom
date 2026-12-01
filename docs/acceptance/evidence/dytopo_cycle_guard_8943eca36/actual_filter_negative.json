@@ -1,0 +1,15 @@
+{
+  "source": "fc60030f49bdcff870dd8ebf33552182533201f2",
+  "module_sha256": "0e1432464241e6d15dc53ecc8c391b88cf075aefeca2f8bc3803217737b5af41",
+  "adjacency": {
+    "A": [
+      "B"
+    ],
+    "B": [
+      "A"
+    ]
+  },
+  "cycle": true,
+  "model_provider_calls": 0,
+  "sql_connections": 0
+}

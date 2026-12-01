@@ -1,0 +1,12 @@
+
+==================================== ERRORS ====================================
+_ ERROR collecting dytopo-cycle-verification-corrected-20261201/base/test_compat_class.py _
+../dytopo-cycle-verification-corrected-20261201/base/test_compat_class.py:5: in <module>
+    class _NoIdAgent(SimpleNamespace):
+                     ^^^^^^^^^^^^^^^
+E   NameError: name 'SimpleNamespace' is not defined
+- generated xml file: /private/tmp/dytopo-cycle-verification-corrected-20261201/base_compat311.xml -
+=========================== short test summary info ============================
+ERROR ../dytopo-cycle-verification-corrected-20261201/base/test_compat_class.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.35s
