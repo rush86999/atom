@@ -1,0 +1,37 @@
+{
+  "records": [
+    {
+      "label": "base_compat311",
+      "exit_code": 0,
+      "counts": {
+        "passed": 17,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "label": "fixed311",
+      "exit_code": 0,
+      "counts": {
+        "passed": 28,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "label": "fixed314",
+      "exit_code": 0,
+      "counts": {
+        "passed": 28,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    }
+  ],
+  "terminal": true,
+  "model_provider_calls": 0,
+  "sql_connections": 0
+}

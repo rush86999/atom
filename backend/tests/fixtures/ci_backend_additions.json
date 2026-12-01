@@ -870,5 +870,14 @@
       "ENVIRONMENT": "development"
     },
     "run": "python -m pytest tests/test_agent_complete_output_readback.py -q --tb=short --timeout=60 --timeout-method=thread\n"
+  },
+  {
+    "name": "Run controlled dynamic topology DAG contracts",
+    "env": {
+      "TESTING": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/dytopo-cycle.db",
+      "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "run": "python -m pytest tests/unit/test_dytopo_router.py tests/unit/test_dytopo_cycle_contract.py tests/test_covpush_w66a_analyzers.py::TestDyTopoRouter -q\n"
   }
 ]

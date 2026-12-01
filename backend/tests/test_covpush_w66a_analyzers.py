@@ -461,7 +461,9 @@ class TestDyTopoRouter:
         out = router._gate_edges(sim, threshold=0.5,
                                  agent_ids=["A", "B", "C", "D", "E"],
                                  visited=set(), max_out_degree=2)
-        assert all(len(dsts) == 2 for dsts in out.values())
+        assert len(out['A']) == 2
+        assert all(len(dsts) <= 2 for dsts in out.values())
+        assert any(not dsts for dsts in out.values())  # A finite DAG has a sink.
 
     def test_gate_edges_dedup_guard_with_colliding_agent_ids(self, router):
         """The `dst_id in adjacency[src_id]` guard only triggers when two
@@ -469,8 +471,8 @@ class TestDyTopoRouter:
         sim = [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [1.0, 1.0, 1.0]]
         out = router._gate_edges(sim, threshold=0.5, agent_ids=["A", "A", "B"],
                                  visited=set(), max_out_degree=3)
-        assert out["A"] == ["A", "B"]
-        assert out["B"] == ["A"]
+        assert out["A"] == ["B"]
+        assert out["B"] == []
 
 
 # ============================================================================

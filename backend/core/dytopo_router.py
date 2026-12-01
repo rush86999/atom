@@ -193,6 +193,20 @@ class DyTopoRouter:
         max_out_degree: int,
     ) -> Dict[str, List[str]]:
         adjacency: Dict[str, List[str]] = {aid: [] for aid in agent_ids}
+
+        def reaches(start: str, target: str) -> bool:
+            pending = [start]
+            seen = set()
+            while pending:
+                node = pending.pop()
+                if node == target:
+                    return True
+                if node in seen:
+                    continue
+                seen.add(node)
+                pending.extend(adjacency.get(node, ()))
+            return False
+
         for i, src_id in enumerate(agent_ids):
             row = sim[i] if i < len(sim) else []
             ranked = sorted(
@@ -211,6 +225,10 @@ class DyTopoRouter:
                 if dst_id in visited:
                     continue
                 if dst_id in adjacency[src_id]:
+                    continue
+                # Closing a path back to src creates a cycle, including a
+                # self-edge when separate roster entries share a logical id.
+                if reaches(dst_id, src_id):
                     continue
                 adjacency[src_id].append(dst_id)
         return adjacency

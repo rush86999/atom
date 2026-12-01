@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="1" time="0.291" timestamp="2026-12-01T08:05:44.153952-05:00" hostname="MacBook-Pro.local"><testcase classname="" name="dytopo-cycle-verification-corrected-20261201.base.test_compat_class" time="0.000"><error message="collection failure">../dytopo-cycle-verification-corrected-20261201/base/test_compat_class.py:5: in &lt;module&gt;
+    class _NoIdAgent(SimpleNamespace):
+                     ^^^^^^^^^^^^^^^
+E   NameError: name 'SimpleNamespace' is not defined</error></testcase></testsuite></testsuites>

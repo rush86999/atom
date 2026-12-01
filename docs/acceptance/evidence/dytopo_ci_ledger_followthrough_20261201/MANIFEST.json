@@ -1,0 +1,18 @@
+{
+  "ci_source": "cd0aad5c723921fd8f9fbfddaf1db9e4c03b9b47",
+  "artifacts": {
+    "pytest.log": "38806268bc255d880ea5cc82d1c92ee0b5f1cdc805adadc43e97c3c441fe4037",
+    "HOSTED_NEGATIVE.json": "ff87766102e108e610785c4a80e9055a1e62eebf8591dbc5102f88ae05a8167e",
+    "README.md": "2e0153c0266bd93658b134ca75dcbbc9b79eac00f974a62a993a8722a56a984a",
+    "junit.xml": "b293897f592aa89489c920ab3c638b85c853e3af07440f6f43e4eb0996ab0a97"
+  },
+  "sources": {
+    ".github/workflows/ci.yml": "10cfd34d391a48f431eb1986211a3482df87ef9ebbc9db89559120e40d9084be",
+    "backend/tests/fixtures/ci_backend_additions.json": "8313a338d0b3039c23f0750abab62c032d3ad701eb94ab7a327f9e0d1aa68de2",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "2536ecb5ccfcd6f5e9da17763ab582c1afbb2dd84cfbc94575d511b10538445d",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "10776540775bc22850356741fb668fbc8df013e7637bf8259078211c1b6618ac",
+    "backend/tests/fixtures/ci_backend_before_parallel.json": "179d54dc5118368e1b34946e4681552dead10ec9574bbfe9ba52407520cb2dff",
+    "backend/tests/fixtures/ci_backend_docker_lane.json": "77fcfb33981fc71e55bbf7edda20f7eb785f4358ce4fbb0ab8093e3d885171f8",
+    "backend/tests/test_ci_backend_lane_contract.py": "aac9d04c641d629693ee209bc87a9cd98813d3935e11549342a8939b24ccb05e"
+  }
+}
