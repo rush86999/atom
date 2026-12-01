@@ -1,0 +1,22 @@
+{
+  "http_status": 404,
+  "body": {
+    "detail": {
+      "error": "NOT_FOUND",
+      "operation_id": "agent:canvas-coordinate:strategy-missing",
+      "verification": {
+        "status": "not_attempted",
+        "effect": "none"
+      }
+    }
+  },
+  "calls": [],
+  "notifications": [],
+  "strategies": [],
+  "contributions": [],
+  "presence": [],
+  "audits": 0,
+  "jobs": 0,
+  "executions": 0,
+  "plans": 0
+}

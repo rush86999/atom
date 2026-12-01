@@ -1,0 +1,13 @@
+{
+  "cost": 0,
+  "tokens": {
+    "input": 3027,
+    "output": 322,
+    "reasoning": 4686,
+    "cache": {
+      "read": 0,
+      "write": 0
+    }
+  },
+  "reason": "stop"
+}

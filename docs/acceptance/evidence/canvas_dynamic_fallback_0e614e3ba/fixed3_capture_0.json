@@ -1,0 +1,19 @@
+{
+  "http_status": 404,
+  "body": {
+    "detail": {
+      "error": "NOT_FOUND",
+      "operation_id": "agent:canvas-coordinate:dynamic-foreign",
+      "verification": {
+        "status": "not_attempted",
+        "effect": "none"
+      }
+    }
+  },
+  "calls": [],
+  "planning": [],
+  "jobs": 0,
+  "executions": 0,
+  "plans": 0,
+  "audits": 0
+}

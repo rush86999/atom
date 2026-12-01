@@ -1,0 +1,131 @@
+{
+  "http_status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "coordination_type": "coordinated_strategy",
+      "task": "Opaque original task \n with query?",
+      "status": "completed",
+      "success": true,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "248c771e-dbd7-4fbf-840f-5eb6a11e03d1",
+          "execution_id": "7df45108-1e66-5550-a38d-0519e0ee1a84",
+          "status": "success",
+          "output": "Actual controlled output: a1 useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material.",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "coord-own2",
+          "job_id": "6374337e-f2aa-4499-9044-29312de7cd2e",
+          "execution_id": "3021df3d-052e-5b47-9fa5-85360cc784c5",
+          "status": "success",
+          "output": "Actual controlled output: coord-own2 useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material.",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        }
+      ],
+      "incomplete_agents": [],
+      "requires_reconciliation": false,
+      "do_not_repeat": false,
+      "strategy_id": "f148914c-5634-533b-aa2f-4640a6548935",
+      "recruited_partners": [
+        {
+          "agent_id": "a1",
+          "specialty": "unique-first-specialty"
+        },
+        {
+          "agent_id": "coord-own2",
+          "specialty": "finance"
+        }
+      ],
+      "final_output": "[a1]\nActual controlled output: a1 useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material.\n\n[coord-own2]\nActual controlled output: coord-own2 useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material.",
+      "canvas_id": "work-canvas",
+      "operation_id": "agent:canvas-coordinate:strategy-actual",
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "replay": "read_only",
+        "completion_audit_id": "agent:canvas-coordinate-final:fd8e1ec7-c050-5992-854d-7f4bc3c89018"
+      }
+    },
+    "timestamp": "2026-12-01T10:29:10.355829+00:00",
+    "message": "Coordination state"
+  },
+  "calls": [
+    "a1",
+    "coord-own2"
+  ],
+  "notifications": [
+    {
+      "agent_id": "a1",
+      "canvas_id": "work-canvas",
+      "tenant_id": "t1",
+      "role": "strategic_partner"
+    },
+    {
+      "agent_id": "coord-own2",
+      "canvas_id": "work-canvas",
+      "tenant_id": "t1",
+      "role": "strategic_partner"
+    }
+  ],
+  "strategies": [
+    {
+      "id": "f148914c-5634-533b-aa2f-4640a6548935",
+      "tenant_id": "t1",
+      "status": "executed",
+      "objective": "Opaque original task \n with query?"
+    }
+  ],
+  "contributions": [
+    {
+      "strategy_id": "f148914c-5634-533b-aa2f-4640a6548935",
+      "agent_id": "a1",
+      "specialty": "unique-first-specialty",
+      "content": {
+        "proposal": "Actual controlled output: a1 useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material.",
+        "execution_id": "7df45108-1e66-5550-a38d-0519e0ee1a84",
+        "coordination_operation_id": "agent:canvas-coordinate:strategy-actual",
+        "model_provenance": {
+          "source": "unknown"
+        }
+      },
+      "status": "final"
+    },
+    {
+      "strategy_id": "f148914c-5634-533b-aa2f-4640a6548935",
+      "agent_id": "coord-own2",
+      "specialty": "finance",
+      "content": {
+        "proposal": "Actual controlled output: coord-own2 useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material. useful material.",
+        "execution_id": "3021df3d-052e-5b47-9fa5-85360cc784c5",
+        "coordination_operation_id": "agent:canvas-coordinate:strategy-actual",
+        "model_provenance": {
+          "source": "unknown"
+        }
+      },
+      "status": "final"
+    }
+  ],
+  "presence": [
+    {
+      "agent_id": "a1",
+      "canvas_id": "work-canvas",
+      "tenant_id": "t1"
+    },
+    {
+      "agent_id": "coord-own2",
+      "canvas_id": "work-canvas",
+      "tenant_id": "t1"
+    }
+  ],
+  "audits": 8,
+  "jobs": 2,
+  "executions": 2,
+  "plans": 1
+}

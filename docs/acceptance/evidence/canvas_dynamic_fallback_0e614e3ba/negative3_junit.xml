@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="3" time="5.358" timestamp="2026-12-01T05:11:21.689555-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_canvas_coordination_dynamic_work" name="test_flag_off_dynamic_executes_original_work_and_binds_requested_strategy" time="1.200"><failure message="AssertionError: {'audits': 0, 'body': {'data': {'coordination_type': 'sequential', 'required_agents': ['a1', 'coord-own2'], 'status': 'initiated', 'task': 'Opaque original task &#10;   with query?'}, 'message': 'Coordination state', 'success': True, 'timestamp': '2026-12-01T10:11:25.662415+00:00'}, 'calls': [], 'executions': 0, ...}&#10;assert ('initiated' == 'completed'&#10;  &#10;  - completed&#10;  + initiated)">tests/test_canvas_coordination_dynamic_work.py:32: in test_flag_off_dynamic_executes_original_work_and_binds_requested_strategy
+    assert report['status']=='completed' and report['success'] is True,data
+E   AssertionError: {'audits': 0, 'body': {'data': {'coordination_type': 'sequential', 'required_agents': ['a1', 'coord-own2'], 'status': 'initiated', 'task': 'Opaque original task 
+E      with query?'}, 'message': 'Coordination state', 'success': True, 'timestamp': '2026-12-01T10:11:25.662415+00:00'}, 'calls': [], 'executions': 0, ...}
+E   assert ('initiated' == 'completed'
+E     
+E     - completed
+E     + initiated)</failure></testcase><testcase classname="tests.test_canvas_coordination_dynamic_work" name="test_enabled_dynamic_refuses_foreign_agent_before_any_planner_call" time="0.631"><failure message="AssertionError: {'audits': 0, 'body': {'data': {'coordination_type': 'dynamic', 'required_agents': ['a2'], 'status': 'initiated', 'task': 'Opaque original task &#10;   with query?', ...}, 'message': 'Coordination state', 'success': True, 'timestamp': '2026-12-01T10:11:26.395783+00:00'}, 'calls': [], 'executions': 0, ...}&#10;assert 200 == 404&#10; +  where 200 = &lt;Response [200 OK]&gt;.status_code">tests/test_canvas_coordination_dynamic_work.py:61: in test_enabled_dynamic_refuses_foreign_agent_before_any_planner_call
+    assert response.status_code==404,data
+E   AssertionError: {'audits': 0, 'body': {'data': {'coordination_type': 'dynamic', 'required_agents': ['a2'], 'status': 'initiated', 'task': 'Opaque original task 
+E      with query?', ...}, 'message': 'Coordination state', 'success': True, 'timestamp': '2026-12-01T10:11:26.395783+00:00'}, 'calls': [], 'executions': 0, ...}
+E   assert 200 == 404
+E    +  where 200 = &lt;Response [200 OK]&gt;.status_code</failure></testcase><testcase classname="tests.test_canvas_coordination_dynamic_work" name="test_unsupported_strategy_is_typed_validation_without_effect" time="0.641"><failure message="AssertionError: {'audits': 0, 'body': 'Internal Server Error', 'calls': [], 'executions': 0, ...}&#10;assert 500 == 422&#10; +  where 500 = &lt;Response [500 Internal Server Error]&gt;.status_code">tests/test_canvas_coordination_dynamic_work.py:71: in test_unsupported_strategy_is_typed_validation_without_effect
+    assert response.status_code==422,data
+E   AssertionError: {'audits': 0, 'body': 'Internal Server Error', 'calls': [], 'executions': 0, ...}
+E   assert 500 == 422
+E    +  where 500 = &lt;Response [500 Internal Server Error]&gt;.status_code</failure></testcase></testsuite></testsuites>

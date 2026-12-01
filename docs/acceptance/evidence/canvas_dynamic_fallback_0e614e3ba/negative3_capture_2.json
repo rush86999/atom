@@ -1,0 +1,10 @@
+{
+  "http_status": 500,
+  "body": "Internal Server Error",
+  "calls": [],
+  "planning": [],
+  "jobs": 0,
+  "executions": 0,
+  "plans": 0,
+  "audits": 0
+}
