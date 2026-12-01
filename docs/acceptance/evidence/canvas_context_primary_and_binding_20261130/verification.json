@@ -1,0 +1,63 @@
+{
+  "source": "6e1df0882e34",
+  "status": "intermediate_not_submitted_or_accepted",
+  "app_complete": false,
+  "results": {
+    "primary_split_negative": "1 failed,16 unselected in2.41s; real commit sequence [0,1] after authority revocation",
+    "primary_unit_at59f9b70b7": {
+      "python3.11": "17 passed in17.09s",
+      "python3.14": "17 passed in18.33s"
+    },
+    "binding_negative": "2 failed,1 passed,17 unselected in3.86s",
+    "current": {
+      "python3.11": "22 passed in23.92s",
+      "python3.14": "22 passed in25.21s"
+    }
+  },
+  "source_objects": [
+    {
+      "path": "backend/api/canvas_routes.py",
+      "git_blob_prefix": "c1d6a6d78812"
+    },
+    {
+      "path": "backend/services/canvas_context_service.py",
+      "git_blob_prefix": "e74ef3a395b4"
+    },
+    {
+      "path": "backend/tests/test_canvas_context_write_authority_contract.py",
+      "git_blob_prefix": "767635b6ed45"
+    },
+    {
+      "path": "backend/core/canvas_authority.py",
+      "git_blob_prefix": "51495a725445"
+    },
+    {
+      "path": "backend/tools/canvas_crud_tool.py",
+      "git_blob_prefix": "ff064322f1e8"
+    },
+    {
+      "path": "backend/core/agent_access.py",
+      "git_blob_prefix": "e3ce5a9ab173"
+    },
+    {
+      "path": "backend/core/audit_access.py",
+      "git_blob_prefix": "8fa607971bcb"
+    },
+    {
+      "path": "backend/core/orm_transaction_ownership.py",
+      "git_blob_prefix": "f71b0f6f737e"
+    },
+    {
+      "path": "backend/core/agent_decision_write_service.py",
+      "git_blob_prefix": "1d6779ec3e42"
+    }
+  ],
+  "scope": "Real public/service scratch SQL; controlled identity and model/journal leaves in primary-row test. No inference or deployment.",
+  "open": [
+    "Original receipt/replay/recovery and exact output verification",
+    "All derived lesson/autonomy/incident effects and background authority",
+    "Direct agent-binding caller migration",
+    "Full Canvas content/audit provenance and read consistency",
+    "Affected compatibility and served consuming boundary"
+  ]
+}

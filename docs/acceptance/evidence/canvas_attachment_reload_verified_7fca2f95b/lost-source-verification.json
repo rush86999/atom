@@ -1,0 +1,8 @@
+{
+  "phase": "complete",
+  "source": "7fca2f95b16efc8959c0f2c7f7cc8fdcf0fbd837",
+  "exit_code": 0,
+  "changed": [],
+  "source_files": 2834,
+  "scope": "served page and real gateway/routes/SQL only; no live identity/model/provider/PG/multiworker"
+}

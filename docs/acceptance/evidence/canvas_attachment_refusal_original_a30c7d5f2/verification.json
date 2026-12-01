@@ -1,0 +1,27 @@
+{
+  "baseline": "a30c7d5f2",
+  "executed_source": "working successor of a30c7d5f2, exact Git blob prefixes below",
+  "sources": {
+    "backend/api/canvas_routes.py": "dd115797f74d",
+    "backend/services/canvas_context_service.py": "e5d5ece58ef9",
+    "backend/core/agent_decision_write_service.py": "34734133f12e",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "a0afefe76d44",
+    "backend/tests/test_canvas_detachment_receipt_contract.py": "19f1d3ceb6cd",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "1c67b707bede"
+  },
+  "results": {
+    "fixed311-neighborhood": "================== 48 passed, 5 warnings in 66.94s (0:01:06) ===================",
+    "fixed311-privacy": "================ 3 passed, 30 deselected, 5 warnings in 19.28s =================",
+    "fixed314-neighborhood": "================== 51 passed, 6 warnings in 71.30s (0:01:11) ==================="
+  },
+  "negative": "2 failed on baseline; repeat denied after committed attach incorrectly reported effect none",
+  "app_complete": false,
+  "artifacts": {
+    "negative.log": "ebd277e7f549",
+    "negative-probe.py": "427870c937fd",
+    "README.md": "3adc5f4dd29f",
+    "fixed311-neighborhood.log": "4f07941ea5c0",
+    "fixed311-privacy.log": "6055703b68c1",
+    "fixed314-neighborhood.log": "bef6eb9244ca"
+  }
+}

@@ -21,7 +21,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from core.models import Base, CanvasContext
+from core.models import Base, CanvasContext, User, Canvas, CanvasAudit, AgentRegistry
 from services.canvas_context_service import (
     CanvasContextService,
     profile_similarity,
@@ -65,6 +65,19 @@ UNRELATED_CORRECTION = {
 
 def _seed(s, canvas_id, corrections, canvas_type="email", agent_id=None,
           state=None, activity=None):
+    # Retrieval now verifies durable principal and canonical source authority;
+    # orphan context rows alone are deliberately not a learning permission.
+    if s.get(User, "u-1") is None:
+        s.add(User(id="u-1", email="recall@example.invalid", first_name="Recall", last_name="Fixture", role="member", status="active",
+                   is_active=True, tenant_id="default", workspace_id="default"))
+    if agent_id and s.get(AgentRegistry, agent_id) is None:
+        s.add(AgentRegistry(id=agent_id, name="Recall fixture", category="operations",
+            module_path="test", class_name="Test", user_id="u-1", tenant_id="default",
+            workspace_id="default", status="student"))
+    s.add_all([Canvas(id=canvas_id, tenant_id="default", workspace_id="default",
+        created_by="u-1", name="Recall fixture", canvas_type=canvas_type, status="active"),
+        CanvasAudit(id="source-"+canvas_id, canvas_id=canvas_id, tenant_id="default",
+            user_id="u-1", canvas_type=canvas_type, action_type="create", details_json={})])
     s.add(CanvasContext(
         canvas_id=canvas_id, tenant_id="default", canvas_type=canvas_type,
         user_id="u-1", agent_id=agent_id,

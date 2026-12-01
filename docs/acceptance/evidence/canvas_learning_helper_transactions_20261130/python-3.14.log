@@ -1,0 +1,77 @@
+
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[commit-incident] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 14:33:15 [    INFO] EscalationManager initialized
+2026-11-30 14:33:15 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 14:33:15 [    INFO] EscalationManager initialized
+2026-11-30 14:33:15 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 14:33:15 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 14:33:15 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:33:16 [    INFO] incident eval prepared: canvas=helper-canvas class=tone property=changed
+PASSED                                                                   [  2%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[commit-reflection] PASSED [  4%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[commit-playbook] PASSED [  7%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[rollback-incident] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:33:19 [    INFO] incident eval prepared: canvas=helper-canvas class=tone property=changed
+PASSED                                                                   [  9%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[rollback-reflection] PASSED [ 12%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_helper_leaves_commit_and_embedding_to_caller[rollback-playbook] PASSED [ 14%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_default_helper_still_persists_and_keeps_default_embedding[incident] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:33:22 [    INFO] incident eval generated: canvas=helper-canvas class=tone property=changed
+PASSED                                                                   [ 17%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_default_helper_still_persists_and_keeps_default_embedding[reflection] PASSED [ 19%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_default_helper_still_persists_and_keeps_default_embedding[playbook] PASSED [ 21%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_existing_update_remains_rollbackable[incident-occurrences] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:33:24 [    INFO] incident eval generated: canvas=helper-canvas class=tone property=changed
+PASSED                                                                   [ 24%]
+backend/tests/test_canvas_learning_helper_transactions.py::test_prepared_existing_update_remains_rollbackable[reflection-version] PASSED [ 26%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_paraphrase_recalled_without_keyword_hit PASSED [ 29%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_no_semantic_match_returns_empty PASSED [ 31%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_keywordless_playbook_recalled_by_similarity PASSED [ 34%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_keyword_hit_outranks_weak_dense_match PASSED [ 36%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_keyworded_playbook_admitted_by_canvas_match_alone PASSED [ 39%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_canvas_match_boosts_rank_over_dense_only PASSED [ 41%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_stale_embedding_model_backfills PASSED [ 43%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_embedder_failure_degrades_to_keywords PASSED [ 46%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_create_and_update_store_embeddings PASSED [ 48%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_mode_off_short_circuits PASSED [ 51%]
+backend/tests/test_playbook_hybrid_retrieval.py::test_playbooks_leg_threads_canvas_type PASSED [ 53%]
+backend/tests/test_playbook_review_value.py::test_draft_card_carries_human_readable_rule PASSED [ 56%]
+backend/tests/test_playbook_review_value.py::test_identical_rerun_does_not_inflate_version PASSED [ 58%]
+backend/tests/test_playbook_review_value.py::test_legacy_fingerprint_text_drafts_are_retired PASSED [ 60%]
+backend/tests/test_playbook_review_value.py::test_draft_from_pattern_custom_content PASSED [ 63%]
+backend/tests/test_playbook_draft_editing.py::test_update_edits_a_draft PASSED [ 65%]
+backend/tests/test_playbook_draft_editing.py::test_update_refuses_approved_playbooks PASSED [ 68%]
+backend/tests/test_playbook_draft_editing.py::test_update_missing_returns_none PASSED [ 70%]
+backend/tests/test_playbook_draft_editing.py::test_get_relevant_includes_id_for_ui_deep_link PASSED [ 73%]
+backend/tests/test_playbook_draft_editing.py::test_get_relevant_respects_off_mode PASSED [ 75%]
+backend/tests/test_playbook_eval_gate.py::test_eval_gate_mode_defaults_to_shadow PASSED [ 78%]
+backend/tests/test_playbook_eval_gate.py::test_eval_gate_mode_env_override PASSED [ 80%]
+backend/tests/test_playbook_eval_gate.py::test_shadow_records_failing_replay_but_approves PASSED [ 82%]
+backend/tests/test_playbook_eval_gate.py::test_enforce_blocks_approval_on_failing_eval PASSED [ 85%]
+backend/tests/test_playbook_eval_gate.py::test_enforce_approves_clean_replay PASSED [ 87%]
+backend/tests/test_playbook_eval_gate.py::test_enforce_skips_never_block PASSED [ 90%]
+backend/tests/test_playbook_eval_gate.py::test_no_origin_evals_approves_without_replay PASSED [ 92%]
+backend/tests/test_playbook_eval_gate.py::test_gate_off_never_replays PASSED [ 95%]
+backend/tests/test_playbook_eval_gate.py::test_missing_playbook_returns_none PASSED [ 97%]
+backend/tests/test_playbook_eval_gate.py::test_run_evals_eval_ids_filter 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:33:28 [    INFO] EscalationManager initialized
+2026-11-30 14:33:28 [    INFO] CognitiveTierService initialized for workspace: default
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:852
+  /usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:852: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+../../../../../../usr/local/lib/python3.14/site-packages/langchain_core/_api/deprecation.py:25
+  /usr/local/lib/python3.14/site-packages/langchain_core/_api/deprecation.py:25: UserWarning: Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.
+    from pydantic.v1.fields import FieldInfo as FieldInfoV1
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 41 passed, 2 warnings in 19.01s ========================

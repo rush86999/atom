@@ -1,0 +1,46 @@
+{
+  "source": "1f1ff41a2875",
+  "status": "wrapper_primitives_qualified_full_correction_pipeline_open",
+  "app_complete": false,
+  "results": {
+    "python3.11": "22 passed in23.66s",
+    "python3.14": "22 passed in24.77s"
+  },
+  "composition": "15 transaction-helper controls plus7 retained correction-epoch controls; distinct from the22 public-context controls",
+  "source_objects": [
+    {
+      "path": "backend/core/autonomy_policy.py",
+      "git_blob_prefix": "495f09eab83e"
+    },
+    {
+      "path": "backend/core/capability_graduation_service.py",
+      "git_blob_prefix": "4038a5883261"
+    },
+    {
+      "path": "backend/tests/test_canvas_learning_helper_transactions.py",
+      "git_blob_prefix": "ee0e9b71bcc7"
+    },
+    {
+      "path": "backend/tests/test_capability_correction_epoch.py",
+      "git_blob_prefix": "a6c6a1706c6b"
+    },
+    {
+      "path": "backend/tests/test_capability_correction_independent.py",
+      "git_blob_prefix": "019c1c9c8a2b"
+    }
+  ],
+  "semantics_preserved": [
+    "Existing CAS algorithm",
+    "Default committed calls and positional reason",
+    "Verified-success lifetime counters and fresh correction epoch",
+    "Graduation floors and no invented failure counts"
+  ],
+  "external_autonomy_dispatch": "Rejected before execution; not rerouted; wrapper changes completed locally.",
+  "scope": "Real scratch SQL, controlled embeddings, no live app provider/model or deployment.",
+  "open": [
+    "Assembly of all derived SQL effects into original operation",
+    "Receipt/replay/recovery and full source binding",
+    "Background distillation authority and direct caller stamps",
+    "Affected compatibility and actual served consumer"
+  ]
+}

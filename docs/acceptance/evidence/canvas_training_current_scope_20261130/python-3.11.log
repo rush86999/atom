@@ -1,0 +1,153 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 16:38:18 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:38:18 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:38:18 [    INFO] EscalationManager initialized
+2026-11-30 16:38:18 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 16:38:18 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:38:18 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:38:18 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:38:18 [    INFO] EscalationManager initialized
+2026-11-30 16:38:18 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 16:38:18 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:38:18 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 16:38:18 [    INFO] MCP Service initialized
+
+tests/test_canvas_training_current_authority.py::test_training_panel_resolves_current_principal_and_hire[inactive] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 16:38:18 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:19 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=own-canvas&agent_id=attach-own "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [  5%]
+tests/test_canvas_training_current_authority.py::test_training_panel_resolves_current_principal_and_hire[foreign_hint] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:20 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=own-canvas&agent_id=attach-peer "HTTP/1.1 200 OK"
+PASSED                                                                   [ 11%]
+tests/test_canvas_training_current_authority.py::test_training_panel_resolves_current_principal_and_hire[valid] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:21 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=own-canvas&agent_id=attach-own "HTTP/1.1 200 OK"
+PASSED                                                                   [ 16%]
+tests/test_canvas_training_current_authority.py::test_training_panel_excludes_foreign_session_and_proposal_for_visible_hire 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=own-canvas&agent_id=attach-own "HTTP/1.1 200 OK"
+PASSED                                                                   [ 22%]
+tests/test_canvas_training_context.py::TestTrainingCanvasResolution::test_training_canvas_resolves_agent_and_session 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-tr "HTTP/1.1 200 OK"
+PASSED                                                                   [ 27%]
+tests/test_canvas_training_context.py::TestTrainingCanvasResolution::test_draft_canvas_falls_back_to_agents_active_session 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-draft "HTTP/1.1 200 OK"
+PASSED                                                                   [ 33%]
+tests/test_canvas_training_context.py::TestTrainingCanvasResolution::test_guidance_canvas_id_links_without_audit_stamp 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-guid "HTTP/1.1 200 OK"
+PASSED                                                                   [ 38%]
+tests/test_canvas_training_context.py::TestTrainingCanvasResolution::test_completed_round_yields_to_newer_active_session 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-old "HTTP/1.1 200 OK"
+PASSED                                                                   [ 44%]
+tests/test_canvas_training_context.py::TestTrainingCanvasResolution::test_agent_hint_resolves_when_canvas_has_no_agent 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-bare&agent_id=agent-1 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 50%]
+tests/test_canvas_training_context.py::TestTrainingCanvasResolution::test_no_agent_at_all_returns_null_agent 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-anon "HTTP/1.1 200 OK"
+PASSED                                                                   [ 55%]
+tests/test_canvas_training_context.py::TestPendingProposalSurface::test_pending_proposal_returned_when_no_active_session 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-pend&agent_id=agent-1 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 61%]
+tests/test_canvas_training_context.py::TestContextAccessControl::test_foreign_tenant_canvas_404s 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-foreign "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 66%]
+tests/test_canvas_training_context.py::TestContextAccessControl::test_unknown_canvas_404s 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=nope "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 72%]
+tests/test_canvas_training_context.py::TestContextAccessControl::test_member_viewer_gets_role_flag_not_a_gate 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-member "HTTP/1.1 200 OK"
+PASSED                                                                   [ 77%]
+tests/test_canvas_training_context.py::TestTeachingPointsAndSessionValidity::test_teaching_points_listed_newest_first 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-tp "HTTP/1.1 200 OK"
+PASSED                                                                   [ 83%]
+tests/test_canvas_training_context.py::TestTeachingPointsAndSessionValidity::test_teaching_points_empty_without_journal 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-nojournal "HTTP/1.1 200 OK"
+PASSED                                                                   [ 88%]
+tests/test_canvas_training_context.py::TestTeachingPointsAndSessionValidity::test_linked_session_of_other_agent_not_shown 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-mix&agent_id=agent-a "HTTP/1.1 200 OK"
+PASSED                                                                   [ 94%]
+tests/test_canvas_training_context.py::TestTeachingPointsAndSessionValidity::test_tier_is_normalized_lowercase 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:38:22 [    INFO] HTTP Request: GET http://testserver/api/maturity/training/context?canvas_id=cv-upper "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_canvas_training_context.py: 14 warnings
+  /Users/rushiparikh/projects/atom/.worktrees/canvas-context-write-authority-20261130/backend/tests/conftest.py:559: SAWarning: Cannot correctly sort tables; there are unresolvable cycles between tables "agent_divisions, agent_registry, canvases, mini_apps", which is usually caused by mutually dependent foreign key constraints.  Foreign key constraints involving these tables will not be considered; this warning may raise an error in a future release.
+    for table in reversed(_all_models_base.metadata.sorted_tables):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 18 passed, 19 warnings in 22.09s =======================

@@ -35,6 +35,7 @@ def generate_from_correction(
     original: Any,
     corrected: Any,
     instruction: Optional[str] = None,
+    *, commit: bool = True,
 ) -> Optional[Any]:
     """Create-or-bump the IncidentEval for one correction. The snapshot is
     the canvas state the FAILED draft was planned against: {canvas_type,
@@ -51,7 +52,10 @@ def generate_from_correction(
     ).first()
     if existing is not None:
         existing.occurrences = (existing.occurrences or 1) + 1
-        db.commit()
+        if commit:
+            db.commit()
+        else:
+            db.flush()
         return existing
 
     row = IncidentEval(
@@ -66,9 +70,12 @@ def generate_from_correction(
         fingerprint=fp,
     )
     db.add(row)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     logger.info(
-        f"incident eval generated: canvas={canvas_id} class={taxonomy} "
+        f"incident eval {'generated' if commit else 'prepared'}: canvas={canvas_id} class={taxonomy} "
         f"property={prop.get('kind')}"
     )
     return row

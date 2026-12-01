@@ -1,0 +1,240 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 14:59:44 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 14:59:44 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 14:59:44 [    INFO] EscalationManager initialized
+2026-11-30 14:59:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 14:59:44 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 14:59:44 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 14:59:44 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 14:59:44 [    INFO] EscalationManager initialized
+2026-11-30 14:59:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 14:59:44 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 14:59:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 14:59:44 [    INFO] MCP Service initialized
+
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-state] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 14:59:44 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:45 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+PASSED                                                                   [  4%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[None-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:46 [    INFO] incident eval prepared: canvas=own-canvas class=other property=changed
+2026-11-30 14:59:46 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [  8%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:46 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 13%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change1-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:47 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 17%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:48 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 21%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change2-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:49 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 26%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:49 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 30%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_write_rechecks_authority_before_commit[change3-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:50 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 34%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[own-canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:51 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 200 OK"
+PASSED                                                                   [ 39%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_public_context_creation_requires_its_durable_canvas[peer-canvas] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:52 [    INFO] HTTP Request: POST http://testserver/api/canvas/peer-canvas/context "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 43%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_peer_context_edit_wins_the_exact_material_claim[state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:53 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 47%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_peer_context_edit_wins_the_exact_material_claim[correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:53 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 52%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_caller_work_is_not_committed_or_rolled_back[False] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:54 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 56%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_caller_work_is_not_committed_or_rolled_back[True] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:55 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 60%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_new_context_and_initial_state_have_one_commit 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:56 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 200 OK"
+PASSED                                                                   [ 65%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_context_appearing_before_creation_claim_is_preserved 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:56 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 69%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_correction_cannot_commit_training_after_its_authority_transaction FAILED [ 73%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_context_creation_requires_actual_agent_binding[own-agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:58 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 200 OK"
+PASSED                                                                   [ 78%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_context_creation_requires_actual_agent_binding[foreign-agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 14:59:59 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 82%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_context_creation_requires_actual_agent_binding[missing-agent] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:00:00 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 86%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_agent_change_while_claiming_binding_preserves_peer[peer_change0] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:00:01 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 91%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_agent_change_while_claiming_binding_preserves_peer[peer_change1] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:00:01 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 95%]
+backend/tests/test_canvas_context_write_authority_contract.py::test_local_derived_learning_is_in_the_original_correction_commit 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:00:02 [    INFO] Prepared reset of maturity for derived-agent:canvas_edit to STUDENT. Reason: canvas correction
+2026-11-30 15:00:02 [    INFO] autonomy cycle reset prepared: derived-agent lost earned canvas_edit autonomy (canvas correction)
+2026-11-30 15:00:02 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 15:00:02 [    INFO] [LEARNING] Recorded user correction for agent derived-agent
+2026-11-30 15:00:02 [    INFO] [LEARNING] correction distillation scheduled for agent derived-agent
+2026-11-30 15:00:02 [    INFO] Initialized global governance cache
+2026-11-30 15:00:02 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=================================== FAILURES ===================================
+____ test_correction_cannot_commit_training_after_its_authority_transaction ____
+backend/tests/test_canvas_context_write_authority_contract.py:167: in test_correction_cannot_commit_training_after_its_authority_transaction
+    response=client.post('/api/canvas/own-canvas/context/correction',json={'original_action':{'content':'Original'},'corrected_action':{'content':'Corrected'},'context_info':'Synthetic manual correction'})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/starlette/testclient.py:546: in post
+    return super().post(
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:1144: in post
+    return self.request(
+/usr/local/lib/python3.11/site-packages/starlette/testclient.py:445: in request
+    return super().request(
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:825: in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:914: in send
+    response = self._send_handling_auth(
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:942: in _send_handling_auth
+    response = self._send_handling_redirects(
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:979: in _send_handling_redirects
+    response = self._send_single_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/httpx/_client.py:1014: in _send_single_request
+    response = transport.handle_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/starlette/testclient.py:348: in handle_request
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/testclient.py:345: in handle_request
+    portal.call(self.app, scope, receive, send)
+/usr/local/lib/python3.11/site-packages/anyio/from_thread.py:334: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/Cellar/python@3.11/3.11.16/Frameworks/Python.framework/Versions/3.11/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/usr/local/Cellar/python@3.11/3.11.16/Frameworks/Python.framework/Versions/3.11/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/usr/local/lib/python3.11/site-packages/anyio/from_thread.py:259: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/fastapi/applications.py:1138: in __call__
+    await super().__call__(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/applications.py:107: in __call__
+    await self.middleware_stack(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/errors.py:186: in __call__
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/middleware/errors.py:164: in __call__
+    await self.app(scope, receive, _send)
+/usr/local/lib/python3.11/site-packages/starlette/middleware/exceptions.py:63: in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py:53: in wrapped_app
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+/usr/local/lib/python3.11/site-packages/fastapi/middleware/asyncexitstack.py:18: in __call__
+    await self.app(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/routing.py:716: in __call__
+    await self.middleware_stack(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/routing.py:736: in app
+    await route.handle(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/routing.py:290: in handle
+    await self.app(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/fastapi/routing.py:121: in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py:53: in wrapped_app
+    raise exc
+/usr/local/lib/python3.11/site-packages/starlette/_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+/usr/local/lib/python3.11/site-packages/fastapi/routing.py:107: in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/site-packages/fastapi/routing.py:426: in app
+    raw_response = await run_endpoint_function(
+/usr/local/lib/python3.11/site-packages/fastapi/routing.py:314: in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend/api/canvas_routes.py:2182: in record_correction
+    success = _call_canvas_context(service.record_user_correction,
+backend/api/canvas_routes.py:2090: in _call_canvas_context
+    return method(**kwargs)
+           ^^^^^^^^^^^^^^^^
+backend/services/canvas_context_service.py:490: in record_user_correction
+    self._prepare_local_correction_learning(
+backend/services/canvas_context_service.py:587: in _prepare_local_correction_learning
+    raise RuntimeError("Correction autonomy reset could not be prepared")
+E   RuntimeError: Correction autonomy reset could not be prepared
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_canvas_context_write_authority_contract.py::test_correction_cannot_commit_training_after_its_authority_transaction
+=================== 1 failed, 22 passed, 1 warning in 19.53s ===================

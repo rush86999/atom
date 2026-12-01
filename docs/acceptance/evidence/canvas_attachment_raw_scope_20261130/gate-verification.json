@@ -1,0 +1,40 @@
+{
+  "rows": [
+    {
+      "python": "3.11",
+      "exit_code": 0,
+      "args": [
+        "/usr/local/bin/python3.11",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:randomly",
+        "-p",
+        "no:rerunfailures",
+        "backend/tests/test_canvas_attachment_receipt_contract.py",
+        "--basetemp=/private/tmp/canvas-attachment-scope-final-20261130-kkzdnb66/worlds-3.11",
+        "--tb=short"
+      ]
+    },
+    {
+      "python": "3.14",
+      "exit_code": 0,
+      "args": [
+        "/usr/local/bin/python3.14",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:randomly",
+        "-p",
+        "no:rerunfailures",
+        "backend/tests/test_canvas_attachment_receipt_contract.py",
+        "--basetemp=/private/tmp/canvas-attachment-scope-final-20261130-kkzdnb66/worlds-3.14",
+        "--tb=short"
+      ]
+    }
+  ],
+  "changed": [],
+  "source_unchanged": true
+}

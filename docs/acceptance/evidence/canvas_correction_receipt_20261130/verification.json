@@ -1,0 +1,33 @@
+{
+  "source": "e88048c9c77f",
+  "status": "intermediate_unaccepted",
+  "source_frozen_gate": true,
+  "source_hash_matches_executed_gate": true,
+  "sources": {
+    "backend/api/canvas_routes.py": "449ca381a3e4",
+    "backend/core/agent_decision_write_service.py": "73974fe806fc",
+    "backend/services/canvas_context_service.py": "ce9e747a42a2",
+    "backend/tests/test_canvas_correction_receipt_contract.py": "58a946bd5b76",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "4c41a061a6f9",
+    "backend/tests/test_canvas_learning_helper_transactions.py": "ee0e9b71bcc7",
+    "backend/tests/test_capability_correction_epoch.py": "a6c6a1706c6b",
+    "backend/tests/test_capability_correction_independent.py": "019c1c9c8a2b",
+    "backend/tests/test_agent_feedback_authority_contract.py": "db8611c5829a",
+    "backend/tests/test_agent_feedback_transaction_contract.py": "a11e991f07f4"
+  },
+  "artifacts": {
+    "negative.log": "459b970ca895",
+    "initial-integration.log": "3881e062d357",
+    "integration-corrected.log": "391422ff00b6",
+    "expanded-receipt.log": "86ba1aab023d",
+    "python-3.11.log": "a9ecd6358cd5",
+    "python-3.14.log": "1a5c6ee0682d",
+    "gate-verification.json": "57a2efac71cd"
+  },
+  "results": {
+    "3.11": "100 passed in70.00s",
+    "3.14": "100 passed in71.91s"
+  },
+  "scope": "local manual correction SQL receipt/replay/readback",
+  "app_complete": false
+}

@@ -1,0 +1,14 @@
+{
+  "source": "9566d4c85",
+  "result": "1 failed in 3.11s",
+  "finding": "missing operation-id API: TypeError before target effects; not a replay overwrite measurement",
+  "sources": {
+    "backend/services/canvas_context_service.py": "b365daa99e52",
+    "backend/integrations/chat_routes.py": "7b35a7510732",
+    "backend/tests/test_canvas_chat_binding_authority_contract.py": "5b1e36c226c0"
+  },
+  "artifacts": {
+    "test_bind_original.py": "dae19355622c",
+    "pytest.log": "b1ee124c7f47"
+  }
+}

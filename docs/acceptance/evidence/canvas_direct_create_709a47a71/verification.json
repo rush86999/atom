@@ -1,0 +1,23 @@
+{
+  "source": "709a47a71",
+  "sources": {
+    "backend/services/canvas_context_service.py": "e5d5ece58ef9",
+    "backend/core/agent_decision_write_service.py": "34734133f12e",
+    "backend/api/canvas_routes.py": "33cd9d630175",
+    "backend/integrations/chat_routes.py": "7b21efcf2cc2",
+    "backend/tests/test_canvas_context_lifecycle_receipt_contract.py": "31a87a32d910",
+    "backend/tests/test_canvas_binding_receipt_contract.py": "45001b001e2f",
+    "backend/tests/test_canvas_chat_binding_authority_contract.py": "5b1e36c226c0"
+  },
+  "artifacts": {
+    "python-3.11-prior29.log": "45b4ec4883af",
+    "python-3.11-readback1.log": "e0677ffdb88f",
+    "python-3.14.log": "f850feba9a93",
+    "python-3.14-verification.json": "516a86fc3876"
+  },
+  "results": {
+    "3.11": "prior29passed58.40s before final readback normalization; added final edge1passed17.57s",
+    "3.14": "final30passed46.90s"
+  },
+  "app_complete": false
+}

@@ -252,22 +252,27 @@ def _generic_operation_scope(
 
 def allocate_generic_operation_record(db, *, workspace_id, tenant_id, operation_id,
                                       action, payload_hash, execution_id=None,
-                                      scope_id=None, record_id=None):
+                                      scope_id=None, record_id=None, operation_type=None):
     """Stage the existing generic claim in a caller-owned transaction.
 
     No flush, commit, rollback or transport. Intent-owning services can commit
     their intent/audit and the original claim together; uniqueness remains the
     existing ledger constraint. The ordinary public arbiter reuses this staging
     primitive and retains its historical transaction/replay contract.
+    A trusted server-owned operation_type can select a non-execution namespace;
+    omitted type preserves the generic-agent dispatch namespace for all callers.
     """
     from core.models import TaskOperationRecord
     if not str(workspace_id or '').strip() or not str(operation_id or '').strip():
         raise ValueError('Explicit generic operation scope is required')
+    if operation_type is not None and (not isinstance(operation_type, str) or not operation_type.strip()):
+        raise ValueError('Explicit operation type must be nonempty')
     row = TaskOperationRecord(id=record_id or str(uuid.uuid4()),
         workspace_id=str(workspace_id or ''), tenant_id=tenant_id,
         run_id=_generic_operation_scope(execution_id, scope_id, operation_id),
         idempotency_key=str(operation_id).strip(), payload_sha256=payload_hash,
-        operation_id=str(operation_id), operation_type=f"generic:agent:{str(action or '').strip()}",
+        operation_id=str(operation_id), operation_type=(operation_type.strip() if operation_type is not None
+            else f"generic:agent:{str(action or '').strip()}"),
         status=CLAIMED)
     db.add(row)
     return row
@@ -472,6 +477,7 @@ def mark_status(
     result: Optional[Any] = None,
     db_factory=None,
     transition_effect=None,
+    transition_admission=None,
 ) -> bool:
     """Persist a claim status transition. Never raises.
 
@@ -498,12 +504,21 @@ def mark_status(
     one operation row matched and before commit; refusal rolls back both.
     It is never executed for a losing CAS or an unconditional legacy call.
 
+    Optional trusted synchronous ``transition_admission(session)`` admits
+    current authority/source before ledger DML, without clearing caller-write
+    tracking. It runs only for an initially matching status/payload, must not
+    dispatch external work, and may lose the later CAS; that loss rolls its
+    claims back. False, exceptions or asynchronous results refuse the whole
+    transition. Target/journal writes belong in the winner-only effect hook.
+
     Existing callers that pass no expectation keep the historical
     unconditional primary-key update; that path is NOT a CAS.
     """
     from core.models import TaskOperationRecord
 
     if transition_effect is not None and (expected_status is None or not callable(transition_effect)):
+        return False
+    if transition_admission is not None and (expected_status is None or not callable(transition_admission)):
         return False
     allowed = None
     if expected_status is not None:
@@ -535,6 +550,23 @@ def mark_status(
                 payload_hash = (
                     row.payload_sha256 if expected_payload_sha256 is None
                     else expected_payload_sha256)
+                # Admission runs while this owned session is still clean, so
+                # existing authority guards need no caller-DML bypass. It may
+                # claim source/authority only; it must never call transport.
+                # An already stale intent cannot invoke admission at all.
+                if transition_admission is not None:
+                    if row.status not in allowed or row.payload_sha256 != payload_hash:
+                        db.rollback()
+                        return False
+                    db.expire_all()
+                    import inspect
+                    admission_result = transition_admission(db)
+                    if inspect.isawaitable(admission_result) or inspect.isasyncgen(admission_result):
+                        if inspect.iscoroutine(admission_result):
+                            admission_result.close()
+                        raise TypeError('transition admission must be synchronous')
+                    if admission_result is False:
+                        raise ValueError('transition admission refused')
                 db.expire_all()
                 values = {"status": status}
                 if result is not None:

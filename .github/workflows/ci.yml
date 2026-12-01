@@ -336,6 +336,39 @@ jobs:
 
           '
 
+      - name: Run Canvas current-authority and original-receipt contracts
+        env:
+          TESTING: '1'
+          DATABASE_URL: sqlite:///${{ runner.temp }}/canvas-context-${{ github.run_id }}.db
+          SECRET_KEY: ci-test-secret-key
+          ENVIRONMENT: development
+        run: >-
+          python -m pytest -p tests.canvas_no_model_gate
+          tests/test_canvas_context_write_authority_contract.py
+          tests/test_canvas_context_source_material_contract.py
+          tests/test_canvas_chat_binding_authority_contract.py
+          tests/test_canvas_correction_receipt_contract.py
+          tests/test_canvas_attachment_receipt_contract.py
+          tests/test_canvas_detachment_receipt_contract.py
+          tests/test_canvas_presence_helper_transactions.py
+          tests/test_canvas_attached_agent_read_authority.py
+          tests/test_canvas_load_hire_authority.py
+          tests/test_canvas_training_current_authority.py
+          tests/test_canvas_training_context.py
+          tests/test_canvas_coordination_scope_contract.py
+          tests/test_canvas_correction_followthrough_authority.py
+          tests/test_correction_lesson_distillation.py
+          tests/test_canvas_document_save_learning_consumer.py
+          tests/test_operation_transition_admission.py
+          tests/test_operation_transition_effect.py
+          tests/test_canvas_context_operation_receipt_contract.py
+          tests/test_canvas_context_lifecycle_receipt_contract.py
+          tests/test_canvas_binding_receipt_contract.py
+          tests/test_canvas_recall_current_authority.py
+          tests/test_cross_canvas_learning.py
+          tests/test_canvas_learning_helper_transactions.py
+          -q --tb=short --timeout=300 --timeout-method=thread
+
   backend-core-isolated:
     runs-on: ubuntu-latest
     defaults:

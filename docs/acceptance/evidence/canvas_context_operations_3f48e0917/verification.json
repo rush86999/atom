@@ -1,0 +1,30 @@
+{
+  "source": "3f48e0917",
+  "runtime_source": "41d1c9d7c",
+  "sources": {
+    "backend/services/canvas_context_service.py": "b365daa99e52",
+    "backend/core/agent_decision_write_service.py": "0c894b34ed87",
+    "backend/core/canvas_authority.py": "51495a725445",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e",
+    "backend/api/canvas_routes.py": "33cd9d630175",
+    "backend/tests/canvas_no_model_gate.py": "9e940bf18c26",
+    "backend/tests/test_canvas_context_operation_receipt_contract.py": "daca06de8e68",
+    "backend/tests/test_canvas_context_lifecycle_receipt_contract.py": "9b4797715de0",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_canvas_context_source_material_contract.py": "26a7e88e467f",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256"
+  },
+  "artifacts": {
+    "python-3.11.log": "5aba6d0bc731",
+    "python-3.14.log": "6d04f00ecd44",
+    "python-3.11-verification.json": "1bb11cd5d6c8",
+    "python-3.14-verification.json": "95c141ab5a8c",
+    "commands.json": "27c1575749a9"
+  },
+  "results": {
+    "3.11": "53 passed, 5 warnings in 62.25s (0:01:02)",
+    "3.14": "53 passed, 6 warnings in 68.21s (0:01:08)"
+  },
+  "app_complete": false,
+  "status": "controlled_operations_gate_not_family_acceptance"
+}

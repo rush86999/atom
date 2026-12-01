@@ -1,0 +1,21 @@
+{
+  "source": "1f1ff41a2875",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "9508242122ac"
+    },
+    {
+      "path": "python-311.log",
+      "git_blob_prefix": "883ea2429d28"
+    },
+    {
+      "path": "python-314.log",
+      "git_blob_prefix": "353b21f980d0"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "428bccdb22b6"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+.F
+=================================== FAILURES ===================================
+__________ test_served_canvas_attachment_and_original_recovery[lost] ___________
+/private/tmp/canvas-attachment-browser-20261130/test_canvas_attachment_browser.py:88: in test_served_canvas_attachment_and_original_recovery
+    try:expect(page.get_by_role('button',name='Check original attachment',exact=True)).to_be_enabled(timeout=30000)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: Locator expected to be enabled
+E   Actual value: None
+E   Error: element(s) not found 
+E   Call log:
+E     - Expect "to_be_enabled" with timeout 30000ms
+E     - waiting for get_by_role("button", name="Check original attachment", exact=True)
+------------------------------ Captured log call -------------------------------
+WARNING  core.websockets:websockets.py:172 [WS-DEBUG] Attempted broadcast to EMPTY channel: 'tenant:t-a:canvas:own-canvas'. type='agent:join'
+=========================== short test summary info ============================
+FAILED ../../../../../../../private/tmp/canvas-attachment-browser-20261130/test_canvas_attachment_browser.py::test_served_canvas_attachment_and_original_recovery[lost]
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 1 passed in 116.08s (0:01:56)

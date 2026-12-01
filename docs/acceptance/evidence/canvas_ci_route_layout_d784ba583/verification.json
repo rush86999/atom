@@ -1,0 +1,24 @@
+{
+  "source": "working test-only successor ofd784ba583; containingcommit binds source",
+  "sources": {
+    "backend/tests/test_canvas_coordination_scope_contract.py": "82b8cf097d74",
+    "backend/api/agent_coordination_routes.py": "1678ff896825",
+    "backend/core/security_dependencies.py": "8ba9fc42b50c"
+  },
+  "artifacts": {
+    "local-negative.json": "a70bd459db0f",
+    "hosted-failure.json": "953dca9c31bb",
+    "coordination-3.11.log": "02f157f5dfbb",
+    "README.md": "4bc976657ab0",
+    "fixed-single-3.11.log": "5aa0a0e962dd",
+    "fixed-single-3.14.log": "03c43a011d16",
+    "coordination-3.14.log": "dd5444c76e8b"
+  },
+  "results": {
+    "fixed-single-3.11": "======================== 1 passed, 5 warnings in 19.36s ========================",
+    "coordination-3.11": "======================= 12 passed, 5 warnings in 32.76s ========================",
+    "fixed-single-3.14": "======================== 1 passed, 6 warnings in 20.09s ========================",
+    "coordination-3.14": "======================= 12 passed, 6 warnings in 33.72s ========================"
+  },
+  "app_complete": false
+}

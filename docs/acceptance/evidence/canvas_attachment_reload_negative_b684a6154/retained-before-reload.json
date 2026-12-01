@@ -1,0 +1,13 @@
+[
+  [
+    "atom.canvas.attachment.u-admin.own-canvas",
+    {
+      "version": 1,
+      "actorId": "u-admin",
+      "canvasId": "own-canvas",
+      "agentId": "browser-canvas-hire",
+      "role": "collaborator",
+      "operationId": "agent:canvas-attach:e6bc4906-a09f-477a-97c4-0d0ccd3a5e01"
+    }
+  ]
+]

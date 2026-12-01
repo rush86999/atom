@@ -223,7 +223,13 @@ class PlaybookService:
                approval_state: str = "approved",
                created_by: Optional[str] = None,
                fingerprint: Optional[str] = None,
-               origin_ids: Optional[List[str]] = None) -> Any:
+               origin_ids: Optional[List[str]] = None,
+               commit: bool = True) -> Any:
+        """Create with the legacy committed path, or prepare caller-owned SQL.
+
+        commit=False flushes for an identity but does not run the embedding
+        callback, which can dispatch a model and commit/rollback separately.
+        """
         from core.models import Playbook
 
         row = Playbook(
@@ -243,9 +249,14 @@ class PlaybookService:
             origin_ids=origin_ids or [],
         )
         self.db.add(row)
-        self.db.commit()
-        self.db.refresh(row)
-        self._refresh_embedding(row)
+        if commit:
+            self.db.commit()
+            self.db.refresh(row)
+            self._refresh_embedding(row)
+        else:
+            # Caller owns this prepared row. Embedding can commit/rollback or
+            # dispatch a model, so it must not run inside this SQL stage.
+            self.db.flush()
         return row
 
     def list(self, include_drafts: bool = False) -> List[Any]:

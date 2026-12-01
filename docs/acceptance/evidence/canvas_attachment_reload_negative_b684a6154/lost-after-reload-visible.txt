@@ -1,0 +1,96 @@
+A
+ATOM
+CORE
+Dashboard
+Chat
+Workspace
+Search
+Data
+Tasks
+Kanban
+Automations
+Agents
+Learning
+Assignments
+Approvals
+Activity
+Audit Trail
+Marketplace
+COMMAND CENTERS
+Projects
+Sales & CRM
+Support
+Knowledge
+Communication
+BUSINESS
+Sales
+Marketing
+Finance
+Analytics
+PRODUCTIVITY
+Calendar
+Health
+Voice
+GOVERNANCE
+JIT Verification
+BPE Workspace
+Learning & Verification
+Self-Healing Harness
+Business Facts
+User Management
+Admin Settings
+Skill Builder
+Owner Cockpit
+Forensics
+PLATFORM
+Integrations
+Dev Studio
+Settings
+
+Ada Admin
+
+admin@example.com
+
+No unread notifications
+All Canvases
+Canvas own-canvas
+DOCUMENT
+Canvas Browser Hire
+operations
+STUDENT
+35%
+LOAD DATA
+Upload file
+Zoho WorkDrive
+Google Drive
+OneDrive
+DATA OPERATIONS
+Enable table operations
+Agent Artifact
+v2
+DOCUMENT
+▾
+1
+2
+3
+{
+  "value": "Original"
+}
+History
+Preview Mode
+Download DOCX
+Saved
+Mini-App Harness
+Chat
+Training
+Journey
+Autonomy
+Agent Co-Editor
+
+Chat with the agent while editing this canvas
+
+💬 Ask the agent to modify this canvas
+
+e.g. "Add a new row to the spreadsheet" or "Change the chart to a bar chart"
+
+Canvas | Atom

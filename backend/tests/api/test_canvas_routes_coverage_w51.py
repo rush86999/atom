@@ -548,6 +548,23 @@ class TestCanvasStateWebSocket:
 
 
 class TestContextEndpoints:
+    def _durable_context(self, db, user, *, existing=True, hire=False):
+        from core.models import CanvasContext, AgentRegistry
+        canvas_id="context-"+user.id
+        agent_id="hire-"+user.id if hire else None
+        db.add_all([Canvas(id=canvas_id, created_by=user.id, tenant_id=user.tenant_id,
+            workspace_id=user.workspace_id, name="Context fixture", canvas_type="docs", status="active"),
+            CanvasAudit(id="create-"+canvas_id, canvas_id=canvas_id, user_id=user.id,
+                tenant_id=user.tenant_id, canvas_type="docs", action_type="create", details_json={"content":{}})])
+        if hire:
+            db.add(AgentRegistry(id=agent_id, name="Context hire", category="operations", module_path="test",
+                class_name="Test", tenant_id=user.tenant_id, workspace_id=user.workspace_id, status="student"))
+        if existing:
+            db.add(CanvasContext(canvas_id=canvas_id, user_id=user.id, tenant_id=user.tenant_id,
+                canvas_type="docs", current_state={}, user_corrections=[]))
+        db.commit()
+        return canvas_id,agent_id
+
     def _ctx_service(self, **kw):
         svc = MagicMock()
         ctx = MagicMock()
@@ -561,23 +578,20 @@ class TestContextEndpoints:
         return svc
 
     def test_create_context(self, client, db, user):
-        svc = self._ctx_service()
-        with patch("core.service_factory.ServiceFactory.get_canvas_context_service",
-                   return_value=svc):
-            response = client.post("/api/canvas/c-1/context", json={
-                "canvas_type": "docs", "agent_id": "agent-1"})
-        assert response.status_code == 200
-        assert response.json()["data"]["context_id"] == "ctx-1"
-        svc.update_state.assert_not_called()
+        from core.models import CanvasContext, AuditLog
+        canvas_id,agent_id=self._durable_context(db,user,existing=False,hire=True)
+        response=client.post(f"/api/canvas/{canvas_id}/context",json={"canvas_type":"docs","agent_id":agent_id})
+        assert response.status_code==200,response.text
+        context=db.query(CanvasContext).filter_by(canvas_id=canvas_id,user_id=user.id).one()
+        assert response.json()["data"]["context_id"]==context.id and context.agent_id==agent_id
+        assert db.query(AuditLog).filter_by(user_id=user.id,action="canvas_context_initialized").count()==1
 
     def test_create_context_with_initial_state(self, client, db, user):
-        svc = self._ctx_service()
-        with patch("core.service_factory.ServiceFactory.get_canvas_context_service",
-                   return_value=svc):
-            response = client.post("/api/canvas/c-1/context", json={
-                "canvas_type": "docs", "initial_state": {"a": 1}})
-        assert response.status_code == 200
-        svc.update_state.assert_called_once()
+        from core.models import CanvasContext
+        canvas_id,_=self._durable_context(db,user,existing=False)
+        response=client.post(f"/api/canvas/{canvas_id}/context",json={"canvas_type":"docs","initial_state":{"a":1}})
+        assert response.status_code==200,response.text
+        assert db.query(CanvasContext).filter_by(canvas_id=canvas_id,user_id=user.id).one().current_state=={"a":1}
 
     def test_get_context_found(self, client, db, user):
         svc = self._ctx_service()
@@ -595,12 +609,12 @@ class TestContextEndpoints:
         assert response.status_code == 404
 
     def test_update_state_success(self, client, db, user):
-        svc = self._ctx_service()
-        with patch("core.service_factory.ServiceFactory.get_canvas_context_service",
-                   return_value=svc):
-            response = client.put("/api/canvas/c-1/context/state", json={
-                "state_update": {"x": 1}})
-        assert response.status_code == 200
+        from core.models import CanvasContext
+        canvas_id,_=self._durable_context(db,user)
+        response=client.put(f"/api/canvas/{canvas_id}/context/state",json={"state_update":{"x":1}})
+        assert response.status_code==200,response.text
+        context=db.query(CanvasContext).filter_by(canvas_id=canvas_id,user_id=user.id).populate_existing().one()
+        assert context.current_state=={"x":1}
 
     def test_update_state_empty(self, client, db, user):
         svc = self._ctx_service()
@@ -619,14 +633,12 @@ class TestContextEndpoints:
         assert response.status_code == 404
 
     def test_record_correction(self, client, db, user):
-        svc = self._ctx_service()
-        with patch("core.service_factory.ServiceFactory.get_canvas_context_service",
-                   return_value=svc):
-            response = client.post("/api/canvas/c-1/context/correction", json={
-                "original_action": {"tool": "a"},
-                "corrected_action": {"tool": "b"}})
-        assert response.status_code == 200
-        svc.record_user_correction.assert_called_once()
+        from core.models import CanvasContext
+        canvas_id,_=self._durable_context(db,user)
+        response=client.post(f"/api/canvas/{canvas_id}/context/correction",json={"original_action":{"tool":"a"},"corrected_action":{"tool":"b"}})
+        assert response.status_code==200,response.text
+        context=db.query(CanvasContext).filter_by(canvas_id=canvas_id,user_id=user.id).populate_existing().one()
+        assert len(context.user_corrections)==1 and context.user_corrections[0]["corrected"]=={"tool":"b"}
 
     def test_record_correction_not_found(self, client, db, user):
         svc = self._ctx_service(

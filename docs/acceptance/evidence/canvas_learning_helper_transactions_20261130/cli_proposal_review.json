@@ -1,0 +1,52 @@
+{
+  "requested_model": "opencode-go/glm-5.3-flash",
+  "public_source": {
+    "source": "6e1df0882e34",
+    "files": [
+      {
+        "path": "backend/core/incident_eval_service.py",
+        "status": 200,
+        "exact_git_bytes": true,
+        "git_blob_prefix": "35ef2e8becb9"
+      },
+      {
+        "path": "backend/core/correction_reflection_service.py",
+        "status": 200,
+        "exact_git_bytes": true,
+        "git_blob_prefix": "718297e145c0"
+      },
+      {
+        "path": "backend/core/playbook_service.py",
+        "status": 200,
+        "exact_git_bytes": true,
+        "git_blob_prefix": "1b32e18d491e"
+      }
+    ]
+  },
+  "public_packet_bytes": 5261,
+  "completion_exit_code": 0,
+  "event_types": [
+    "step_finish",
+    "step_start",
+    "text"
+  ],
+  "reported_token_fields": {
+    "input": 1666,
+    "output": 625,
+    "reasoning": 551,
+    "cache": {
+      "read": 0,
+      "write": 0
+    }
+  },
+  "root_review": [
+    "Malformed signature corrected before applying.",
+    "Embedding callback can commit/rollback and dispatch a model; skipped in caller-owned path."
+  ],
+  "raw_patch_applied_verbatim": false,
+  "proposal_is_acceptance": false,
+  "private_context_attached": false,
+  "tools": "hard denied",
+  "fallback_configured_by_worker": false,
+  "app_model_calls": 0
+}

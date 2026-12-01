@@ -41,17 +41,20 @@ ws_router = APIRouter(prefix="/api/canvas", tags=["Canvas"])
 # ============================================================================
 
 class CreateContextRequest(BaseModel):
+    operation_id: Optional[str] = None
     canvas_type: str = Field(..., description="Type of canvas (terminal, docs, etc.)")
     agent_id: Optional[str] = Field(None, description="Optional agent ID for context attribution")
     initial_state: Optional[dict] = Field(None, description="Initial state to set")
 
 
 class UpdateStateRequest(BaseModel):
+    operation_id: Optional[str] = None
     state_update: Dict[str, Any] = Field(..., description="Key-value pairs to update in current state")
     canvas_type: Optional[str] = Field(None, description="Canvas type for schema validation")
 
 
 class RecordCorrectionRequest(BaseModel):
+    operation_id: Optional[str] = None
     original_action: dict = Field(..., description="Action proposed by agent")
     corrected_action: dict = Field(..., description="Action modified by user")
     context_info: Optional[str] = Field(None, description="Additional context about correction")
@@ -285,6 +288,8 @@ async def create_blank_canvas(
 # ============================================================================
 
 class AttachCanvasAgentRequest(BaseModel):
+    operation_id: Optional[str] = None
+    expected_actor_id: Optional[str] = None
     agent_id: str = Field(..., description="AgentRegistry id of the hire to attach")
     role: str = Field("collaborator", description="Presence role (collaborator, reviewer, approver)")
 
@@ -317,10 +322,12 @@ async def list_canvas_agents(
     db: Session = Depends(get_db),
 ):
     """The hires currently attached to this canvas (newest first)."""
-    from core.agent_coordination import active_canvas_agents
-
-    _get_owned_canvas(db, canvas_id, current_user)
-    return {"success": True, "canvas_id": canvas_id, "agents": active_canvas_agents(db, canvas_id)}
+    from services.canvas_context_service import read_canvas_attached_agents
+    result=read_canvas_attached_agents(db,user_id=str(current_user.id),canvas_id=canvas_id)
+    if result.get("status")!="verified":
+        raise HTTPException(int(result.get("http_status") or 503),detail={
+            "error":result.get("error_code"),"verification":result.get("verification")})
+    return {"success":True,**result["data"]}
 
 
 @router.post("/{canvas_id}/agents")
@@ -336,61 +343,52 @@ async def attach_canvas_agent(
     broadcast), stamps CanvasContext.agent_id so training-context resolution
     and the correction loop see the hire, and appends an audit row.
     """
-    from core.models import AgentRegistry
-    from core.personal_scope import resolve_tenant_id
-    from core.service_factory import ServiceFactory
-    from core.agent_coordination import MultiAgentCanvasService, active_canvas_agents
+    from services.canvas_context_service import write_canvas_attachment_decision
+    result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
+        canvas_id=canvas_id,agent_id=request.agent_id,role=request.role,operation_id=request.operation_id,
+        expected_actor_id=request.expected_actor_id)
+    return _canvas_attachment_response(result,request.operation_id,db=db,actor_id=str(current_user.id))
 
-    canvas = _get_owned_canvas(db, canvas_id, current_user)
-    tenant_id = resolve_tenant_id(current_user)
 
-    agent = db.query(AgentRegistry).filter(AgentRegistry.id == request.agent_id).first()
-    if agent is None or (agent.tenant_id or "default") not in (tenant_id, canvas.tenant_id or "default"):
-        raise router.not_found_error("Agent", request.agent_id)
+@router.get("/{canvas_id}/agents/operations/{operation_id}")
+async def recover_canvas_attachment(canvas_id: str,operation_id: str,
+    current_user: User = Depends(get_current_user),db: Session = Depends(get_db),
+    expected_actor_id: Optional[str] = None, expected_role: Optional[str] = None):
+    from services.canvas_context_service import write_canvas_attachment_decision
+    result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
+        canvas_id=canvas_id,operation_id=operation_id,read_only=True,expected_actor_id=expected_actor_id,expected_role=expected_role)
+    return _canvas_attachment_response(result,operation_id,db=db,actor_id=str(current_user.id))
 
-    try:
-        join_result = await MultiAgentCanvasService(db).add_agent_to_canvas(
-            agent_id=request.agent_id,
-            canvas_id=canvas_id,
-            tenant_id=canvas.tenant_id or tenant_id,
-            role=request.role,
-        )
-    except ValueError as exc:
-        raise router.error_response(
-            error_code="AGENT_ATTACH_FAILED", message=str(exc), status_code=400,
-        )
 
-    # get_or_create only sets agent_id at CREATION (the chat-binding has the
-    # same stamp) — a canvas bound before it had a hire would keep None forever.
-    try:
-        context_service = ServiceFactory.get_canvas_context_service(
-            db, tenant_id=tenant_id
-        )
-        context = context_service.get_or_create_context(
-            canvas_id=canvas_id,
-            canvas_type=canvas.canvas_type or "generic",
-            user_id=str(current_user.id),
-            agent_id=request.agent_id,
-        )
-        if context.agent_id != request.agent_id:
-            context.agent_id = request.agent_id
-            db.commit()
-    except Exception as stamp_err:
-        logger.warning(f"canvas context agent stamp skipped: {stamp_err}")
-
-    db.add(_agent_attachment_audit(
-        canvas_id, canvas.tenant_id or tenant_id, str(current_user.id),
-        canvas.canvas_type, "agent_attached", request.agent_id,
-    ))
-    db.commit()
-
-    return {
-        "success": True,
-        "canvas_id": canvas_id,
-        "agent_id": request.agent_id,
-        "join_status": join_result.get("status"),
-        "agents": active_canvas_agents(db, canvas_id),
-    }
+def _canvas_attachment_response(result,original_operation=None,operation_kind="canvas-attach",*,db=None,actor_id=None):
+    if result.get("status") in ("verified","already_applied"):
+        return {"success":True,**result["data"]}
+    operation=result.get("operation_id")
+    # Echo only a valid supplied identity for a confirmed pre-effect refusal;
+    # never generate a fresh identity or label uncertainty as no effect.
+    if not operation and result.get("verification",{}).get("effect")=="none" and isinstance(original_operation,str) and original_operation.strip():
+        from core.agent_decision_write_service import _operation_id
+        try:operation=_operation_id(operation_kind,original_operation)
+        except ValueError:pass
+    if (operation and db is not None and actor_id
+            and result.get("verification",{}).get("effect")=="none"
+            and result.get("verification",{}).get("replay")!="do_not_repeat"):
+        # A refused repeat is not proof that its original never committed.
+        # Inspect only this authenticated caller's receipt identity, never
+        # another actor's metadata or an out-of-scope target's material.
+        from core.agent_decision_write_service import _fresh_session
+        from core.models import AuditLog
+        try:
+            with _fresh_session(db) as fresh:
+                bound=fresh.query(AuditLog.id).filter(AuditLog.id==str(operation),
+                    AuditLog.user_id==str(actor_id)).first() is not None
+        except Exception:
+            bound=None
+        if bound is not False:
+            result={**result,"verification":{**result.get("verification",{}),
+                "status":"unavailable","effect":"unknown","replay":"do_not_repeat"}}
+    raise HTTPException(int(result.get("http_status") or 503),detail={
+        "error":result.get("error_code"),"operation_id":operation,"verification":result.get("verification")})
 
 
 def _agent_attachment_audit(
@@ -401,50 +399,29 @@ def _agent_attachment_audit(
     action_type: str,
     agent_id: str,
 ):
-    from core.models import CanvasAudit
-
-    return CanvasAudit(
-        canvas_id=canvas_id,
-        tenant_id=tenant_id,
-        canvas_type=canvas_type,
-        action_type=action_type,
-        user_id=user_id,
-        agent_id=agent_id,
-        details_json={"agent_id": agent_id, "source": "canvas_agent_attach"},
-    )
+    from services.canvas_context_service import canvas_agent_attachment_audit
+    return canvas_agent_attachment_audit(canvas_id,tenant_id,user_id,canvas_type,action_type,agent_id)
 
 
 @router.delete("/{canvas_id}/agents/{agent_id}")
-async def detach_canvas_agent(
-    canvas_id: str,
-    agent_id: str,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Detach a hire from this canvas (presence becomes "left"; audit row)."""
-    from core.personal_scope import resolve_tenant_id
-    from core.agent_coordination import MultiAgentCanvasService, active_canvas_agents
+async def detach_canvas_agent(canvas_id: str, agent_id: str,
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    operation_id: Optional[str] = None, expected_actor_id: Optional[str] = None):
+    """One current-authority presence/context/audit detach decision."""
+    from services.canvas_context_service import write_canvas_attachment_decision
+    result=await write_canvas_attachment_decision(db,user_id=str(current_user.id),canvas_id=canvas_id,
+        agent_id=agent_id,operation_id=operation_id,expected_actor_id=expected_actor_id,detach=True)
+    return _canvas_attachment_response(result,operation_id,"canvas-detach",db=db,actor_id=str(current_user.id))
 
-    canvas = _get_owned_canvas(db, canvas_id, current_user)
-    result = await MultiAgentCanvasService(db).remove_agent_from_canvas(
-        agent_id=agent_id,
-        canvas_id=canvas_id,
-        tenant_id=canvas.tenant_id or resolve_tenant_id(current_user),
-    )
-    if result.get("status") == "not_present":
-        raise router.not_found_error("Attached agent", agent_id)
 
-    db.add(_agent_attachment_audit(
-        canvas_id, canvas.tenant_id or "default", str(current_user.id),
-        canvas.canvas_type, "agent_detached", agent_id,
-    ))
-    db.commit()
-    return {
-        "success": True,
-        "canvas_id": canvas_id,
-        "agent_id": agent_id,
-        "agents": active_canvas_agents(db, canvas_id),
-    }
+@router.get("/{canvas_id}/agents/detach-operations/{operation_id}")
+async def recover_canvas_detachment(canvas_id: str, operation_id: str,
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    expected_actor_id: Optional[str] = None):
+    from services.canvas_context_service import write_canvas_attachment_decision
+    result=await write_canvas_attachment_decision(db,user_id=str(current_user.id),canvas_id=canvas_id,
+        operation_id=operation_id,expected_actor_id=expected_actor_id,read_only=True,detach=True)
+    return _canvas_attachment_response(result,operation_id,"canvas-detach",db=db,actor_id=str(current_user.id))
 
 
 # ============================================================================
@@ -479,20 +456,24 @@ async def upload_canvas_data(
     (POST /{canvas_id}/agents). The audit row makes every load visible on
     the canvas's journey timeline.
     """
-    from core.agent_coordination import active_canvas_agents, canvas_load_role
+    from core.agent_coordination import current_canvas_agents
 
     from core.models import CanvasAudit
 
     canvas = _get_owned_canvas(db, canvas_id, current_user)
 
-    agents = active_canvas_agents(db, canvas_id)
+    from core.canvas_authority import CanvasAuthorityError
+    try:
+        agents = current_canvas_agents(db, canvas_id, str(current_user.id))
+    except CanvasAuthorityError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={'error': exc.code}) from exc
     if not agents:
         raise router.error_response(
             error_code="NO_AGENT_ON_CANVAS",
             message="This canvas has no agent attached — add an agent before loading data.",
             status_code=409,
         )
-    role = canvas_load_role(db, canvas_id)
+    role = agents[0].get("category")
     hire_id = agents[0]["agent_id"]
 
     max_bytes = int(os.getenv("MAX_UPLOAD_BYTES", "52428800"))
@@ -645,17 +626,20 @@ def _maybe_record_canvas_correction(
             rows = (
                 db.query(CanvasAudit)
                 .filter(CanvasAudit.canvas_id == canvas_id)
-                .order_by(desc(CanvasAudit.created_at))
+                .order_by(desc(CanvasAudit.created_at),desc(CanvasAudit.id))
                 .limit(5)
                 .all()
             )
             if not rows or rows[0].action_type == "delete":
                 return
+            if str(rows[0].user_id)!=str(user_id) or (rows[0].details_json or {}).get('content')!=corrected_content:
+                return  # Do not attach an older save callback to a newer source.
             # rows[0] is the save this PUT just appended; the draft being
             # corrected is the nearest AGENT-authored row beneath it (scan,
             # don't index — same-commit timestamps tie-order ambiguously).
             draft_row = next(
-                (r for r in rows[1:] if r.agent_id and r.action_type != "delete"),
+                (r for r in rows[1:] if r.agent_id and r.action_type != "delete"
+                 and isinstance(r.details_json,dict) and "content" in r.details_json),
                 None,
             )
             if draft_row is None:
@@ -690,6 +674,7 @@ def _maybe_record_canvas_correction(
                     "author": "supervisor",
                 },
                 context_info=f"canvas_id={canvas_id}; supervisor corrected the hire's draft",
+                operation_id='canvas-save:'+str(rows[0].id),expected_source_audit_id=str(rows[0].id),
             )
             logger.info(
                 f"canvas correction recorded for agent {draft_row.agent_id} "
@@ -2083,6 +2068,18 @@ async def list_user_canvases(
 # Context Management (Memory & Learning)
 # ============================================================================
 
+def _call_canvas_context(method, **kwargs):
+    """Translate the existing Canvas authority refusal for public context APIs."""
+    from core.canvas_authority import CanvasAuthorityError
+    try:
+        return method(**kwargs)
+    except CanvasAuthorityError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={
+            "error": {"code": exc.code, "message": str(exc)},
+            "verification": {"status": "refused", "effect": "none"},
+        }) from None
+
+
 @router.post("/{canvas_id}/context")
 async def create_context(
     canvas_id: str,
@@ -2091,26 +2088,11 @@ async def create_context(
     current_user: User = Depends(get_current_user)
 ):
     """Create or get canvas context for agent memory."""
-    service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
-    
-    context = service.get_or_create_context(
-        canvas_id=canvas_id,
-        canvas_type=request.canvas_type,
-        user_id=current_user.id,
-        agent_id=request.agent_id
-    )
-    
-    if request.initial_state:
-        service.update_state(
-            canvas_id=canvas_id,
-            user_id=current_user.id,
-            state_update=request.initial_state
-        )
-    
-    return router.success_response(
-        data={"context_id": context.id, "canvas_id": canvas_id},
-        message="Canvas context initialized"
-    )
+    from services.canvas_context_service import write_canvas_context_decision
+    result = write_canvas_context_decision(db, user_id=str(current_user.id), canvas_id=canvas_id,
+        kind="ensure", payload={"canvas_type": request.canvas_type, "agent_id": request.agent_id,
+                                "initial_state": request.initial_state}, operation_id=request.operation_id)
+    return _canvas_context_decision_response(result, "Canvas context initialized")
 
 
 @router.get("/{canvas_id}/context")
@@ -2122,7 +2104,7 @@ async def get_context(
     """Get canvas context snapshot for agent memory."""
     service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
     
-    snapshot = service.get_context_snapshot(
+    snapshot = _call_canvas_context(service.get_context_snapshot,
         canvas_id=canvas_id,
         user_id=current_user.id
     )
@@ -2141,26 +2123,29 @@ async def update_context_state(
     current_user: User = Depends(get_current_user)
 ):
     """Update persistsed canvas state."""
-    service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
-
-    # Basic validation: ensure state_update is not empty
     if not request.state_update:
         raise HTTPException(status_code=400, detail="State update cannot be empty")
+    from services.canvas_context_service import write_canvas_context_decision
+    result = write_canvas_context_decision(db, user_id=str(current_user.id), canvas_id=canvas_id,
+        kind="state", payload=request.state_update, operation_id=request.operation_id)
+    return _canvas_context_decision_response(result, "State updated")
 
-    # TODO: Add canvas-specific schema validation if canvas_type is provided
-    # This would involve calling get_canvas_schema(request.canvas_type) and
-    # validating the state_update against that schema
 
-    success = service.update_state(
-        canvas_id=canvas_id,
-        user_id=current_user.id,
-        state_update=request.state_update
-    )
+def _canvas_context_decision_response(result, message):
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503), detail={
+            "error": result.get("error_code"), "operation_id": result.get("operation_id"),
+            "verification": result.get("verification")})
+    return router.success_response(message=message, data=result["data"])
 
-    if not success:
-        raise HTTPException(status_code=404, detail="Canvas context not found")
 
-    return router.success_response(message="State updated")
+@router.get("/{canvas_id}/context/operations/{kind}/{operation_id}")
+async def recover_canvas_context_operation(canvas_id: str, kind: str, operation_id: str,
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from services.canvas_context_service import write_canvas_context_decision
+    result = write_canvas_context_decision(db, user_id=str(current_user.id), canvas_id=canvas_id,
+        kind=kind, operation_id=operation_id, read_only=True)
+    return _canvas_context_decision_response(result, "Original context operation verified")
 
 
 @router.post("/{canvas_id}/context/correction")
@@ -2171,25 +2156,65 @@ async def record_correction(
     current_user: User = Depends(get_current_user)
 ):
     """Record user correction for agent learning."""
-    service = ServiceFactory.get_canvas_context_service(db, tenant_id=current_user.tenant_id)
-    
-    success = service.record_user_correction(
-        canvas_id=canvas_id,
-        user_id=current_user.id,
-        original_action=request.original_action,
-        corrected_action=request.corrected_action,
-        context_info=request.context_info
-    )
-    
-    if not success:
-        raise HTTPException(status_code=404, detail="Canvas context not found")
+    from services.canvas_context_service import write_canvas_correction_decision
+    result = write_canvas_correction_decision(db, user_id=str(current_user.id),
+        canvas_id=canvas_id, original_action=request.original_action,
+        corrected_action=request.corrected_action, context_info=request.context_info,
+        operation_id=request.operation_id)
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503), detail={
+            "error": result.get("error_code"), "operation_id": result.get("operation_id"),
+            "verification": result.get("verification")})
+    return router.success_response(message="Correction recorded for learning",data=result["data"])
 
-    return router.success_response(message="Correction recorded for learning")
+
+@router.get("/{canvas_id}/context/corrections/operations/{operation_id}")
+async def recover_canvas_correction(canvas_id: str, operation_id: str,
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from services.canvas_context_service import write_canvas_correction_decision
+    result = write_canvas_correction_decision(db,user_id=str(current_user.id),
+        canvas_id=canvas_id,operation_id=operation_id,read_only=True)
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503),detail={
+            "error":result.get("error_code"),"operation_id":result.get("operation_id"),
+            "verification":result.get("verification")})
+    return router.success_response(message="Correction operation verified",data=result["data"])
 
 
 # ============================================================================
 # Canvas Submission
 # ============================================================================
+
+@router.post("/{canvas_id}/context/corrections/operations/{operation_id}/continue")
+async def continue_canvas_correction(canvas_id: str, operation_id: str,
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Continue only an admitted, never-dispatched original correction."""
+    from sqlalchemy.orm import sessionmaker
+    from services.canvas_context_service import write_canvas_correction_decision
+    from core.canvas_correction_followthrough import run
+    def original():
+        return write_canvas_correction_decision(db,user_id=str(current_user.id),
+            canvas_id=canvas_id,operation_id=operation_id,read_only=True)
+    def verified(result):
+        if result.get('status') not in ('verified','already_applied'):
+            raise HTTPException(int(result.get('http_status') or 503),detail={
+                'error':result.get('error_code'),'operation_id':result.get('operation_id'),
+                'verification':result.get('verification')})
+        return result
+    before=verified(original())
+    original_id=before['data']['operation_id']
+    factory=sessionmaker(bind=db.get_bind(),expire_on_commit=False)
+    result=await run(user_id=str(current_user.id),operation_id=original_id,db_factory=factory,
+        expected_canvas_id=canvas_id)
+    after=verified(original())
+    if (result.get('status') not in ('distilled','fallback','not_teachable','not_student')
+        or after['data'].get('distillation_status')!=result['status']):
+        raise HTTPException(status_code=503,detail={
+            'error':'CORRECTION_FOLLOWTHROUGH_UNVERIFIED','operation_id':original_id,
+            'scope':'correction_followthrough','verification':{
+                'status':'unavailable','effect':'unknown','replay':'do_not_repeat'}})
+    return router.success_response(message='Original correction follow-through verified',data=after['data'])
+
 
 @router.post("/submit")
 async def submit_canvas(

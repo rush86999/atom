@@ -1,0 +1,17 @@
+{
+  "public_source": "748b3c09e8b6",
+  "public_excerpt": "backend/api/agent_coordination_routes.py lines1-130; HTTP200 exact Git bytes before excerpt",
+  "packet_bytes": 4711,
+  "requested_model": "opencode-go/glm-5.3-flash",
+  "attempts": 1,
+  "fallback": false,
+  "tools": "hard denied",
+  "reported_tokens": {
+    "input": 1549,
+    "output": 765,
+    "reasoning": 0
+  },
+  "root_review": "Confirmed missing scoped Canvas/Agent selection and receipt risk. Rejected advice to rely on old passed role/tenant: permission is freshly re-evaluated and exact actor role/scope claimed. Unsolicited handoff expansion not adopted.",
+  "acceptance": false,
+  "served_model_attested": false
+}

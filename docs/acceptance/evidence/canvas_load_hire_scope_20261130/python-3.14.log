@@ -1,0 +1,119 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 16:34:19 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:34:19 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:34:19 [    INFO] EscalationManager initialized
+2026-11-30 16:34:19 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 16:34:19 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:34:19 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:34:19 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:34:19 [    INFO] EscalationManager initialized
+2026-11-30 16:34:19 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 16:34:19 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 16:34:19 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 16:34:19 [    INFO] MCP Service initialized
+
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[inactive-integrations.gdrive_journey_routes] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 16:34:20 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [  6%]
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[inactive-integrations.onedrive_journey_routes] PASSED [ 13%]
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[inactive-api.zoho_workdrive_routes] PASSED [ 20%]
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[foreign-integrations.gdrive_journey_routes] PASSED [ 26%]
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[foreign-integrations.onedrive_journey_routes] PASSED [ 33%]
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[foreign-api.zoho_workdrive_routes] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:34:24 [ WARNING] API Error: NO_AGENT_ON_CANVAS - This canvas has no agent attached — add an agent before loading data.
+PASSED                                                                   [ 40%]
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[valid-integrations.gdrive_journey_routes] PASSED [ 46%]
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[valid-integrations.onedrive_journey_routes] PASSED [ 53%]
+tests/test_canvas_load_hire_authority.py::test_connector_load_uses_current_actor_and_scoped_presence[valid-api.zoho_workdrive_routes] PASSED [ 60%]
+tests/test_canvas_load_hire_authority.py::test_public_upload_refuses_unverified_hire_before_ingestion[inactive] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:34:27 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/data/upload "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [ 66%]
+tests/test_canvas_load_hire_authority.py::test_public_upload_refuses_unverified_hire_before_ingestion[foreign] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:34:28 [ WARNING] API Error: NO_AGENT_ON_CANVAS - This canvas has no agent attached — add an agent before loading data.
+2026-11-30 16:34:28 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/data/upload "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 73%]
+tests/test_canvas_attached_agent_read_authority.py::test_inactive_current_actor_cannot_read_attached_hires 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:34:29 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [ 80%]
+tests/test_canvas_attached_agent_read_authority.py::test_corrupt_legacy_foreign_workspace_presence_is_not_exposed 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:34:29 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 86%]
+tests/test_canvas_attached_agent_read_authority.py::test_presence_must_match_the_authorized_canvas_tenant 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:34:30 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [ 93%]
+tests/test_canvas_attached_agent_read_authority.py::test_owned_and_shared_hires_remain_visible 
+-------------------------------- live log call ---------------------------------
+2026-11-30 16:34:31 [    INFO] HTTP Request: GET http://testserver/api/canvas/own-canvas/agents "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../../../../usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:852
+  /usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:852: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+../../../../../../../usr/local/lib/python3.14/site-packages/langchain_core/_api/deprecation.py:25
+  /usr/local/lib/python3.14/site-packages/langchain_core/_api/deprecation.py:25: UserWarning: Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.
+    from pydantic.v1.fields import FieldInfo as FieldInfoV1
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.127 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: SyntaxWarning: "\$" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\$"? A raw string is also an option.
+
+<unknown>:6
+  <unknown>:6: SyntaxWarning: "\ " is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\ "? A raw string is also an option.
+
+<unknown>:134
+  <unknown>:134: SyntaxWarning: "\ " is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\ "? A raw string is also an option.
+
+<unknown>:944
+  <unknown>:944: SyntaxWarning: "\." is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\."? A raw string is also an option.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 15 passed, 6 warnings in 29.28s ========================

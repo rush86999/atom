@@ -1,0 +1,11 @@
+{
+  "source": "15702100e",
+  "artifacts": {
+    "comparison.json": "05972dcba87f",
+    "README.md": "a6180040bb7d",
+    "candidate-3.14.log": "c28eafa9f976",
+    "candidate-3.11.log": "4704547d939b",
+    "canvas_comparison_guard.py": "78c4fde2015a"
+  },
+  "app_complete": false
+}

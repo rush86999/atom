@@ -1,0 +1,11 @@
+{
+  "source": "748b3c09e8b6",
+  "files": [
+    {
+      "path": "backend/core/agent_coordination.py",
+      "status": 200,
+      "exact_git_bytes": true,
+      "git_blob_prefix": "ae541e0fe4f3"
+    }
+  ]
+}

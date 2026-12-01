@@ -1,0 +1,52 @@
+{
+  "source": "d1c649c59",
+  "observed_at": "2026-11-30T22:32:41.442277+00:00",
+  "readbacks": [
+    {
+      "python": "3.11",
+      "provenance": "frozen retained SQLite readback after terminal final gate; not an in-run capture",
+      "operations": [
+        {
+          "operation_id": "agent:canvas-correction:followthrough-original:lesson",
+          "operation_type": "canvas:correction:distillation:v1",
+          "status": "succeeded",
+          "result_json": {
+            "child_audit_id": "agent:canvas-correction:followthrough-original:lesson",
+            "outcome": "fallback",
+            "parent_operation_id": "agent:canvas-correction:followthrough-original"
+          }
+        }
+      ],
+      "audit_action_counts": {
+        "canvas_agent_attached": 1,
+        "canvas_context_corrected": 1,
+        "canvas_correction_dispatch_admitted": 1,
+        "canvas_correction_distilled": 1
+      },
+      "users": 2
+    },
+    {
+      "python": "3.14",
+      "provenance": "frozen retained SQLite readback after terminal final gate; not an in-run capture",
+      "operations": [
+        {
+          "operation_id": "agent:canvas-correction:followthrough-original:lesson",
+          "operation_type": "canvas:correction:distillation:v1",
+          "status": "succeeded",
+          "result_json": {
+            "child_audit_id": "agent:canvas-correction:followthrough-original:lesson",
+            "outcome": "fallback",
+            "parent_operation_id": "agent:canvas-correction:followthrough-original"
+          }
+        }
+      ],
+      "audit_action_counts": {
+        "canvas_agent_attached": 1,
+        "canvas_context_corrected": 1,
+        "canvas_correction_dispatch_admitted": 1,
+        "canvas_correction_distilled": 1
+      },
+      "users": 2
+    }
+  ]
+}

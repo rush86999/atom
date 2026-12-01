@@ -1,0 +1,145 @@
+
+----------------------------- live log collection ------------------------------
+2026-11-30 15:09:39 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:09:39 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:09:39 [    INFO] EscalationManager initialized
+2026-11-30 15:09:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:09:39 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:09:39 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:09:39 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:09:39 [    INFO] EscalationManager initialized
+2026-11-30 15:09:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-11-30 15:09:39 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-11-30 15:09:39 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-11-30 15:09:39 [    INFO] MCP Service initialized
+
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[content-state] 
+-------------------------------- live log setup --------------------------------
+2026-11-30 15:09:40 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:09:41 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+FAILED                                                                   [ 16%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[content-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:09:43 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 15:09:43 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+FAILED                                                                   [ 33%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[audit_details-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:09:45 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+FAILED                                                                   [ 50%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[audit_details-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:09:47 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 15:09:47 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+FAILED                                                                   [ 66%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[new_audit-state] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:09:48 [    INFO] HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+FAILED                                                                   [ 83%]
+backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[new_audit-correction] 
+-------------------------------- live log call ---------------------------------
+2026-11-30 15:09:49 [    INFO] incident eval prepared: canvas=own-canvas class=tone property=changed
+2026-11-30 15:09:49 [    INFO] HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+____ test_changed_source_preserves_peer_and_refuses_context[content-state] _____
+backend/tests/test_canvas_context_source_material_contract.py:27: in test_changed_source_preserves_peer_and_refuses_context
+    assert response.status_code==409,response.text
+E   AssertionError: {"success":true,"data":null,"timestamp":"2026-11-30T20:09:41.770322+00:00","message":"State updated"}
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log setup ------------------------------
+INFO     core.agent_task_registry:agent_task_registry.py:64 AgentTaskRegistry initialized
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+__ test_changed_source_preserves_peer_and_refuses_context[content-correction] __
+backend/tests/test_canvas_context_source_material_contract.py:27: in test_changed_source_preserves_peer_and_refuses_context
+    assert response.status_code==409,response.text
+E   AssertionError: {"success":true,"data":{"canvas_id":"own-canvas","correction_recorded":true,"learning_scope":"manual_local_sql","distillation_status":"separate_unverified","verification":{"status":"verified","effect":"committed","audit_id":"agent:canvas-correction:source-race"},"operation_id":"agent:canvas-correction:source-race","audit_id":"agent:canvas-correction:source-race"},"timestamp":"2026-11-30T20:09:43.117063+00:00","message":"Correction recorded for learning"}
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     core.incident_eval_service:incident_eval_service.py:77 incident eval prepared: canvas=own-canvas class=tone property=changed
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+_ test_changed_source_preserves_peer_and_refuses_context[audit_details-state] __
+backend/tests/test_canvas_context_source_material_contract.py:27: in test_changed_source_preserves_peer_and_refuses_context
+    assert response.status_code==409,response.text
+E   AssertionError: {"success":true,"data":null,"timestamp":"2026-11-30T20:09:45.864365+00:00","message":"State updated"}
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+_ test_changed_source_preserves_peer_and_refuses_context[audit_details-correction] _
+backend/tests/test_canvas_context_source_material_contract.py:27: in test_changed_source_preserves_peer_and_refuses_context
+    assert response.status_code==409,response.text
+E   AssertionError: {"success":true,"data":{"canvas_id":"own-canvas","correction_recorded":true,"learning_scope":"manual_local_sql","distillation_status":"separate_unverified","verification":{"status":"verified","effect":"committed","audit_id":"agent:canvas-correction:source-race"},"operation_id":"agent:canvas-correction:source-race","audit_id":"agent:canvas-correction:source-race"},"timestamp":"2026-11-30T20:09:47.013729+00:00","message":"Correction recorded for learning"}
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     core.incident_eval_service:incident_eval_service.py:77 incident eval prepared: canvas=own-canvas class=tone property=changed
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+___ test_changed_source_preserves_peer_and_refuses_context[new_audit-state] ____
+backend/tests/test_canvas_context_source_material_contract.py:27: in test_changed_source_preserves_peer_and_refuses_context
+    assert response.status_code==409,response.text
+E   AssertionError: {"success":true,"data":null,"timestamp":"2026-11-30T20:09:48.381462+00:00","message":"State updated"}
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: PUT http://testserver/api/canvas/own-canvas/context/state "HTTP/1.1 200 OK"
+_ test_changed_source_preserves_peer_and_refuses_context[new_audit-correction] _
+backend/tests/test_canvas_context_source_material_contract.py:27: in test_changed_source_preserves_peer_and_refuses_context
+    assert response.status_code==409,response.text
+E   AssertionError: {"success":true,"data":{"canvas_id":"own-canvas","correction_recorded":true,"learning_scope":"manual_local_sql","distillation_status":"separate_unverified","verification":{"status":"verified","effect":"committed","audit_id":"agent:canvas-correction:source-race"},"operation_id":"agent:canvas-correction:source-race","audit_id":"agent:canvas-correction:source-race"},"timestamp":"2026-11-30T20:09:49.480194+00:00","message":"Correction recorded for learning"}
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log call -------------------------------
+INFO     core.incident_eval_service:incident_eval_service.py:77 incident eval prepared: canvas=own-canvas class=tone property=changed
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/canvas/own-canvas/context/correction "HTTP/1.1 200 OK"
+=============================== warnings summary ===============================
+../../../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[content-state]
+FAILED backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[content-correction]
+FAILED backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[audit_details-state]
+FAILED backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[audit_details-correction]
+FAILED backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[new_audit-state]
+FAILED backend/tests/test_canvas_context_source_material_contract.py::test_changed_source_preserves_peer_and_refuses_context[new_audit-correction]
+======================== 6 failed, 1 warning in 10.93s =========================

@@ -213,6 +213,96 @@ class CanvasContextService:
         """
         self.db = db
         self.tenant_id = tenant_id or "default"
+        self._context_authority = {}
+        self._context_material = {}
+
+    def _read_context_authority(self, canvas_id, user_id):
+        """Reuse current Canvas owner/co-editor policy, never entry scope."""
+        from core.agent_decision_write_service import _fresh_session
+        from core.canvas_authority import CanvasAuthorityError, require_canvas_read, require_canvas_active
+        from core.personal_scope import resolve_tenant_id
+        from tools.canvas_crud_tool import active_canvas_actor
+        with _fresh_session(self.db) as fresh:
+            actor = active_canvas_actor(fresh, str(user_id))
+            if not actor.get("ok"):
+                raise CanvasAuthorityError(str(actor.get("error") or "Current user unavailable"),
+                    status_code=int(actor.get("http_status") or 403), code="CANVAS_ACTOR_REFUSED")
+            if str(resolve_tenant_id(actor["user"])) != str(self.tenant_id):
+                raise CanvasAuthorityError("Current context scope changed", status_code=403,
+                                           code="CANVAS_AUTHORITY_CHANGED")
+            require_canvas_read(fresh, str(canvas_id), actor)
+            require_canvas_active(fresh, str(canvas_id))
+            snapshot = {key: actor[key] for key in ("id", "tenant_id", "workspace_id", "status", "is_active")}
+            from core.audit_access import resolve_audit_scope
+            snapshot["agent_scope"] = resolve_audit_scope(actor["user"])
+            snapshot["source_material"] = _canvas_context_source_material(fresh, str(canvas_id))
+        self._context_authority[(str(canvas_id), str(user_id))] = snapshot
+        return snapshot
+
+    def _guard_context_write(self, canvas_id, user_id, context=None, agent_id=None):
+        """Fence current authority, durable Canvas and exact context material.
+
+        No caller work is flushed, committed or rolled back by a refusal of
+        transaction ownership. Receipt/recovery follow-through is separate.
+        """
+        from sqlalchemy import Text, cast, update
+        from core.canvas_authority import CanvasAuthorityError, require_canvas_write
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        if caller_has_orm_writes(self.db):
+            raise CanvasAuthorityError("Finish the caller-owned transaction before changing context",
+                status_code=409, code="CALLER_TRANSACTION_OWNED")
+        actor = self._context_authority.get((str(canvas_id), str(user_id)))
+        if actor is None:
+            actor = self._read_context_authority(canvas_id, user_id)
+        # Rebinding must authorize BOTH the current learning target and the
+        # proposed one; an existing context is never a scope grant for a new id.
+        target_agent_ids = {value for value in
+            (context.agent_id if context is not None else None, agent_id) if value}
+        agent_materials = []
+        if target_agent_ids:
+            from core.agent_access import scoped_agent_for_scope
+            from core.agent_decision_write_service import _fresh_session
+            with _fresh_session(self.db) as fresh:
+                for target_agent_id in sorted(target_agent_ids):
+                    agent = scoped_agent_for_scope(fresh, actor["agent_scope"], str(target_agent_id))
+                    if agent is None:
+                        raise CanvasAuthorityError("Context agent is not available in your current scope",
+                            status_code=404, code="CONTEXT_AGENT_NOT_FOUND")
+                    agent_materials.append({name: getattr(agent, name) for name in
+                        ("id", "tenant_id", "workspace_id", "status", "user_id")})
+        with self.db.no_autoflush:
+            require_canvas_write(self.db, str(canvas_id), actor)
+            _claim_canvas_context_source(self.db, str(canvas_id), actor["source_material"])
+            for agent_material in agent_materials:
+                from core.models import AgentRegistry
+                predicates = []
+                for name, value in agent_material.items():
+                    column = getattr(AgentRegistry, name)
+                    predicates.append(column.is_(None) if value is None else column == value)
+                claimed = self.db.execute(update(AgentRegistry).where(*predicates)
+                    .values(updated_at=AgentRegistry.updated_at).execution_options(synchronize_session=False))
+                if claimed.rowcount != 1:
+                    self.db.rollback()
+                    raise CanvasAuthorityError("Context agent changed before write", status_code=409,
+                                               code="CONTEXT_AGENT_CHANGED")
+            if context is not None:
+                snapshot = self._context_material.get(str(context.id))
+                if snapshot is None:
+                    self.db.rollback()
+                    raise CanvasAuthorityError("Context snapshot unavailable", status_code=409, code="STALE_CONTEXT")
+                predicates = []
+                for name, value in snapshot["identity"].items():
+                    column = getattr(CanvasContext, name)
+                    predicates.append(column.is_(None) if value is None else column == value)
+                for name, value in snapshot["physical"].items():
+                    column = getattr(CanvasContext, name)
+                    predicates.append(column.is_(None) if value is None else cast(column, Text) == value)
+                claimed = self.db.execute(update(CanvasContext).where(*predicates)
+                    .values(updated_at=CanvasContext.updated_at).execution_options(synchronize_session=False))
+                if claimed.rowcount != 1:
+                    self.db.rollback()
+                    raise CanvasAuthorityError("Context changed before write", status_code=409, code="STALE_CONTEXT")
+
     
     def create_context(
         self,
@@ -220,9 +310,42 @@ class CanvasContextService:
         canvas_type: str,
         user_id: str,
         agent_id: Optional[str] = None,
-        initial_state: Optional[dict] = None
+        initial_state: Optional[dict] = None,
+        *, commit: bool = True, operation_id=None,
     ) -> CanvasContext:
-        """Create a new canvas context."""
+        """Create a new context; optional preparation leaves durability to caller."""
+        if commit:
+            from core.orm_transaction_ownership import caller_has_orm_writes
+            from core.canvas_authority import CanvasAuthorityError
+            if caller_has_orm_writes(self.db):
+                raise CanvasAuthorityError("Finish caller-owned work before creating context",
+                    status_code=409, code="CALLER_TRANSACTION_OWNED")
+            result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+                kind="create", payload={"canvas_type": canvas_type, "agent_id": agent_id,
+                                        "initial_state": initial_state}, operation_id=operation_id)
+            return self._context_decision_row(result, canvas_id, user_id)
+        self._read_context_authority(canvas_id, user_id)
+        return self._create_context_from_snapshot(canvas_id,canvas_type,user_id,
+            agent_id=agent_id,initial_state=initial_state,commit=commit)
+
+    def _create_context_from_snapshot(self,canvas_id,canvas_type,user_id,
+                                      agent_id=None,initial_state=None,*,commit=True):
+        """Complete a just-observed miss without silently adopting a new source."""
+        if (str(canvas_id),str(user_id)) not in self._context_authority:
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError("Context creation source unavailable",status_code=409,code="STALE_SOURCE")
+        self._guard_context_write(canvas_id, user_id, agent_id=agent_id)
+        # The authority/Canvas claims serialize public creators. Recheck absence
+        # after acquiring those claims rather than publishing a duplicate from
+        # a pre-claim miss. Preserve the peer's row on a losing creation.
+        with self.db.no_autoflush:
+            appeared = self.db.query(CanvasContext.id).filter(
+                CanvasContext.canvas_id == str(canvas_id), CanvasContext.user_id == str(user_id),
+                CanvasContext.tenant_id == str(self.tenant_id)).first()
+        if appeared is not None:
+            from core.canvas_authority import CanvasAuthorityError
+            self.db.rollback()
+            raise CanvasAuthorityError("Context appeared before creation", status_code=409, code="STALE_CONTEXT")
         context = CanvasContext(
             canvas_id=canvas_id,
             tenant_id=self.tenant_id,
@@ -233,9 +356,11 @@ class CanvasContextService:
         )
 
         self.db.add(context)
-        self.db.commit()
-        self.db.refresh(context)
-
+        if commit:
+            self.db.commit()
+            self.db.refresh(context)
+        else:
+            self.db.flush()
         return context
     
     def get_context(
@@ -244,93 +369,192 @@ class CanvasContextService:
         user_id: str
     ) -> Optional[CanvasContext]:
         """Get existing context for a canvas."""
-        query = self.db.query(CanvasContext).filter(
-            CanvasContext.canvas_id == canvas_id,
-            CanvasContext.user_id == user_id
-        )
-        if self.tenant_id:
-            query = query.filter(CanvasContext.tenant_id == self.tenant_id)
-        
-        return query.first()
-    
-    def get_or_create_context(
-        self,
-        canvas_id: str,
-        canvas_type: str,
-        user_id: str,
-        agent_id: Optional[str] = None
-    ) -> CanvasContext:
-        """Get existing context or create new one."""
-        context = self.get_context(canvas_id, user_id)
-        
-        if not context:
-            context = self.create_context(
-                canvas_id=canvas_id,
-                canvas_type=canvas_type,
-                user_id=user_id,
-                agent_id=agent_id
-            )
-        
+        from sqlalchemy import Text, cast
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        self._read_context_authority(canvas_id, user_id)
+        fields = ("current_state", "user_corrections", "session_history", "user_preferences")
+        with self.db.no_autoflush:
+            query = self.db.query(CanvasContext, *[cast(getattr(CanvasContext, name), Text) for name in fields]).filter(
+                CanvasContext.canvas_id == str(canvas_id), CanvasContext.user_id == str(user_id),
+                CanvasContext.tenant_id == str(self.tenant_id))
+            # Refresh clean identities without discarding unrelated caller edits.
+            if not caller_has_orm_writes(self.db):
+                query = query.populate_existing()
+            rows = query.all()
+        if len(rows) > 1:
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError("Context is ambiguous", status_code=409, code="CONTEXT_AMBIGUOUS")
+        if not rows:
+            return None
+        context, *raw = rows[0]
+        self._context_material[str(context.id)] = {
+            "identity": {name: getattr(context, name) for name in
+                ("id", "canvas_id", "tenant_id", "user_id", "agent_id", "canvas_type")},
+            "physical": dict(zip(fields, raw)),
+        }
         return context
-    
-    def update_state(
-        self,
-        canvas_id: str,
-        user_id: str,
-        state_update: dict
-    ) -> bool:
-        """Update current canvas state."""
+
+    def get_or_create_context(self, canvas_id, canvas_type, user_id, agent_id=None,
+                              initial_state=None, *, operation_id=None):
+        result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+            kind="ensure", payload={"canvas_type": canvas_type, "agent_id": agent_id,
+                                    "initial_state": initial_state}, operation_id=operation_id)
+        return self._context_decision_row(result, canvas_id, user_id)
+
+    def _context_decision_row(self, result, canvas_id, user_id):
+        self._require_context_decision(result)
+        from core.canvas_authority import CanvasAuthorityError
+        try:
+            context = self.get_context(canvas_id, user_id)
+        except Exception:
+            # The receipt has already crossed its durability boundary. A
+            # later read/authority failure cannot turn it into a refusal.
+            raise CanvasAuthorityError("Original context readback is unavailable",
+                status_code=503, code="COMMITTED_UNVERIFIED") from None
+        if context is None or str(context.id) != str(result["data"]["context_id"]):
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError("Original context readback is unavailable",
+                status_code=503, code="COMMITTED_UNVERIFIED")
+        return context
+
+    @staticmethod
+    def _require_context_decision(result):
+        if result.get("status") in ("verified", "already_applied"):
+            return True
+        from core.canvas_authority import CanvasAuthorityError
+        raise CanvasAuthorityError("Context operation was not verified",
+            status_code=int(result.get("http_status") or 503),
+            code=result.get("error_code") or "COMMITTED_UNVERIFIED")
+
+    def bind_context(
+        self, canvas_id: str, canvas_type: str, user_id: str,
+        agent_id: Optional[str] = None, session_id: Optional[str] = None,
+        *, commit: bool = True, operation_id=None,
+    ) -> CanvasContext:
+        """Bind a scoped hire and durable conversation in one admitted SQL unit.
+
+        The chat reader's existing owner policy is authoritative. The binder
+        does not invent an owner or silently reclaim a legacy conversation.
+        """
+        from types import SimpleNamespace
+        from sqlalchemy import Text, cast, select, update
+        from core.models import ChatSession
+        from core.agent_decision_write_service import _fresh_session
+        from core.chat_message_authority import resolve_chat_read_scope
+        from core.canvas_authority import CanvasAuthorityError
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        if caller_has_orm_writes(self.db):
+            raise CanvasAuthorityError("Finish the caller-owned transaction before binding context",
+                status_code=409,code="CALLER_TRANSACTION_OWNED")
+        if commit:
+            result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+                kind="bind", payload={"canvas_type": canvas_type, "agent_id": agent_id,
+                                      "session_id": session_id}, operation_id=operation_id)
+            return self._context_decision_row(result, canvas_id, user_id)
         context = self.get_context(canvas_id, user_id)
-        
-        if not context:
+        session_material = None
+        if session_id is not None:
+            with _fresh_session(self.db) as fresh:
+                decision = resolve_chat_read_scope(fresh, str(session_id), SimpleNamespace(id=str(user_id)))
+                if (not decision.get("ok") or not decision.get("durable_session")
+                        or decision.get("needs_reclaim")):
+                    raise CanvasAuthorityError("Conversation is not currently available to this caller",
+                        status_code=int(decision.get("http_status") or 404), code="CONTEXT_CHAT_NOT_FOUND")
+                row = fresh.execute(select(ChatSession.id, ChatSession.user_id,
+                    ChatSession.channel_id, ChatSession.thread_id, ChatSession.title,
+                    ChatSession.message_count, cast(ChatSession.metadata_json, Text).label("raw_metadata"))
+                    .where(ChatSession.id == str(session_id))).mappings().first()
+                if row is None or str(row["user_id"]) != str(user_id):
+                    raise CanvasAuthorityError("Conversation ownership is unverified",
+                        status_code=404, code="CONTEXT_CHAT_NOT_FOUND")
+                session_material = dict(row)
+        try:
+            if context is None:
+                admitted_source=self._context_authority[(str(canvas_id),str(user_id))]["source_material"]
+                source_type=(admitted_source.get("canvas") or admitted_source.get("audit") or {}).get("canvas_type")
+                context = self._create_context_from_snapshot(canvas_id, source_type or canvas_type, user_id,
+                    agent_id=agent_id,
+                    initial_state={"chat_session_id": str(session_id)} if session_id is not None else None,
+                    commit=False)
+            else:
+                self._guard_context_write(canvas_id, user_id, context, agent_id=agent_id)
+                if agent_id:
+                    context.agent_id = str(agent_id)
+                if session_id is not None:
+                    context.current_state = {**(context.current_state or {}), "chat_session_id": str(session_id)}
+                context.last_activity_at = datetime.now(timezone.utc)
+            if session_material is not None:
+                predicates=[]
+                for name,value in session_material.items():
+                    column=cast(ChatSession.metadata_json,Text) if name=="raw_metadata" else getattr(ChatSession,name)
+                    predicates.append(column.is_(None) if value is None else column==value)
+                with self.db.no_autoflush:
+                    claimed=self.db.execute(update(ChatSession).where(*predicates)
+                        .values(updated_at=ChatSession.updated_at).execution_options(synchronize_session=False))
+                if claimed.rowcount != 1:
+                    raise CanvasAuthorityError("Conversation changed before Canvas binding",
+                        status_code=409,code="CONTEXT_CHAT_CHANGED")
+            if commit:
+                self.db.commit()
+            else:
+                self.db.flush()
+            return context
+        except CanvasAuthorityError as exc:
+            if exc.code != "CALLER_TRANSACTION_OWNED":
+                self.db.rollback()
+            raise
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def update_state(self, canvas_id, user_id, state_update, *, operation_id=None):
+        """Merge state with an original operation receipt."""
+        result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+            kind="state", payload=state_update, operation_id=operation_id)
+        if result.get("http_status") == 404:
             return False
-        
-        # Merge state update
-        context.current_state = {**(context.current_state or {}), **state_update}
-        context.last_activity_at = datetime.now(timezone.utc)
-        
-        self.db.commit()
-        return True
-    
-    def add_action_to_history(
-        self,
-        canvas_id: str,
-        user_id: str,
-        action: dict
-    ) -> bool:
-        """Add an action to session history."""
-        context = self.get_context(canvas_id, user_id)
-        
-        if not context:
+        return self._require_context_decision(result)
+
+    def add_action_to_history(self, canvas_id, user_id, action, *, operation_id=None):
+        """Append one history item; a replay never appends another timestamp."""
+        result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+            kind="history", payload=action, operation_id=operation_id)
+        if result.get("http_status") == 404:
             return False
-        
-        history = list(context.session_history or [])
-        history.append({
-            **action,
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        })
-        
-        context.session_history = history
-        context.last_activity_at = datetime.now(timezone.utc)
-        
-        self.db.commit()
-        return True
-    
+        return self._require_context_decision(result)
+
     def record_user_correction(
         self,
         canvas_id: str,
         user_id: str,
         original_action: dict,
         corrected_action: dict,
-        context_info: Optional[str] = None
+        context_info: Optional[str] = None,
+        *, commit: bool = True, operation_id=None, expected_source_audit_id=None,
     ) -> bool:
         """
         Record a user correction for agent learning.
         """
+        if commit:
+            result=write_canvas_correction_decision(self.db,user_id=user_id,canvas_id=canvas_id,
+                original_action=original_action,corrected_action=corrected_action,context_info=context_info,
+                operation_id=operation_id,expected_source_audit_id=expected_source_audit_id)
+            if result.get('status') in ('verified','already_applied'):
+                return True
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError('Correction was not verified',
+                status_code=int(result.get('http_status') or 503),code=result.get('error_code') or 'COMMITTED_UNVERIFIED')
         context = self.get_context(canvas_id, user_id)
 
         if not context:
             return False
+
+        if expected_source_audit_id is not None:
+            source=self._context_authority[(str(canvas_id),str(user_id))]['source_material'].get('audit') or {}
+            if source.get('id')!=str(expected_source_audit_id):
+                from core.canvas_authority import CanvasAuthorityError
+                raise CanvasAuthorityError('Correction source changed',status_code=409,code='STALE_SOURCE')
+        self._guard_context_write(canvas_id, user_id, context)
 
         correction_data = {
             "original": original_action,
@@ -345,195 +569,157 @@ class CanvasContextService:
         context.user_corrections = corrections
         context.last_activity_at = datetime.now(timezone.utc)
 
-        self.db.commit()
-
-        # Send to learning service for RLHF
-        try:
-            from core.agent_learning_enhanced import AgentLearningEnhanced
-
-            # Extract agent_id from context if available
-            agent_id = context.agent_id
-
-            if agent_id:
-                learning = AgentLearningEnhanced(self.db)
-
-                # Create feedback record for the correction
-                feedback = AgentFeedback(
-                    agent_id=agent_id,
-                    user_id=user_id,
-                    tenant_id=self.tenant_id,
-                    original_output=str(original_action),
-                    user_correction=str(corrected_action),
-                    input_context=f"canvas_id={canvas_id}; {context_info or ''}",
-                    feedback_type='correction',
-                    status=FeedbackStatus.PENDING.value if hasattr(FeedbackStatus, 'PENDING') else "pending",
-                    created_at=datetime.now(timezone.utc)
-                )
-
-                self.db.add(feedback)
-                self.db.commit()
-
-                logger.info(f"[LEARNING] Recorded user correction for agent {agent_id}")
-
-                # Autonomy cycle (auto_until_corrected): an on-canvas
-                # correction resets the hire's earned canvas_edit autonomy —
-                # edits propose again until verified work re-graduates it.
-                try:
-                    from core.autonomy_policy import reset_autonomy_cycle
-
-                    reset_autonomy_cycle(self.db, agent_id, "canvas_edit",
-                                         reason="canvas correction")
-                except Exception as cycle_err:
-                    logger.debug(f"autonomy cycle reset skipped: {cycle_err}")
-
-                # Training circuit: the correction is also a PERMANENT
-                # work-time lesson ("human_correction" observations are
-                # injected into every chat turn / canvas edit plan / task
-                # run — and survive graduation), not just an RLHF row.
-                # Student-only by the learning design; best-effort — the
-                # feedback record above is the contract.
-                #
-                # The lesson is DISTILLED (before→after diff ⇒ one
-                # imperative rule) so "fix it here and I'll learn" lands
-                # without a send: a raw JSON dump taught nothing at work
-                # time and read as junk in the Training panel (live
-                # 2026-09-04). Distillation runs in the background (an LLM
-                # call must not sit inside the PUT); with no running loop
-                # (scripts) the legacy raw gist is journaled inline.
-                try:
-                    import asyncio
-
-                    from core.student_learning_service import (
-                        StudentLearningService,
-                        distill_and_journal_correction,
-                        raw_correction_gist,
-                    )
-
-                    loop = None
-                    try:
-                        loop = asyncio.get_running_loop()
-                    except RuntimeError:
-                        loop = None
-                    if loop is not None:
-                        loop.create_task(distill_and_journal_correction(
-                            agent_id,
-                            original_action.get("content") if isinstance(original_action, dict) else original_action,
-                            corrected_action.get("content") if isinstance(corrected_action, dict) else corrected_action,
-                            canvas_id=canvas_id,
-                            canvas_type=context.canvas_type,
-                        ))
-                        logger.info(
-                            f"[LEARNING] correction distillation scheduled for agent {agent_id}"
-                        )
-                    else:
-                        StudentLearningService(self.db).learn_from_observation(
-                            agent_id,
-                            "human_correction",
-                            raw_correction_gist(corrected_action),
-                            details={
-                                "canvas_id": canvas_id,
-                                "context": (context_info or "")[:200],
-                            },
-                        )
-                        logger.info(f"[LEARNING] Correction journaled as work-time lesson for {agent_id}")
-                except Exception as journal_err:
-                    logger.debug(f"correction journal skipped: {journal_err}")
-
-                # Real-time circuit: the correction moved the agent's learning
-                # state — drop the GovernanceCache maturity/confidence snapshot
-                # so gated automation sees the updated agent immediately.
-                try:
-                    from core.governance_cache import get_governance_cache
-
-                    get_governance_cache().invalidate_agent(agent_id)
-                except Exception as cache_err:
-                    logger.debug(f"governance cache invalidate skipped: {cache_err}")
-
-        except Exception as e:
-            logger.warning(f"[LEARNING] Failed to record user correction: {e}")
-
-        # Installation Adaptation Plan (Phase 2 + 4): classify WHY the
-        # supervisor corrected, file a replayable regression case, and
-        # draft the rule it implies — the per-install learning loop that
-        # replaces per-install engineering. Runs regardless of agent
-        # binding (evals are per-tenant) and is fault-isolated: a learning
-        # failure never blocks the correction itself.
-        try:
-            from core.failure_taxonomy import classify_correction
-            from core.correction_reflection_service import reflect_on_correction
-            from core.incident_eval_service import generate_from_correction
-
-            original_content = (original_action.get("content")
-                                if isinstance(original_action, dict) else original_action)
-            corrected_content = (corrected_action.get("content")
-                                 if isinstance(corrected_action, dict) else corrected_action)
-            label, _signals = classify_correction(original_content, corrected_content)
-            snapshot = {
-                "canvas_type": context.canvas_type,
-                "title": None,
-                "content": original_content,
-            } if isinstance(original_action, dict) else {}
-            generate_from_correction(
-                self.db, self.tenant_id, canvas_id, context.canvas_type,
-                snapshot=snapshot,
-                original=original_content,
-                corrected=corrected_content,
-                instruction=context_info,
+        # The context and its primary learning record are one SQL effect.
+        # Do not release the admitted User/Canvas/context claims and then
+        # append training under authority that may already have been revoked.
+        agent_id = context.agent_id
+        if agent_id:
+            feedback = AgentFeedback(
+                agent_id=agent_id,
+                user_id=user_id,
+                tenant_id=self.tenant_id,
+                original_output=str(original_action),
+                user_correction=str(corrected_action),
+                input_context=f"canvas_id={canvas_id}; {context_info or ''}",
+                feedback_type='correction',
+                status=FeedbackStatus.PENDING.value if hasattr(FeedbackStatus, 'PENDING') else "pending",
+                created_at=datetime.now(timezone.utc),
             )
-            rule_row = reflect_on_correction(
-                self.db, self.tenant_id, canvas_id, context.canvas_type,
-                original=original_content,
-                corrected=corrected_content,
-                taxonomy=label,
-                instruction=context_info,
-            )
-            # REAL-TIME EVOLUTION: the supervisor's correction IS the
-            # approval for their own agent — journal the specific rule as an
-            # immediate permanent lesson, so the very NEXT turn already
-            # respects it (work-time lessons ride every edit plan and chat
-            # turn). No approval wait: that gate only applies to promoting
-            # the rule INSTALL-WIDE via the playbook draft above.
-            if context.agent_id and rule_row is not None:
-                try:
-                    from core.student_learning_service import get_agent_lessons
+            self.db.add(feedback)
+        # Prepare deterministic SQL learning before releasing the admitted
+        # claims. Helper failures abort this unit rather than leave a partial
+        # primary correction with a later independently committed lesson.
+        try:
+            derived = self._prepare_local_correction_learning(
+                context, original_action, corrected_action, context_info)
+            self.db.flush()
+            self._prepared_correction = {
+                "context_id": str(context.id),
+                "feedback_id": str(feedback.id) if agent_id else None,
+                "agent_id": str(agent_id) if agent_id else None,
+                **derived,
+            }
+            return True
+        except Exception:
+            self.db.rollback()
+            raise
 
-                    rule = str((rule_row.steps or [""])[0] or "").strip()
-                    existing = {
-                        str(l.get("summary") or "")
-                        for l in get_agent_lessons(self.db, context.agent_id, limit=50)
-                    }
-                    if rule and rule not in existing:
-                        self._journal_rule_lesson(
-                            context.agent_id, rule,
-                            canvas_id=canvas_id,
-                            playbook_id=rule_row.id,
-                        )
-                        logger.info(
-                            f"[LEARNING] real-time rule journaled for agent "
-                            f"{context.agent_id}: {rule[:80]}"
-                        )
-                except Exception as rt_err:
-                    logger.debug(f"real-time rule journal skipped: {rt_err}")
-        except Exception as adapt_err:
-            logger.debug(f"installation adaptation capture skipped: {adapt_err}")
-
+    def _after_correction_commit(self, context, original_action, corrected_action, context_info, *, operation_id=None):
+        """Schedule only this confirmed original; no raw fallback authority."""
+        if not context.agent_id or not operation_id:
+            return True
+        import asyncio
+        from sqlalchemy.orm import sessionmaker
+        from core.student_learning_service import distill_and_journal_correction
+        factory=sessionmaker(bind=self.db.get_bind(),expire_on_commit=False)
+        agent_id,user_id,canvas_id,canvas_type=(context.agent_id,context.user_id,context.canvas_id,context.canvas_type)
+        async def follow(allow_model):
+            return await distill_and_journal_correction(agent_id,None,None,
+                canvas_id=canvas_id,canvas_type=canvas_type,operation_id=operation_id,user_id=user_id,db_factory=factory,allow_model=allow_model)
+        try:
+            loop=asyncio.get_running_loop()
+        except RuntimeError:
+            loop=None
+        if loop is not None:
+            loop.create_task(follow(True))
+        else:
+            asyncio.run(follow(False))
         return True
-    
-    def _journal_rule_lesson(self, agent_id: str, rule: str,
-                             canvas_id: str, playbook_id: str) -> None:
-        """Append a permanent work-time lesson DIRECTLY to the agent's
-        registry lesson log — status-independent, via the shared
-        journal_standing_lesson helper (the same write the chat teaching
-        circuit and /teach use, so every teaching surface behaves alike)."""
-        from core.student_learning_service import journal_standing_lesson
 
-        journal_standing_lesson(
-            self.db, agent_id, rule,
-            source="observation",
-            observation_type="human_correction",
-            details={"canvas_id": canvas_id, "playbook_id": playbook_id,
-                     "real_time": True},
-        )
+    def _prepare_local_correction_learning(
+        self, context, original_action, corrected_action, context_info,
+    ) -> dict:
+        """Prepare deterministic learning in the caller's admitted SQL unit.
+
+        No embedding/model dispatch or independent commit is allowed here.
+        Background distillation is deliberately outside this preparation.
+        """
+        from core.autonomy_policy import reset_autonomy_cycle
+        from core.correction_reflection_service import reflect_on_correction
+        from core.failure_taxonomy import classify_correction
+        from core.incident_eval_service import generate_from_correction
+        from core.models import AgentRegistry
+        from core.student_learning_service import journal_standing_lesson_entry
+
+        agent_id = context.agent_id
+        if agent_id:
+            if not reset_autonomy_cycle(self.db, agent_id, "canvas_edit",
+                                        reason="canvas correction", commit=False):
+                raise RuntimeError("Correction autonomy reset could not be prepared")
+            # The shared capability CAS writes SQL directly. Refresh only that
+            # configuration before the lesson helper appends to it, otherwise
+            # an ORM identity loaded before CAS can erase the reset.
+            agent = self.db.get(AgentRegistry, agent_id)
+            self.db.expire(agent, ["configuration"])
+
+        original = (original_action.get("content")
+                    if isinstance(original_action, dict) else original_action)
+        corrected = (corrected_action.get("content")
+                     if isinstance(corrected_action, dict) else corrected_action)
+        label, _signals = classify_correction(original, corrected)
+        snapshot = {"canvas_type": context.canvas_type, "title": None,
+                    "content": original} if isinstance(original_action, dict) else {}
+        incident = generate_from_correction(
+            self.db, self.tenant_id, context.canvas_id, context.canvas_type,
+            snapshot=snapshot, original=original, corrected=corrected,
+            instruction=context_info, commit=False)
+        rule_row = reflect_on_correction(
+            self.db, self.tenant_id, context.canvas_id, context.canvas_type,
+            original=original, corrected=corrected, taxonomy=label,
+            instruction=context_info, commit=False)
+        if agent_id and rule_row is not None:
+            rule = str((rule_row.steps or [""])[0] or "").strip()
+            if rule:
+                journal_standing_lesson_entry(
+                    self.db, agent_id, rule, source="observation",
+                    observation_type="human_correction", commit=False,
+                    details={"canvas_id": context.canvas_id,
+                             "playbook_id": rule_row.id, "real_time": True})
+        return {"incident_id": str(incident.id) if incident is not None else None,
+                "playbook_id": str(rule_row.id) if rule_row is not None else None}
+
+    def _current_recall_contexts(self, user_id, *, current_canvas_id=None,
+                                 agent_id=None, scan=40, exclude_current=False):
+        """Read retained learning only through today's actor and source policy."""
+        from core.agent_decision_write_service import _fresh_session
+        from core.canvas_authority import CanvasAuthorityError
+        from core.personal_scope import resolve_tenant_id
+        from core.audit_access import resolve_audit_scope
+        from core.agent_access import scoped_agent_for_scope
+        from tools.canvas_crud_tool import active_canvas_actor
+        with _fresh_session(self.db) as fresh:
+            actor = active_canvas_actor(fresh, str(user_id))
+            if not actor.get("ok") or str(resolve_tenant_id(actor["user"])) != str(self.tenant_id):
+                return []
+            scope = resolve_audit_scope(actor["user"])
+            live = CanvasContextService(fresh, tenant_id=self.tenant_id)
+            if current_canvas_id is not None:
+                live._read_context_authority(str(current_canvas_id), str(user_id))
+            if agent_id and scoped_agent_for_scope(fresh, scope, str(agent_id)) is None:
+                return []
+            query = fresh.query(CanvasContext).filter(CanvasContext.user_id == str(user_id),
+                CanvasContext.tenant_id == str(self.tenant_id))
+            if agent_id:
+                query = query.filter(CanvasContext.agent_id == str(agent_id))
+            if exclude_current and current_canvas_id is not None:
+                query = query.filter(CanvasContext.canvas_id != str(current_canvas_id))
+            identities = query.order_by(CanvasContext.last_activity_at.desc().nullslast(),
+                CanvasContext.created_at.desc()).limit(scan).all()
+            admitted = []
+            for candidate in identities:
+                try:
+                    current = live.get_context(str(candidate.canvas_id), str(user_id))
+                    if current is None or current.id != candidate.id:
+                        continue
+                    if current.agent_id and scoped_agent_for_scope(fresh, scope, str(current.agent_id)) is None:
+                        continue
+                    # Detach the verified snapshot from the temporary reader;
+                    # retained caller identities must not shadow current SQL.
+                    fresh.expunge(current)
+                    admitted.append(current)
+                except CanvasAuthorityError:
+                    continue
+            return admitted
 
     def get_similar_canvas_corrections(
         self,
@@ -595,18 +781,8 @@ class CanvasContextService:
         FastEmbed vectors and falls back to lexical."""
         try:
             now = now or datetime.now(timezone.utc)
-            query = (
-                self.db.query(CanvasContext)
-                .filter(
-                    CanvasContext.user_id == user_id,
-                    CanvasContext.canvas_id != current_canvas_id,
-                )
-                .order_by(CanvasContext.last_activity_at.desc().nullslast(),
-                          CanvasContext.created_at.desc())
-            )
-            if self.tenant_id:
-                query = query.filter(CanvasContext.tenant_id == self.tenant_id)
-            rows = query.limit(scan).all()
+            rows = self._current_recall_contexts(user_id, current_canvas_id=current_canvas_id,
+                scan=scan, exclude_current=True)
 
             candidates: List[Dict[str, Any]] = []
             for ctx in rows:
@@ -697,16 +873,8 @@ class CanvasContextService:
         scarce — never guess a pattern from one example.
         """
         try:
-            query = self.db.query(CanvasContext).filter(
-                CanvasContext.user_id == user_id
-            )
-            if agent_id:
-                query = query.filter(CanvasContext.agent_id == agent_id)
-            if self.tenant_id:
-                query = query.filter(CanvasContext.tenant_id == self.tenant_id)
-            contexts = query.order_by(
-                CanvasContext.last_activity_at.desc().nullslast()
-            ).limit(scan).all()
+            contexts = self._current_recall_contexts(user_id, agent_id=agent_id,
+                current_canvas_id=current_canvas_id, scan=scan)
 
             counts: Dict[str, int] = {}
             total = 0
@@ -799,28 +967,13 @@ class CanvasContextService:
 
         return summary
     
-    def reset_context(
-        self,
-        canvas_id: str,
-        user_id: str
-    ) -> bool:
-        """
-        Reset canvas context - user-initiated fresh start.
-        """
-        context = self.get_context(canvas_id, user_id)
-        
-        if not context:
+    def reset_context(self, canvas_id, user_id, *, operation_id=None):
+        """Reset existing context once; later peer state is never reset on replay."""
+        result = write_canvas_context_decision(self.db, user_id=user_id, canvas_id=canvas_id,
+            kind="reset", payload={}, operation_id=operation_id)
+        if result.get("http_status") == 404:
             return False
-        
-        # Clear all session data
-        context.session_history = []
-        context.user_corrections = []
-        context.current_state = {}
-        context.user_preferences = {}
-        context.last_activity_at = datetime.now(timezone.utc)
-        
-        self.db.commit()
-        return True
+        return self._require_context_decision(result)
 
 # Feedback mirrors are personal context state, not permission to borrow the
 # first context attached to a canvas. Set and clear share these exact claims.
@@ -1056,3 +1209,688 @@ def _chat_feedback_decision(db, *, user_id, canvas_id, input_summary,
     if result.get("data") and not result["data"].get("changed"):
         result["data"]["verification"]["effect"] = "none"
     return result
+
+
+
+def _canvas_context_source_material(db, canvas_id):
+    """Physical source snapshot, including the exact newest audit generation.
+
+    This supplements the shared ownership claim; it is not a new authority
+    policy. SQL NULL and JSON null remain different source material. Physical
+    timestamps avoid SQLite server-default versus bound-datetime formatting
+    aliases. updated_at is excluded because the existing authority fence itself
+    touches it; content, editor state, creation time and latest audit remain bound.
+    """
+    from sqlalchemy import select, cast, Text, desc
+    from sqlalchemy.sql.sqltypes import JSON, DateTime
+    from core.models import Canvas, CanvasAudit
+    def columns(model):
+        return [cast(c,Text).label(c.name)
+                if isinstance(c.type,(JSON,DateTime)) or isinstance(getattr(c.type,"impl",None),JSON) else c
+                for c in model.__table__.columns if c.name != "updated_at"]
+    canvas=db.execute(select(*columns(Canvas)).where(Canvas.id==str(canvas_id))).mappings().first()
+    latest=db.execute(select(*columns(CanvasAudit)).where(CanvasAudit.canvas_id==str(canvas_id))
+        .order_by(desc(CanvasAudit.created_at),desc(CanvasAudit.id)).limit(1)).mappings().first()
+    return {"canvas":dict(canvas) if canvas is not None else None,
+            "audit":dict(latest) if latest is not None else None}
+
+
+def _claim_canvas_context_source(db, canvas_id, snapshot):
+    from sqlalchemy import update, cast, Text
+    from sqlalchemy.sql.sqltypes import JSON, DateTime
+    from core.models import Canvas, CanvasAudit
+    from core.canvas_authority import CanvasAuthorityError
+    def stale():
+        db.rollback()
+        raise CanvasAuthorityError("Canvas source changed before context write",
+                                   status_code=409,code="STALE_SOURCE")
+    for key,model in (("canvas",Canvas),("audit",CanvasAudit)):
+        material=snapshot.get(key)
+        if material is None:
+            continue
+        predicates=[]
+        for column in model.__table__.columns:
+            if column.name not in material:
+                continue
+            value=material[column.name]
+            expression=(cast(column,Text) if isinstance(column.type,(JSON,DateTime))
+                        or isinstance(getattr(column.type,"impl",None),JSON) else column)
+            predicates.append(expression.is_(None) if value is None else expression==value)
+        no_op={"id":model.__table__.c.id}
+        if "updated_at" in model.__table__.c:
+            no_op["updated_at"]=model.__table__.c.updated_at
+        result=db.execute(update(model).where(*predicates).values(**no_op)
+                          .execution_options(synchronize_session=False))
+        if result.rowcount!=1:
+            stale()
+    # The exact prior audit row may still exist after a new audit was appended.
+    # Compare the current latest source AFTER acquiring the existing write
+    # fence; do not silently adopt a newer generation as the authorized input.
+    if _canvas_context_source_material(db,canvas_id)!=snapshot:
+        stale()
+
+def _correction_result_material(db, locator):
+    """Private exact SQL readback; only its keyed digest enters the receipt."""
+    from sqlalchemy import select, cast, Text
+    from sqlalchemy.sql.sqltypes import JSON
+    from core.models import AgentRegistry, IncidentEval, Playbook
+    from datetime import datetime, timezone
+    models = {'context_id': CanvasContext, 'feedback_id': AgentFeedback,
+              'incident_id': IncidentEval, 'playbook_id': Playbook, 'agent_id': AgentRegistry}
+    result = {}
+    for key, model in models.items():
+        identity = locator.get(key)
+        if identity is None:
+            result[key] = None
+            continue
+        columns = [cast(c, Text).label(c.name)
+                   if isinstance(c.type, JSON) or isinstance(getattr(c.type,"impl",None),JSON) else c
+                   for c in model.__table__.columns]
+        row = db.execute(select(*columns).where(model.id == str(identity))).mappings().first()
+        if row is None:
+            return None
+        result[key] = {name: (value.replace(tzinfo=timezone.utc).isoformat()
+                             if isinstance(value, datetime) and value.tzinfo is None
+                             else value.astimezone(timezone.utc).isoformat()
+                             if isinstance(value, datetime) else value)
+                       for name, value in row.items()}
+    context=result.get("context_id")
+    if context is not None:
+        result["canvas_source"]=_canvas_context_source_material(db,context["canvas_id"])
+    return result
+
+
+def write_canvas_correction_decision(db, *, user_id, canvas_id, original_action=None,
+                                     corrected_action=None, context_info=None,
+                                     operation_id=None, read_only=False, expected_source_audit_id=None):
+    """One original manual lesson operation, reusing the sealed decision frame.
+
+    This certifies the local SQL correction unit. It does not turn manual text
+    into an audited execution, or certify the separate model distillation.
+    """
+    from types import SimpleNamespace
+    from core.models import UserRole, AuditLog, AuditEventType
+    from core.canvas_authority import CanvasAuthorityError
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    import core.agent_decision_write_service as decisions
+
+    if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
+        return decisions._not_applied('Finish caller-owned work before recording a correction')
+    actor = decisions._resolve_actor(db, SimpleNamespace(id=str(user_id)),
+        minimum_role=UserRole.GUEST, authority_label='authenticated Canvas correction')
+    if not actor.get('ok'):
+        return decisions._actor_refusal(actor)
+    if read_only and not str(operation_id or '').strip():
+        return decisions._refused('operation_id is required',http_status=422,error_code='VALIDATION_ERROR')
+    try:
+        operation_id = decisions._operation_id('canvas-correction', operation_id)
+    except ValueError:
+        return decisions._refused('operation_id is malformed',http_status=422,error_code='VALIDATION_ERROR')
+    action = 'canvas_context_corrected'
+    request_material={'original':original_action,'corrected':corrected_action,'context':context_info}
+    if expected_source_audit_id is not None:request_material['source_audit_id']=str(expected_source_audit_id)
+    base = {'operation_id':operation_id,'schema':decisions.REVIEW_SCHEMA,'action':action,
+            'event_type':AuditEventType.UPDATE.value,'target_id':str(canvas_id),
+            'actor_id':actor['id'],'request_digest':decisions._request_digest(action,str(canvas_id),
+                request_material)}
+    service = CanvasContextService(db, tenant_id=actor['tenant_id'])
+    def authority_check(expected):
+        return (decisions._feedback_authority_matches(expected,actor)
+                and expected['extra'].get('actor_role')==actor['role'])
+    def resource_check(metadata):
+        locator=(metadata.get('extra') or {}).get('locator') or {}
+        return (isinstance(locator.get('context_id'),str)
+                and metadata.get('resource')=='canvas_context:'+locator['context_id'])
+    def check(expected):
+        with decisions._fresh_session(db) as fresh:
+            live=CanvasContextService(fresh,tenant_id=actor['tenant_id'])
+            context=live.get_context(str(canvas_id),actor['id'])
+            locator=expected['extra']['locator']
+            if context is None or str(context.id)!=locator['context_id']:
+                return False
+            from core.canvas_correction_followthrough import intent_matches,child_matches
+            if not intent_matches(fresh,expected):return False
+            material=_correction_result_material(fresh,locator)
+            current=decisions._resolve_actor(fresh,SimpleNamespace(id=actor['id']),minimum_role=UserRole.GUEST,
+                authority_label='original correction readback')
+            if not current.get('ok') or not decisions._feedback_authority_matches(expected,current):return False
+            return ((material is not None and decisions._state_digest(
+                {'state':material,'decision':expected['extra']})==expected['result_digest']) or child_matches(fresh,expected))
+    def data(expected,prepared=False):
+        from core.canvas_correction_followthrough import status
+        if prepared:
+            followthrough_status='pending' if expected['extra'].get('followthrough') else 'separate_unverified'
+        else:
+            with decisions._fresh_session(db) as fresh:
+                followthrough_status=status(fresh,expected)
+        return {'canvas_id':str(canvas_id),'correction_recorded':True,
+                'learning_scope':'manual_local_sql','distillation_status':followthrough_status}
+
+    if read_only:
+        try:
+            with decisions._fresh_session(db) as fresh:
+                row=fresh.get(AuditLog,operation_id)
+                if row is None:
+                    service.get_context(str(canvas_id),actor['id'])
+                    return decisions._effect_unknown(operation_id,str(canvas_id))
+                if row.user_id!=actor['id'] or row.tenant_id!=actor['tenant_id'] or row.action!=action:
+                    return decisions._refused('Correction operation not found',http_status=404,error_code='NOT_FOUND')
+                metadata=json.loads(row.metadata_json or '{}')
+                if metadata.get('target_id')!=str(canvas_id):
+                    return decisions._refused('Correction operation not found',http_status=404,error_code='NOT_FOUND')
+                base=decisions._expected_from_metadata(metadata,operation_id=operation_id)
+            result=decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+                success_data=data,authority_check=authority_check,resource_check=resource_check)
+            return result or decisions._effect_unknown(operation_id,str(canvas_id))
+        except CanvasAuthorityError as exc:
+            return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+        except Exception:
+            return decisions._committed_unverified(operation_id,{'status':'unavailable'},target_id=str(canvas_id))
+    replay=decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+        success_data=data,authority_check=authority_check,resource_check=resource_check)
+    if replay is not None:
+        return replay
+    try:
+        if not service.record_user_correction(str(canvas_id),actor['id'],original_action,
+                corrected_action,context_info,commit=False,expected_source_audit_id=expected_source_audit_id):
+            db.rollback()
+            return decisions._refused('Canvas context not found',http_status=404,error_code='NOT_FOUND')
+        # The existing context service must admit the clean transaction first;
+        # pre-claiming here would look like unrelated caller DML and would also
+        # prevent a peer winner between its source read and target claim.
+        if not decisions._claim_actor(db,actor):
+            db.rollback()
+            return decisions._conflict('Correction authority changed',code='AUTHORITY_CHANGED')
+        locator=service._prepared_correction
+        extra={'locator':locator,'actor_workspace_id':actor['raw_workspace_id'],
+               'actor_tenant_id':actor['raw_tenant_id'],'actor_status':actor['status'],
+               'actor_role':actor['role'],'source_kind':'manual_correction'}
+        if expected_source_audit_id is not None:extra['source_audit_id']=str(expected_source_audit_id)
+        if locator.get('agent_id'):
+            from core.canvas_correction_followthrough import reserve
+            extra['followthrough']=reserve(db,actor,base,locator)
+            db.flush()
+        material=_correction_result_material(db,locator)
+        expected={**base,'target_tenant_id':actor['tenant_id'],'target_workspace_id':actor['raw_workspace_id'],
+            'agent_name':'Canvas manual correction','prior_status':'present','result_status':'corrected',
+            'prior_digest':decisions._state_digest(service._context_material[locator['context_id']]),
+            'result_digest':decisions._state_digest({'state':material,'decision':extra}),
+            'actor_role':actor['role'],'tenant_id':actor['tenant_id'],
+            'resource':'canvas_context:'+locator['context_id'],'extra':extra}
+    except CanvasAuthorityError as exc:
+        db.rollback()
+        return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+    except Exception as exc:
+        db.rollback()
+        logger.warning('Correction preparation refused: error_class=%s',type(exc).__name__)
+        return decisions._not_applied('Correction preparation rolled back; no teaching was applied')
+    try:
+        result=decisions._commit_and_verify(db,expected=expected,
+            audit_row=decisions._audit_row(expected=expected,actor=actor),target_check=lambda:check(expected),
+            success_data=data(expected,prepared=True),authority=actor,replay_check=check,replay_data=data,
+            authority_check=authority_check,resource_check=resource_check)
+    except Exception:
+        # The commit helper may have crossed its durability boundary before an
+        # unreadable confirmation. Never label that a confirmed rollback.
+        return decisions._effect_unknown(operation_id,str(canvas_id))
+    if result.get('status')=='verified':
+        # Preserve ordinary first-operation follow-through; never repeat it on
+        # receipt replay. Its model authority/source lifecycle remains open.
+        try:
+            context=service.get_context(str(canvas_id),actor['id'])
+            if context is not None:
+                service._after_correction_commit(context,original_action,corrected_action,context_info,operation_id=operation_id)
+        except Exception as exc:
+            logger.debug('Separate correction follow-through unavailable: error_class=%s',type(exc).__name__)
+    return result
+
+
+def _attachment_physical_row(db, model, identity):
+    """Physical row material for exact presence claims and private readback."""
+    from sqlalchemy import select,cast,Text
+    from sqlalchemy.sql.sqltypes import JSON,DateTime
+    columns=[cast(c,Text).label(c.name) if isinstance(c.type,(JSON,DateTime))
+             or isinstance(getattr(c.type,'impl',None),JSON) else c for c in model.__table__.columns]
+    row=db.execute(select(*columns).where(model.id==str(identity))).mappings().first()
+    return dict(row) if row is not None else None
+
+
+def _attachment_result_material(db,locator):
+    from core.models import AgentCanvasPresence,CanvasAudit
+    result=_correction_result_material(db,locator)
+    if result is None:
+        return None
+    for key,model in [('presence_id',AgentCanvasPresence),('attachment_audit_id',CanvasAudit)]:
+        material=_attachment_physical_row(db,model,locator[key])
+        if material is None:
+            return None
+        result[key]=material
+    if locator.get('context_id') is None and locator.get('canvas_id'):
+        result['canvas_source']=_canvas_context_source_material(db,locator['canvas_id'])
+    return result
+
+
+def _claim_attachment_presence(db,snapshot):
+    from sqlalchemy import update,cast,Text
+    from sqlalchemy.sql.sqltypes import JSON,DateTime
+    from core.models import AgentCanvasPresence
+    predicates=[]
+    for column in AgentCanvasPresence.__table__.columns:
+        value=snapshot[column.name]
+        expression=(cast(column,Text) if isinstance(column.type,(JSON,DateTime))
+                    or isinstance(getattr(column.type,'impl',None),JSON) else column)
+        predicates.append(expression.is_(None) if value is None else expression==value)
+    result=db.execute(update(AgentCanvasPresence).where(*predicates)
+        .values(status=AgentCanvasPresence.status).execution_options(synchronize_session=False))
+    return result.rowcount==1
+
+
+def canvas_agent_attachment_audit(canvas_id,tenant_id,user_id,canvas_type,action_type,agent_id):
+    """The existing attachment audit shape, shared by routes and atomic writer."""
+    from core.models import CanvasAudit
+    return CanvasAudit(canvas_id=canvas_id,tenant_id=tenant_id,canvas_type=canvas_type,
+        action_type=action_type,user_id=user_id,agent_id=agent_id,
+        details_json={'agent_id':agent_id,'source':'canvas_agent_attach'})
+
+
+async def write_canvas_attachment_decision(db,*,user_id,canvas_id,agent_id=None,
+                                          role='collaborator',operation_id=None,read_only=False,expected_actor_id=None,expected_role=None,detach=False,required_permission=None):
+    """Atomically attach a scoped hire, context, Canvas audit and sealed receipt."""
+    from types import SimpleNamespace
+    from core.models import UserRole,AuditLog,AuditEventType,Canvas,AgentCanvasPresence
+    from core.canvas_authority import CanvasAuthorityError
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    from core.agent_coordination import MultiAgentCanvasService,active_canvas_agents
+    from core.agent_access import scoped_agent_for_scope
+    import core.agent_decision_write_service as decisions
+
+    if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
+        return decisions._not_applied('Finish caller-owned work before attaching a hire')
+    actor=decisions._resolve_actor(db,SimpleNamespace(id=str(user_id)),minimum_role=UserRole.GUEST,
+        authority_label='authenticated Canvas attachment')
+    if not actor.get('ok'):
+        return decisions._actor_refusal(actor)
+    if required_permission is not None:
+        from core.rbac_service import RBACService
+        if not RBACService.check_permission(SimpleNamespace(role=actor['role']), required_permission):
+            return decisions._refused('Current role lacks the required permission',
+                http_status=403,error_code='PERMISSION_DENIED')
+    if read_only and not str(operation_id or '').strip():
+        return decisions._refused('operation_id is required',http_status=422,error_code='VALIDATION_ERROR')
+    try:operation_id=decisions._operation_id('canvas-detach' if detach else 'canvas-attach',operation_id)
+    except ValueError:return decisions._refused('operation_id is malformed',http_status=422,error_code='VALIDATION_ERROR')
+    if expected_actor_id is not None and str(expected_actor_id)!=actor['id']:
+        refused=decisions._refused('The signed-in account changed; inspect the original attachment',
+            http_status=403,error_code='ACTOR_CHANGED')
+        return {**refused,'operation_id':operation_id}
+    def original_result(result):
+        if result is not None and result.get('status')=='conflict':
+            return {**result,'verification':{**result.get('verification',{}),'replay':'do_not_repeat'}}
+        return result
+    action='canvas_agent_detached' if detach else 'canvas_agent_attached'
+    if detach:role=None
+    base={'operation_id':operation_id,'schema':decisions.REVIEW_SCHEMA,'action':action,
+          'event_type':AuditEventType.UPDATE.value,'target_id':str(canvas_id),'actor_id':actor['id'],
+          'request_digest':decisions._request_digest(action,str(canvas_id),{'agent_id':agent_id,'role':role})}
+    service=CanvasContextService(db,tenant_id=actor['tenant_id'])
+    coordination=MultiAgentCanvasService(db)
+    def authority_check(expected):return decisions._feedback_authority_matches(expected,actor)
+    def resource_check(metadata):
+        locator=(metadata.get('extra') or {}).get('locator') or {}
+        if detach:
+            return isinstance(locator.get('presence_id'),str) and metadata.get('resource')=='canvas_presence:'+locator['presence_id']
+        return isinstance(locator.get('context_id'),str) and metadata.get('resource')=='canvas_context:'+locator['context_id']
+    def check(expected):
+        with decisions._fresh_session(db) as fresh:
+            current=decisions._resolve_actor(fresh,SimpleNamespace(id=actor['id']),minimum_role=UserRole.GUEST,
+                authority_label='authenticated Canvas attachment')
+            if not current.get('ok') or not decisions._feedback_authority_matches(expected,current):
+                return False
+            context=CanvasContextService(fresh,tenant_id=actor['tenant_id']).get_context(str(canvas_id),actor['id'])
+            locator=expected['extra']['locator']
+            if detach:
+                if (str(context.id) if context is not None else None)!=locator.get('context_id'):
+                    return False
+                if context is not None and context.agent_id!=expected['extra'].get('context_agent_id'):
+                    return False
+            elif context is None or str(context.id)!=locator['context_id'] or context.agent_id!=locator['agent_id']:
+                return False
+            material=_attachment_result_material(fresh,locator)
+            return material is not None and decisions._state_digest({'state':material,'decision':expected['extra']})==expected['result_digest']
+    def data(expected,prepared=False):
+        extra=expected['extra'];target=extra['locator']['agent_id']
+        def read(reader):
+            scope=decisions._feedback_scope(actor)
+            visible=active_canvas_agents(reader,str(canvas_id),scope=scope,
+                                         tenant_id=expected['target_tenant_id'])
+            return {'actor_id':actor['id'],'canvas_id':str(canvas_id),'agent_id':target,'requested_role':expected_role if read_only else role,'join_status':extra['join_status'],'agents':visible}
+        if prepared:return read(db)
+        with decisions._fresh_session(db) as fresh:return read(fresh)
+    if read_only:
+        try:
+            with decisions._fresh_session(db) as fresh:
+                row=fresh.get(AuditLog,operation_id)
+                if row is None:
+                    service.get_context(str(canvas_id),actor['id'])
+                    return decisions._effect_unknown(operation_id,str(canvas_id))
+                if row.user_id!=actor['id'] or row.tenant_id!=actor['tenant_id'] or row.action!=action:
+                    return decisions._refused('Attachment operation not found',http_status=404,error_code='NOT_FOUND')
+                metadata=json.loads(row.metadata_json or '{}')
+                if metadata.get('target_id')!=str(canvas_id):
+                    return decisions._refused('Attachment operation not found',http_status=404,error_code='NOT_FOUND')
+                if expected_role is not None:
+                    locator=(metadata.get('extra') or {}).get('locator') or {}
+                    requested=decisions._request_digest(action,str(canvas_id),
+                        {'agent_id':locator.get('agent_id'),'role':expected_role})
+                    if requested!=metadata.get('request_digest'):
+                        return original_result(decisions._conflict(
+                            'Attachment role differs from the original operation',code='OPERATION_CONFLICT'))
+                base=decisions._expected_from_metadata(metadata,operation_id=operation_id)
+            return original_result(decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+                success_data=data,authority_check=authority_check,resource_check=resource_check)) or decisions._effect_unknown(operation_id,str(canvas_id))
+        except CanvasAuthorityError as exc:
+            return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+        except Exception:
+            return decisions._committed_unverified(operation_id,{'status':'unavailable'},target_id=str(canvas_id))
+    replay=decisions._replay(db,operation_id,base,authority=actor,target_check=check,
+        success_data=data,authority_check=authority_check,resource_check=resource_check)
+    if replay is not None:return original_result(replay)
+    try:
+        # Keep the public physical-Canvas requirement; audit-only legacy sources
+        # do not gain an invented presence target through context creation.
+        with decisions._fresh_session(db) as fresh:
+            service._read_context_authority(str(canvas_id),actor['id'])
+            canvas=fresh.get(Canvas,str(canvas_id))
+            if canvas is None:
+                return decisions._refused('Canvas not found',http_status=404,error_code='NOT_FOUND')
+            canvas_type,canvas_tenant=canvas.canvas_type,canvas.tenant_id
+        if detach:
+            context=service.get_context(str(canvas_id),actor['id'])
+            service._guard_context_write(str(canvas_id),actor['id'],context,agent_id=str(agent_id))
+        else:
+            context=service.bind_context(str(canvas_id),canvas_type or 'generic',actor['id'],agent_id=str(agent_id),commit=False)
+        prior_material=service._context_material.get(str(context.id),{'context':'absent'}) if context is not None else {'context':'absent'}
+        admitted_source=service._context_authority[(str(canvas_id),actor['id'])]['source_material']['canvas']
+        if admitted_source is None:
+            raise CanvasAuthorityError('Canvas not found',status_code=404,code='NOT_FOUND')
+        canvas_type,canvas_tenant=admitted_source['canvas_type'],admitted_source['tenant_id']
+        if not decisions._claim_actor(db,actor):
+            db.rollback()
+            return decisions._conflict('Attachment authority changed',code='AUTHORITY_CHANGED')
+        if not detach:
+            joined=await coordination.add_agent_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),role,commit=False)
+        presences=db.query(AgentCanvasPresence).filter(AgentCanvasPresence.agent_id==str(agent_id),
+            AgentCanvasPresence.canvas_id==str(canvas_id),AgentCanvasPresence.tenant_id==str(canvas_tenant),
+            AgentCanvasPresence.status=='active').all()
+        if detach and not presences:
+            db.rollback()
+            return decisions._refused('Attached agent not found',http_status=404,error_code='NOT_FOUND')
+        if len(presences)!=1:
+            db.rollback()
+            return decisions._conflict('Attachment presence is ambiguous',code='PRESENCE_AMBIGUOUS')
+        presence=presences[0]
+        if not _claim_attachment_presence(db,_attachment_physical_row(db,AgentCanvasPresence,presence.id)):
+            db.rollback()
+            return decisions._conflict('Attachment presence changed',code='STALE_PRESENCE')
+        if detach:
+            joined=await coordination.remove_agent_from_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),commit=False)
+            if joined['status']!='removed':
+                db.rollback()
+                return decisions._conflict('Presence changed before detach',code='STALE_PRESENCE')
+            if context is not None and context.agent_id==str(agent_id):
+                context.agent_id=None
+                context.last_activity_at=datetime.now(timezone.utc)
+        audit=canvas_agent_attachment_audit(str(canvas_id),str(canvas_tenant),actor['id'],canvas_type,
+            'agent_detached' if detach else 'agent_attached',str(agent_id))
+        audit.created_at=datetime.now(timezone.utc)
+        db.add(audit);db.flush()
+        locator={'context_id':str(context.id) if context is not None else None,'agent_id':str(agent_id),'presence_id':str(presence.id),
+                 'attachment_audit_id':str(audit.id)}
+        extra={'locator':locator,'join_status':joined['status'],'presence_role':presence.role,
+               'actor_workspace_id':actor['raw_workspace_id'],'actor_tenant_id':actor['raw_tenant_id'],
+               'actor_status':actor['status'],'actor_role':actor['role']}
+        if detach:
+            locator['canvas_id']=str(canvas_id)
+            extra['context_agent_id']=context.agent_id if context is not None else None
+        material=_attachment_result_material(db,locator)
+        expected={**base,'target_tenant_id':str(canvas_tenant),'target_workspace_id':admitted_source['workspace_id'],
+                  'agent_name':'Canvas hire decision','prior_status':'present','result_status':'detached' if detach else 'attached',
+                  'prior_digest':decisions._state_digest(prior_material),
+                  'result_digest':decisions._state_digest({'state':material,'decision':extra}),
+                  'actor_role':actor['role'],'tenant_id':actor['tenant_id'],
+                  'resource':('canvas_presence:'+str(presence.id) if detach else 'canvas_context:'+str(context.id)),'extra':extra}
+        success=data(expected,prepared=True)
+    except CanvasAuthorityError as exc:
+        if exc.code!='CALLER_TRANSACTION_OWNED':db.rollback()
+        return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+    except Exception as exc:
+        db.rollback();logger.warning('Canvas attachment preparation refused: error_class=%s',type(exc).__name__)
+        return decisions._not_applied('Attachment preparation rolled back; no hire was attached')
+    try:
+        result=decisions._commit_and_verify(db,expected=expected,
+            audit_row=decisions._audit_row(expected=expected,actor=actor),target_check=lambda:check(expected),
+            success_data=success,authority=actor,replay_check=check,replay_data=data,
+            authority_check=authority_check,resource_check=resource_check)
+    except Exception:return decisions._effect_unknown(operation_id,str(canvas_id))
+    result=original_result(result)
+    if detach and result.get('status')=='verified':
+        try:await coordination.broadcast_agent_leave_from_canvas(str(agent_id),str(canvas_id),str(canvas_tenant))
+        except Exception as exc:logger.debug('Committed detach notification unavailable: error_class=%s',type(exc).__name__)
+    if result.get('status')=='verified' and joined['status']=='joined':
+        try:await coordination.broadcast_agent_join_to_canvas(str(agent_id),str(canvas_id),str(canvas_tenant),presence.role)
+        except Exception as exc:logger.debug('Committed attachment notification unavailable: error_class=%s',type(exc).__name__)
+    return result
+
+
+
+def read_canvas_attached_agents(db,*,user_id,canvas_id,required_permission=None):
+    """Current-principal public hire list over the existing Canvas/Agent policies."""
+    from types import SimpleNamespace
+    from core.models import UserRole
+    from core.canvas_authority import CanvasAuthorityError
+    from core.agent_coordination import active_canvas_agents
+    import core.agent_decision_write_service as decisions
+    actor=decisions._resolve_actor(db,SimpleNamespace(id=str(user_id)),minimum_role=UserRole.GUEST,
+        authority_label='authenticated Canvas hire read')
+    if not actor.get('ok'):return decisions._actor_refusal(actor)
+    if required_permission is not None:
+        from core.rbac_service import RBACService
+        if not RBACService.check_permission(SimpleNamespace(role=actor['role']), required_permission):
+            return decisions._refused('Current role lacks the required permission',
+                http_status=403,error_code='PERMISSION_DENIED')
+    try:
+        with decisions._fresh_session(db) as fresh:
+            service=CanvasContextService(fresh,tenant_id=actor['tenant_id'])
+            authority=service._read_context_authority(str(canvas_id),actor['id'])
+            source=authority['source_material']
+            if source['canvas'] is None:
+                return decisions._refused('Canvas not found',http_status=404,error_code='NOT_FOUND')
+            agents=active_canvas_agents(fresh,str(canvas_id),scope=decisions._feedback_scope(actor),
+                                       tenant_id=source['canvas']['tenant_id'])
+            current=decisions._resolve_actor(fresh,SimpleNamespace(id=actor['id']),minimum_role=UserRole.GUEST,
+                authority_label='authenticated Canvas hire read')
+            fields=('id','status','role','raw_tenant_id','raw_workspace_id')
+            if not current.get('ok') or any(actor.get(key)!=current.get(key) for key in fields):
+                return decisions._refused('Canvas viewer changed; refresh your account',http_status=403,error_code='AUTHORITY_CHANGED')
+            if _canvas_context_source_material(fresh,str(canvas_id))!=source:
+                return decisions._conflict('Canvas source changed during read',code='STALE_SOURCE')
+            return {'status':'verified','data':{'canvas_id':str(canvas_id),'agents':agents}}
+    except CanvasAuthorityError as exc:
+        return decisions._refused(str(exc),http_status=exc.status_code,error_code=exc.code)
+    except Exception as exc:
+        logger.warning('Canvas hire read unavailable: error_class=%s',type(exc).__name__)
+        return decisions._refused('Canvas hire state unavailable',http_status=503,error_code='READBACK_UNAVAILABLE')
+
+
+def canvas_context_turn_operation(kind, user_id, canvas_id, turn_id):
+    """Scope an existing turn key without exposing it or using a session key."""
+    if turn_id is None or not str(turn_id):
+        return None
+    import hashlib
+    encoded = json.dumps([str(kind), str(user_id), str(canvas_id), str(turn_id)],
+                         separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return "canvas-" + str(kind) + "-turn:" + hashlib.sha256(encoded).hexdigest()
+
+
+def _context_operation_material(db, locator):
+    material = _correction_result_material(db, locator)
+    if material is None:
+        return None
+    context = material.get("context_id") or {}
+    agent_id = context.get("agent_id")
+    material["agent_authority"] = None
+    if agent_id:
+        from core.models import AgentRegistry
+        agent = db.get(AgentRegistry, str(agent_id))
+        if agent is None:
+            return None
+        material["agent_authority"] = {name: getattr(agent, name) for name in
+            ("id", "tenant_id", "workspace_id", "status", "user_id")}
+    if locator.get("session_id") is not None:
+        from core.models import ChatSession
+        session = _attachment_physical_row(db, ChatSession, locator["session_id"])
+        if session is None:
+            return None
+        material["bound_session"] = session
+    return material
+
+
+def write_canvas_context_decision(db, *, user_id, canvas_id, kind, payload=None,
+                                  operation_id=None, read_only=False):
+    """Seal one context operation using the shared decision transaction frame."""
+    from types import SimpleNamespace
+    from core.models import UserRole, AuditLog, AuditEventType
+    from core.canvas_authority import CanvasAuthorityError
+    from core.orm_transaction_ownership import caller_has_orm_writes
+    import core.agent_decision_write_service as decisions
+    actions = {"state": "canvas_context_state_updated", "history": "canvas_context_history_added",
+               "reset": "canvas_context_reset", "ensure": "canvas_context_initialized",
+               "bind": "canvas_context_chat_bound", "create": "canvas_context_created"}
+    if kind not in actions:
+        return decisions._refused("Unknown context operation", http_status=422, error_code="VALIDATION_ERROR")
+    if not read_only and (decisions.caller_work_pending(db) or caller_has_orm_writes(db)):
+        return decisions._not_applied("Finish caller-owned work before updating context")
+    actor = decisions._resolve_actor(db, SimpleNamespace(id=str(user_id)),
+        minimum_role=UserRole.GUEST, authority_label="authenticated Canvas context")
+    if not actor.get("ok"):
+        return decisions._actor_refusal(actor)
+    if read_only and not str(operation_id or "").strip():
+        return decisions._refused("operation_id is required", http_status=422, error_code="VALIDATION_ERROR")
+    try:
+        operation_id = decisions._operation_id("canvas-context", operation_id)
+    except ValueError:
+        return decisions._refused("operation_id is malformed", http_status=422, error_code="VALIDATION_ERROR")
+    action = actions[kind]
+    base = {"operation_id": operation_id, "schema": decisions.REVIEW_SCHEMA, "action": action,
+            "event_type": AuditEventType.UPDATE.value, "target_id": str(canvas_id),
+            "actor_id": actor["id"], "request_digest": decisions._request_digest(action, str(canvas_id), payload)}
+    service = CanvasContextService(db, tenant_id=actor["tenant_id"])
+    def authority(expected):
+        return (decisions._feedback_authority_matches(expected, actor)
+                and expected["extra"].get("actor_role") == actor["role"])
+    def resource(expected):
+        locator = expected.get("extra", {}).get("locator", {})
+        return isinstance(locator.get("context_id"), str) and expected.get("resource") == "canvas_context:" + locator["context_id"]
+    def check(expected):
+        with decisions._fresh_session(db) as fresh:
+            live = CanvasContextService(fresh, tenant_id=actor["tenant_id"])
+            context = live.get_context(str(canvas_id), actor["id"])
+            locator = expected["extra"]["locator"]
+            if context is None or str(context.id) != locator["context_id"]:
+                return False
+            current = decisions._resolve_actor(fresh, SimpleNamespace(id=actor["id"]),
+                minimum_role=UserRole.GUEST, authority_label="original context readback")
+            if not current.get("ok") or not decisions._feedback_authority_matches(expected, current):
+                return False
+            if locator.get("session_id") is not None:
+                from core.chat_message_authority import resolve_chat_read_scope
+                admitted = resolve_chat_read_scope(fresh, locator["session_id"], SimpleNamespace(id=actor["id"]))
+                if not admitted.get("ok") or not admitted.get("durable_session") or admitted.get("needs_reclaim"):
+                    return False
+            material = _context_operation_material(fresh, locator)
+            return material is not None and decisions._state_digest(
+                {"state": material, "decision": expected["extra"]}) == expected["result_digest"]
+    def data(expected):
+        return {"canvas_id": str(canvas_id), "context_id": expected["extra"]["locator"]["context_id"]}
+    if read_only:
+        try:
+            with decisions._fresh_session(db) as fresh:
+                row = fresh.get(AuditLog, operation_id)
+                if row is None:
+                    service.get_context(str(canvas_id), actor["id"])
+                    return decisions._effect_unknown(operation_id, str(canvas_id))
+                if row.user_id != actor["id"] or row.tenant_id != actor["tenant_id"] or row.action != action:
+                    return decisions._refused("Context operation not found", http_status=404, error_code="NOT_FOUND")
+                metadata = json.loads(row.metadata_json or "{}")
+                if metadata.get("target_id") != str(canvas_id):
+                    return decisions._refused("Context operation not found", http_status=404, error_code="NOT_FOUND")
+                base = decisions._expected_from_metadata(metadata, operation_id=operation_id)
+            return decisions._replay(db, operation_id, base, authority=actor, target_check=check,
+                success_data=data, authority_check=authority, resource_check=resource) or decisions._effect_unknown(operation_id, str(canvas_id))
+        except CanvasAuthorityError as exc:
+            return decisions._refused(str(exc), http_status=exc.status_code, error_code=exc.code)
+        except Exception:
+            return decisions._committed_unverified(operation_id, {"status": "unavailable"}, target_id=str(canvas_id))
+    replay = decisions._replay(db, operation_id, base, authority=actor, target_check=check,
+        success_data=data, authority_check=authority, resource_check=resource)
+    if replay is not None:
+        return replay
+    try:
+        if kind == "bind":
+            context = service.bind_context(str(canvas_id), payload["canvas_type"], actor["id"],
+                agent_id=payload.get("agent_id"), session_id=payload.get("session_id"), commit=False)
+            prior = service._context_material.get(str(context.id))
+        else:
+            context = service.get_context(str(canvas_id), actor["id"])
+            prior = service._context_material.get(str(context.id)) if context is not None else None
+            if context is None:
+                if kind not in ("ensure", "create"):
+                    return decisions._refused("Canvas context not found", http_status=404, error_code="NOT_FOUND")
+                context = service._create_context_from_snapshot(str(canvas_id), payload["canvas_type"], actor["id"],
+                    agent_id=payload.get("agent_id"), initial_state=payload.get("initial_state"), commit=False)
+            else:
+                if kind == "create":
+                    return decisions._conflict("Context already exists", code="STALE_CONTEXT")
+                service._guard_context_write(str(canvas_id), actor["id"], context)
+                if kind == "state":
+                    context.current_state = {**(context.current_state or {}), **payload}
+                elif kind == "history":
+                    context.session_history = [*(context.session_history or []),
+                        {**payload, "timestamp": datetime.now(timezone.utc).isoformat()}]
+                elif kind == "reset":
+                    context.current_state = {}; context.session_history = []
+                    context.user_corrections = []; context.user_preferences = {}
+                elif payload.get("initial_state"):
+                    context.current_state = {**(context.current_state or {}), **payload["initial_state"]}
+                if kind != "ensure" or payload.get("initial_state"):
+                    context.last_activity_at = datetime.now(timezone.utc)
+        if not decisions._claim_actor(db, actor):
+            db.rollback()
+            return decisions._conflict("Context authority changed", code="AUTHORITY_CHANGED")
+        db.flush()
+        locator = {"context_id": str(context.id)}
+        if kind == "bind" and payload.get("session_id") is not None:
+            locator["session_id"] = str(payload["session_id"])
+        extra = {"locator": locator, "actor_workspace_id": actor["raw_workspace_id"],
+                 "actor_tenant_id": actor["raw_tenant_id"], "actor_status": actor["status"],
+                 "actor_role": actor["role"], "context_operation": kind}
+        expected = {**base, "target_tenant_id": actor["tenant_id"], "target_workspace_id": actor["raw_workspace_id"],
+            "agent_name": "Canvas context", "prior_status": "present" if prior else "absent", "result_status": kind,
+            "prior_digest": decisions._state_digest(prior),
+            "result_digest": decisions._state_digest({"state": _context_operation_material(db, locator), "decision": extra}),
+            "actor_role": actor["role"], "tenant_id": actor["tenant_id"],
+            "resource": "canvas_context:" + str(context.id), "extra": extra}
+    except CanvasAuthorityError as exc:
+        db.rollback()
+        return decisions._refused(str(exc), http_status=exc.status_code, error_code=exc.code)
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Context preparation refused: error_class=%s", type(exc).__name__)
+        return decisions._not_applied("Context preparation rolled back")
+    try:
+        return decisions._commit_and_verify(db, expected=expected,
+            audit_row=decisions._audit_row(expected=expected, actor=actor), target_check=lambda: check(expected),
+            success_data=data(expected), authority=actor, replay_check=check, replay_data=data,
+            authority_check=authority, resource_check=resource)
+    except Exception:
+        return decisions._effect_unknown(operation_id, str(canvas_id))

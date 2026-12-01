@@ -1,0 +1,29 @@
+{
+  "source": "01fedca34479",
+  "artifacts": [
+    {
+      "path": "README.md",
+      "git_blob_prefix": "16a276887160"
+    },
+    {
+      "path": "canonical-main-negative.log",
+      "git_blob_prefix": "2bf85ad23ae6"
+    },
+    {
+      "path": "first-integration-incomplete-fixture.log",
+      "git_blob_prefix": "d0136b06ea10"
+    },
+    {
+      "path": "guard-3.11.log",
+      "git_blob_prefix": "afb5551fb456"
+    },
+    {
+      "path": "guard-3.14.log",
+      "git_blob_prefix": "4a38d6eafeb1"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "3c1fc21a5ef7"
+    }
+  ]
+}
