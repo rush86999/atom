@@ -1,0 +1,15 @@
+{
+  "retained_prior_harnesses": [
+    "/private/tmp/dytopo-cycle-verification-20261201",
+    "/private/tmp/dytopo-cycle-verification-corrected-20261201"
+  ],
+  "original_helpers_included": [
+    "Mock",
+    "AsyncMock",
+    "patch",
+    "SimpleNamespace",
+    "_NoIdAgent"
+  ],
+  "class_source_bytes_unchanged": true,
+  "no_product_changes_for_harness": true
+}

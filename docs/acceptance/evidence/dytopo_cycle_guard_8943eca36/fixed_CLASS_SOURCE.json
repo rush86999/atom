@@ -1,0 +1,7 @@
+{
+  "ref": "8943eca36",
+  "original_file": "backend/tests/test_covpush_w66a_analyzers.py",
+  "class": "TestDyTopoRouter",
+  "class_sha256": "f92a6e5c7f9638722ab1d6ac12cd0913e4be49629d13d2c24367dced59cc322b",
+  "scope": "exact source class extracted to avoid unrelated analyzers imports; not full-file acceptance"
+}

@@ -1,0 +1,11 @@
+# Dynamic topology cycle guard
+
+Runtime `8943eca36`, additive CI checkpoint `bbd18cb9e`, base main `1b533188a`. The actual edge filter returned both A→B and B→A for a two-node mutual-similarity matrix. Existing five unit tests passed. Six stronger consumer/filter controls reproduced five failures with one valid weighted-DAG twin.
+
+The repair rejects an edge if its destination already reaches its source in the accepted adjacency. It preserves actual descriptor/embedding batches, cosine scores, score ordering, the .72 threshold, visited filtering and the maximum-three edge cap. Duplicate physical roster entries cannot create a logical self-loop. The runtime introduces no new graph dependency. This follows ordinary directed reachability ([NetworkX has_path](https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.shortest_paths.generic.has_path.html)); the independent test oracle uses [NetworkX DAG validation](https://networkx.org/documentation/stable/reference/algorithms/dag.html).
+
+Verification: corrected exact affected-class baseline 17 passed on 3.11; existing unit controls + six stronger controls + exact affected class total 28 passed on 3.11 and 28 on 3.14. Two old cyclic expectations are corrected: a finite DAG needs a sink, so out-degree is a cap rather than required saturation; logical self-edges are refused while ordinary deduplication stays covered. The new hosted CI step runs the actual full-file class imports, not the local extracted compatibility harness.
+
+The first two local compatibility harnesses omitted original helpers; their logs remain as harness negatives. They are not product baseline failures. The complete harness includes the exact original helper class and required imports; class-source hashes are retained. No tests were skipped, deleted or xfailed. Source/test bytes are checked against Git.
+
+Boundary: a cycle-free topology in one computed round, not governed dynamic execution or durable cross-round graph history. The feature flag and release scope are unchanged. The separate missing structured-response schema and canonical governed planning remain open. No live model/provider, database connection, deployment or app-completion claim. A tools-disabled DeepSeek Flash low code proposal was reviewed by the lead before application.

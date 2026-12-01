@@ -1,0 +1,17 @@
+...F......F......                                                        [100%]
+=================================== FAILURES ===================================
+___ TestDyTopoRouter.test_descriptor_extraction_failure_falls_back_to_empty ____
+../dytopo-cycle-verification-20261201/base/test_compat_class.py:67: in test_descriptor_extraction_failure_falls_back_to_empty
+    execution_id="e", specialists=[_NoIdAgent(), _NoIdAgent()], prior_state=None
+                                   ^^^^^^^^^^
+E   NameError: name '_NoIdAgent' is not defined
+______ TestDyTopoRouter.test_similarity_matrix_numpy_error_returns_zeros _______
+../dytopo-cycle-verification-20261201/base/test_compat_class.py:113: in test_similarity_matrix_numpy_error_returns_zeros
+    with patch.object(dytopo_module.np, "linalg") as linalg_mock:
+         ^^^^^
+E   NameError: name 'patch' is not defined
+- generated xml file: /private/tmp/dytopo-cycle-verification-20261201/base_compat311.xml -
+=========================== short test summary info ============================
+FAILED ../dytopo-cycle-verification-20261201/base/test_compat_class.py::TestDyTopoRouter::test_descriptor_extraction_failure_falls_back_to_empty
+FAILED ../dytopo-cycle-verification-20261201/base/test_compat_class.py::TestDyTopoRouter::test_similarity_matrix_numpy_error_returns_zeros
+2 failed, 15 passed in 0.39s

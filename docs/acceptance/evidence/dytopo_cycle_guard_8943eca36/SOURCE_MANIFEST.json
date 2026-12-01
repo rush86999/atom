@@ -1,0 +1,15 @@
+{
+  "runtime_source": "8943eca36",
+  "ci_source": "bbd18cb9e",
+  "source_hashes": {
+    "backend/core/dytopo_router.py": "05084418890dbe687f5514c4f69226285a61d49f6d257ae0e91dee9bef637f3e",
+    "backend/tests/unit/test_dytopo_router.py": "a31b91c1fe5c967a52bd85ce40f0ea9b9795c584113709678882887dc4f850d5",
+    "backend/tests/unit/test_dytopo_cycle_contract.py": "6ee271b4a6d40c350ea7f85aa830c0d6bbf98f8676252406ee110b4ac451359d",
+    "backend/tests/test_covpush_w66a_analyzers.py": "6cbd4d8e9c5670673e3dbdf1fcd4892018eb14d956aeec85e1296cec044a88aa",
+    ".github/workflows/ci.yml": "ab210665721f09aa9346a5e9409b8e916858507b983d9c10b96c0b315cd5dd25"
+  },
+  "original_negative_product_bytes_equal_main": true,
+  "negative_test_source": "e07c3ee3d",
+  "negative_product_source": "1b533188a",
+  "negative_test_first_ran_before_commit": "identical working test bytes subsequently frozen at e07c3ee3d"
+}
