@@ -1,0 +1,69 @@
+
+----------------------------- live log collection ------------------------------
+2026-12-01 09:26:13 [    INFO] MCP Service initialized
+
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[intern] 
+-------------------------------- live log setup --------------------------------
+2026-12-01 09:26:14 [    INFO] EscalationManager initialized
+2026-12-01 09:26:14 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:14 [    INFO] EscalationManager initialized
+2026-12-01 09:26:14 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:14 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:26:14 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:26:15 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:26:15 [    INFO] EscalationManager initialized
+2026-12-01 09:26:15 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:26:15 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:26:15 [    INFO] EscalationManager initialized
+2026-12-01 09:26:15 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:15 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:26:15 [    INFO] Executing ReAct loop: agent=a1 input_characters=13
+2026-12-01 09:26:16 [    INFO] Starting agent task: agent=a1 input_characters=13
+2026-12-01 09:26:16 [    INFO] EscalationManager initialized
+2026-12-01 09:26:16 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:16 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:26:16 [    INFO] LanceDBHandler initialized. ID: 5518026704. LANCEDB_AVAILABLE: True
+2026-12-01 09:26:16 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 09:26:16 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 09:26:16 [    INFO] LanceDB connected successfully
+2026-12-01 09:26:16 [    INFO] Recorded outcome for a1: success
+2026-12-01 09:26:16 [    INFO] EscalationManager initialized
+2026-12-01 09:26:16 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:26:16 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-canonical-intern "HTTP/1.1 200 OK"
+PASSED                                                                   [ 33%]
+tests/test_bpe_governance_tier_issuance.py::test_initial_and_resumed_trusted_contexts_share_the_job_tier PASSED [ 66%]
+tests/test_bpe_governance_tier_issuance.py::test_terminal_denial_does_not_hide_prior_uncertain_effect PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[intern]
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-shared66-current-batch11_311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 3 passed, 6 warnings in 23.09s ========================
