@@ -19,16 +19,18 @@ layer over them.
 
 ## December 1 coordination execution candidate (in progress)
 
-Latest shared-governance runtime: `8a235de3a`. Four focused controls pass on each
-Python version after retaining two actual failures and a partial-fix receipt
-failure. The canonical loop now refreshes admitted authority before every model
+Latest shared-governance runtime: `8a235de3a`. All 26 current small-batch controls
+pass on each Python version after retaining two actual failures and a partial-fix
+receipt failure. Root verified 29 source files and 85 artifacts at pushed evidence
+head `83140d85b`. The canonical loop now refreshes admitted authority before every model
 step, before final-answer certification and before custom/MCP dispatch. Existing
 refusal receipts remain durable. The legacy-named BPE "after real review" twin
 has zero review rows; its verified scope is revocation during reasoning, not
 human-review consumption.
 [Current reasoning evidence](../acceptance/evidence/admitted_reasoning_boundary_8a235de3a/README.md).
-The expanded 26-control matrix, shared 66 callers, central 79 decision controls
-and full-order hosted qualification are pending; previous gates are source-bound.
+The current matrix proof is [source-bound](../acceptance/evidence/admitted_reasoning_full26_8a235de3a/ROOT_VERIFICATION.json).
+Shared 66 callers, central 79 decision controls and full-order hosted qualification
+remain pending; previous gates are source-bound.
 
 Previous preflight runtime: `3efec3a99`, CI/test checkpoint `e38d88c89`.
 The fresh authority verifier now runs before reasoning, and preflight refusal

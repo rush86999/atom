@@ -1,0 +1,14 @@
+{
+  "artifacts": {
+    "verified_pytest.log": "cff7ddecc79e08946b547061fce0d18a9dd0ab91a4127819bb750c53c5ec989d",
+    "unregistered_pytest.log": "218dd6d728ba5718114d8291622f218c6302d44952845b2b9704b7037fad9c93",
+    "verified_junit.xml": "ec7bf929f495462199d0ae7e7946a6b7b5e6da07a40a6b18ad89f43140b71c5c",
+    "missing_artifact_scope_pytest.log": "2f7299010c2d8348b694914c192007811b125fca35149a1716a4d510911152e3",
+    "README.md": "aa083f1a9298801e5040a00695e31581593bd89b92df1e4eb1f5f4f50de2788a",
+    "START.json": "66abad2e06443e9752756b329a742005cd19445b46bd1b37064608bf00e51ba1",
+    "missing_artifact_scope_junit.xml": "28916d183f905a451949d471b12635d040e2a63c3a0242162fd48285d8be41aa",
+    "unregistered_junit.xml": "6bd4201442b71ffcfe294ccbd83ca5db1a94245d351d302dce34bc6a3bc5558e",
+    "STATUS.json": "6e66a4cdf28e878b949ab3721a9144a9808d3136a4d66c79fdd61f74c5716872"
+  },
+  "app_complete": false
+}
