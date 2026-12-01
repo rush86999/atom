@@ -17,6 +17,14 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December1 coordination integration and fresh-session recovery
+
+Canonical runtime [PR1101](https://github.com/rush86999/atom/pull/1101) and web [PR1102](https://github.com/rush86999/atom/pull/1102) replace closed unmerged #1099/#1100 with compact evidence references and actual passing security scans. Historical evidence remains retained. Runtime hosted CI at0b37a6947 failed one constructor-bypass budget fixture (141passed/1failed); the exact local negative and real-shaped fixture repair at668d18640 pass142controls on both Python versions. Production runtime is unchanged. Fresh final-head hosted qualification remains required.
+
+Draft [PR1103](https://github.com/rush86999/atom/pull/1103), stacked on1102 at evidence62ec5fbb6, repairs a measured fresh-session discovery gap. At sourceb7c6b33cc a fresh authenticated browser with no cached locator explicitly opens the original question, reloads while waiting, answers it, and reloads both completed controlled outputs. One group/two worker jobs/executions and zero browser coordination POST; earlier missing-discovery and reload-timeout evidence are preserved. Backend42/39cross-version controls,240frontend controls and typecheck pass. See [packet](../acceptance/evidence/canvas_coordination_discovery_b7c6b33cc/README.md) after the stacked delivery integrates.
+
+These are controlled sequential boundaries, not live-provider quality, all-strategy UI, actual multi-day soak, PostgreSQL/multi-worker or whole-goal acceptance. Original143claim identities/18goals and app_complete:false remain unchanged. Parent order and fresh exact-head checks govern integration; no failed check is bypassed.
+
 ## December1 Canvas handoff successor (draft)
 
 The [separate handoff family](work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
