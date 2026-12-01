@@ -1,0 +1,3 @@
+Actual public admission maturity mismatch
+
+Product checkpoint a24604674 plus the retained probe.py overlay. One autonomous valid twin fails; student refusal passes. Real public admission, GenericAgent and action-governance consumer; only reasoning/model, budget and unrelated episodic transport doubled. No tool was dispatched and no app model/provider was called. The frozen runner tier is autonomous, while the shared action checker reports running and refuses plan. This is an open finding, not a repaired/accepted capability. Full enabled dynamic planning remains unqualified. Negative SQL worlds retained in the original scratch directory.
