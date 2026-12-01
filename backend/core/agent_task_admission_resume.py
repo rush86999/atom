@@ -493,11 +493,26 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             # Announcement is downstream of durable settlement. Failure is
             # observable without rewriting a persisted completion as unknown.
             notification_status='unavailable'
-        return dict(handled=True,resumed=status is not None,kind='agent_job',
+        coordination = None
+        if status is not None:
+            try:
+                from core.canvas_coordination_execution import continue_after_information_wait
+                coordination = await continue_after_information_wait(bind=bind,
+                    actor_id=prepared['actor_id'], agent_id=prepared['agent_id'],
+                    job_id=prepared['job_id'], execution_id=prepared['execution_id'])
+            except Exception:
+                # The child is already settled. A downstream wake failure must
+                # not relabel it or authorize another child execution attempt.
+                coordination = dict(status='unavailable', do_not_repeat=True,
+                    requires_reconciliation=True)
+        response = dict(handled=True,resumed=status is not None,kind='agent_job',
             notification_status=notification_status,
             status='resumed' if status is not None else 'resume_unverified',
             job_id=prepared['job_id'],execution_id=prepared['execution_id'],job_status=status,
             do_not_repeat=True,outcome=effective)
+        if coordination is not None:
+            response['coordination'] = coordination
+        return response
     except AdmissionResumeRefused as exc:
         return dict(handled=True,resumed=False,status='refused',reason=str(exc))
     except Exception as exc:
