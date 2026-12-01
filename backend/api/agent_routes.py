@@ -1545,6 +1545,8 @@ async def execute_agent_task(
                             'terminal_authority_denial': True,
                             'reason': 'admitted_authority_changed'}
                     else:
+                        # Store access is supplied by this verified worker, never body context.
+                        runner._coordination_bind = db.get_bind()
                         with admitted_action_boundary(agent_id=agent_id,
                                 workspace_id=namespace.get('workspace_id'),
                                 tenant_id=namespace.get('tenant_id'), verify=verifier,

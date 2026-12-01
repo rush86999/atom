@@ -84,6 +84,14 @@ def admitted_action_tier(db, *, agent_id, workspace_id, tenant_id):
         # Unavailable proof cannot become a legacy/current-row promotion.
         return True, None
 
+def admitted_coordination_declaration(*, agent_id):
+    """Read the original phase label only; this never verifies or grants access."""
+    boundary = _ACTION_BOUNDARY.get()
+    if boundary is None or boundary.agent_id != str(agent_id):
+        return None
+    return boundary.coordination_phase
+
+
 def admitted_coordination_phase(db, *, agent_id, workspace_id, tenant_id):
     """Return (bound, original phase, freshly verified tier), never a grant.
 

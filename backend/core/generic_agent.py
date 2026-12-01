@@ -1951,7 +1951,11 @@ class GenericAgent:
         """
         Generate a single ReAct step with Pydantic validation.
         """
-        context = context or {}
+        context = context if context is not None else {}
+        from core.coordination_planning import execute_planning_phase
+        planning_step = await execute_planning_phase(self, task_input, memory, history, context)
+        if planning_step is not None:
+            return planning_step
         # Get available tools (Core + Session Lazy Loaded)
         all_tools = await self.mcp.get_all_tools()
         

@@ -94,7 +94,7 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         return decisions._refused("Current role cannot run agents", http_status=403,
                                   error_code="PERMISSION_DENIED")
     resolve_specialties = strategy == "coordinated_strategy" and agent_ids is None
-    if execution_mode is not None and (strategy != "dynamic" or execution_mode != "sequential_fallback"):
+    if execution_mode is not None and (strategy != "dynamic" or execution_mode not in ("sequential_fallback", "governed_dynamic")):
         return decisions._refused("Unsupported coordination execution mode", http_status=422,
                                   error_code="VALIDATION_ERROR")
     if (strategy not in STRATEGIES or not isinstance(task, str) or not task.strip()
@@ -190,7 +190,8 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         from core.coordination_planning import coordination_children
         plan = {"schema": 1, "actor_id": actor["id"], "canvas_id": canvas_id,
                 **request, "agent_ids": list(agent_ids), "binding": binding, "canvas_context": canvas_context,
-                "children": coordination_children(operation_id, agent_ids)}
+                "children": coordination_children(operation_id, agent_ids,
+                    dynamic=execution_mode == "governed_dynamic")}
         if execution_mode is not None:
             plan["execution_mode"] = execution_mode
         if selection is not None:
@@ -407,11 +408,13 @@ def _read_current_coordination(db, *, user_id, operation_id):
             for child in plan["children"]:
                 original = _owned_child(fresh, plan, child, identity)
                 if original is None:
-                    results.append({"agent_id": child["agent_id"], "status": "not_started"})
+                    results.append({"agent_id": child["agent_id"], "status": "not_started",
+                        **({"phase": child["phase"]} if child.get("phase") else {})})
                     continue
                 job, payload, receipt = original
                 item = {"agent_id": job.agent_id, "job_id": job.id,
-                        "execution_id": payload.get("execution_id"), "status": job.status}
+                        "execution_id": payload.get("execution_id"), "status": job.status,
+                        **({"phase": child["phase"]} if child.get("phase") else {})}
                 if payload.get("requires_reconciliation") is True:
                     item["status"] = "uncertain"
                     item["requires_reconciliation"] = True
@@ -436,9 +439,11 @@ def _read_current_coordination(db, *, user_id, operation_id):
                 results.append(item)
             if not _current_plan(fresh, plan, identity):
                 raise ValueError("Coordination scope changed during readback")
-            successful = [x for x in results if x["status"] in _RESULT_SUCCESS_STATUSES]
+            all_successful = [x for x in results if x["status"] in _RESULT_SUCCESS_STATUSES]
+            work_results = [x for x in results if not x.get("phase")]
+            successful = [x for x in work_results if x["status"] in _RESULT_SUCCESS_STATUSES]
             states = {x["status"] for x in results}
-            if len(successful) == len(results):
+            if len(all_successful) == len(results):
                 status = "completed"
             elif "uncertain" in states:
                 status = "uncertain"
@@ -453,10 +458,14 @@ def _read_current_coordination(db, *, user_id, operation_id):
             else:
                 status = "partial" if successful else "failed"
             report = {"coordination_type": plan["strategy"], "task": plan["task"],
-                "status": status, "success": status == "completed", "agent_results": results,
-                "incomplete_agents": [x["agent_id"] for x in results if x["status"] not in _RESULT_SUCCESS_STATUSES],
+                "status": status, "success": status == "completed", "agent_results": work_results,
+                "incomplete_agents": [x["agent_id"] for x in work_results if x["status"] not in _RESULT_SUCCESS_STATUSES],
                 "requires_reconciliation": status == "uncertain",
                 "do_not_repeat": status == "uncertain"}
+            if plan.get("execution_mode") == "governed_dynamic":
+                report["execution_mode"] = "governed_dynamic"
+                report["planning_results"] = [x for x in results if x.get("phase")]
+                report["parallel_execution"] = False
             if plan.get("execution_mode") == "sequential_fallback":
                 report.update(coordination_type="sequential", requested_strategy=plan["strategy"],
                               execution_mode="sequential_fallback")
@@ -506,10 +515,30 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
             if any(not entry.get("execution_id") for entry in plan["children"]):
                 return decisions._committed_unverified(identity, {"status": "unavailable"},
                                                        target_id=plan["canvas_id"])
-            if index >= len(plan["children"]):
+            children = list(plan["children"])
+            topology_result = None
+            topology_value = None
+            if plan.get("execution_mode") == "governed_dynamic":
+                topology_result = next((x for x in current["data"].get("planning_results", [])
+                    if x.get("phase") == "topology" and x["status"] in _RESULT_SUCCESS_STATUSES), None)
+                if topology_result is not None:
+                    try:
+                        from core.coordination_planning import dynamic_dependency_order
+                        topology_value = json.loads(topology_result["output"])
+                        if set(topology_value) != {"adjacency", "work_order"}:
+                            raise ValueError("Invalid original topology")
+                        order = dynamic_dependency_order(plan["agent_ids"], topology_value["adjacency"])
+                        if topology_value["work_order"] != order:
+                            raise ValueError("Original work order changed")
+                        work = {x["agent_id"]: x for x in children if not x.get("phase")}
+                        children = [x for x in children if x.get("phase")] + [work[n] for n in order]
+                    except (ValueError, TypeError, KeyError):
+                        return decisions._committed_unverified(identity, {"status": "unavailable"},
+                                                               target_id=plan["canvas_id"])
+            if index >= len(children):
                 return finalize_original_coordination(user_id=user_id,
                     operation_id=identity, db_factory=db_factory)
-            child = plan["children"][index]
+            child = children[index]
             original = _owned_child(db, plan, child, identity)
             reserved = None
             if original is not None:
@@ -537,12 +566,37 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                 return decisions._committed_unverified(identity, {"status": "unavailable"},
                                                        target_id=plan["canvas_id"])
             prior = [x for x in report["agent_results"][:index] if x["status"] in _RESULT_SUCCESS_STATUSES]
+            proof_items = list(prior)
+            if plan.get("execution_mode") == "governed_dynamic":
+                if child.get("phase") == "descriptor":
+                    prior = []
+                elif child.get("phase") == "topology":
+                    prior = [x for x in report.get("planning_results", []) if x.get("phase") == "descriptor"]
+                    if (len(prior) != len(plan["agent_ids"])
+                            or any(x["status"] not in _RESULT_SUCCESS_STATUSES for x in prior)):
+                        return current
+                elif len(plan["agent_ids"]) > 1:
+                    if topology_value is None:
+                        return current
+                    needed = topology_value["adjacency"][child["agent_id"]]
+                    prior = [x for x in report["agent_results"] if x["agent_id"] in needed]
+                    if (len(prior) != len(needed)
+                            or any(x["status"] not in _RESULT_SUCCESS_STATUSES for x in prior)):
+                        return current
+                else:
+                    prior = []
+                proof_items = list(prior) + ([topology_result] if topology_result is not None
+                                            and not child.get("phase") else [])
             # GenericAgent's actual prompt consumes task_input, not arbitrary
             # context keys. Preserve the opaque task and complete attributed
             # prior work as explicit JSON data in that canonical input.
             input_material = {"task": plan["task"], "canvas": plan["canvas_context"],
                 "prior_specialist_outputs": [{"agent_id": item["agent_id"],
                     "output": item["output"]} for item in prior]}
+            if plan.get("execution_mode") == "governed_dynamic":
+                input_material["coordination_roster"] = list(plan["agent_ids"])
+                if topology_value is not None and not child.get("phase"):
+                    input_material["dependency_topology"] = topology_value
             parameters = {"task_input": json.dumps(input_material, ensure_ascii=False,
                 sort_keys=True, allow_nan=False), "coordination": {
                 "operation_id": identity, "canvas_id": plan["canvas_id"]}}
@@ -569,10 +623,11 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                 parent = session.get(TaskOperationRecord, record_id, populate_existing=True)
                 if parent is None or parent.status != "claimed":
                     raise ValueError("Original coordination is already terminal")
-                for item in prior:
+                for item in proof_items:
                     snapshots.extend((model, key, _attachment_physical_row(session, model, key))
                         for model, key in ((AgentJob, item["job_id"]), (AgentExecution, item["execution_id"])))
-                    original_child = next(x for x in plan["children"] if x["agent_id"] == item["agent_id"])
+                    original_child = next(x for x in plan["children"] if x["agent_id"] == item["agent_id"]
+                                          and x["execution_id"] == item["execution_id"])
                     original_job = _owned_child(session, plan, original_child, identity)
                     if (original_job is None or original_job[0].status not in _RESULT_SUCCESS_STATUSES
                             or original_job[0].id != item["job_id"]
