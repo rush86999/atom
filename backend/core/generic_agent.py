@@ -4188,6 +4188,31 @@ What is your next step?"""
                         or uuid.uuid4())
                     _existing = db.query(AgentExecution).filter(
                         AgentExecution.id == _execution_id).first()
+                    if _existing is not None:
+                        from sqlalchemy import update
+
+                        # Claim this runner's exact scope before changing any
+                        # existing execution. A caller-supplied execution id
+                        # never grants ownership of another agent's row.
+                        _scope = {
+                            "agent_id": self.id,
+                            "workspace_id": getattr(self, "workspace_id", "default"),
+                            "tenant_id": ((context or {}).get("tenant_id")
+                                if "tenant_id" in (context or {})
+                                else getattr(self, "tenant_id", None)),
+                        }
+                        with db.no_autoflush:
+                            _claimed = db.execute(update(AgentExecution).where(
+                                AgentExecution.id == _execution_id,
+                                *(getattr(AgentExecution, key) == value
+                                  for key, value in _scope.items()),
+                            ).values(id=_execution_id).execution_options(
+                                synchronize_session=False)).rowcount
+                        if _claimed != 1:
+                            raise ValueError("Execution scope changed")
+                        # The guarded UPDATE holds the row until commit; read
+                        # the winner's current metadata rather than stale cache.
+                        db.refresh(_existing)
                     _was_waiting = bool(
                         _existing is not None
                         and str(_existing.status or "") == "waiting")

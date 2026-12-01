@@ -62,3 +62,11 @@ no runtime guard was relaxed. The corrected 14 cases pass on Python 3.11 and
 3.14, with external transport blocked and unchanged captured source hashes.
 Original failed SQL, log and JUnit remain retained. Hosted qualification and
 existing job-readback/wait regression remain open; this does not close coordination.
+
+## Scope review follow-through
+
+Six negative twins fail on352467bde. Exact nullable readback and a guarded existing
+execution scope claim repair both gaps; expanded output/outcome/readback/wait37
+passes on3.11. Original SQL/logs retained. Equal-null internal personal twins remain
+valid. See [scope review](../../acceptance/evidence/agent_output_scope_review_352467bde/README.md).
+Final3.14 and exact-head hosted qualification remain required.

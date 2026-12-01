@@ -2964,19 +2964,13 @@ def _durable_public_result(
         return None
     ns_workspace = namespace.get("workspace_id")
     execution_workspace = getattr(execution, "workspace_id", None)
-    if (
-        execution_workspace is not None
-        and ns_workspace is not None
-        and str(execution_workspace) != str(ns_workspace)
-    ):
+    if (None if execution_workspace is None else str(execution_workspace)) != (
+            None if ns_workspace is None else str(ns_workspace)):
         return None
     ns_tenant = namespace.get("tenant_id")
     execution_tenant = getattr(execution, "tenant_id", None)
-    if (
-        execution_tenant is not None
-        and ns_tenant is not None
-        and str(execution_tenant) != str(ns_tenant)
-    ):
+    if (None if execution_tenant is None else str(execution_tenant)) != (
+            None if ns_tenant is None else str(ns_tenant)):
         return None
     metadata = getattr(execution, "metadata_json", None)
     if not isinstance(metadata, dict):
