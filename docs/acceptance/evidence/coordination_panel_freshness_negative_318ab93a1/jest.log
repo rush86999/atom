@@ -1,0 +1,24 @@
+FAIL components/canvas/__tests__/CanvasCoordinationPanel.test.tsx
+  ● failed fresh read hides earlier success and cannot clear original intent
+
+    expect(element).not.toBeInTheDocument()
+
+    expected document not to contain element, found <pre class="whitespace-pre-wrap text-sm">Actual specialist work</pre> instead
+
+      48 |  fetchMock.mockResolvedValueOnce({ok:false,json:async()=>({detail:'scope changed'})});
+      49 |  fireEvent.click(screen.getByRole('button',{name:'Check original status'}));await screen.findByRole('alert');
+    > 50 |  expect(screen.queryByText('Actual specialist work')).not.toBeInTheDocument();
+         |                                                           ^
+      51 |  expect(screen.queryByRole('button',{name:'Start a new task'})).not.toBeInTheDocument();
+      52 |  expect(readCoordinationIntent('actor','canvas')).toEqual(i);
+      53 | });
+
+      at components/canvas/__tests__/CanvasCoordinationPanel.test.tsx:50:59
+      at step (components/canvas/__tests__/CanvasCoordinationPanel.test.tsx:44:23)
+      at Object.next (components/canvas/__tests__/CanvasCoordinationPanel.test.tsx:25:53)
+      at fulfilled (components/canvas/__tests__/CanvasCoordinationPanel.test.tsx:16:58)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 5 skipped, 6 total
+Snapshots:   0 total
+Time:        1.695 s

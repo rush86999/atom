@@ -1,0 +1,1 @@
+One targeted Jest failure at318ab93a1, unchanged source: original completed output remains visible and eligible for clearing after fresh GET refusal. Existing mocked transport, actual browser client/storage/panel. No served browser or live transport claim.

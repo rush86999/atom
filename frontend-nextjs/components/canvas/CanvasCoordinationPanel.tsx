@@ -42,7 +42,7 @@ export function CanvasCoordinationPanel({actorId,canvasId,agents}:{actorId:strin
     intent=beginCoordination(actorId,canvasId,agents.map(a=>a.agent_id));
    }
    if(!intent)return;
-   setView(v=>({...v,intent,busy:true,error:''}));
+   setView(v=>({...v,intent,report:null,busy:true,error:''}));
    const report=await (kind==='start'?submitCoordination(intent,visible.task)
     :kind==='continue'?continueCoordination(intent):recoverCoordination(intent));
    if(current.current===identity&&epoch.current===ticket)setView(v=>({...v,report,busy:false}));
