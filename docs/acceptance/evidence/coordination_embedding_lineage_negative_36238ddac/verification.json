@@ -1,0 +1,13 @@
+{
+  "source": "36238ddac",
+  "result": "two newly required planning-agent batch-attribution controls fail at unsupported public agent_id keyword before transport",
+  "scope": "OpenAI and Cohere doubled transports, existing real scratch reservation/settlement path; new capability prerequisite, not proof that legacy calls regressed",
+  "original_negative_world_preserved": true,
+  "app_complete": false,
+  "artifacts": {
+    "pytest.log": "37937a0b79f5fb3cf4411c810dc0ef0d03f2997b666e435a2cac05f1459c4e4b",
+    "START.json": "cf80427dbc1ed8776e19fa800d8f4319a06ef46ff3fe52f7f0c7672159a351c5",
+    "STATUS.json": "a05a2fbb109edbe8731aab7fdf4d0e1f26ff97a18de8eac7cdf5e296370a49e3",
+    "junit.xml": "3887c7dafd6a8beef83c11746944eeecde57da390d8aecb37c5e0b7446273a43"
+  }
+}
