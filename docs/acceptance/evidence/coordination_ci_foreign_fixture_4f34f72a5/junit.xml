@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="3.459" timestamp="2026-12-01T13:57:12.133319-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_admitted_action_maturity_boundary" name="test_action_rechecks_current_admission_authority[foreign_execution]" time="2.205"><failure message="AssertionError: {'captured': [], 'change': 'foreign_execution', 'status': 409}&#10;assert 0 == 1&#10; +  where 0 = len([])">tests/test_admitted_action_maturity_boundary.py:99: in test_action_rechecks_current_admission_authority
+    assert len(captured) == 1, evidence
+E   AssertionError: {'captured': [], 'change': 'foreign_execution', 'status': 409}
+E   assert 0 == 1
+E    +  where 0 = len([])</failure></testcase></testsuite></testsuites>
