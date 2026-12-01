@@ -7,6 +7,18 @@ from core.models import CoordinatedStrategy, StrategyContribution, AgentRegistry
 
 logger = logging.getLogger(__name__)
 
+def select_diverse_partner(candidates, contributor_ids, existing_traits,
+                           complementary_trait="risk_profile"):
+    """Select from an already scoped snapshot; this function grants no access."""
+    eligible = [agent for agent in candidates if agent.id not in contributor_ids]
+    for agent in eligible:
+        if agent.diversity_profile:
+            trait_val = agent.diversity_profile.get(complementary_trait)
+            if trait_val and trait_val not in existing_traits:
+                return agent
+    return eligible[0] if eligible else None
+
+
 class CoordinatedStrategyService:
     """Manages collaboration among diverse specialty agents for coordinated strategies."""
 
@@ -77,17 +89,11 @@ class CoordinatedStrategyService:
         if contributor_ids:
             query = query.filter(~AgentRegistry.id.in_(contributor_ids))
         
-        potential_agents = query.all()
-        for agent in potential_agents:
-            if agent.diversity_profile:
-                trait_val = agent.diversity_profile.get(complementary_trait)
-                if trait_val and trait_val not in existing_traits:
-                    # Found a diverse partner!
-                    logger.info(f"Recruited diverse partner {agent.id} for strategy {strategy_id}")
-                    return agent
-        
-        # Fallback to any agent in that specialty
-        return query.first()
+        partner = select_diverse_partner(query.all(), contributor_ids,
+            existing_traits, complementary_trait)
+        if partner is not None:
+            logger.info("Selected specialty partner %s for strategy %s", partner.id, strategy_id)
+        return partner
 
     def add_contribution(
         self, 
