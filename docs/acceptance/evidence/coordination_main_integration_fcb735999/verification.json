@@ -1,0 +1,14 @@
+{
+  "source": "fcb735999",
+  "main": "beca749420b11ae21c68ca287473cae7365d9d8c",
+  "preservation_controls": 692,
+  "merge_conflicts": "four additive CI files resolved by retaining main DAG step plus coordination step/artifact and corresponding ledgers; immutable baseline and oracle lane unchanged",
+  "scope": "CI preservation only; integrated application still requires current-source qualification",
+  "app_complete": false,
+  "artifacts": {
+    "pytest.log": "e5a84ed74bcff0a54c550e2fc7a637a0b969e12ebc8e018aa5e053cfd2c12fd7",
+    "START.json": "36f0939a32c8be07085ee627dde11709fad014277bd49e9469f4805294be7a29",
+    "STATUS.json": "7aac546155be1a8ef99a53362684ed761a6b2b428f6322beaeb4061c6cb689fd",
+    "junit.xml": "dc0bf7b405595d5aa058a43846295938d6da9df7e57816262f57acc4418927a2"
+  }
+}

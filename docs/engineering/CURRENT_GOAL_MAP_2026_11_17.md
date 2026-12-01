@@ -19,7 +19,16 @@ layer over them.
 
 ## December 1 coordination execution candidate (in progress)
 
-Latest shared-governance runtime: `8a235de3a`. All 26 current small-batch controls
+Latest candidate runtime: `bedf87824`, integrated with main topology merge
+`beca74942` at `fcb735999`. The public scoped/personal information-wait answer
+twins pass 2/2 on each Python version after a hosted failure exposed a runtime
+fallback that replaced an explicitly admitted null tenant. The repair preserves
+key presence through the runtime; it adds no scope wildcard.
+[Nullable-scope evidence](../acceptance/evidence/admitted_nullable_scope_fixed_bedf87824/verification.json).
+Current shared-callers, affected comparison and full-order hosted qualification
+remain required for this changed runtime.
+
+Historical shared-governance matrix runtime: `8a235de3a`. Its 26 small-batch controls
 pass on each Python version after retaining two actual failures and a partial-fix
 receipt failure. Root verified 29 source files and 85 artifacts at pushed evidence
 head `83140d85b`. The canonical loop now refreshes admitted authority before every model
@@ -33,9 +42,12 @@ Shared 66 callers: 42 controls pass per Python version at this runtime. Disk
 exhaustion terminated the worker before the next batch could produce JUnit;
 the remaining 24 controls per version are unqualified. The original incomplete
 records are retained in the [interruption packet](../acceptance/evidence/admitted_shared66_disk_interruption_20261201/INTERRUPTION.json).
-Central 79 decision controls remain pending. Full-order hosted run `46665049354`
-is bound to frozen head `e38ca612f`; it was still running at the latest readback.
-Previous gates are source-bound and do not fill these gaps.
+Central 79 decision controls remain pending. Prior full-order hosted run
+`46665049354` is bound to `e38ca612f`; its oracle job failed one personal-scope
+information-answer control with 846 passing controls. The same failure reproduces
+in isolation and is retained with its scoped valid twin. The new public boundary
+proof does not certify the full-order gate. Previous source-bound results do not
+fill the current combined-runtime qualification gaps.
 
 A separate task-review continuation candidate now joins two real reviews to
 the original coordinated result, retains completed work during lost wake and
