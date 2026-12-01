@@ -1,0 +1,26 @@
+{
+  "source": "5ed17c4e7",
+  "public_failure": "personal initial run returns409 execution_waiting_unbacked; scoped valid twin passes",
+  "retained_readonly_db_observation": {
+    "admission_execution_scope": {
+      "tenant_id": null,
+      "workspace_id": "default",
+      "agent_tenant_id": "default",
+      "actor_tenant_id": null
+    },
+    "wait_row": {
+      "tenant_id": "default",
+      "workspace_id": "default",
+      "status": "pending"
+    },
+    "execution_row": {
+      "tenant_id": "default",
+      "workspace_id": "default",
+      "status": "waiting"
+    }
+  },
+  "cause": "_execution_namespace substitutes agent tenant when explicit trusted tenant is None; runner override also ignores explicit null",
+  "scope": "13 existing helper call sites traced; admitted value must win by presence, direct callers without key retain agent fallback",
+  "original_negative_world_preserved": true,
+  "app_complete": false
+}
