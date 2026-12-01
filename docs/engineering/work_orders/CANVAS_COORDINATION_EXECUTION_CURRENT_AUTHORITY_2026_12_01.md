@@ -195,6 +195,18 @@ Broader consumer follow-through:65 unchanged initial-claim/outcome/tier/resource
 
 ## December 1 successor checkpoint and next work
 
+Current runtime successor `3efec3a99` separates authenticated frozen scope reads
+from current raw agent scope authority, and invokes the fresh verifier before
+reasoning. Preflight refusal uses the original finalizer and suppresses only its
+external bridge. The retained 1ca negative is 2 failed/1 valid; repaired boundary
+is 3 passed on both interpreters. CI/test checkpoint `e38d88c89` completes all 22
+matrix controls on each interpreter in bounded batches; root independently
+verified 27 source hashes and 73 artifacts at remote head `61a8323fb`.
+Shared65-callers qualification and central visibility mutation contracts remain
+next; the actual full-order hosted gate remains necessary. No dynamic-planning,
+whole-family or whole-app acceptance is claimed. Preserve historical source-bound
+20-control results and every negative world below.
+
 Shared-governance dependency successor `4b38f0915` now passes the 20-control
 matrix on Python 3.11 and 3.14 in small batches. Evidence `a681542b1` verifies
 26 source files and 85 artifacts against Git. This includes original autonomous

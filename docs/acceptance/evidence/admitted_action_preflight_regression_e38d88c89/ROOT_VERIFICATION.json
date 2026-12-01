@@ -1,0 +1,15 @@
+{
+  "source": "e38d88c89",
+  "runtime_repair": "3efec3a99",
+  "verified_evidence_head": "61a8323fbeda75442cf66c7c0633b93e505f5d0c",
+  "remote_head_matched": true,
+  "source_files": 27,
+  "artifacts": 73,
+  "passed": {
+    "311": 22,
+    "314": 22
+  },
+  "no_source_drift": true,
+  "full_order_hosted_and_shared_callers": "still required",
+  "app_complete": false
+}

@@ -19,7 +19,20 @@ layer over them.
 
 ## December 1 coordination execution candidate (in progress)
 
-Latest shared-governance candidate: `4b38f0915`. The actual autonomous-action,
+Latest shared-governance runtime: `3efec3a99`, CI/test checkpoint `e38d88c89`.
+The fresh authority verifier now runs before reasoning, and preflight refusal
+cannot send an external bridge message. Historical reads retain the signed
+original namespace after an agent moves; dispatch separately requires its exact
+current raw scope. Original preflight negatives are retained. The 3-control
+boundary gate passes on both Python versions, and the expanded 22-control matrix
+passes on each version in small batches. Root verified 27 source hashes and 73
+matrix artifacts against the pushed Git head `61a8323fb`; shared-callers and
+full-order hosted qualification are still required.
+[Preflight boundary evidence](../acceptance/evidence/admitted_preflight_boundary_3efec3a99/README.md),
+[22-control matrix](../acceptance/evidence/admitted_action_preflight_regression_e38d88c89/ROOT_VERIFICATION.json).
+No whole-family or whole-app acceptance follows from these controls.
+
+Previous shared-governance candidate: `4b38f0915`. The actual autonomous-action,
 matching job/receipt tier-corruption refusal, and served MCP-handler twins pass
 on Python 3.11 (3 controls). New admissions bind effective execution scope, raw
 actor/agent scope and original tier/source/actor/operation in the existing keyed
