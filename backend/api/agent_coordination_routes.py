@@ -180,6 +180,7 @@ class CanvasCoordinationInput(BaseModel):
     required_agents: List[StrictStr]
     coordination_strategy: Literal["sequential", "coordinated_strategy", "dynamic"] = "sequential"
     operation_id: Optional[StrictStr] = None
+    expected_actor_id: Optional[StrictStr] = None
 
 
 @router.post("/canvas/{canvas_id}/coordinate")
@@ -203,6 +204,8 @@ async def coordinate_agents(
     _same_coordination_subject(user, current_user)
     if isinstance(required_agents, CanvasCoordinationInput):
         body = required_agents
+        if body.expected_actor_id is not None and body.expected_actor_id != str(current_user.id):
+            raise HTTPException(status_code=403, detail="Authenticated user changed")
         if any(query is not None and query != value for query, value in (
                 (task, body.task), (coordination_strategy, body.coordination_strategy),
                 (operation_id, body.operation_id))):

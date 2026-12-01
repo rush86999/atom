@@ -1,0 +1,23 @@
+import {apiClient} from '@/lib/api';
+import {beginCoordination,readCoordinationIntent,submitCoordination,recoverCoordination,continueCoordination,finishCoordination,verifyCoordinationReport,type CoordinationIntent} from '@/lib/canvas-coordination-intent';
+jest.mock('@/lib/api',()=>({apiClient:{fetch:jest.fn()}}));
+const fetchMock=apiClient.fetch as jest.Mock;
+const response=(data:any,status=200)=>({ok:status>=200&&status<300,json:async()=>({data})}) as Response;
+const result=(i:CoordinationIntent)=>({operation_id:i.operationId,canvas_id:i.canvasId,status:'completed',success:true,agent_results:i.agentIds.map(id=>({agent_id:id,status:'success',output:'Actual work '+id})),verification:{status:'verified',effect:'committed',completion_audit_id:'original-completion'}});
+beforeEach(()=>{sessionStorage.clear();jest.resetAllMocks();});
+test('retains identity before private JSON POST with retries disabled',async()=>{
+ const i=beginCoordination('actor','canvas',['a','b']);
+ fetchMock.mockImplementation(async(url,init)=>{expect(readCoordinationIntent('actor','canvas')).toEqual(i);expect(url).not.toContain('?');expect(JSON.parse(init.body)).toEqual({task:'Private task',required_agents:['a','b'],coordination_strategy:'sequential',operation_id:i.operationId,expected_actor_id:i.actorId});expect(init.retry).toBe(false);return response(result(i));});
+ await submitCoordination(i,'Private task');expect(sessionStorage.getItem(sessionStorage.key(0)!)).not.toContain('Private task');expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+test('lost confirmation recovers only the same GET',async()=>{
+ const i=beginCoordination('actor','canvas',['a']);fetchMock.mockRejectedValueOnce(new Error('lost'));await expect(submitCoordination(i,'task')).rejects.toThrow('Confirmation');fetchMock.mockResolvedValue(response(result(i)));await recoverCoordination(i);expect(fetchMock.mock.calls.map(x=>x[1].method)).toEqual(['POST','GET']);expect(fetchMock.mock.calls[1][0]).toContain(encodeURIComponent(i.operationId));expect(readCoordinationIntent('actor','canvas')).toEqual(i);
+});
+test.each(['operation','canvas','roster','audit','status','row-status','row-output','effect'])('refuses mismatched %s proof',kind=>{
+ const i=beginCoordination('actor','canvas',['a']);const v:any=result(i);if(kind==='operation')v.operation_id='other';if(kind==='canvas')v.canvas_id='other';if(kind==='roster')v.agent_results[0].agent_id='foreign';if(kind==='audit')delete v.verification.completion_audit_id;if(kind==='status')v.success=false;if(kind==='row-status')v.agent_results[0].status='failed';if(kind==='row-output')delete v.agent_results[0].output;if(kind==='effect')v.verification.effect='none';expect(()=>verifyCoordinationReport(v,i)).toThrow();expect(readCoordinationIntent('actor','canvas')).toEqual(i);
+});
+test('GET refusal never authorizes replacement work',async()=>{const i=beginCoordination('actor','canvas',['a']);fetchMock.mockResolvedValue(response({},404));await expect(recoverCoordination(i)).rejects.toThrow();expect(fetchMock.mock.calls[0][1].method).toBe('GET');expect(()=>beginCoordination('actor','canvas',['b'])).toThrow();});
+test('explicit continuation uses original operation',async()=>{const i=beginCoordination('actor','canvas',['a']);fetchMock.mockResolvedValue(response(result(i)));await continueCoordination(i);expect(fetchMock.mock.calls[0][0]).toContain(encodeURIComponent(i.operationId)+'/continue');expect(fetchMock.mock.calls[0][1]).toMatchObject({method:'POST',retry:false});});
+test('only verified terminal result permits another task',()=>{const i=beginCoordination('actor','canvas',['a']);expect(()=>finishCoordination(i,{...result(i),status:'waiting',success:false})).toThrow();finishCoordination(i,result(i));expect(readCoordinationIntent('actor','canvas')).toBeNull();});
+test('changed retained target refuses before transport',async()=>{const i=beginCoordination('actor','canvas',['a']);await expect(submitCoordination({...i,agentIds:['other']},'task')).rejects.toThrow();expect(fetchMock).not.toHaveBeenCalled();});
+test('storage failure cannot dispatch',()=>{const spy=jest.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('unavailable');});expect(()=>beginCoordination('actor','canvas',['a'])).toThrow();expect(fetchMock).not.toHaveBeenCalled();spy.mockRestore();});

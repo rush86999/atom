@@ -11,7 +11,7 @@ def test_json_task_runs_original_work_and_replays_without_url_content(real_env, 
     task,calls,inputs,_=_prepare(real_env,monkeypatch,admit=False)
     client=_public_client(real_env)
     body={'task':task,'required_agents':['a1','coord-own2'],
-          'coordination_strategy':'sequential','operation_id':'json-task-original'}
+          'coordination_strategy':'sequential','operation_id':'json-task-original','expected_actor_id':'member-1'}
     response=client.post('/api/agent-coordination/canvas/work-canvas/coordinate',json=body)
     assert response.status_code==200,response.text
     assert not response.request.url.query
@@ -52,3 +52,14 @@ def test_json_input_cannot_add_authority_or_coerce_task(real_env, monkeypatch, f
     response=_public_client(real_env).post('/api/agent-coordination/canvas/work-canvas/coordinate',json=body)
     assert response.status_code==422,response.text
     assert calls==[]
+
+
+def test_json_expected_actor_change_refuses_before_admission(real_env, monkeypatch):
+    task,calls,_,_=_prepare(real_env,monkeypatch,admit=False)
+    response=_public_client(real_env).post('/api/agent-coordination/canvas/work-canvas/coordinate',
+        json={'task':task,'required_agents':['a1','coord-own2'],'operation_id':'json-stale-actor',
+              'expected_actor_id':'different-actor'})
+    assert response.status_code==403,response.text
+    assert calls==[]
+    with real_env.SessionLocal() as db:
+        assert db.query(AgentJob).count()==0
