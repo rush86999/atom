@@ -1,0 +1,102 @@
+{
+  "3.11": {
+    "baseline": "748b3c09e",
+    "candidate": "d5b2c2bb1 bytes, executed dirty4d96263f5",
+    "counts": {
+      "failed": 20,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 300
+    },
+    "same_failure_ids": [
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_gateway_generic_exception",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_agent_route",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_discord",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_google_chat",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_legacy_fallback",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_line_signal",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_matrix_import_error",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_matrix_success",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_messenger_import_error",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_meta_failed",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_meta_success",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_meta_unavailable",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_openclaw",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_slack",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_teams",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_telegram",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_twilio",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_whatsapp",
+      "tests.test_covpush_agents.TestAgentRequestManager::test_create_permission_request_success",
+      "tests.test_covpush_agents.TestAgentRequestManager::test_handle_response_success_sets_event"
+    ],
+    "new_failures": []
+  },
+  "3.14": {
+    "baseline": "748b3c09e",
+    "candidate": "6727f1b7e",
+    "counts": {
+      "failed": 20,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 300
+    },
+    "same_failure_ids": [
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_gateway_generic_exception",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_agent_route",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_discord",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_google_chat",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_legacy_fallback",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_line_signal",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_matrix_import_error",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_matrix_success",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_messenger_import_error",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_meta_failed",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_meta_success",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_meta_unavailable",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_openclaw",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_slack",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_teams",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_telegram",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_twilio",
+      "tests.test_covpush_agents.TestAgentIntegrationGateway::test_send_message_whatsapp",
+      "tests.test_covpush_agents.TestAgentRequestManager::test_create_permission_request_success",
+      "tests.test_covpush_agents.TestAgentRequestManager::test_handle_response_success_sets_event"
+    ],
+    "new_failures": []
+  },
+  "initial_candidate": {
+    "source": "ba8002d02",
+    "counts": {
+      "failed": 42,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 278
+    },
+    "added_failure_ids": [
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_canvas_agents_empty",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_canvas_agents_with_presence_and_joined_at",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_canvas_agents_wrong_tenant_excluded",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_canvas_handoffs_empty",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_canvas_handoffs_no_filter",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_canvas_handoffs_query_exception_500",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_canvas_handoffs_with_status_filter",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_handoff_accept_success",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_handoff_complete_success",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_handoff_initiate_context_none_defaults_empty",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_handoff_initiate_success_with_context",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_handoff_reject_reason_none",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_handoff_reject_success_with_reason",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_join_missing_agent_404",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_join_service_exception_500",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_join_success_default_role",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_join_success_explicit_role",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_remove_service_exception_500",
+      "tests.test_covpush_w78b_api_routes.TestAgentCoordinationRoutes::test_remove_success",
+      "tests.unit.api.test_agent_coordination_routes.TestAgentCanvasCollaboration::test_add_agent_to_canvas_success",
+      "tests.unit.api.test_agent_coordination_routes.TestListCanvasAgents::test_list_canvas_agents",
+      "tests.unit.api.test_agent_coordination_routes.TestRemoveAgentFromCanvas::test_remove_agent_from_canvas_success"
+    ]
+  },
+  "aborted_run": "candidate-aligned-full-3.11 deliberately terminated after a partial preparation script failed; not a test result. Original files retained."
+}
