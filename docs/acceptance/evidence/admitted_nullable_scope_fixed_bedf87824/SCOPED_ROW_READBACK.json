@@ -1,0 +1,98 @@
+{
+  "311": [
+    {
+      "world": "test_public_information_answer0",
+      "agent_jobs": [
+        {
+          "status": "success",
+          "tenant_id": "t1"
+        }
+      ],
+      "hitl_actions": [
+        {
+          "status": "approved",
+          "tenant_id": "t1",
+          "workspace_id": "ws1"
+        }
+      ],
+      "agent_executions": [
+        {
+          "status": "success",
+          "tenant_id": "t1",
+          "workspace_id": "ws1"
+        }
+      ]
+    },
+    {
+      "world": "test_public_information_answer1",
+      "agent_jobs": [
+        {
+          "status": "success",
+          "tenant_id": null
+        }
+      ],
+      "hitl_actions": [
+        {
+          "status": "approved",
+          "tenant_id": null,
+          "workspace_id": "default"
+        }
+      ],
+      "agent_executions": [
+        {
+          "status": "success",
+          "tenant_id": null,
+          "workspace_id": "default"
+        }
+      ]
+    }
+  ],
+  "314": [
+    {
+      "world": "test_public_information_answer0",
+      "agent_jobs": [
+        {
+          "status": "success",
+          "tenant_id": "t1"
+        }
+      ],
+      "hitl_actions": [
+        {
+          "status": "approved",
+          "tenant_id": "t1",
+          "workspace_id": "ws1"
+        }
+      ],
+      "agent_executions": [
+        {
+          "status": "success",
+          "tenant_id": "t1",
+          "workspace_id": "ws1"
+        }
+      ]
+    },
+    {
+      "world": "test_public_information_answer1",
+      "agent_jobs": [
+        {
+          "status": "success",
+          "tenant_id": null
+        }
+      ],
+      "hitl_actions": [
+        {
+          "status": "approved",
+          "tenant_id": null,
+          "workspace_id": "default"
+        }
+      ],
+      "agent_executions": [
+        {
+          "status": "success",
+          "tenant_id": null,
+          "workspace_id": "default"
+        }
+      ]
+    }
+  ]
+}

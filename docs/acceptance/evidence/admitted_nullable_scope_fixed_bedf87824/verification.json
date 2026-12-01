@@ -1,0 +1,17 @@
+{
+  "source": "bedf87824",
+  "scope": "unchanged public scoped/personal information-wait answer twins:2/2 on each Python version; explicit admitted null preserved through wait/execution/readback; 13 helper callers traced",
+  "full_qualification": "fresh combined hosted/shared/affected gates remain required",
+  "app_complete": false,
+  "artifacts": {
+    "311_pytest.log": "9df84e2ef356354b139f2d740f4e8ffe4ad62bee39aa29eeccdd82e17c366750",
+    "311_junit.xml": "2bbc59d7f78fdeff3544370f80c8c7eb20c90a1d168282e68e3beca0689f224a",
+    "314_pytest.log": "f069005ae55c286209777b581909b9ddda493c429595cc1ae4d399a30863e489",
+    "314_STATUS.json": "01f5a2a921862ecd32381ddfc31b1513599cff923a632e0d7fb836718de6fad6",
+    "311_START.json": "1795868735c435fabd923af02fc868afe2c8854f604a20cba7bc46d574677824",
+    "314_START.json": "972c5752eea29b5f1b0b4641acbca419de7483fdc1db5357482611bc00ff31ef",
+    "311_STATUS.json": "117bfd3ed3ddf4fe6b4eb12470f3a26f3c24433b4f4fc3a8ac9e367f0f631971",
+    "SCOPED_ROW_READBACK.json": "724710990752b37c822d8590f63b07694411219c175134cc6f1d292b4e878c61",
+    "314_junit.xml": "2d992cecd7d043042d8167c4405c4c778c23215b3e2663cb7b0c420c58c1a608"
+  }
+}
