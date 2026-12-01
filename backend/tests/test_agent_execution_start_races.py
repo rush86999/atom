@@ -73,7 +73,10 @@ def test_failed_final_execution_commit_does_not_credit_business_outcome(real_env
     from sqlalchemy import event
     from sqlalchemy.orm import Session
     from core.agent_governance_service import AgentGovernanceService
-    outcomes=[]; failures=[]; reasoning_calls=[]
+    outcomes=[]; failures=[]; reasoning_calls=[]; experiences=[]
+    async def experience(self,*args,**kwargs):
+        experiences.append(True)
+    monkeypatch.setattr("core.generic_agent.WorldModelService.record_experience",experience)
     original_outcome=AgentGovernanceService.record_outcome
     async def outcome(self, agent_id, *args, **kwargs):
         outcomes.append((agent_id,kwargs.get('success')))
@@ -102,3 +105,5 @@ def test_failed_final_execution_commit_does_not_credit_business_outcome(real_env
     assert failures==[True], response.text
     assert reasoning_calls==[True]
     assert outcomes==[], 'A rejected final execution commit must not credit business maturity'
+    assert experiences==[]
+    assert response.status_code != 200 or response.json().get('data',{}).get('result',{}).get('status') not in ('success','completed')
