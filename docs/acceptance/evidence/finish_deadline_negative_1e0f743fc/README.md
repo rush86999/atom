@@ -1,0 +1,1 @@
+Failure-first deadline branch scope controls: 3 passed, 2 failed at 1e0f743fc. Controlled deadline predicate reports elapsed; actual finalizer and peer rows exercised. Foreign tenant/workspace execution incorrectly overwritten by expiry. No transport or real clock wait.

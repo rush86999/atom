@@ -5,8 +5,9 @@ from core.models import AgentJob, AgentExecution
 from tests.test_agent_run_outcome_join_contract import real_env
 from tests.test_agent_complete_output_readback import no_network_transport, _complete
 
+@pytest.mark.parametrize('expired', [False, True])
 @pytest.mark.parametrize('field,value', [('tenant_id','foreign-tenant'), ('workspace_id','foreign-workspace')])
-def test_uncertain_finish_preserves_relocated_execution(real_env, monkeypatch, field, value):
+def test_uncertain_finish_preserves_relocated_execution(real_env, monkeypatch, field, value, expired):
     from api.agent_routes import _finish_job
     data, calls, _ = _complete(real_env, monkeypatch)
     with real_env.SessionLocal() as db:
@@ -20,6 +21,10 @@ def test_uncertain_finish_preserves_relocated_execution(real_env, monkeypatch, f
         before_job = job.result_summary
     outcome = {'job_status':'failed', 'outcome':'uncertain', 'reason':'execution_uncertain',
                'next_action':'reconcile', 'requires_reconciliation':True}
+    if expired:
+        monkeypatch.setattr('api.agent_routes._deadline_passed', lambda payload: True)
+        outcome.update(job_status='waiting', requires_reconciliation=False,
+                       wait_receipt={'hitl_action_id':'synthetic-expired-action'})
     result = _finish_job(data['job_id'], outcome, real_env.engine,
                          execution_id=data['execution_id'], agent_id='a1')
     with real_env.SessionLocal() as db:
