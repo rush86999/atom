@@ -1,0 +1,67 @@
+{
+  "http_status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "coordination_type": "coordinated_strategy",
+      "task": "Opaque original task \n with query?",
+      "status": "completed",
+      "success": true,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "41d404d1-b54b-4ea5-a137-a2fddb5b67c2",
+          "execution_id": "72960803-c61e-5f89-80c5-8b3245547cb6",
+          "status": "success",
+          "output": "Actual controlled output: a1",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "coord-own2",
+          "job_id": "233aa36b-9393-4143-a907-8f4cc32b0922",
+          "execution_id": "f9d2dc50-a1d9-52eb-829c-8b422e714d7d",
+          "status": "success",
+          "output": "Actual controlled output: coord-own2",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        }
+      ],
+      "incomplete_agents": [],
+      "requires_reconciliation": false,
+      "do_not_repeat": false,
+      "strategy_id": "c276122c-74ee-5d7b-9caa-3edf20a4619f",
+      "recruited_partners": [
+        {
+          "agent_id": "a1",
+          "specialty": "unique-first-specialty"
+        },
+        {
+          "agent_id": "coord-own2",
+          "specialty": "finance"
+        }
+      ],
+      "final_output": "[a1]\nActual controlled output: a1\n\n[coord-own2]\nActual controlled output: coord-own2",
+      "canvas_id": "work-canvas",
+      "operation_id": "agent:canvas-coordinate:strategy-read-fence",
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "replay": "read_only",
+        "completion_audit_id": "agent:canvas-coordinate-final:5741d50c-7a62-5e96-9e97-df5cd4f49c96"
+      }
+    },
+    "timestamp": "2026-12-01T09:57:18.044308+00:00",
+    "message": "Original coordination state"
+  },
+  "peer_contribution": "peer-during-read",
+  "injected": [
+    true
+  ],
+  "calls": [
+    "a1",
+    "coord-own2"
+  ]
+}

@@ -1,0 +1,7 @@
+# Linked-strategy final readback fence
+
+Frozen runtime7037b3476. Actual source-bound public probes at the previous runtime returned verified200 after a peer contribution reset or strategy status reset committed between the initial private strategy snapshot and final public readback fence. Captures contain the real HTTP response, committed peer material and exactly two specialist calls. Original negative SQL worlds and logs remain retained.
+
+The repair adds one exact strategy-state recheck at the final fence, using the existing private result proof. It returns committed_unverified503 with the original operation/do_not_repeat; it never overwrites the peer, regenerates outputs, dispatches another specialist or rewrites receipts. This is a last-verification-point check, not a physical-stop or no-future-writes claim.
+
+The original13 strategy controls plus the two exact race controls pass15 on3.11.3.14 is recorded separately when available. START.source records the parent Git HEAD at launch; all executed source hashes are checked against the named frozen runtime, including working bytes subsequently committed. The first external probe is retained byte-for-byte as an explicit input. Prior source978e25945 general162 controls per interpreter remain historical evidence and are not silently inherited onto this changed successor. Full affected/hosted/independent/dynamic qualification and app completion remain open.

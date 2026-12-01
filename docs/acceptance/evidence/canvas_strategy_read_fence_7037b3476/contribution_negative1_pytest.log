@@ -1,0 +1,51 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_______ test_peer_strategy_change_after_first_snapshot_is_not_certified ________
+../../canvas-coordination-strategy-read-fence-negative1-311-20261201/test_strategy_read_race.py:32: in test_peer_strategy_change_after_first_snapshot_is_not_certified
+    assert read.status_code==503,read.text
+E   AssertionError: {"success":true,"data":{"coordination_type":"coordinated_strategy","task":"Opaque original task \n with query?","status":"completed","success":true,"agent_results":[{"agent_id":"a1","job_id":"54d7e885-ef9a-407c-a664-c0cb432b5068","execution_id":"72960803-c61e-5f89-80c5-8b3245547cb6","status":"success","output":"Actual controlled output: a1","model_provenance":{"source":"unknown"}},{"agent_id":"coord-own2","job_id":"7033f678-3307-4fee-9572-814bb4a50e4d","execution_id":"f9d2dc50-a1d9-52eb-829c-8b422e714d7d","status":"success","output":"Actual controlled output: coord-own2","model_provenance":{"source":"unknown"}}],"incomplete_agents":[],"requires_reconciliation":false,"do_not_repeat":false,"strategy_id":"c276122c-74ee-5d7b-9caa-3edf20a4619f","recruited_partners":[{"agent_id":"a1","specialty":"unique-first-specialty"},{"agent_id":"coord-own2","specialty":"finance"}],"final_output":"[a1]\nActual controlled output: a1\n\n[coord-own2]\nActual controlled output: coord-own2","canvas_id":"work-canvas","operation_id":"agent:canvas-coordinate:strategy-read-fence","verification":{"status":"verified","effect":"committed","replay":"read_only","completion_audit_id":"agent:canvas-coordinate-final:5741d50c-7a62-5e96-9e97-df5cd4f49c96"}},"timestamp":"2026-12-01T09:54:49.406853+00:00","message":"Original coordination state"}
+E   assert 200 == 503
+E    +  where 200 = <Response [200 OK]>.status_code
+----------------------------- Captured stderr call -----------------------------
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.l1dcachesize'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.l2cachesize'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.l3cachesize'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.sse4_2'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.avx1_0'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.avx2_0'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.bmi1'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.bmi2'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.avx512f'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.avx512cd'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.avx512dq'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.avx512bw'. Detail: [errno 1] Operation not permitted
+/Users/runner/work/crossbow/crossbow/arrow/cpp/src/arrow/util/cpu_info.cc:239: IOError: sysctlbyname failed for 'hw.optional.avx512vl'. Detail: [errno 1] Operation not permitted
+------------------------------ Captured log call -------------------------------
+WARNING  core.lancedb_service:lancedb_service.py:39 LanceDBService initialized in stub mode (no-op)
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:1025 get_active_facts_for_prompt failed: (sqlite3.OperationalError) no such table: turn_facts
+[SQL: SELECT turn_facts.id AS turn_facts_id, turn_facts.tenant_id AS turn_facts_tenant_id, turn_facts.workspace_id AS turn_facts_workspace_id, turn_facts.user_id AS turn_facts_user_id, turn_facts.execution_id AS turn_facts_execution_id, turn_facts.reasoning_step_id AS turn_facts_reasoning_step_id, turn_facts.episode_id AS turn_facts_episode_id, turn_facts.session_id AS turn_facts_session_id, turn_facts.extraction_source AS turn_facts_extraction_source, turn_facts.fact_text AS turn_facts_fact_text, turn_facts.category AS turn_facts_category, turn_facts.domain AS turn_facts_domain, turn_facts.tags AS turn_facts_tags, turn_facts.confidence AS turn_facts_confidence, turn_facts.epistemic_type AS turn_facts_epistemic_type, turn_facts.sensitivity AS turn_facts_sensitivity, turn_facts.content_hash AS turn_facts_content_hash, turn_facts.status AS turn_facts_status, turn_facts.superseded_at AS turn_facts_superseded_at, turn_facts.created_at AS turn_facts_created_at, turn_facts.parent_id AS turn_facts_parent_id, turn_facts.commit_message AS turn_facts_commit_message, turn_facts.author_type AS turn_facts_author_type, turn_facts.branch_name AS turn_facts_branch_name, turn_facts.diff_summary AS turn_facts_diff_summary, turn_facts.vector_id AS turn_facts_vector_id 
+FROM turn_facts 
+WHERE turn_facts.workspace_id = ? AND turn_facts.status = ?]
+[parameters: ('ws1', 'active')]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+WARNING  core.lancedb_service:lancedb_service.py:39 LanceDBService initialized in stub mode (no-op)
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:1025 get_active_facts_for_prompt failed: (sqlite3.OperationalError) no such table: turn_facts
+[SQL: SELECT turn_facts.id AS turn_facts_id, turn_facts.tenant_id AS turn_facts_tenant_id, turn_facts.workspace_id AS turn_facts_workspace_id, turn_facts.user_id AS turn_facts_user_id, turn_facts.execution_id AS turn_facts_execution_id, turn_facts.reasoning_step_id AS turn_facts_reasoning_step_id, turn_facts.episode_id AS turn_facts_episode_id, turn_facts.session_id AS turn_facts_session_id, turn_facts.extraction_source AS turn_facts_extraction_source, turn_facts.fact_text AS turn_facts_fact_text, turn_facts.category AS turn_facts_category, turn_facts.domain AS turn_facts_domain, turn_facts.tags AS turn_facts_tags, turn_facts.confidence AS turn_facts_confidence, turn_facts.epistemic_type AS turn_facts_epistemic_type, turn_facts.sensitivity AS turn_facts_sensitivity, turn_facts.content_hash AS turn_facts_content_hash, turn_facts.status AS turn_facts_status, turn_facts.superseded_at AS turn_facts_superseded_at, turn_facts.created_at AS turn_facts_created_at, turn_facts.parent_id AS turn_facts_parent_id, turn_facts.commit_message AS turn_facts_commit_message, turn_facts.author_type AS turn_facts_author_type, turn_facts.branch_name AS turn_facts_branch_name, turn_facts.diff_summary AS turn_facts_diff_summary, turn_facts.vector_id AS turn_facts_vector_id 
+FROM turn_facts 
+WHERE turn_facts.workspace_id = ? AND turn_facts.status = ?]
+[parameters: ('ws1', 'active')]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:475 turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:814 turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 1}
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:475 turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:814 turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 2}
+=============================== warnings summary ===============================
+core/graphrag_engine.py:196
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-strategy-read-fence-negative1-311-20261201/junit.xml -
+=========================== short test summary info ============================
+FAILED ../../canvas-coordination-strategy-read-fence-negative1-311-20261201/test_strategy_read_race.py::test_peer_strategy_change_after_first_snapshot_is_not_certified
+1 failed, 1 warning in 17.66s
