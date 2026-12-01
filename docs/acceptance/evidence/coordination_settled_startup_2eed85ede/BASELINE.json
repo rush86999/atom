@@ -1,0 +1,54 @@
+{
+  "source": "7d485235d59d",
+  "cases": [
+    {
+      "case": "test_startup_recovers_settled_0",
+      "recovery": {
+        "examined": 0,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 0,
+        "uncertain": 0,
+        "details": [],
+        "pages": 0,
+        "scanned_jobs": 0,
+        "complete": true
+      },
+      "final_status": "admitted",
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "completed_specialists": [
+        "coord-own2"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_1",
+      "recovery": {
+        "examined": 0,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 0,
+        "uncertain": 0,
+        "details": [],
+        "pages": 0,
+        "scanned_jobs": 0,
+        "complete": true
+      },
+      "final_status": "pending_finalization",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "completed_specialists": [
+        "coord-own2",
+        "a1"
+      ]
+    }
+  ],
+  "failed": 2,
+  "first_attempt_disclosure": "An earlier probe confused verified receipt with completed business state and failed its own precondition; retained separately and excluded from product proof."
+}

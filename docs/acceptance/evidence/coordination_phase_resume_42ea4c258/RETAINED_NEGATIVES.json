@@ -1,0 +1,29 @@
+{
+  "pre_boundary_fixture": {
+    "source": "e5f4b4be6",
+    "run": "/private/tmp/coordination-phase-resume-negative311-20261201",
+    "failed": 2,
+    "product_defect_proven": false,
+    "reason": "JSON request belongs to separate web parent; frozen runtime parent uses query/list contract"
+  },
+  "exact_child_join": {
+    "source": "32c05bb20",
+    "run": "/private/tmp/coordination-phase-resume-negative2-311-20261201",
+    "failed": 2,
+    "observed": "Answer200 but parent admitted or pending_finalization; wrong same-agent planning child selected"
+  },
+  "lost_parent_join": {
+    "source": "8f64893ad",
+    "run": "/private/tmp/coordination-phase-join-loss-negative311-20261201",
+    "failed": 2,
+    "observed": "Exact accepted-answer replay did not finish original parent after injected join interruption"
+  },
+  "proxy_report": {
+    "source": "0e89e184b",
+    "run": "/private/tmp/coordination-proxy-parent-negative311-20261201",
+    "failed": 2,
+    "observed": "Proxy denied direct group read nevertheless received owner-only group data in fresh/replayed answer response"
+  },
+  "original_bytes_retained": true,
+  "historical_logs_regenerated": false
+}

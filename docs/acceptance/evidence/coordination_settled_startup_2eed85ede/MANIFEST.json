@@ -1,0 +1,24 @@
+{
+  "source_checkpoint": "2eed85edeba7",
+  "sources": {
+    "backend/core/information_wait.py": "63b6d2dbf21b",
+    "backend/tests/test_coordination_startup_settled_join.py": "30760b18d90d",
+    "backend/tests/fixtures/ci_backend_additions.json": "bd50169e60e9",
+    ".github/workflows/ci.yml": "7d232a44df97",
+    "docs/engineering/work_orders/COORDINATION_SETTLED_CHILD_STARTUP_2026_12_01.md": "a2b461716791"
+  },
+  "artifacts": {
+    "BASELINE.json": "407f4a27d316",
+    "CONTROLLED_OUTCOMES.json": "a08ec9de3a89",
+    "FIRST_CHILD_HARD_EXIT.json": "cf9f233c1289",
+    "FRESH_PROCESS.json": "0adefbbaf7de",
+    "HARD_EXIT_PROCESS.json": "172117171495",
+    "README.md": "dff407016331",
+    "VERIFICATION.json": "2ff2afe8d81a",
+    "first_child_hard_exit_producer.py": "77202ed35b35",
+    "first_child_hard_exit_recovery.py": "a592bac7956f",
+    "hard_exit_producer.py": "d57f0a6c86b7",
+    "hard_exit_recovery.py": "f70a182dc862"
+  },
+  "hash_format": "Git blob prefix (12); original full hashes and raw source-bound records retained locally; no credentials"
+}

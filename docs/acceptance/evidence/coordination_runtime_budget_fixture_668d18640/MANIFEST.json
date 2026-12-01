@@ -1,0 +1,11 @@
+{
+  "source": "668d18640214",
+  "sources": {
+    "backend/core/generic_agent.py": "db5b26f52167",
+    "backend/tests/test_budget_control.py": "d6704990711e"
+  },
+  "artifacts": {
+    "README.md": "eb10ec5b08cf",
+    "verification.json": "ea3011004390"
+  }
+}

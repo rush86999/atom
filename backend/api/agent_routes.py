@@ -3956,13 +3956,16 @@ async def resume_information_wait_action(
     reviewer_id: Optional[str] = None,
     bind=None,
     correlation_id: Optional[str] = None,
+    settled_probe_only: bool = False,
 ) -> Dict[str, Any]:
     """Answer one durable information wait and continue the SAME job.
 
     A fact answer is not effect approval: the resumed run still goes through
     the normal governance/claim/oracle path for any later action.  The job,
     execution, agent, wait row, subject and correlation are all rechecked
-    from the server-owned snapshot before dispatch.
+    from the server-owned snapshot before dispatch. ``settled_probe_only``
+    is an internal validation mode: it reuses reviewer/source/deadline checks
+    but returns before any child claim or dispatch, even if the row changed.
     """
     from core.information_wait import (
         current_actor_authority,
@@ -3970,6 +3973,9 @@ async def resume_information_wait_action(
         is_information_wait_action,
     )
 
+    if settled_probe_only and not approved:
+        return {"handled": True, "resumed": False, "status": "refused",
+                "reason": "settled_probe_requires_accepted_answer"}
     if bind is None:
         return {"handled": False, "reason": "wait store unavailable"}
     session = Session(bind=bind)
@@ -4226,6 +4232,37 @@ async def resume_information_wait_action(
                 "deadline": current_payload.get("deadline"),
             }
 
+        if settled_probe_only:
+            # Startup may need to reconcile the parent of a settled child.
+            # Reuse all answer/reviewer/source/deadline checks above, but
+            # NEVER claim or dispatch a child through this internal probe.
+            # Source validation can await, so refresh current authority too.
+            _actor, reason = current_actor_authority(
+                session, actor_id=actor_id, workspace_id=target_workspace,
+                tenant_id=target_tenant)
+            if not reason and proxy_reviewer:
+                _reviewer, reason = current_reviewer_authority(
+                    session, reviewer_id=reviewer_id,
+                    admitted_actor_id=actor_id, workspace_id=target_workspace,
+                    tenant_id=target_tenant,
+                    proxy_permission=Permission.AGENT_MANAGE)
+            if reason:
+                return {"handled": True, "resumed": False, "status": "refused",
+                        "reason": reason, "job_id": job_id,
+                        "execution_id": execution_id}
+            current_execution = str(current_payload.get("execution_id")
+                                    or current_payload.get("dispatch_execution_id") or "")
+            if (current_job is None
+                    or str(current_job.status or "") != AgentJobStatus.SUCCESS.value
+                    or current_execution != str(execution_id)
+                    or _wait_receipt_action_id(current_payload) != str(action_id)):
+                return {"handled": True, "resumed": False, "status": "refused",
+                        "reason": "settled_job_changed", "job_id": job_id,
+                        "execution_id": execution_id}
+            return {"handled": True, "resumed": False,
+                    "reason": "job_not_waiting_for_this_answer",
+                    "job_id": job_id, "execution_id": execution_id}
+
         if not _claim_waiting_job_for_resume(
             job_id, bind,
             agent_id=agent_id,
@@ -4397,9 +4434,12 @@ async def resume_information_wait_action(
         await _broadcast_agent_outcome(
             agent_id, effective,
             _execution_namespace(None, trusted), result)
-        from core.canvas_coordination_execution import continue_after_information_wait
+        from core.canvas_coordination_execution import (
+            continue_after_information_wait, coordination_result_for_viewer)
         coordination = await continue_after_information_wait(bind=bind, actor_id=actor_id,
             agent_id=agent_id, job_id=job_id, execution_id=execution_id)
+        coordination = coordination_result_for_viewer(
+            coordination, actor_id=actor_id, viewer_id=reviewer_id)
         response = {
             "handled": True,
             "resumed": True,
@@ -5515,14 +5555,39 @@ async def answer_agent_job_information_wait(
             current is not None
             and current["job_status"] == AgentJobStatus.SUCCESS.value
         ):
+            replay_data = {
+                "agent_id": agent_id,
+                "job_id": job_id,
+                "execution_id": current.get("execution_id"),
+                "job_status": current["job_status"],
+                "already_resumed": True,
+            }
+            resource = payload.get("resource_binding")
+            if isinstance(resource, dict) and resource.get("coordination_operation_id"):
+                from core.canvas_coordination_execution import coordination_result_for_viewer
+                # The child may have settled before its parent join was lost.
+                # Exact accepted-answer replay reconciles only that original
+                # group, never the settled child or caller-supplied work.
+                coordination = {"status": "unavailable", "do_not_repeat": True,
+                                "requires_reconciliation": True}
+                if resume.get("reason") == "job_not_waiting_for_this_answer":
+                    try:
+                        from core.canvas_coordination_execution import continue_after_information_wait
+                        joined = await continue_after_information_wait(
+                            bind=db.get_bind(), actor_id=wait_actor,
+                            agent_id=agent_id, job_id=job_id,
+                            execution_id=current.get("execution_id"))
+                        if joined is not None:
+                            coordination = joined
+                    except Exception as exc:
+                        logger.warning("Original coordination replay unavailable: error_class=%s",
+                                       type(exc).__name__)
+                public_coordination = coordination_result_for_viewer(
+                    coordination, actor_id=wait_actor, viewer_id=current_user.id)
+                if public_coordination is not None:
+                    replay_data["coordination"] = public_coordination
             return router.success_response(
-                data={
-                    "agent_id": agent_id,
-                    "job_id": job_id,
-                    "execution_id": current.get("execution_id"),
-                    "job_status": current["job_status"],
-                    "already_resumed": True,
-                },
+                data=replay_data,
                 message="This information wait was already resumed",
             )
         raise HTTPException(

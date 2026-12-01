@@ -40,6 +40,16 @@ def coordination_data(decision):
             "verification": decision.get("verification")}
 
 
+def coordination_result_for_viewer(result, *, actor_id, viewer_id):
+    """A proxy decision is not permission to read the owner's whole team.
+
+    Execution still uses the original actor's verified authority. Returning
+    the private parent report follows the same owner identity as its GET.
+    Internal recovery without an authenticated viewer needs no public report.
+    """
+    return result if viewer_id and str(viewer_id) == str(actor_id) else None
+
+
 def _material(db, record_id):
     row = db.get(TaskOperationRecord, record_id, populate_existing=True)
     if row is None or not isinstance(row.result_json, dict):
@@ -705,7 +715,11 @@ async def continue_after_information_wait(*, bind, actor_id, agent_id, job_id, e
         identity = binding["coordination_operation_id"]
         try:
             plan, actor = _load_original(db, user_id=actor_id, operation_id=identity)
-            child = next(x for x in plan["children"] if x["agent_id"] == str(agent_id))
+            # One agent can own descriptor, topology and business executions.
+            # Its id alone selects the first planning child, not this resumer.
+            child = next(x for x in plan["children"]
+                         if x["agent_id"] == str(agent_id)
+                         and x.get("execution_id") == str(execution_id))
             original = _owned_child(db, plan, child, identity)
             if (str(plan["actor_id"]) != str(actor_id) or original is None
                     or str(original[0].id) != str(job_id)

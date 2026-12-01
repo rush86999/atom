@@ -1,0 +1,51 @@
+{
+  "negative311": {
+    "phase": "complete",
+    "source": "0b37a6947f49b6947c74b5bbcddf5bdae879c2e5",
+    "exit_code": 1,
+    "counts": {
+      "passed": 0,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T21:12:03.884474+00:00"
+  },
+  "fixed311": {
+    "phase": "complete",
+    "source": "668d18640214f697e2c54aa76f50926f9ef137d6",
+    "exit_code": 0,
+    "counts": {
+      "passed": 142,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T21:13:33.382039+00:00"
+  },
+  "fixed314": {
+    "phase": "complete",
+    "source": "668d18640214f697e2c54aa76f50926f9ef137d6",
+    "exit_code": 0,
+    "counts": {
+      "passed": 142,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T21:13:51.960337+00:00"
+  },
+  "hosted_negative": {
+    "pr": 1101,
+    "head": "0b37a6947f49",
+    "run": 46731450866,
+    "job": 142943627183,
+    "step": "Run real MCP governance-budget controls",
+    "result": "1 failed,141 passed",
+    "failure": "constructor-bypassed GenericAgent fixture missing tenant_id",
+    "original_log": "/private/tmp/atom-agent-cli/runtime1101-backend-core-failure-20261201.log"
+  }
+}
