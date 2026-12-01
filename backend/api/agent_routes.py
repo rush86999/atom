@@ -2338,20 +2338,31 @@ def _admission_receipt_metadata(
     # Current admissions bind the exact effective/raw execution scope in the
     # existing keyed result digest. Legacy receipts keep their original digest
     # formula; stripping the new scope cannot turn a new receipt into that one.
-    from core.agent_decision_write_service import _fingerprint, _state_digest, REVIEW_SCHEMA
+    from core.agent_decision_write_service import _run_result_digest, _state_digest, _state_material, REVIEW_SCHEMA
     if metadata.get('schema') == REVIEW_SCHEMA:
         job = db.get(AgentJob, job_id, populate_existing=True) if db is not None else _safe_get(bind, AgentJob, job_id)
         try:
             payload = json.loads(job.result_summary or '{}') if job else {}
             if not isinstance(payload, dict):
                 return None
-            parts = ['agent-run', str(agent_id), metadata.get('prior_digest'),
-                     str(job_id), payload.get('parameters_digest')]
             if 'execution_scope' in extra or 'execution_scope' in payload:
                 if extra.get('execution_scope') != payload.get('execution_scope'):
                     return None
-                parts.append(_state_digest(payload.get('execution_scope')))
-            if metadata.get('result_digest') != _fingerprint(*parts):
+                if (any(extra.get(key) != payload.get(key) for key in (
+                        'governance_tier', 'governance_tier_source', 'prior_status'))
+                        or metadata.get('prior_status') != payload.get('prior_status')):
+                    return None
+            else:
+                # Legacy maturity was committed inside the exact prior-agent
+                # digest. Reconstruct that proof, never trust matching editable
+                # strings merely because both rows say autonomous.
+                agent = db.get(AgentRegistry, agent_id, populate_existing=True) if db is not None else _safe_get(bind, AgentRegistry, agent_id)
+                if (agent is None or metadata.get('prior_digest') != _state_digest(
+                        _state_material(agent, status=metadata.get('prior_status')))):
+                    return None
+            if metadata.get('result_digest') != _run_result_digest(agent_id=agent_id,
+                    job_id=job_id, prior_digest=metadata.get('prior_digest'), payload=payload,
+                    actor_id=receipt_actor, operation_id=operation_id):
                 return None
         except (TypeError, ValueError, AttributeError):
             return None
@@ -2512,16 +2523,16 @@ def _admitted_execution_scope(agent, actor, job, receipt):
         return None
     if 'execution_scope' in payload or 'execution_scope' in extra:
         from core.agent_access import admitted_agent_scope
-        from core.agent_decision_write_service import _fingerprint, _state_digest
+        from core.agent_decision_write_service import _run_result_digest
         if actor is None or agent is None:
             return None
         scope = admitted_agent_scope(actor_workspace_id=actor.workspace_id,
             actor_tenant_id=actor.tenant_id, agent=agent)
         if (payload.get('execution_scope') != scope or extra.get('execution_scope') != scope
                 or job.tenant_id != scope['tenant_id']
-                or receipt.get('result_digest') != _fingerprint('agent-run', str(agent.id),
-                    receipt.get('prior_digest'), str(job.id), payload.get('parameters_digest'),
-                    _state_digest(scope))):
+                or receipt.get('result_digest') != _run_result_digest(agent_id=agent.id,
+                    job_id=job.id, prior_digest=receipt.get('prior_digest'), payload=payload,
+                    actor_id=receipt.get('actor_id'), operation_id=receipt.get('operation_id'))):
             return None
         namespace.update(workspace_id=scope['workspace_id'], tenant_id=scope['tenant_id'])
         return namespace
@@ -2728,6 +2739,7 @@ def _admitted_action_verifier(bind, trusted, agent_id):
 
     expected = {key: trusted.get(key) for key in (
         'job_id', 'execution_id', 'actor_id', 'workspace_id', 'tenant_id')}
+    original_tier = trusted.get('_trusted_governance_tier') or 'student'
     from core.execution_ownership import current_owner
     local_owner = current_owner()
     with Session(bind=bind) as proof:
@@ -2779,7 +2791,9 @@ def _admitted_action_verifier(bind, trusted, agent_id):
                 return None
             tier, source = effective_governance_tier(current.get('_trusted_governance_tier'),
                 agent.status, current_enabled=agent.enabled)
-            return tier if source not in ('revoked', 'current_unverified') else None
+            if source in ('revoked', 'current_unverified'):
+                return None
+            return effective_governance_tier(original_tier, tier)[0]
     return verify
 
 

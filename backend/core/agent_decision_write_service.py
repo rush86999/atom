@@ -1815,6 +1815,16 @@ def _job_operation_id(job: Optional[AgentJob]) -> str:
     return str(payload.get("operation_id") or "")
 
 
+def _run_result_digest(*, agent_id, job_id, prior_digest, payload, actor_id, operation_id):
+    """Authenticate new admission authority, retaining the legacy digest shape."""
+    parts = ['agent-run', str(agent_id), prior_digest, str(job_id), payload.get('parameters_digest')]
+    if 'execution_scope' in payload:
+        parts.append(_state_digest({key: payload.get(key) for key in (
+            'execution_scope', 'governance_tier', 'governance_tier_source', 'prior_status')}
+            | {'actor_id': actor_id, 'operation_id': operation_id}))
+    return _fingerprint(*parts)
+
+
 def _run_target_check(db: Session):
     def check(expected: Dict[str, Any]) -> bool:
         extra = expected.get("extra") or {}
@@ -2079,9 +2089,9 @@ def admit_agent_run(
         event_type=AuditEventType.UPDATE.value, agent=agent,
         prior_status=prior_status, result_status="running",
         request_digest=request_digest, prior_digest=prior_digest,
-        result_digest=_fingerprint(
-            "agent-run", agent_id, prior_digest, job_id,
-            parameters_digest, _state_digest(execution_scope)),
+        result_digest=_run_result_digest(agent_id=agent_id, job_id=job_id,
+            prior_digest=prior_digest, payload=job_material,
+            actor_id=authority['id'], operation_id=operation_id),
         actor=authority,
         extra={
             "job_id": job_id,

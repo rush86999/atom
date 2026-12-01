@@ -1,0 +1,25 @@
+{
+  "status": 200,
+  "captured": [
+    {
+      "before": {
+        "allowed": false,
+        "reason": "Maturity check failed. Required: intern",
+        "agent_status": "student",
+        "action_complexity": 2,
+        "required_status": "intern",
+        "requires_human_approval": true,
+        "confidence": 0.35
+      },
+      "after": {
+        "allowed": true,
+        "reason": "Maturity check passed.",
+        "agent_status": "autonomous",
+        "action_complexity": 2,
+        "required_status": "intern",
+        "requires_human_approval": false,
+        "confidence": 0.35
+      }
+    }
+  ]
+}
