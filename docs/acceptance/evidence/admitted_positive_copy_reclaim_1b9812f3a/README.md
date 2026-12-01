@@ -1,0 +1,5 @@
+Verified repeated positive scratch-copy reclamation
+
+Eleven completed passing SQL copies from the later mixed19 run were identical in runtime/test-function provenance to the earlier remotely frozen11-pass gate at714856ff8 (evidence9d548c65b). The mixed run source1b9812f3a, commands, hashes, JUnit and logs are retained at23840391f. Each selected database was mapped by its durable synthetic operation id to a passing JUnit identity, checked against the earlier passing case, hashed, confirmed inactive without WAL/journal/symlinks, and removed only after all11 met the fixed allowlist.
+
+All8 unselected worlds—including all3 original failing worlds—remain intact. Original logs, captures, startup DB and source evidence were preserved. No archive/live DB/source code/credential data was removed. About94MiB recovered; exact before/after accounting and paths remain in the private disk-space history. The manifest records restore provenance for fresh isolated reproduction; it does not authorize rerunning any original negative campaign.

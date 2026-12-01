@@ -1,0 +1,134 @@
+{
+  "at": "2026-12-01T12:01:44.054852+00:00",
+  "plan": {
+    "source": "1b9812f3a",
+    "identical_runtime_source": "714856ff8",
+    "positive_evidence": "9d548c65b",
+    "mixed_evidence": "23840391f",
+    "passing_copies": [
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a0/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869007167,
+        "mtime_ns": 1796122842346252475,
+        "sha256": "c1a0ef29c4d8cf0d3eaa3463b2f3eb833a8ff2c341bceb9b1d7ec721f9f6aa33",
+        "case": "test_action_rechecks_current_admission_authority[demote]",
+        "operation_id": "agent:run:maturity-recheck-demote",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a1/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869008834,
+        "mtime_ns": 1796122843207749338,
+        "sha256": "06bad332c11b7e9bf63ecced22ad861c42bf38b24a547171023d8256393d2a92",
+        "case": "test_action_rechecks_current_admission_authority[disable]",
+        "operation_id": "agent:run:maturity-recheck-disable",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a2/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869010502,
+        "mtime_ns": 1796122843993463317,
+        "sha256": "a62a278803c0f844dbccd9a415f773ac525ce542ab02f5025407c5ffc9032962",
+        "case": "test_action_rechecks_current_admission_authority[deactivate_actor]",
+        "operation_id": "agent:run:maturity-recheck-deactivate_actor",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a3/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869012168,
+        "mtime_ns": 1796122844770431708,
+        "sha256": "9d901031482dcf3b772bfc2bfe91b8a0365ff74175a732d44a50ff3bac00faef",
+        "case": "test_action_rechecks_current_admission_authority[move_actor]",
+        "operation_id": "agent:run:maturity-recheck-move_actor",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a4/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869013838,
+        "mtime_ns": 1796122845561431316,
+        "sha256": "8396f7a4979da2abe9d99f1b279aa2bff37235a0629a69d24c90b5d31c99213d",
+        "case": "test_action_rechecks_current_admission_authority[move_agent]",
+        "operation_id": "agent:run:maturity-recheck-move_agent",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a5/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869015504,
+        "mtime_ns": 1796122846381949943,
+        "sha256": "70210b575a8804b7b1a27aa061416cc3ac524e342439c9ded34a59ba30615eee",
+        "case": "test_action_rechecks_current_admission_authority[delete_receipt]",
+        "operation_id": "agent:run:maturity-recheck-delete_receipt",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a6/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869017172,
+        "mtime_ns": 1796122847368757348,
+        "sha256": "49c5d985d38b51bde315bd84ddf26b73636f461f3d272f95effc881974a8b740",
+        "case": "test_action_rechecks_current_admission_authority[change_claim]",
+        "operation_id": "agent:run:maturity-recheck-change_claim",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a7/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869018840,
+        "mtime_ns": 1796122848199775107,
+        "sha256": "c4145f68e6093709f7099c61d73b995ead6e9e91efab9ebbbd01b391934c8417",
+        "case": "test_action_rechecks_current_admission_authority[finish_job]",
+        "operation_id": "agent:run:maturity-recheck-finish_job",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_action_rechecks_current_a8/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869020506,
+        "mtime_ns": 1796122849042314541,
+        "sha256": "65c8054ee37065330e713ccdf58cd5c037486ca7a0696f86e5555d38a7c50096",
+        "case": "test_action_rechecks_current_admission_authority[foreign_execution]",
+        "operation_id": "agent:run:maturity-recheck-foreign_execution",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_admitted_run_preserves_ac0/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869003833,
+        "mtime_ns": 1796122840777696434,
+        "sha256": "f2a99258ef8d69e35fbb3a8c03ccce6ea044afd194fa30fe516a09090d7d39b4",
+        "case": "test_admitted_run_preserves_action_maturity[autonomous-True]",
+        "operation_id": "agent:run:maturity-boundary-autonomous",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      },
+      {
+        "path": "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_admitted_run_preserves_ac1/outcome-join.db",
+        "bytes": 8982528,
+        "inode": 869005502,
+        "mtime_ns": 1796122841556938951,
+        "sha256": "b0ea031122d3b5ec5016afb99454b9b86bf3a547f13b833d3611563b317f431a",
+        "case": "test_admitted_run_preserves_action_maturity[student-False]",
+        "operation_id": "agent:run:maturity-boundary-student",
+        "restore": "Reproduce only this passing node in a NEW TESTING scratch root at 1b9812f3a using the retained START/JUnit/log; original negative cases must not be rerun or removed."
+      }
+    ],
+    "preserved_worlds": [
+      "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_body_tiers_and_unbound_co0",
+      "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_copied_context_cannot_out0",
+      "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_real_action_and_mcp_handl0",
+      "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_real_action_and_mcp_handl1",
+      "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_shared_and_personal_hires0",
+      "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_shared_and_personal_hires1",
+      "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_shared_and_personal_hires2",
+      "/private/tmp/admitted-maturity-current19-311-20261201/worlds/test_shared_and_personal_hires3"
+    ],
+    "negative_worlds_deleted": 0,
+    "predicted_recovery_bytes": 98807808
+  },
+  "before_bytes": 380350464
+}
