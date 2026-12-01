@@ -1,0 +1,31 @@
+{
+  "source": "8a235de3a",
+  "records": [
+    {
+      "label": "batch1_311",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 31,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-shared66-current-batch1_311-20261201",
+      "selected": [
+        "tests/test_canvas_run_resource_binding.py::test_canvas_change_during_readback_is_not_certified",
+        "tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[configuration]",
+        "tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[True]"
+      ]
+    }
+  ],
+  "full_family": "unqualified",
+  "app_complete": false,
+  "artifacts": {
+    "batch1_311_junit.xml": "9883b911340554ed790129349ea3fb467e094a5fa40b1d7832805015ac0df3a6",
+    "batch1_311_pytest.log": "e30d6cbc33b006991e23a0049b592df9076b08138eef2118e13027d3606bbc76",
+    "README.md": "231cf97567f09c52edf02a31dc5e5ecf86d79bf677210a555e2968c48919c1dd",
+    "batch1_311_STATUS.json": "0888733464b698c2a37379f1f2aed73c4ccaf13e3ab9f40b35501c90aefdbdbe",
+    "batch1_311_START.json": "ef57ff8950ec8c70f6f42aac87a1a61b09f6eafa6772e074257af0427506c47d"
+  }
+}
