@@ -74,3 +74,41 @@ def test_public_task_review_continues_original_coordination(approval_world,monke
   else:
    assert calls==[],evidence
    assert len(jobs)==1 and jobs[0]['status']!='success',evidence
+
+
+@pytest.mark.parametrize('change',['actor','canvas','cancelled_child'])
+def test_lost_wake_replay_cannot_borrow_changed_authority_or_source(approval_world,monkeypatch,tmp_path,change):
+ from core.models import User,Canvas
+ import core.canvas_coordination_execution as coordination
+ state,_=approval_world
+ _,calls,_,_=_prepare(state,monkeypatch,admit=False)
+ with state.db_session() as db:
+  admitted=admit_coordination_plan(db,user_id='member-1',canvas_id='work-canvas',task=TASK,
+   requested_targets=['a1','coord-own2'],agent_ids=['a1','coord-own2'],operation_id='lost-wake-peer-'+change)
+ assert admitted['status']=='verified',admitted
+ initial=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=admitted['operation_id'],db_factory=state.db_session))
+ assert initial['data']['status']=='waiting' and calls==[],initial
+ with state.SessionLocal() as db:
+  action_id=db.query(HITLAction).filter_by(action_type=policy.NEVER_TASK_ADMISSION_ACTION).one().id
+  job_id=db.query(AgentJob).one().id
+ original=coordination.continue_after_information_wait
+ async def unavailable(**kwargs):raise RuntimeError('Controlled downstream wake loss')
+ monkeypatch.setattr(coordination,'continue_after_information_wait',unavailable)
+ with _client(state) as client:
+  first=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved'})
+  assert first.status_code==200 and calls==['a1'],first.text
+  with state.SessionLocal() as db:
+   assert db.get(AgentJob,job_id).status=='success' and db.query(AgentJob).count()==1
+   if change=='actor':db.get(User,'member-1').is_active=False
+   elif change=='canvas':db.get(Canvas,'work-canvas').content={'peer_source':'changed'}
+   else:db.get(AgentJob,job_id).status='cancelled'
+   db.commit()
+  monkeypatch.setattr(coordination,'continue_after_information_wait',original)
+  replay=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved'})
+  with state.SessionLocal() as db:
+   jobs=[{'id':j.id,'agent_id':j.agent_id,'status':j.status} for j in db.query(AgentJob).all()]
+   assert len(jobs)==1 and calls==['a1'],(replay.status_code,replay.text,jobs,calls)
+   if change=='actor':assert db.get(User,'member-1').is_active is False
+   elif change=='canvas':assert db.get(Canvas,'work-canvas').content=={'peer_source':'changed'}
+   else:assert db.get(AgentJob,job_id).status=='cancelled'
+  (tmp_path/'lost-wake-peer.json').write_text(json.dumps({'change':change,'http':replay.status_code,'body':replay.json(),'jobs':jobs,'calls':calls},indent=2)+'\n')
