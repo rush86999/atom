@@ -1,0 +1,27 @@
+{
+  "runtime": "915ac3f3f",
+  "scope": "24 pure material/phase-binding controls per Python; request-body phase forgery/direct caller stripping plus existing canonical flow3 on311; earlier legacy extraction canonical1 bothversions at recorded sources",
+  "role_binding": "phase is checked against original child in signed resource material; one active original job per roster agent; no body/model phase grant",
+  "not_qualified": "dynamic phase execution still disabled;314public phase checks and full affected/hosted qualification pending; mutable runtime context is not itself authority",
+  "app_complete": false,
+  "artifacts": {
+    "legacy311_START.json": "a715cdf746749b7feea377e817d68b7ad8fa074eb13b99b22c0f2d3664f16fc0",
+    "public311_pytest.log": "1e3a21d7a5812f7abe0ff2b93857721ccbaad2615b1e312ccf02fe1357beaf84",
+    "legacy314_junit.xml": "306025350841297001828904e101ef7ed318ea33abff44d634975fc3bb9726ff",
+    "legacy314_START.json": "915941ec282d71809103b7f67d183b3281afae6611f199921b07500e4541d71d",
+    "pure_311_junit.xml": "48044acdb05c9633b6d46a5b5ad1276b125b74f7c49e0a4dc5ed257f7fda4d38",
+    "pure_314_pytest.log": "5fd8f853a3a66637cf78981252e2c1186a3bf4f715fba5432a7802f87cb316e8",
+    "public311_START.json": "8345dea82220c91e80ed69b81175dd7772b69e99235e143232a844fcf7cb6feb",
+    "legacy311_pytest.log": "8404d74ba83d4a3bea66b1a56cbbe253af54618435719dcb49a8f117d8a8fd49",
+    "legacy314_pytest.log": "a952f80d04ca9540c970d7cca02738303aa870e95f143933259295ca7b3fe3f0",
+    "public311_junit.xml": "dd702f86555c5f25ba038858c2e2163eb23b524e47b6c6315dabe6b6529479cf",
+    "pure_311_pytest.log": "fc36ea6978010793b4b5d4f75303e8699756a4c50473c450a226e2334d05b787",
+    "public311_STATUS.json": "b1275034b62b85a4ead8b8fc9794aa8b91115e3829b993981b1fb7d5b4f459ed",
+    "pure_STATUS.json": "1ef0ccaec865beb73f027e785985b1f2c7e9d7f8e2fee0786703d4b94c3268f8",
+    "legacy311_STATUS.json": "63dc70915d259a2fa2bda214008ee3396896a516b5ed14d4aa86299552971bae",
+    "legacy311_junit.xml": "c482b31bc5ab9f337b300b23e56504d4ba91ef14a3cb3353aa5c3706ddaf287d",
+    "pure_314_junit.xml": "b5d72b0cf7ef1cef92972f1e2e827c3f71476412ec628a823cbcb92a385aaa11",
+    "pure_START.json": "e34733b3fa995d75b327e506c3cc153d0a86e7457fde741c953563faab5441ab",
+    "legacy314_STATUS.json": "a76ede599ee2ff53251f52b5aaaf78179127f14ecf7317df34361a2835340bd7"
+  }
+}

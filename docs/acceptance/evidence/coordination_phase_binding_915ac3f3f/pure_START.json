@@ -1,0 +1,10 @@
+{
+  "source": "915ac3f3fcc351a048a3750f92c67d0a32ca98b7",
+  "hashes": {
+    "backend/core/coordination_planning.py": "5b3b0a3e4b3916d5516a6b6e793a63801f75605959a904b5609c6f9aefe7608a",
+    "backend/core/canvas_coordination_execution.py": "c0ae1b000667722d4b925af7a7f3e949c1251293971d36d3e39838928e956890",
+    "backend/api/agent_routes.py": "03b11b74afb9a87420654a75c799e92c67c5ce560bc4f541ec1604418b9f2367",
+    "backend/tests/test_coordination_planning_material.py": "c3366088ab7cb09268c6bd884afdf786643e6903e648df4486adcfbc7ac62b77"
+  },
+  "no_application_model_or_db": true
+}
