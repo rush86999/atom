@@ -21,28 +21,30 @@ layer over them.
 
 The [coordination work order](work_orders/CANVAS_COORDINATION_EXECUTION_CURRENT_AUTHORITY_2026_12_01.md)
 requires actual shared worker outputs, current authority, original-only recovery
-and durable approval/missing-information continuation. Internal source6e passed
-17 SQL/actual-GenericAgent controls on3.11: frozen Canvas/task input reaches both
-workers, and the first complete output reaches the second reasoning boundary.
-This is controlled transport, not model-quality proof or a mounted public route.
-Further probes retain3 failures/1validsealcontrol. Source2f81 repairs unknown child
-progression and relocated output scope (3targeted passes); same-scope changed
-completed output still needs final parent outcome binding. A subsequent final-result candidate closes that retained output-reset negative
-in12 controlled3.11 cases: one sealed completion outcome, read-only recovery,
-private row commitments, recorded/unknown provenance and rollback/confirmation
-recovery without another worker. Full current/dual-version qualification is
-still required. Public coordinate's
-original3negative cases, wait triggers, restart/strategy semantics, current dual-
-version/affected/hosted gates and whole-family acceptance remain open.
+and durable approval/missing-information continuation. Internal original admission
+and all-success canonical work passed28 controls on both interpreters. Sealed
+original outcomes refuse changed full outputs, provenance and private result
+material; partial/all-failed/cancelled extension passes16 canonical controls on
+both. The real public information-answer path now advances the same original
+coordination:33 distinct canonical/ordinary-wait controls pass3.11 (31+3 with one
+overlap), and the complete33 passes3.14 at clean7d09b0093. Actor/source loss during
+resumed work admits no descendant; original job/execution identities survive.
+[Current controlled evidence](../acceptance/evidence/canvas_coordination_wait33_7d09b0093/README.md).
+Reasoning is doubled: this is not model-quality proof or mounted public
+coordination. Original public coordinate3 negatives, strategy admission, actual
+action-approval continuation, never-started crash recovery, failed-execution scope
+edges, restart/affected/hosted gates and whole-family acceptance remain open.
 
 The [separate output recovery PR1096](https://github.com/rush86999/atom/pull/1096)
 retains complete admitted-agent output in the existing execution transaction.
 Its runtime55369b53a has37 controls passing on each interpreter, including ordinary
 readback/waits and repaired exact nullable execution scope; final evidence5ac21f69d
-has fresh hosted qualification in progress. No earlier head's green is inherited.
+is superseded by main reconciliationa7d6eaf38 after handoff merge505dc9e75.
+Both CI additions are preserved and the full692 preservation controls pass;
+new exact-head hosted qualification is in progress. No earlier head's green is inherited.
 All143 claim identities,18 goal states and `app_complete:false` remain unchanged.
 
-## December1 Canvas handoff successor (draft)
+## December1 Canvas handoff successor (merged)
 
 [PR1095](https://github.com/rush86999/atom/pull/1095), the [separate handoff family](work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
 repairs measured cross-scope/current-role mutation gaps using the existing Canvas
@@ -51,8 +53,9 @@ transitions, exact nullable material, original-only recovery, scoped reads and
 best-effort notifications. Root review additionally reproduced and repaired
 accept/reject receipt recovery. Current34controls pass on both interpreters;
 complete4file legacy comparisons each match main300/20 and CI preservation692pass.
-Its main reconciliationa2cab462b is tree-identical to tested792b; fresh hosted
-qualification/review remain open. This is not accepted specialist execution, learning,
+Its main reconciliationa2cab462b is tree-identical to tested792b. All17 exact-head
+checks passed; merged505dc9e75 has the identical reviewed tree. Separate post-merge
+main CI is observed independently. This is not accepted specialist execution, learning,
 graduation or a closed app goal. Original143 claims/18 goals and mobile-last scope
 remain unchanged.
 
