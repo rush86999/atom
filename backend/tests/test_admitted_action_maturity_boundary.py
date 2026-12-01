@@ -1,5 +1,6 @@
 """Real public admission to action-governance tier; transport remains controlled."""
 import json
+import copy
 import pytest
 from core.models import AgentRegistry
 from core.react_models import ReActStep
@@ -55,6 +56,7 @@ def test_action_rechecks_current_admission_authority(real_env, monkeypatch, tmp_
         db.get(AgentRegistry, 'a1').status = 'autonomous'
         db.commit()
     captured = []
+    peer_execution = []
 
     async def budget(self, *args, **kwargs):
         return {'allowed': True}
@@ -77,13 +79,20 @@ def test_action_rechecks_current_admission_authority(real_env, monkeypatch, tmp_
                 elif change == 'delete_receipt': peer.delete(peer.get(AuditLog, context['operation_id']))
                 elif change == 'finish_job': job.status = 'completed'
                 elif change == 'foreign_execution':
-                    peer.add(AgentExecution(id=context['execution_id'], agent_id='a2',
-                        workspace_id='ws2', tenant_id='t1', status='running'))
+                    foreign = peer.get(AgentExecution, context['execution_id'])
+                    assert foreign is not None and foreign.agent_id == self.id and foreign.status == 'running'
+                    foreign.agent_id = 'a2'
+                    foreign.workspace_id = 'ws2'
+                    foreign.tenant_id = 't1'
+                    foreign.metadata_json = {**(foreign.metadata_json or {}), 'peer_change': 'foreign-namespace'}
                 else:
                     payload = json.loads(job.result_summary)
                     payload['dispatch_owner'] = {'token': 'different-worker'}
                     job.result_summary = json.dumps(payload)
                 peer.commit()
+                if change == 'foreign_execution':
+                    peer_execution.append({key: copy.deepcopy(getattr(foreign, key))
+                        for key in ('agent_id', 'workspace_id', 'tenant_id', 'status', 'metadata_json')})
             after = await gov.can_perform_action_async(self.id, 'plan')
             after_caps = gov.get_agent_capabilities(self.id)
             captured.append({'before': before, 'capabilities': capabilities,
@@ -96,6 +105,11 @@ def test_action_rechecks_current_admission_authority(real_env, monkeypatch, tmp_
                     operation_id='maturity-recheck-' + change)
     evidence = {'change': change, 'status': response.status_code, 'captured': captured}
     (tmp_path / 'maturity-recheck.json').write_text(json.dumps(evidence, indent=2) + '\n')
+    if change == 'foreign_execution':
+        assert response.status_code in (409, 503), response.text
+        with real_env.SessionLocal() as db:
+            foreign = db.query(AgentExecution).one()
+            assert {key: getattr(foreign, key) for key in peer_execution[0]} == peer_execution[0]
     assert len(captured) == 1, evidence
     assert captured[0]['before']['allowed'] is True, evidence
     assert captured[0]['capabilities']['maturity_level'] == 'autonomous', evidence
