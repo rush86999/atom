@@ -3,10 +3,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { getApiBase } from "@/lib/api-base";
-import { getAuthToken } from "@/lib/identity";
-import { handleSessionExpired } from "@/lib/auth-headers";
+import { apiRequestAuthorization, handleSessionExpired } from "@/lib/auth-headers";
 
 const API_BASE = getApiBase();
+async function requestHeaders(url: string): Promise<Record<string, string>> {
+  const authorization = await apiRequestAuthorization(url, undefined, API_BASE, false);
+  return {
+    "Content-Type": "application/json",
+    ...(authorization ? { Authorization: authorization } : {}),
+  };
+}
+
 const POLL_MS = 2500;
 const MAX_POLLS = 40;
 // A long admitted run can still be active when the bounded poll window is
@@ -191,6 +198,7 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
   const [sourceError, setSourceError] = useState<string | null>(null);
 
   const jobKeyRef = useRef("");
+  const generationRef = useRef(0);
   const waitIdentityRef = useRef<string | null>(null);
   const jobRef = useRef<AgentJobReadback | null>(null);
   const loadRef = useRef<(() => Promise<void>) | null>(null);
@@ -220,6 +228,7 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
   useEffect(() => {
     const key = `${agentId || ""}:${jobId || ""}`;
     jobKeyRef.current = key;
+    const generation = ++generationRef.current;
     waitIdentityRef.current = null;
     jobRef.current = null;
     setJob(null);
@@ -267,13 +276,11 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
       stopPolling();
       const seq = ++loadSeq;
       try {
-        const res = await fetch(
-          `${API_BASE}/api/agents/${encodeURIComponent(agentId)}/jobs/${encodeURIComponent(jobId)}`,
-          {
-            headers: {
-              Authorization: `Bearer ${getAuthToken() || ""}`,
-              "Content-Type": "application/json",
-            },
+        const url = `${API_BASE}/api/agents/${encodeURIComponent(agentId)}/jobs/${encodeURIComponent(jobId)}`;
+        const headers = await requestHeaders(url);
+        if (!current(seq) || controller.signal.aborted) return;
+        const res = await fetch(url, {
+            headers,
             signal: controller.signal,
           },
         );
@@ -368,6 +375,7 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
 
     return () => {
       cancelled = true;
+      if (generationRef.current === generation) generationRef.current += 1;
       stopPolling();
       stopEventRefresh();
       unsubscribe?.();
@@ -397,17 +405,14 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
     setSourceLoading(true);
     setSourceError(null);
     const key = jobKeyRef.current;
+    const generation = generationRef.current;
+    const isCurrent = () => jobKeyRef.current === key && generationRef.current === generation;
     try {
-      const res = await fetch(
-        `${API_BASE}/api/assignments/sources?limit=50`,
-        {
-          headers: {
-            Authorization: `Bearer ${getAuthToken() || ""}`,
-            "Content-Type": "application/json",
-          },
-        },
-      );
-      if (jobKeyRef.current !== key) return;
+      const url = `${API_BASE}/api/assignments/sources?limit=50`;
+      const headers = await requestHeaders(url);
+      if (!isCurrent()) return;
+      const res = await fetch(url, { headers });
+      if (!isCurrent()) return;
       if (res.status === 401) {
         handleSessionExpired();
         return;
@@ -418,17 +423,17 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
       }
       const body = await res.json();
       const rows = Array.isArray(body?.data) ? body.data : (Array.isArray(body) ? body : []);
-      if (jobKeyRef.current !== key) return;
+      if (!isCurrent()) return;
       setSources(rows as AuthorizedAnswerSource[]);
       if (!rows.length) {
         setSourceError("No authorized documents or datasets are available for this job.");
       }
     } catch {
-      if (jobKeyRef.current === key) {
+      if (isCurrent()) {
         setSourceError("Authorized sources could not be loaded. Refresh and try again.");
       }
     } finally {
-      if (jobKeyRef.current === key) setSourceLoading(false);
+      if (isCurrent()) setSourceLoading(false);
     }
   }, [sourceLoading]);
 
@@ -457,19 +462,19 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
       return;
     }
     const key = jobKeyRef.current;
+    const generation = generationRef.current;
+    const isCurrent = () => jobKeyRef.current === key && generationRef.current === generation;
     submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await fetch(
-        `${API_BASE}/api/agents/${encodeURIComponent(agentId)}/jobs/${encodeURIComponent(jobId)}/answer`,
-        {
+      const url = `${API_BASE}/api/agents/${encodeURIComponent(agentId)}/jobs/${encodeURIComponent(jobId)}/answer`;
+      const headers = await requestHeaders(url);
+      if (!isCurrent()) return;
+      const res = await fetch(url, {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${getAuthToken() || ""}`,
-            "Content-Type": "application/json",
-          },
+          headers,
           body: JSON.stringify({
             answer: text,
             correlation_id: wait.correlation_id,
@@ -491,7 +496,7 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
           }),
         },
       );
-      if (jobKeyRef.current !== key) return;
+      if (!isCurrent()) return;
       if (res.status === 401) {
         handleSessionExpired();
         return;
@@ -502,7 +507,7 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
       } catch {
         body = null;
       }
-      if (jobKeyRef.current !== key) return;
+      if (!isCurrent()) return;
 
       if (res.ok) {
         const next = (body?.data ?? null) as AgentJobReadback | null;
@@ -523,7 +528,7 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
         // A stale answer is a normal race, not a raw server detail. Always
         // give the same actionable copy, then re-read authoritative state.
         await loadRef.current?.();
-        if (jobKeyRef.current === key) {
+        if (isCurrent()) {
           setError(
             "This question is no longer current. The job state was refreshed; read the new state before answering.",
           );
@@ -534,7 +539,7 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
           "The outcome is uncertain. Refresh the job state; do not resend the answer blindly.",
         );
         await loadRef.current?.();
-        if (jobKeyRef.current === key) setError(message);
+        if (isCurrent()) setError(message);
       } else if (res.status === 403 || res.status === 404) {
         setError("This job is not available to the signed-in user.");
         apply(null);
@@ -545,19 +550,22 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
           "The answer was not accepted. Refresh the job state before retrying.",
         );
         await loadRef.current?.();
-        if (jobKeyRef.current === key) setError(message);
+        if (isCurrent()) setError(message);
       }
     } catch {
+      if (!isCurrent()) return;
       // Deliberately no automatic resend: the effect may be ambiguous.
       await loadRef.current?.();
-      if (jobKeyRef.current === key) {
+      if (isCurrent()) {
         setError(
           "The answer outcome is uncertain. Refresh the job state; no automatic resend was made.",
         );
       }
     } finally {
-      submittingRef.current = false;
-      if (jobKeyRef.current === key) setSubmitting(false);
+      if (isCurrent()) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
   }, [agentId, jobId, answer, selectedSource, submitting, apply]);
 
