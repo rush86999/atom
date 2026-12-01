@@ -6,12 +6,20 @@ The full goal remains **143 claims / 18 goals; app_complete=false**. This is a w
 
 Branch: `codex/canvas-coordination-current-authority-20261201`. Fetch its actual remote head before resuming; evidence-only successors do not inherit hosted green. The owner checkout may contain unrelated work: use the existing isolated worktree or another isolated checkout.
 
-- Shared canonical execution start: runtime `7ee51dc43`. The existing writer commits and reads back the original execution before admitted memory/model work, binds the job claim, preserves original waiting resumes and refuses missing-after-start recreation. One composed five-child flow passed on Python 3.11/3.14; 27 adjacent review/output controls passed on 3.11. New start-race, cold-resume and broader affected qualification remain open.
+- Shared canonical execution start: runtime `7ee51dc43`. The existing writer commits and reads back the original execution before admitted memory/model work, binds the job claim, preserves original waiting resumes and refuses missing-after-start recreation. One composed five-child flow passed on Python 3.11/3.14; 27 adjacent review/output controls passed on 3.11. Three start-race controls now pass on3.11 (peer before start preserved, no reasoning; missing owned row never recreated). Combined start/finalizer/receipt-tamper gate passes12 on3.14 at0d320efb5. Cold-resume and broader affected qualification remain open.
 - Private planning consumer and dependency controller: precursor `e547182a9`, grading repair `01aae27ab`. Three planning audit executions plus two real work executions complete with supplier-first inputs and no repeated replay. Only the two actual work outputs create business maturity outcomes/episodes; both interpreters pass the composed control. Controls use doubled generation/embedding and budget transports: no semantic quality, live-provider or parallel-execution qualification.
 - Signed effective personal scope: runtime `bcbebc71d`. Child reads reuse the keyed admission scope for modern jobs, retaining exact raw target checks and legacy behavior. Seven personal/legacy/foreign controls pass on 3.11 and 3.14.
 - HTTP authority tests: `551e2058e`. Changes inside resumed reasoning require explicit 409 authority refusal, keeping the valid success twin and no-next-child/peer preservation checks. Foreign-subject testing selects the defining router and asserts the override reached real HTTP. Four controls pass on 3.11 and 3.14; hosted lazy-router confirmation is still required.
 
 Evidence is committed under `docs/acceptance/evidence/coordination_execution_start_*`, `canonical_start_adjacent_*`, `coordination_planning_grade_*`, `coordination_hosted_scope_negative_*`, and `coordination_scope_http_*`. Original failure-first records are retained separately. Read each START/STATUS/manifest against its declared source; never combine historical counts into a current-head pass.
+
+## Current review checkpoint — later follow-through
+
+Draft PR1099 carries this branch. Runtimefc2fd9e3a adds an admitted-only conditional active-status claim: a peer cancellation during descriptor generation remains cancelled, with exact metadata preserved, zero descendants and no replay generation. Its public cancellation/ordinary-writer/composed gate passes4 on3.11; original negativead69e74e6 is retained. The obsolete bare private dynamic planner was removed after a repository-wide caller audit found no callers.
+
+Late uncertain and deadline finalization verify the signed original admission scope before touching an execution. Six namespace/expiry twins pass on3.11; three missing-receipt/scope/operation tamper controls pass separately. Retained12-control integrated3.14 gate predatesfc2fd9e3a and is not its qualification. Latest PR-head hosted CI and independent integration review remain required. Never inherit green from a superseded run; preserve cancellations as cancellations.
+
+Seven more inactive scratch trees were byte-verified and relocated, with original aliases and restore metadata. Local free space remains below10GiB; avoid broad local campaigns. ZCode's later bounded review failed with project_token_login_failed; no heavier fallback was attempted. OpenCode Flash review remains available.
 
 ## Next required work
 
