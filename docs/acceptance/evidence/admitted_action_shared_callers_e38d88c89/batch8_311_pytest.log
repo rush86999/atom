@@ -1,0 +1,74 @@
+
+tests/test_agent_run_outcome_join_contract.py::test_late_success_cannot_overwrite_peer_cancellation 
+-------------------------------- live log setup --------------------------------
+2026-12-01 08:06:03 [    INFO] EscalationManager initialized
+2026-12-01 08:06:03 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:06:03 [    INFO] EscalationManager initialized
+2026-12-01 08:06:03 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:06:03 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 08:06:03 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-12-01 08:06:04 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 08:06:04 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 08:06:04 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=cancel-race-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 33%]
+tests/test_agent_run_outcome_join_contract.py::test_duplicate_dispatch_claims_one_run_slot 
+-------------------------------- live log call ---------------------------------
+2026-12-01 08:06:05 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 08:06:05 [    INFO] Executing ReAct loop: agent=a1 input_characters=1
+2026-12-01 08:06:05 [ WARNING] Admitted agent run not dispatched (already claimed or terminal): agent=a1 job=race-job
+FAILED                                                                   [ 66%]
+tests/test_agent_run_outcome_join_contract.py::test_execution_exception_is_failed_without_public_leak 
+-------------------------------- live log call ---------------------------------
+2026-12-01 08:06:06 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 08:06:06 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 08:06:06 [   ERROR] Agent logic failed: agent=a1 error_class=RuntimeError
+2026-12-01 08:06:06 [   ERROR] Agent execution wrapper failed: agent=a1 error_class=RuntimeError
+2026-12-01 08:06:06 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=error-op "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [100%]
+
+=================================== FAILURES ===================================
+_________________ test_duplicate_dispatch_claims_one_run_slot __________________
+tests/test_agent_run_outcome_join_contract.py:871: in test_duplicate_dispatch_claims_one_run_slot
+    assert len(env.executions) == 1
+E   AssertionError: assert 0 == 1
+E    +  where 0 = len([])
+E    +    where [] = namespace(engine=Engine(sqlite:////private/tmp/canvas-coordination-admitted-preflight-callers-batch8_311-20261201/worlds/test_duplicate_dispatch_claims0/outcome-join.db), Session=sessionmaker(class_='Session', bind=Engine(sqlite:////private/tmp/canvas-coordination-admitted-preflight-callers-batch8_311-20261201/worlds/test_duplicate_dispatch_claims0/outcome-join.db), autoflush=True, expire_on_commit=False), SessionLocal=sessionmaker(class_='Session', bind=Engine(sqlite:////private/tmp/canvas-coordination-admitted-preflight-callers-batch8_311-20261201/worlds/test_duplicate_dispatch_claims0/outcome-join.db), autoflush=True, expire_on_commit=False), db_session=<function _build_route_env.<locals>._session at 0x14ae199e0>, executions=[], result={'status': 'success', 'output': 'done'}, behavior=None, ws=<backend.tests.test_agent_run_outcome_join_contract._WSManager object at 0x14ae84e90>, notification=<AsyncMock id='5551702736'>, app=<fastapi.applications.FastAPI object at 0x14ae85ed0>, actors={'member-1': <core.models.User object at 0x14af22f50>, 'admin-2': <core.models.User object at 0x14af23910>}).executions
+------------------------------ Captured log call -------------------------------
+INFO     api.agent_routes:agent_routes.py:1436 Starting agent Agent One (ID: a1)...
+INFO     api.agent_routes:agent_routes.py:1532 Executing ReAct loop: agent=a1 input_characters=1
+WARNING  api.agent_routes:agent_routes.py:3560 Admitted agent run not dispatched (already claimed or terminal): agent=a1 job=race-job
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_agent_run_outcome_join_contract.py::test_late_success_cannot_overwrite_peer_cancellation
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-admitted-preflight-callers-batch8_311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== short test summary info ============================
+FAILED tests/test_agent_run_outcome_join_contract.py::test_duplicate_dispatch_claims_one_run_slot
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=================== 1 failed, 2 passed, 6 warnings in 20.14s ===================
