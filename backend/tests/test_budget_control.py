@@ -244,6 +244,8 @@ class TestBudgetExitStatusContract:
         agent.name = "TestAgent"
         agent.config = {"max_steps": 5, "timeout_seconds": 30}
         agent.workspace_id = "ws-1"
+        # __new__ skips the constructor, which always sets the registry tenant.
+        agent.tenant_id = "tenant-1"
         agent.allowed_tools = "*"
         agent.system_prompt = "test"
         agent.session_tools = []
@@ -294,6 +296,7 @@ class TestBudgetExitStatusContract:
         valid = {e.value for e in ExecutionStatus}
 
         result = await budget_denying_agent.execute("do something")
+        budget_denying_agent._check_budget_before_react.assert_awaited_once()
 
         assert "status" in result, "execute must return a status"
         assert result["status"] in valid, (
