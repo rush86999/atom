@@ -1,0 +1,9 @@
+# Current admitted reasoning and refusal receipts
+
+Runtime8a235de3a refreshes the existing server-bound proof before each reasoning call, before accepting an in-flight final answer, and before any custom/MCP leaf. Lost authority produces the existing typed terminal denial. Declared mutations reuse the existing failed-before-effect operation arbiter; no replacement claim engine or message heuristic is added. Unbound GenericAgent callers keep their existing behavior and do no new database lookup. The verifier uses its captured authoritative store when a reasoning consumer has no session; explicitly mismatched sessions still refuse.
+
+Four focused controls pass on3.11 and3.14, with source snapshots checked against Git: public BPE actor-revocation/valid twins and in-flight final-answer revocation/valid twins. No extra model step, no refused effect, no false business success, and the existing durable refusal receipt is retained. Original2fail/2pass evidence is preserved at admitted_reasoning_negative_8794b9b11. The first partial fix was3pass/1fail because it omitted the refused-operation receipt; its logs remain here.
+
+Scope correction: the legacy-named public_note_after_real_review test actually revokes in its model callback before tool admission. Both retained cases have0 HITL rows. It qualifies public tool-intent authority, not human-review consumption; historical test assertions and artifacts are unchanged. Actual durable task approval is exercised by the separate continuation branch, not this gate.
+
+Earlier22-control results belong to3ef/e38 and are not inherited after this GenericAgent change. The expanded26-control matrix, shared66 callers, central79 mutation cases and full-order hosted gate remain open. No live app provider, new schema, deployment or app-completion claim.

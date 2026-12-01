@@ -1,0 +1,14 @@
+{
+  "source": "8a235de3a",
+  "cases": [
+    {
+      "retained_case": "test_public_note_respects_acto0",
+      "hitl_rows": 0
+    },
+    {
+      "retained_case": "test_public_note_respects_acto1",
+      "hitl_rows": 0
+    }
+  ],
+  "scope": "The legacy-named public_note_after_real_review control actually revokes in reasoning before tool admission; autonomous valid case never enters the configured review callback. It proves public tool intent refusal, not review consumption. Preserve historical artifacts and assertions; correct new evidence claims."
+}

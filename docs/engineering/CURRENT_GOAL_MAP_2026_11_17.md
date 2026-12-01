@@ -19,7 +19,18 @@ layer over them.
 
 ## December 1 coordination execution candidate (in progress)
 
-Latest shared-governance runtime: `3efec3a99`, CI/test checkpoint `e38d88c89`.
+Latest shared-governance runtime: `8a235de3a`. Four focused controls pass on each
+Python version after retaining two actual failures and a partial-fix receipt
+failure. The canonical loop now refreshes admitted authority before every model
+step, before final-answer certification and before custom/MCP dispatch. Existing
+refusal receipts remain durable. The legacy-named BPE "after real review" twin
+has zero review rows; its verified scope is revocation during reasoning, not
+human-review consumption.
+[Current reasoning evidence](../acceptance/evidence/admitted_reasoning_boundary_8a235de3a/README.md).
+The expanded 26-control matrix, shared 66 callers, central 79 decision controls
+and full-order hosted qualification are pending; previous gates are source-bound.
+
+Previous preflight runtime: `3efec3a99`, CI/test checkpoint `e38d88c89`.
 The fresh authority verifier now runs before reasoning, and preflight refusal
 cannot send an external bridge message. Historical reads retain the signed
 original namespace after an agent moves; dispatch separately requires its exact
