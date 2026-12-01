@@ -1,0 +1,74 @@
+"""Five original canonical children, controlled generation/embedding transports.
+
+No live provider or semantic quality claim; common authority/maturity/task policy
+and canonical plan/job/execution/result consumers are real. Budget is controlled.
+"""
+import asyncio
+import json
+from core.generic_agent import GenericAgent
+from core.governance_tier import admitted_coordination_declaration
+from core.models import AgentRegistry, AgentJob, AgentExecution, TaskOperationRecord
+from core.canvas_coordination_execution import admit_coordination_plan, execute_original_sequential
+from tests.test_agent_run_outcome_join_contract import real_env
+from tests.test_agent_complete_output_readback import no_network_transport
+from tests.test_canvas_coordination_canonical_work import _prepare
+
+ORIGINAL_STEP = GenericAgent._react_step
+
+
+def test_original_planning_children_join_real_work_and_replay(real_env, monkeypatch):
+    from core.llm_service import LLMService
+    from core.agent_governance_service import AgentGovernanceService
+    task, work_calls, inputs, _ = _prepare(real_env, monkeypatch, admit=False)
+    work_step = GenericAgent._react_step
+    async def phase_or_work(self, *args, **kwargs):
+        if admitted_coordination_declaration(agent_id=self.id) is not None:
+            return await ORIGINAL_STEP(self, *args, **kwargs)
+        return await work_step(self, *args, **kwargs)
+    monkeypatch.setattr(GenericAgent, '_react_step', phase_or_work)
+    with real_env.SessionLocal() as db:
+        for agent in db.query(AgentRegistry).filter(AgentRegistry.id.in_(['a1', 'coord-own2'])):
+            agent.status = 'intern'
+        db.commit()
+    async def controlled_budget(*args, **kwargs):
+        return {'allowed': True}
+    monkeypatch.setattr(AgentGovernanceService, '_check_budget_async', controlled_budget)
+    planning_calls = []
+    async def structured(self, prompt, response_model, **kwargs):
+        with real_env.SessionLocal() as db:
+            assert db.query(TaskOperationRecord).filter_by(operation_type='canvas:coordination').count() == 1
+            assert db.query(AgentJob).count() == db.query(AgentExecution).count() >= 1
+        planning_calls.append(('descriptor', kwargs['agent_id']))
+        return response_model(query_need='needs source evidence', key_offer='offers source evidence')
+    async def embeddings(self, texts, **kwargs):
+        with real_env.SessionLocal() as db:
+            assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 3
+        planning_calls.append(('embedding', kwargs['agent_id']))
+        return [[1.0, 0.0] for text in texts]
+    monkeypatch.setattr(LLMService, 'generate_structured_response', structured)
+    monkeypatch.setattr(LLMService, 'generate_embeddings_batch', embeddings)
+    with real_env.db_session() as db:
+        admitted = admit_coordination_plan(db, user_id='member-1', canvas_id='work-canvas',
+            task=task, requested_targets=['a1', 'coord-own2'], agent_ids=['a1', 'coord-own2'],
+            strategy='dynamic', execution_mode='governed_dynamic', operation_id='governed-five-child')
+        assert admitted['status'] == 'verified', admitted
+    result = asyncio.run(execute_original_sequential(user_id='member-1',
+        operation_id=admitted['operation_id'], db_factory=real_env.db_session))
+    assert result['status'] == 'verified', result
+    report = result['data']
+    assert report['status'] == 'completed', result
+    assert len(report['planning_results']) == 3 and len(report['agent_results']) == 2
+    assert report['parallel_execution'] is False
+    assert work_calls == ['coord-own2', 'a1']
+    assert planning_calls == [('descriptor', 'a1'), ('descriptor', 'coord-own2'),
+                               ('embedding', 'a1'), ('embedding', 'a1')]
+    assert inputs['coord-own2']['prior_specialist_outputs'] == []
+    assert inputs['a1']['prior_specialist_outputs'] == [{
+        'agent_id': 'coord-own2', 'output': 'Actual controlled output: coord-own2'}]
+    assert 'query_need' not in report['final_output'] and 'adjacency' not in report['final_output']
+    with real_env.SessionLocal() as db:
+        assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 5
+    again = asyncio.run(execute_original_sequential(user_id='member-1',
+        operation_id=admitted['operation_id'], db_factory=real_env.db_session))
+    assert again['data'] == report
+    assert work_calls == ['coord-own2', 'a1'] and len(planning_calls) == 4
