@@ -1,0 +1,11 @@
+{
+  "source": "51387ed013ca76fdae9acf2c12c33a3ef5148714",
+  "hashes": {
+    "backend/core/governance_tier.py": "16d7d0cc9bd0261212a937ff4e718365dfe807d3ab882086e3e7e0cacb35043d",
+    "backend/api/agent_routes.py": "465db2f963a00028ef947e5bc3666665d44ebb8847da369961b323d4bf2a92d6",
+    "backend/core/coordination_planning.py": "5b3b0a3e4b3916d5516a6b6e793a63801f75605959a904b5609c6f9aefe7608a",
+    "backend/tests/test_coordination_phase_boundary.py": "758a58a31364f021848edff71836cd0ba36b13b472416d43366ccdd64ca845c5",
+    "backend/tests/test_coordination_planning_material.py": "c3366088ab7cb09268c6bd884afdf786643e6903e648df4486adcfbc7ac62b77"
+  },
+  "no_application_model_or_db": true
+}

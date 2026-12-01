@@ -1,0 +1,19 @@
+{
+  "runtime": "51387ed01",
+  "scope": "35 pure material/private-boundary controls each Python; earlier915 source public phase-forgery/canonical controls3 on314 retained by exact source",
+  "contract": "original phase is privately bound; fresh proof returns tier separately; copied/expired or mismatched scope yields no valid tier; mutable body/context cannot replace declaration",
+  "limits": "phase declaration is not a maturity, never-policy or budget grant; dynamic phase dispatch still disabled; actual runner/affected hosted qualification pending",
+  "app_complete": false,
+  "artifacts": {
+    "pure_311_junit.xml": "3e3874fd976ef6f8fcd8266788fee9a65f71bf70b7412190d3ee4ca999c1a2f4",
+    "public314prior_junit.xml": "f5af141108493a2dcc059c557f8a143bd8ce80b64c3502baa712a8b7361c7798",
+    "public314prior_pytest.log": "d3a9a873bbdf9d21059bfa52da64ca99d2efaf9c005d8ffb226a45e00fde3dc5",
+    "pure_314_pytest.log": "ace8b876ed2de99d191aab0241025adca86fb160209a0c645ba7941acc5b6f35",
+    "pure_311_pytest.log": "2e597aedac0ecf7ea42300b578659016afb83c136c43cd173c2c1bc83a92913f",
+    "pure_STATUS.json": "c132208fec2834884a0c08d337a9c7ddf5e0614a513f20a69262fdc6edc44650",
+    "public314prior_STATUS.json": "f34d01696c50ef847953440a56ae34a7aa75d30a1e50d61e895ec8986f83fcf1",
+    "pure_314_junit.xml": "990bfa1cb771dadc8674df648f19f5e04eb15347b0937dceb97e821fa15f30f1",
+    "pure_START.json": "d4c2467514a064b23f1558d84872e03fc059b3d007e4aa11a7ef55a21c31818f",
+    "public314prior_START.json": "dee1484d1595f9940cbcd975767063daed7dc0d01c68c50f640b4107452a568e"
+  }
+}
