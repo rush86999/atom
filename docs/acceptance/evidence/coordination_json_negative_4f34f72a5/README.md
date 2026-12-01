@@ -1,0 +1,1 @@
+Python3.11 legacy boundary at4f34f72a5: one failed JSON-success expectation, one conflicting-input refusal passed. No generated work on unsupported input. Source-bound failure-first prerequisite for private task JSON; parentPR1099 unchanged.
