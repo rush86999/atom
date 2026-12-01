@@ -8,7 +8,7 @@ from tests.test_agent_run_outcome_join_contract import real_env,_client
 from tests.test_canvas_coordination_canonical_work import _prepare
 from tests.test_agent_complete_output_readback import no_network_transport
 
-@pytest.mark.parametrize('decision',['approved','rejected','lost_wake'])
+@pytest.mark.parametrize('decision',['approved','rejected','lost_wake','lost_confirmation'])
 def test_public_task_review_continues_original_coordination(approval_world,monkeypatch,tmp_path,decision):
  state,_=approval_world
  _,calls,inputs,_=_prepare(state,monkeypatch,admit=False)
@@ -24,18 +24,20 @@ def test_public_task_review_continues_original_coordination(approval_world,monke
   assert len(actions)==1
   action_id=actions[0].id
   original_job_id=db.query(AgentJob).one().id
- if decision=='lost_wake':
+ if decision in ('lost_wake','lost_confirmation'):
   import core.canvas_coordination_execution as coordination
   wake=coordination.continue_after_information_wait
   losses=[]
   async def lose_one_wake(**kwargs):
    if not losses:
     losses.append(True)
-    raise RuntimeError('Controlled lost wake after committed child')
+    if decision=='lost_confirmation':
+     await wake(**kwargs)
+    raise RuntimeError('Controlled lost wake or confirmation after committed child')
    return await wake(**kwargs)
   monkeypatch.setattr(coordination,'continue_after_information_wait',lose_one_wake)
  with _client(state) as client:
-  response=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved' if decision=='lost_wake' else decision})
+  response=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved' if decision in ('lost_wake','lost_confirmation') else decision})
   assert response.status_code==200,response.text
   with state.db_session() as db:
    current=read_original_coordination(db,user_id='member-1',operation_id=admitted['operation_id'])
@@ -43,10 +45,11 @@ def test_public_task_review_continues_original_coordination(approval_world,monke
    actions=[{'id':a.id,'status':a.status} for a in db.query(HITLAction).filter_by(action_type=policy.NEVER_TASK_ADMISSION_ACTION).all()]
    evidence={'decision':decision,'response':response.json(),'current':current,'jobs':jobs,'actions':actions,'calls':calls,'original_job_id':original_job_id}
   (tmp_path/'approval-join.json').write_text(json.dumps(evidence,indent=2)+'\n')
-  if decision in ('approved','lost_wake'):
+  if decision in ('approved','lost_wake','lost_confirmation'):
    assert calls==['a1'],evidence
-   if decision=='lost_wake':
-    assert len(jobs)==1 and jobs[0]['status']=='success',evidence
+   if decision in ('lost_wake','lost_confirmation'):
+    assert len(jobs)==(1 if decision=='lost_wake' else 2),evidence
+    assert next(j for j in jobs if j['id']==original_job_id)['status']=='success',evidence
     duplicate=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved'})
     assert duplicate.status_code==200 and calls==['a1'],duplicate.text
     with state.SessionLocal() as db:
