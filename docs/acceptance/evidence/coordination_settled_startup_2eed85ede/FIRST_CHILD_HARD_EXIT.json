@@ -1,0 +1,79 @@
+{
+  "source": "2eed85edeba7",
+  "producer_exit": 79,
+  "successor_exit": 0,
+  "original_operation_id": "agent:canvas-coordinate:phase-resume-coord-own2",
+  "original_job_id": "6f88cbbf-b476-4a1b-a036-f4de0f8a6793",
+  "original_execution_id": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+  "original_work_before_crash": [
+    "coord-own2"
+  ],
+  "remaining_generation_calls": [
+    "a1"
+  ],
+  "original_rows": {
+    "agent_jobs": "exact original row unchanged",
+    "agent_executions": "exact original row unchanged"
+  },
+  "counts": {
+    "jobs": 5,
+    "executions": 5,
+    "receipts": 1
+  },
+  "startup": {
+    "examined": 1,
+    "resumed": 1,
+    "skipped": 0,
+    "refused": 0,
+    "uncertain": 0,
+    "details": [
+      {
+        "status": "resumed",
+        "reason": "original_coordination_reconciled",
+        "job_id": "6f88cbbf-b476-4a1b-a036-f4de0f8a6793",
+        "execution_id": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+        "action_id": "3a162fc5-6b26-4645-8b3c-88b45dfd6ca0"
+      }
+    ],
+    "pages": 6,
+    "scanned_jobs": 5,
+    "complete": true
+  },
+  "repeat": {
+    "examined": 1,
+    "resumed": 0,
+    "skipped": 1,
+    "refused": 0,
+    "uncertain": 0,
+    "details": [
+      {
+        "status": "skipped",
+        "reason": "original_coordination_already_finalized",
+        "action_id": "3a162fc5-6b26-4645-8b3c-88b45dfd6ca0"
+      }
+    ],
+    "pages": 6,
+    "scanned_jobs": 5,
+    "complete": true
+  },
+  "final_status": "completed",
+  "controlled_seams": [
+    "auth via fixture dependency",
+    "reasoning transport",
+    "budget preflight",
+    "episodic memory"
+  ],
+  "real_seams": [
+    "public answer commit",
+    "actual abrupt interpreter exit",
+    "fresh interpreter",
+    "same durable job/execution/plan identities",
+    "canonical controller and execution lifecycle",
+    "single final receipt"
+  ],
+  "limits": [
+    "readonly SQLite snapshot copy preserves crash DB",
+    "not full main app lifespan or SIGKILL",
+    "no live quality, provider, multi-worker or PostgreSQL claim"
+  ]
+}

@@ -10,10 +10,13 @@
   "artifacts": {
     "BASELINE.json": "407f4a27d316",
     "CONTROLLED_OUTCOMES.json": "a08ec9de3a89",
+    "FIRST_CHILD_HARD_EXIT.json": "cf9f233c1289",
     "FRESH_PROCESS.json": "0adefbbaf7de",
     "HARD_EXIT_PROCESS.json": "172117171495",
-    "README.md": "05cd442b2ced",
-    "VERIFICATION.json": "a5a1ce475c2f",
+    "README.md": "dff407016331",
+    "VERIFICATION.json": "2ff2afe8d81a",
+    "first_child_hard_exit_producer.py": "77202ed35b35",
+    "first_child_hard_exit_recovery.py": "a592bac7956f",
     "hard_exit_producer.py": "d57f0a6c86b7",
     "hard_exit_recovery.py": "f70a182dc862"
   },

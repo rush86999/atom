@@ -30,7 +30,6 @@
   "app_complete": false,
   "accepted": false,
   "not_claimed": [
-    "first-child generation in fresh interpreter",
     "deadline after child settlement",
     "large-history performance",
     "PostgreSQL or multi-worker",
@@ -38,5 +37,6 @@
     "SIGKILL rather than controlled os._exit",
     "full main application lifespan"
   ],
-  "hard_exit_process": "HARD_EXIT_PROCESS.json"
+  "hard_exit_process": "HARD_EXIT_PROCESS.json",
+  "first_child_hard_exit": "FIRST_CHILD_HARD_EXIT.json"
 }
