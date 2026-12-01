@@ -829,6 +829,14 @@ class GenericAgent:
                         )
                         break
 
+                    _admission_denial = self._admitted_authority_denial()
+                    if _admission_denial:
+                        self._record_terminal_authority_denial(
+                            context, 'reasoning', _admission_denial)
+                        status = 'blocked'
+                        final_answer = 'Execution blocked: admitted authority is no longer valid.'
+                        break
+
                     # Plan/Think - Use instructor for structured parsing
                     react_step = await self._react_step(task_input, memory_context, execution_history, context, utility_delta=_utility_delta if _objective_loop else None)
 
@@ -847,6 +855,18 @@ class GenericAgent:
                             f"step {current_step} after the model call"
                         )
                         break
+
+                    # An in-flight model answer cannot certify a principal
+                    # revoked during that call. Tool attempts still reach their
+                    # existing refusal/receipt producer before the next loop.
+                    if react_step.final_answer:
+                        _admission_denial = self._admitted_authority_denial()
+                        if _admission_denial:
+                            self._record_terminal_authority_denial(
+                                context, 'final-answer', _admission_denial)
+                            status = 'blocked'
+                            final_answer = 'Execution blocked: admitted authority is no longer valid.'
+                            break
 
                     thought = react_step.thought
                     action = react_step.action.model_dump() if react_step.action else None
@@ -2691,6 +2711,17 @@ What is your next step?"""
             return terminal_authority_denial(result)
         except Exception:  # noqa: BLE001 - a malformed marker is not proof
             return None
+
+    def _admitted_authority_denial(self) -> Optional[Dict[str, Any]]:
+        """Refresh only an existing server-bound admission; unbound runs stay unchanged."""
+        from core.governance_tier import admitted_action_tier
+        bound, tier = admitted_action_tier(None, agent_id=getattr(self, 'id', None),
+            workspace_id=getattr(self, 'workspace_id', None),
+            tenant_id=getattr(self, 'tenant_id', None))
+        if bound and tier is None:
+            return dict(denial_kind='actor_or_scope_unavailable',
+                denial_scope='admitted_execution', code='ADMITTED_AUTHORITY_CHANGED')
+        return None
 
     def _record_terminal_authority_denial(
         self, context: Dict, tool_name: str, denial: Dict[str, Any],

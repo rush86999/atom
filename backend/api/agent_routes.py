@@ -2776,7 +2776,7 @@ def _admitted_action_verifier(bind, trusted, agent_id):
             claim = None
 
     def verify(db):
-        if db.get_bind() is not bind or not claim:
+        if not claim or (db is not None and db.get_bind() is not bind):
             return None
         with Session(bind=bind) as proof:
             job = proof.get(AgentJob, str(expected['job_id']))
