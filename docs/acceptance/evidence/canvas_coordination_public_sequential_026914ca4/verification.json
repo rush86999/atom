@@ -1,0 +1,33 @@
+{
+  "runtime": "026914ca4",
+  "tests": "d4c4c9c35",
+  "public10_311": 10,
+  "public12_311": 12,
+  "public12_314": 12,
+  "full_family": "unqualified",
+  "app_complete": false,
+  "artifacts": {
+    "public12_311_pytest.log": "b57287c768adb44ff0976e72eba5c0018ec78cd176aa3bbe362dd8083ac9c70d",
+    "negative_read_routing_START.json": "caeb27bdef081e395c424cfbbb6808164c3e42516926a9d43ada71b2555c9d7d",
+    "public12_314_pytest.log": "f45d6d3edbf8e2234e1851d5c761a42f3ccaba872f23026341a759ffc23a87be",
+    "negative_read_routing_STATUS.json": "a23d6f28e40a0c099b166b21fc6c2316c0b2770def6c88797be3477d470330c2",
+    "public12_311_junit.xml": "5f7e4621c845d202bc7cd0296668babd60e42f1c13ddbf1d3ed80a0d2ae7f9e5",
+    "public10_311_STATUS.json": "3daac67117d880135df0133b4efd2015feddd5b1960650844877c9432a553af8",
+    "public10_311_pytest.log": "8cce5443414a6795d5c9638815f4314506d5d48da5e0a3d7654f36bf6b66894f",
+    "public10_311_junit.xml": "205bb679519d9f2234611243c9c1371e992b29092a731062ea2f90f76c50ec46",
+    "README.md": "5ed6a00aa5e35e33d94a5c27e38378f0b90cbc2f7f3f81be14f1e7dae0a7dc1a",
+    "public12_314_STATUS.json": "ab918a8180e8b498b75021478a3e09a0a3d1359a8575882e1da9b2bea3437560",
+    "public12_311_START.json": "c80e9d1dc82dfd6c6a4656b2e0d760ac233991760175fc79c68c342092bc024c",
+    "public12_311_STATUS.json": "52ff74acff6ba19d4e01e57e7ec9ec86169699bd505ac470b13885c7157f5a3c",
+    "negative_read_routing_pytest.log": "8eb7e04c888ab44f7cecd92d915704a369c2a27a2fa58ac277f1aaf832c04356",
+    "public12_314_START.json": "df0c68753275e56d678a387a334367050ad040e400e2129d0939f53fd5ab0b1a",
+    "public12_314_junit.xml": "8643fc0a98eb13c465e6b5c703e8c1c61ded4527439239eaacce80e5b9dd3553",
+    "public10_311_START.json": "10427c6f4d4866c4e9430eebd25362d8ba67c6d06650fb2e457f6278bf44d90e",
+    "negative_read_routing_junit.xml": "05166e85d80d0e5c26ec605b93e09decf755aab7eca62dd972682702f6e4db6a",
+    "negative_read_routing_executed_source/backend/core/agent_coordination.py": "f751547ec4d7ff550201cfd303317adcb0e2f2ec340d70b890f87e8e8df2e225",
+    "negative_read_routing_executed_source/backend/core/canvas_coordination_execution.py": "ab0c343555aa934950c989613cd1fa6ea6d8e21dd578e43e5e0816dadd1d615e",
+    "negative_read_routing_executed_source/backend/tests/test_canvas_coordination_canonical_work.py": "638d74298e37255e1c3ffb8ea09a5f5020835bf05bb4ac435e02cd2b92a890bc",
+    "negative_read_routing_executed_source/backend/tests/test_canvas_coordination_public_work.py": "3f8d01733f531abebb1ba3f99027982d715d0a229449671d1f90d962ad3ce067",
+    "negative_read_routing_executed_source/backend/api/agent_coordination_routes.py": "6f9f432fd63a729b0aa200424f9a73b9895c7214e32822e58396ba043aed8bc6"
+  }
+}
