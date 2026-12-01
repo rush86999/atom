@@ -1,0 +1,97 @@
+{
+  "runs": {
+    "negative311": {
+      "source": "86bdb3003c253b616c9bea5f52ae269bc819281b",
+      "argv": [
+        "/usr/local/bin/python3.11",
+        "-m",
+        "pytest",
+        "-p",
+        "no:randomly",
+        "-p",
+        "no:rerunfailures",
+        "-p",
+        "canvas_comparison_guard",
+        "tests/test_canvas_coordination_canonical_work.py::test_existing_planned_execution_is_never_overwritten_or_regenerated",
+        "-q",
+        "--tb=short",
+        "--timeout=60",
+        "--timeout-method=signal",
+        "--basetemp=/private/tmp/canvas-coordination-execution-collision-negative2-fresh-311-20261201/worlds",
+        "--junitxml=/private/tmp/canvas-coordination-execution-collision-negative2-fresh-311-20261201/junit.xml"
+      ],
+      "hashes": {
+        "backend/tests/test_agent_generic_information_wait.py": "c0755647e13b5347ebbc9df4aa1f6aa98b368781bf008700fdb7cda1ab6b1f7b",
+        "backend/core/llm/model_provenance.py": "37502850bc1710c5cd613cbaf8d1c912c72b92f7bc8e6a46994d4d74d1215e12",
+        "backend/tests/test_canvas_coordination_canonical_work.py": "9e1bfcef3f47ceabed58f3264fe386fd4bd7b3f434d0a712c48b1dede1e008cd",
+        "backend/tests/test_canvas_coordination_original_admission.py": "6f96a2af8275dd1acd02554bd80b0341e6febccd81c2c5ec9fb1861985f0b253",
+        "backend/core/canvas_coordination_execution.py": "075d3dd823dbf3aaf358f098c5ce44462a57b0119eb64e3762bf718680077a6c",
+        "backend/core/canvas_run_resource.py": "c710e8c06bf0e82c824f76e67993528875b1bb685e1acbfb534cde70c84b3cd8",
+        "backend/tests/test_canvas_handoff_write_contract.py": "32383445cf711f0c835c3396c0845d25506ad2f3799b7a5409e0bf2d92c240b8",
+        "backend/tests/test_agent_complete_output_readback.py": "5409bfe8a06ae9d90a0ee98c6ceb1c3bcc4c962a47e6a0f1a253bfb7c8b0edc7",
+        "backend/core/generic_agent.py": "27a5f3d15ee5751601ca7dbdc78b546b4b1f8d7c5556340d73f487886dad27e3",
+        "backend/api/agent_routes.py": "66bb07c4945c091e27a7e9ed9e76295e604bdb39b722fed6a0e6e81924aec439",
+        "backend/core/agent_decision_write_service.py": "bbd4b960c0fc5dcafdd4af6bdcff18b24c104a8aa6a2d89fce437fea15a55e70",
+        "backend/core/models.py": "51d02fe92f8e611948151443eaca752a6e968e1a0aaf41a12604a4bf3ebcb938",
+        "backend/tests/conftest.py": "250e905c10750e33c11839b1ccfef17b1001f66f6d2286c173658300b975d80d",
+        "backend/tests/test_agent_run_outcome_join_contract.py": "5859f23e5146d822c38ae1f175231be142be797054e294100ee99d591a8b1ac7"
+      },
+      "controls": "worker-local external transport blocked; actual correction model disabled; explicit doubles allowed"
+    },
+    "controlled311": {
+      "source": "86bdb3003c253b616c9bea5f52ae269bc819281b",
+      "argv": [
+        "/usr/local/bin/python3.11",
+        "-m",
+        "pytest",
+        "-p",
+        "no:randomly",
+        "-p",
+        "no:rerunfailures",
+        "-p",
+        "canvas_comparison_guard",
+        "tests/test_canvas_coordination_canonical_work.py",
+        "tests/test_agent_generic_information_wait.py",
+        "-q",
+        "--tb=short",
+        "--timeout=60",
+        "--timeout-method=signal",
+        "--basetemp=/private/tmp/canvas-coordination-execution-identity-current42-311-20261201/worlds",
+        "--junitxml=/private/tmp/canvas-coordination-execution-identity-current42-311-20261201/junit.xml"
+      ],
+      "hashes": {
+        "backend/tests/test_agent_generic_information_wait.py": "c0755647e13b5347ebbc9df4aa1f6aa98b368781bf008700fdb7cda1ab6b1f7b",
+        "backend/core/llm/model_provenance.py": "37502850bc1710c5cd613cbaf8d1c912c72b92f7bc8e6a46994d4d74d1215e12",
+        "backend/tests/test_canvas_coordination_canonical_work.py": "9e1bfcef3f47ceabed58f3264fe386fd4bd7b3f434d0a712c48b1dede1e008cd",
+        "backend/tests/test_canvas_coordination_original_admission.py": "6f96a2af8275dd1acd02554bd80b0341e6febccd81c2c5ec9fb1861985f0b253",
+        "backend/core/canvas_coordination_execution.py": "4420340f2f5835bcb0973bec57b186b829fe4aae3e83dfa4ef12c5494345b6c7",
+        "backend/core/canvas_run_resource.py": "c710e8c06bf0e82c824f76e67993528875b1bb685e1acbfb534cde70c84b3cd8",
+        "backend/tests/test_canvas_handoff_write_contract.py": "32383445cf711f0c835c3396c0845d25506ad2f3799b7a5409e0bf2d92c240b8",
+        "backend/tests/test_agent_complete_output_readback.py": "5409bfe8a06ae9d90a0ee98c6ceb1c3bcc4c962a47e6a0f1a253bfb7c8b0edc7",
+        "backend/core/generic_agent.py": "27a5f3d15ee5751601ca7dbdc78b546b4b1f8d7c5556340d73f487886dad27e3",
+        "backend/api/agent_routes.py": "cdaa2bac8cf2e2e0fdd3e5698ebe00612e01a8d3b35e00f5565e6c2acbbc6fac",
+        "backend/core/agent_decision_write_service.py": "bbd4b960c0fc5dcafdd4af6bdcff18b24c104a8aa6a2d89fce437fea15a55e70",
+        "backend/core/models.py": "51d02fe92f8e611948151443eaca752a6e968e1a0aaf41a12604a4bf3ebcb938",
+        "backend/tests/conftest.py": "250e905c10750e33c11839b1ccfef17b1001f66f6d2286c173658300b975d80d",
+        "backend/tests/test_agent_run_outcome_join_contract.py": "5859f23e5146d822c38ae1f175231be142be797054e294100ee99d591a8b1ac7"
+      },
+      "controls": "worker-local external transport blocked; actual correction model disabled; explicit doubles allowed"
+    }
+  },
+  "repair_blobs": {
+    "backend/tests/test_agent_generic_information_wait.py": "3fecf343f4bf3f09630b875daba47f0a8fceff44",
+    "backend/core/llm/model_provenance.py": "88f21220d6c83d561ff66141559661c29a0d9441",
+    "backend/tests/test_canvas_coordination_canonical_work.py": "d6a3190e7e3d703ed9c3ea9a6b32a684195e3766",
+    "backend/tests/test_canvas_coordination_original_admission.py": "9f72b6faab2260fa08ccf8b1454a4ce48f811283",
+    "backend/core/canvas_coordination_execution.py": "c97888c96a35efcb6a9b58eca7a8becbb7d50f62",
+    "backend/core/canvas_run_resource.py": "c5c26e4c25d1b367750102b7c8e290f76093503c",
+    "backend/tests/test_canvas_handoff_write_contract.py": "0a66d9ce4479e411222b21694ec04f93e4e97a95",
+    "backend/tests/test_agent_complete_output_readback.py": "0c3416284aa8373537e8fdbc4c89ece291915541",
+    "backend/core/generic_agent.py": "8d8712464ea22267f87e93af9d445e0a0f22ea72",
+    "backend/api/agent_routes.py": "dba5d80c1bd0f4c7e5714eba96e593b551ff623b",
+    "backend/core/agent_decision_write_service.py": "166074275d5c8f29690792f3cfd8b41ca9025114",
+    "backend/core/models.py": "fb17d71da8d7bdaee14721cc7dc4ac964ec807c5",
+    "backend/tests/conftest.py": "66344a00be23fbc7e61f5297c0ed2202e7435f2e",
+    "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bcee877986aae7dc84a4d1a5b87f5eb"
+  }
+}

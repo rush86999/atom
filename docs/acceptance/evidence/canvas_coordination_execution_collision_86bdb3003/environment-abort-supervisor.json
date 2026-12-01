@@ -1,0 +1,7 @@
+{
+  "phase": "environment_aborted",
+  "runner_exit_code": 1,
+  "reason": "ENOSPC during fixture/reporting/STATUS; original process terminal via handle14684; no qualified product result",
+  "original_world_and_logs_retained": true,
+  "at": "2026-12-01T07:33:48.867895+00:00"
+}

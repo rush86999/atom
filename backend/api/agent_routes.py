@@ -3070,6 +3070,11 @@ def _begin_job(
             payload = {}
         if not isinstance(payload, dict):
             payload = {}
+        binding = payload.get("resource_binding")
+        if isinstance(binding, dict) and binding.get("coordination_operation_id"):
+            if (binding.get("coordination_execution_id") != execution_id
+                    or session.get(AgentExecution, execution_id) is not None):
+                return False
         claimed_execution = str(
             payload.get("dispatch_execution_id") or "")
         # Stable server-bound execution IDs cannot authorize a second initial

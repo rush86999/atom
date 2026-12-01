@@ -1,0 +1,7 @@
+Occupied planned execution identity must not be overwritten
+
+At86bdb3003 two proper peer-SQL negatives fail: pre-existing same-scope planned execution before child admission and immediately before initial claim both cause fresh reasoning and overwrite. An earlier attempt ended ENOSPC in fixture/reporting/STATUS; retained separately as environment-aborted, not product proof.
+
+Original child reads refuse an execution without its admission/initial-claim ownership; child admission checks planned UUID absence in the existing transaction; canonical initial claim also checks exact planned UUID and refuses any existing row. Already-started dispatches remain first-writer-only; information waits keep their separate existing resume claim and actual execution row. No overwrite, replacement ID, model regeneration or new runner/schema.
+
+Full42 canonical/ordinary-information-wait controls pass3.11 at the exact working blobs retained by containing repair commit, no source drift. Includes previous substitution/competing-dispatch/injection/legacy controls plus two collision windows. Source-bound passing SQL copies may be reclaimed with restore manifests; all original failed/aborted worlds/logs/JUnit retained. Broader direct run-slot/ordinary outcome consumers and new3.14 gates remain required. Public strategy/route3 negatives, action-approval trigger, never-started recovery, shared-alias execution qualification, restart/affected/hosted and whole-app scope remain open.

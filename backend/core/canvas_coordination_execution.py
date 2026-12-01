@@ -195,6 +195,9 @@ def _owned_child(db, plan, child, parent_operation):
     identity = decisions._operation_id("run", child["operation_id"])
     receipt = db.get(AuditLog, identity)
     if receipt is None:
+        if child.get("execution_id") and db.get(AgentExecution, child["execution_id"],
+                                                populate_existing=True) is not None:
+            raise ValueError("Execution exists without the original child admission")
         return None
     metadata = json.loads(receipt.metadata_json or "{}")
     expected = decisions._expected_from_metadata(metadata, operation_id=identity)
@@ -225,6 +228,10 @@ def _owned_child(db, plan, child, parent_operation):
             raise ValueError("Original child execution identity changed")
     elif bound_execution is not None:
         raise ValueError("Legacy coordination has no matching frozen execution")
+    if (planned_execution and not payload.get("dispatch_execution_id")
+            and not payload.get("execution_id")
+            and db.get(AgentExecution, planned_execution, populate_existing=True) is not None):
+        raise ValueError("Execution exists before its original initial claim")
     if (payload.get("operation_id") != identity or parent != parent_operation
             or plan_digest != decisions._state_digest(plan)
             or binding != plan["binding"]
@@ -428,6 +435,8 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                 from services.canvas_context_service import _attachment_physical_row
                 from core.models import AgentJob, AgentExecution, AuditLog
                 from api.agent_routes import _durable_public_result
+                if session.get(AgentExecution, child["execution_id"], populate_existing=True) is not None:
+                    raise ValueError("Original execution identity already exists")
                 binding = canvas_run_guard(plan["canvas_id"], plan["agent_ids"])(session, authority, agent)
                 if binding != plan["binding"]:
                     raise CanvasAuthorityError("Original coordination basis changed", status_code=409,
