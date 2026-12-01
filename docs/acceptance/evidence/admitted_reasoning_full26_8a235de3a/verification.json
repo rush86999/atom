@@ -255,6 +255,23 @@
         "tests/test_admitted_maturity_reasoning_boundary.py::test_inflight_final_answer_rechecks_original_actor[False]",
         "tests/test_admitted_maturity_reasoning_boundary.py::test_inflight_final_answer_rechecks_original_actor[True]"
       ]
+    },
+    {
+      "label": "batch8_314",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 29,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-reasoning-full26-batch8_314-20261201",
+      "selected": [
+        "tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[True]",
+        "tests/test_admitted_maturity_reasoning_boundary.py::test_inflight_final_answer_rechecks_original_actor[False]",
+        "tests/test_admitted_maturity_reasoning_boundary.py::test_inflight_final_answer_rechecks_original_actor[True]"
+      ]
     }
   ],
   "full_family": "unqualified",
@@ -264,9 +281,11 @@
     "batch4_314_STATUS.json": "14c013beea5fac157acf08a8f215a2a80ed44c9e507b36ffe61345fe774f6fde",
     "batch3_311_pytest.log": "2d0b9d2eceedf39027252fecc1ea250f6ec0c84693868323a768edcdddd9e4df",
     "batch3_311_STATUS.json": "f8df2f93200492230bb595598be6f53afa6213109d6c41a1f1cb35859a559d4b",
+    "batch8_314_boundary0.json": "a702b24ec409bea1cad42830960296318c5d1061646f87f97f075dc284fb670e",
     "batch5_314_pytest.log": "73ffed4c1d4bfe2846d57e0e661c509ffa27003c3b031d2dd1636a323ccac9e8",
     "batch4_311_pytest.log": "c24d177b465a625893adf988c04629e5c51e5bc193ef6ac84f1b9b4871270a9e",
     "batch5_311_pytest.log": "2b264794a0b518a0c037c9d4985fb523cdb775f13d338ac826cbdfa62ae08e75",
+    "batch8_314_boundary1.json": "2852c3c6c8cd6a87325301654668b6b2f653a7d695d5310f4fb45de5b6754bd7",
     "batch4_314_pytest.log": "9f2b28cb0998fc31f9f67899ce440adaad33a4c2fc494294a6c8d0e7d17355c4",
     "batch2_311_pytest.log": "a0e6d643f57d827f05b31ce70456edffc892e040f5b675563b728827cc41d83c",
     "batch4_311_STATUS.json": "62066e4d59447e9f99017b11952c0b06653825bfffb5f8ba288829cf427f8b03",
@@ -290,6 +309,7 @@
     "batch6_311_pytest.log": "59871016a60a41f18ca0101169a6334652f3d9be0f542c1f900a758aff3fee2f",
     "batch5_311_junit.xml": "54cee49d398d8f599c560b6721704d78985eb08653514ded02619aa2c6fbd3f4",
     "batch8_311_boundary0.json": "c407386052a21403343374f71357d47765396e7e25c60694b0459fbf18d8f855",
+    "batch8_314_pytest.log": "a939251b111a0841a8793193215abccb9b6d5f49d82d04f4b32a5ee738b833a7",
     "batch1_311_junit.xml": "b17deeb5e5d11108049b1864ff94a134301f1e914f39322179631065ca77019f",
     "batch1_311_pytest.log": "f198fb58b3d32a2ec91c38b935c543235aaa5f8775c2f555f8e705e0309990d1",
     "batch4_314_junit.xml": "c53dec3d39fa06f52a534f48a6dd53873713ff83e0133b766ec52a053d6beab8",
@@ -313,6 +333,7 @@
     "batch7_311_junit.xml": "d94ae2d532df448c775049cd12796d8caf0336de9fa02e187b825b25d287e316",
     "batch7_314_STATUS.json": "10d54ed2828010add90b04829e4fd5349db8d50938dfb4a721c97c3c95ffe93e",
     "batch3_314_START.json": "9746841f9a6fd68b9bffc7de0a5d12bd25dbd27c6f95f6f674812fb7e5e361ef",
+    "batch8_314_STATUS.json": "b85a3d8ea38a147b44800b8d0fe8b47bf218c55273b7bc9fa58f1af150b6fbe1",
     "batch5_311_START.json": "826656fd683ed66e782abab764e94157c2e03002b401c738460f88f33ca35a19",
     "batch1_314_boundary0.json": "489fe022a6eac7fbde93132e135b6201d467154769372a34064370448d6bca83",
     "batch4_314_START.json": "e3bcb46b9b40c9d798966b769dad423e3cee903d0a528e8e556d69508da62ab2",
@@ -321,11 +342,14 @@
     "batch1_311_STATUS.json": "fb1f4bb1cf35e9ab4d7e718dda3240c6dde6ad31c5bb66ac3431d448180deefc",
     "batch6_314_START.json": "3fcd8600304b1d18bda9380949dbb9ebb45d5f052cf01d125dedef65e45fb7e0",
     "batch6_314_STATUS.json": "d279a34abe5f5a85dc0e44a048a02eda43ce7f52e20f9f65aa9bdc6741d60ed5",
+    "batch8_314_junit.xml": "e895918abf436c2df8c5904bdea5fef55f8e5287b0532dc64d21461bb879e77b",
     "batch1_311_boundary0.json": "1efd891caec760bca64955da61a3e0678bdb7f15d82706ec49db90333f495aad",
     "batch8_311_START.json": "aa0e0cd9152807293fde509c36371264c430b4de926d97685bb619974c013796",
     "batch1_314_START.json": "86934a911f66cc61b1f0662d1466ee5b1233eaa31fbb5000139d845a6e8f26cb",
+    "batch8_314_boundary3.json": "abe256187d73edd34534cceacc4b54af85e761caf5fa3db8588a323959b3bc41",
     "batch1_311_START.json": "6021b835209315cf4ecd137e6850043ca4639988469f83661fdca3b756cba34e",
     "batch1_311_boundary1.json": "9f392d80644a82607fb7ae9d00f6e635ef242c7137eeb591fca02d2296056f79",
+    "batch8_314_START.json": "2181d9086d08736224ccf7b584aaee857a86e1032a3997974b706e3b1f9d8b79",
     "batch1_314_STATUS.json": "e56692979812c3a9649f3d13647bc9d17de32121773a160b0c3bdceb25485a8a",
     "batch7_314_START.json": "a635a28aa0691f8b760fe60df5a9ae71d3ddb4b39821a54f1d5f8047c933c164",
     "batch6_311_STATUS.json": "13ad15d7dd43d000e32e5946edf8d62bd9daa7f2c50543ceb203cd3427b36f62",
