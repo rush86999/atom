@@ -27,8 +27,16 @@ receipt/job material. An active task-local verifier refreshes original authority
 for every action/capability read and retains the original tier ceiling. No new
 table or replacement execution engine is introduced.
 [Current decisive evidence](../acceptance/evidence/admitted_maturity_proof_actual3_4b38f0915/README.md).
-Full 20-control dual-interpreter qualification, shared decision-callers regression,
-enabled dynamic planning and whole-family acceptance remain open. The earlier
+The full 20-control matrix now passes on both Python versions in bounded small
+batches; 26 source hashes and all 85 retained artifacts were checked against
+Git at the pushed evidence head `a681542b1`.
+[Dual-version controls](../acceptance/evidence/admitted_action_maturity_regression_4b38f0915/README.md).
+Shared decision-callers regression, enabled dynamic planning and whole-family
+acceptance remain open. A real structured-service diagnostic also confirms
+that the existing bare dynamic router omits the required response schema;
+the permissive older double concealed it. No provider call was made.
+[Dynamic negative diagnostic](../acceptance/evidence/dytopo_structured_boundary_4b38f0915/README.md).
+The earlier
 11-control and 49-control results below are source-bound, not inherited green.
 
 Current fallback product: `0e614e3ba`, expanded controls `52e58898c`, dual-interpreter

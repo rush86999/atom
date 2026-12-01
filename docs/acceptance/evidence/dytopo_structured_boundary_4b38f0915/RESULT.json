@@ -1,0 +1,28 @@
+{
+  "source": "4b38f0915",
+  "qualification": "negative diagnostic, not repaired acceptance",
+  "real_contract_pair": [
+    "",
+    ""
+  ],
+  "real_signature_errors": [
+    {
+      "argument_names": [
+        "context",
+        "prompt"
+      ],
+      "error_class": "TypeError",
+      "missing_response_model": true
+    }
+  ],
+  "permissive_double_pair": [
+    "Synthetic input",
+    "Synthetic useful output"
+  ],
+  "provider_calls": 0,
+  "constructor_skipped": true,
+  "source_hashes": {
+    "backend/core/dytopo_router.py": "0e1432464241e6d15dc53ecc8c391b88cf075aefeca2f8bc3803217737b5af41",
+    "backend/core/llm_service.py": "e4cebe603502a50f7cc08245a507712dacd2675f1431301abe2e4d41c317d751"
+  }
+}

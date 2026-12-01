@@ -1,0 +1,3 @@
+Enabled dynamic structured-call negative diagnostic
+
+At4b38f0915, the actual LLMService bound method rejects the router call before entering the method because required response_model is missing; the router swallows TypeError and returns empty descriptors. A permissive dictionary double succeeds and conceals that mismatch. Constructor intentionally skipped and external transport blocked; provider/model calls0. This is a retained negative diagnostic, not healthy planning or model qualification. Correct only as part of governed canonical planning integration, preserving descriptor/embedding/DAG semantics and current authority/budget/provenance; do not merely enable the existing bare planner. Scratch startup/log world retained.
