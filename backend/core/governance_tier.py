@@ -65,6 +65,8 @@ def admitted_action_tier(db, *, agent_id, workspace_id, tenant_id):
     Other agents keep their ordinary governance lookup. A matching agent may
     never borrow this run's tier under another scope or after proof expires.
     No serialized tier, job id, or caller-supplied context can create a boundary.
+    A None session asks the server-owned verifier to use its captured store;
+    reasoning checks need no caller session or alternate database connection.
     """
     boundary = _ACTION_BOUNDARY.get()
     if boundary is None or boundary.agent_id != str(agent_id):
