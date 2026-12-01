@@ -1,0 +1,59 @@
+{
+  "http_status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "coordination_type": "sequential",
+      "task": "Opaque original task \n with query?",
+      "status": "completed",
+      "success": true,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "f20b9730-2b2f-4827-b860-02a5117517c2",
+          "execution_id": "589956a8-4572-5dfa-a8af-323fcefeea05",
+          "status": "success",
+          "output": "Actual controlled output: a1",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "coord-own2",
+          "job_id": "bbb392b8-b27f-400b-ab54-b7cc393a8eab",
+          "execution_id": "16742a7c-4e53-5a0b-8e45-d48f8a540b24",
+          "status": "success",
+          "output": "Actual controlled output: coord-own2",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        }
+      ],
+      "incomplete_agents": [],
+      "requires_reconciliation": false,
+      "do_not_repeat": false,
+      "requested_strategy": "dynamic",
+      "execution_mode": "sequential_fallback",
+      "final_output": "[a1]\nActual controlled output: a1\n\n[coord-own2]\nActual controlled output: coord-own2",
+      "canvas_id": "work-canvas",
+      "operation_id": "agent:canvas-coordinate:dynamic-off-original",
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "replay": "read_only",
+        "completion_audit_id": "agent:canvas-coordinate-final:17f00cac-e5d2-56fd-9367-df3b859d2abc"
+      }
+    },
+    "timestamp": "2026-12-01T10:37:12.580029+00:00",
+    "message": "Coordination state"
+  },
+  "calls": [
+    "a1",
+    "coord-own2"
+  ],
+  "planning": [],
+  "jobs": 2,
+  "executions": 2,
+  "plans": 1,
+  "audits": 8
+}

@@ -1,0 +1,23 @@
+{
+  "http_status": 503,
+  "body": {
+    "detail": {
+      "error": null,
+      "operation_id": "agent:canvas-coordinate:strategy-read-fence",
+      "verification": {
+        "status": "unavailable",
+        "effect": "committed",
+        "replay": "do_not_repeat",
+        "audit_id": null
+      }
+    }
+  },
+  "peer_contribution": "peer-during-read",
+  "injected": [
+    true
+  ],
+  "calls": [
+    "a1",
+    "coord-own2"
+  ]
+}

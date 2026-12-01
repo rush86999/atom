@@ -1,0 +1,19 @@
+{
+  "http_status": 422,
+  "body": {
+    "detail": {
+      "error": "VALIDATION_ERROR",
+      "operation_id": "agent:canvas-coordinate:dynamic-invalid",
+      "verification": {
+        "status": "not_attempted",
+        "effect": "none"
+      }
+    }
+  },
+  "calls": [],
+  "planning": [],
+  "jobs": 0,
+  "executions": 0,
+  "plans": 0,
+  "audits": 0
+}
