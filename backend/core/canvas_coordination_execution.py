@@ -1,7 +1,7 @@
 """Original Canvas task admission, composed with the existing SQL decision frame.
 
-This is the admission half of coordination, not a second executor. Canonical
-AgentJob dispatch and durable wait continuation are integrated separately.
+Canonical child work composes the existing AgentJob dispatcher; this is not a
+second executor. Public integration and durable wait triggers remain unqualified.
 """
 import copy
 import json
@@ -134,11 +134,19 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         if from_agent is None:
             raise CanvasAuthorityError("Agent not found", status_code=404, code="NOT_FOUND")
         binding = canvas_run_guard(canvas_id, agent_ids)(db, actor, from_agent)
+        if binding["source_commitment"] != decisions._state_digest(scope["source_material"]):
+            raise CanvasAuthorityError("Canvas source changed before admission", status_code=409,
+                                       code="STALE_SOURCE")
+        canvas = scope["source_material"]["canvas"]
+        raw_content = canvas.get("content")
+        canvas_context = {"id": canvas_id, "name": canvas.get("name"),
+            "type": canvas.get("canvas_type"),
+            "content": json.loads(raw_content) if isinstance(raw_content, str) else raw_content}
         if not decisions._claim_actor(db, actor):
             raise CanvasAuthorityError("Current authority changed", status_code=409,
                                        code="AUTHORITY_CHANGED")
         plan = {"schema": 1, "actor_id": actor["id"], "canvas_id": canvas_id,
-                **request, "binding": binding,
+                **request, "binding": binding, "canvas_context": canvas_context,
                 "children": [{"agent_id": identity, "operation_id": str(uuid.uuid5(
                     uuid.NAMESPACE_URL, operation_id + ":" + str(index) + ":" + identity))}
                     for index, identity in enumerate(agent_ids)]}
@@ -175,3 +183,206 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
                       "agent_ids": list(agent_ids)},
         authority=actor, replay_check=lambda expected: checked(expected) is not None,
         replay_data=data, authority_check=authority, resource_check=resource)
+
+
+def _owned_child(db, plan, child, parent_operation):
+    """Resolve this plan's original canonical admission, never an id-only job."""
+    from core.models import AuditLog, AgentJob
+    identity = decisions._operation_id("run", child["operation_id"])
+    receipt = db.get(AuditLog, identity)
+    if receipt is None:
+        return None
+    metadata = json.loads(receipt.metadata_json or "{}")
+    expected = decisions._expected_from_metadata(metadata, operation_id=identity)
+    if (expected["action"] != decisions._ACTION_RUN
+            or expected["actor_id"] != plan["actor_id"]
+            or expected["target_id"] != child["agent_id"]
+            or decisions._verify_audit(db, expected).get("status") != "verified"):
+        raise ValueError("Original child admission unavailable")
+    job = db.get(AgentJob, expected["extra"]["job_id"], populate_existing=True)
+    if job is None or job.agent_id != child["agent_id"]:
+        raise ValueError("Original child job unavailable")
+    payload = json.loads(job.result_summary or "{}")
+    binding = dict(payload.get("resource_binding") or {})
+    parent = binding.pop("coordination_operation_id", None)
+    plan_digest = binding.pop("coordination_plan_digest", None)
+    if (payload.get("operation_id") != identity or parent != parent_operation
+            or plan_digest != decisions._state_digest(plan)
+            or binding != plan["binding"]
+            or decisions._state_digest(payload["resource_binding"])
+                != expected["extra"].get("resource_binding_digest")):
+        raise ValueError("Original child material changed")
+    return job, payload, expected
+
+
+def _current_plan(db, plan, operation_id):
+    """Allow only this plan's one active sequential child to be running."""
+    from core.models import AgentRegistry
+    running = []
+    for entry, child in zip(plan["binding"]["agents"], plan["children"]):
+        agent = db.get(AgentRegistry, entry["id"], populate_existing=True)
+        if agent is not None and agent.status == "running":
+            original = _owned_child(db, plan, child, operation_id)
+            if original is None or original[0].status not in ("pending", "running"):
+                return False
+            running.append((entry["id"], original[1]))
+    if len(running) > 1:
+        return False
+    identity, payload = running[0] if running else (plan["agent_ids"][0], {})
+    return admitted_canvas_matches(db, plan["binding"], agent_id=identity,
+                                  job_payload=payload)
+
+
+def _load_original(db, *, user_id, operation_id):
+    from core.models import AuditLog
+    actor = decisions._resolve_actor(db, SimpleNamespace(id=str(user_id)),
+        minimum_role=UserRole.MEMBER, authority_label="original Canvas coordination")
+    if not actor.get("ok") or not RBACService.check_permission(
+            SimpleNamespace(role=actor.get("role")), Permission.AGENT_RUN):
+        raise CanvasAuthorityError("Current authority unavailable", status_code=403,
+                                   code="AUTHORITY_CHANGED")
+    audit = db.get(AuditLog, operation_id, populate_existing=True)
+    if audit is None or audit.user_id != actor["id"] or audit.action != ACTION:
+        raise CanvasAuthorityError("Coordination not found", status_code=404, code="NOT_FOUND")
+    expected = decisions._expected_from_metadata(json.loads(audit.metadata_json or "{}"),
+                                                  operation_id=operation_id)
+    if (not decisions._feedback_authority_matches(expected, actor)
+            or decisions._verify_audit(db, expected).get("status") != "verified"):
+        raise ValueError("Original coordination receipt unavailable")
+    value = _material(db, expected["extra"]["record_id"])
+    if value is None or decisions._state_digest(value) != expected["result_digest"]:
+        raise ValueError("Original coordination material changed")
+    if not _current_plan(db, value["plan"], operation_id):
+        raise ValueError("Original Canvas or roster changed")
+    return value["plan"], actor
+
+
+def read_original_coordination(db, *, user_id, operation_id):
+    """Read attributed durable outputs; this function never admits or dispatches."""
+    from api.agent_routes import (_durable_public_result, _JOB_WAITING_STATUSES,
+                                  _RESULT_SUCCESS_STATUSES, _RESULT_CANCELLED_STATUSES)
+    identity = decisions._operation_id("canvas-coordinate", operation_id)
+    try:
+        with decisions._fresh_session(db) as fresh:
+            plan, actor = _load_original(fresh, user_id=user_id, operation_id=identity)
+            results = []
+            for child in plan["children"]:
+                original = _owned_child(fresh, plan, child, identity)
+                if original is None:
+                    results.append({"agent_id": child["agent_id"], "status": "not_started"})
+                    continue
+                job, payload, receipt = original
+                item = {"agent_id": job.agent_id, "job_id": job.id,
+                        "execution_id": payload.get("execution_id"), "status": job.status}
+                if payload.get("requires_reconciliation") is True:
+                    item["status"] = "uncertain"
+                    item["requires_reconciliation"] = True
+                elif payload.get("outcome") in _RESULT_CANCELLED_STATUSES:
+                    item["status"] = "cancelled"
+                if job.status in _RESULT_SUCCESS_STATUSES:
+                    output = _durable_public_result(fresh.get_bind(), payload.get("execution_id"),
+                        agent_id=job.agent_id, namespace={
+                            "workspace_id": receipt["target_workspace_id"]
+                                or actor["raw_workspace_id"] or "default",
+                            "tenant_id": job.tenant_id if job.tenant_id is not None
+                                else actor["raw_tenant_id"]})
+                    if output is None or output.get("output_complete") is False:
+                        raise ValueError("Complete original child output unavailable")
+                    item["output"] = output["output"]
+                results.append(item)
+            if not _current_plan(fresh, plan, identity):
+                raise ValueError("Coordination scope changed during readback")
+            successful = [x for x in results if x["status"] in _RESULT_SUCCESS_STATUSES]
+            states = {x["status"] for x in results}
+            if len(successful) == len(results):
+                status = "completed"
+            elif "uncertain" in states:
+                status = "uncertain"
+            elif states & _JOB_WAITING_STATUSES:
+                status = "waiting"
+            elif states & {"running", "pending"}:
+                status = "running"
+            elif states & {"cancelled", "stopped"}:
+                status = "cancelled"
+            elif "not_started" in states and not states & {"failed"}:
+                status = "admitted"
+            else:
+                status = "partial" if successful else "failed"
+            report = {"coordination_type": plan["strategy"], "task": plan["task"],
+                "status": status, "success": status == "completed", "agent_results": results,
+                "incomplete_agents": [x["agent_id"] for x in results if x["status"] not in _RESULT_SUCCESS_STATUSES],
+                "requires_reconciliation": status == "uncertain",
+                "do_not_repeat": status == "uncertain"}
+            if successful:
+                report["final_output"] = "\n\n".join(
+                    "[" + x["agent_id"] + "]\n" + x["output"] for x in successful)
+            return {"status": "verified", "operation_id": identity, "data": report,
+                    "verification": {"status": "verified", "effect": "committed", "replay": "read_only"}}
+    except CanvasAuthorityError as exc:
+        result = decisions._refused(str(exc), http_status=exc.status_code, error_code=exc.code)
+        return decisions.retain_original_refusal(db, result, operation_id=identity, actor_id=str(user_id))
+    except Exception:
+        return decisions._committed_unverified(identity, {"status": "unavailable"}, target_id="")
+
+
+async def execute_original_sequential(*, user_id, operation_id, db_factory):
+    """Advance original children through the SAME canonical admission/worker.
+
+    Call only for a newly verified intent or an explicit trusted continuation.
+    Read/replay endpoints call read_original_coordination instead. A wait stops
+    this pass; integrating its durable completion trigger remains separate.
+    """
+    from api.agent_routes import _dispatch_admitted_run, _RESULT_SUCCESS_STATUSES
+    identity = decisions._operation_id("canvas-coordinate", operation_id)
+    index = 0
+    while True:
+        # Re-read the immutable roster on every step; later source/authority
+        # changes cannot admit descendants.
+        with db_factory() as db:
+            try:
+                plan, actor = _load_original(db, user_id=user_id, operation_id=identity)
+            except Exception:
+                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            if index >= len(plan["children"]):
+                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            child = plan["children"][index]
+            original = _owned_child(db, plan, child, identity)
+            if original is not None:
+                job, payload, receipt = original
+                if job.status in _RESULT_SUCCESS_STATUSES and not payload.get("requires_reconciliation"):
+                    index += 1
+                    continue
+                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            current = read_original_coordination(db, user_id=user_id, operation_id=identity)
+            if current.get("status") != "verified":
+                return current
+            report = current["data"]
+            if report["status"] in ("failed", "partial", "cancelled", "waiting", "running", "uncertain"):
+                return current
+            prior = [x for x in report["agent_results"][:index] if x["status"] in _RESULT_SUCCESS_STATUSES]
+            # GenericAgent's actual prompt consumes task_input, not arbitrary
+            # context keys. Preserve the opaque task and complete attributed
+            # prior work as explicit JSON data in that canonical input.
+            input_material = {"task": plan["task"], "canvas": plan["canvas_context"],
+                "prior_specialist_outputs": [{"agent_id": item["agent_id"],
+                    "output": item["output"]} for item in prior]}
+            parameters = {"task_input": json.dumps(input_material, ensure_ascii=False,
+                sort_keys=True, allow_nan=False), "coordination": {
+                "operation_id": identity, "canvas_id": plan["canvas_id"]}}
+            def guard(session, authority, agent):
+                binding = canvas_run_guard(plan["canvas_id"], plan["agent_ids"])(session, authority, agent)
+                if binding != plan["binding"]:
+                    raise CanvasAuthorityError("Original coordination basis changed", status_code=409,
+                                               code="STALE_SOURCE")
+                return {**binding, "coordination_operation_id": identity,
+                        "coordination_plan_digest": decisions._state_digest(plan)}
+            admitted = decisions.admit_agent_run(db, actor=SimpleNamespace(id=str(user_id)),
+                agent_id=child["agent_id"], parameters=parameters,
+                operation_id=child["operation_id"], resource_guard=guard)
+            if admitted.get("status") != "verified":
+                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            data = admitted["data"]
+            bind = db.get_bind()
+        await _dispatch_admitted_run(child["agent_id"], parameters, data["job_id"],
+                                    data["prior_status"], bind, actor_id=str(user_id))
+        index += 1

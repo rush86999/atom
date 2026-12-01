@@ -1,0 +1,14 @@
+{
+  "backend/tests/test_canvas_coordination_canonical_work.py": "9fd3e72c4a0c0a1ef4838381ba4ef3b123b13587",
+  "backend/tests/test_canvas_coordination_original_admission.py": "822dc9dfe4b433272a15b98db5487afefab9be7b",
+  "backend/core/canvas_coordination_execution.py": "d6089c1105f6bd71407a8e854915f494d8c99ec4",
+  "backend/core/canvas_run_resource.py": "c5c26e4c25d1b367750102b7c8e290f76093503c",
+  "backend/tests/test_canvas_handoff_write_contract.py": "0a66d9ce4479e411222b21694ec04f93e4e97a95",
+  "backend/tests/test_agent_complete_output_readback.py": "0c3416284aa8373537e8fdbc4c89ece291915541",
+  "backend/core/generic_agent.py": "8d8712464ea22267f87e93af9d445e0a0f22ea72",
+  "backend/api/agent_routes.py": "88898a1e77e57dc8fbaea8028f17f3a8bc4041e9",
+  "backend/core/agent_decision_write_service.py": "e7ea104bc5e8da330aeaa9542c3cee535cea8e00",
+  "backend/core/models.py": "fb17d71da8d7bdaee14721cc7dc4ac964ec807c5",
+  "backend/tests/conftest.py": "66344a00be23fbc7e61f5297c0ed2202e7435f2e",
+  "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bcee877986aae7dc84a4d1a5b87f5eb"
+}

@@ -130,3 +130,18 @@ separately measured. [Prototype evidence](../../acceptance/evidence/canvas_coord
 Full corrected15,3.14, actual canonical worker outputs and durable wait continuation
 are still required. Public coordinate is not wired and its original three
 negatives remain open. This intermediate is not a substitute for actual work.
+
+## Actual canonical child work intermediate
+
+Internal execute_original_sequential now composes canonical admit_agent_run and
+_dispatch_admitted_run/execute_agent_task, with deterministic original child IDs.
+Two real GenericAgent/SQL controls pass on3.11: actual attributed short/long
+outputs, complete first output reaching the second reasoning boundary, frozen
+Canvas context and opaque task reaching both, and duplicate continuation/readback
+with no second execution. [Evidence](../../acceptance/evidence/canvas_coordination_canonical_context_b67442341/README.md).
+The retained first2 failures were a prototype Job-status vocabulary mismatch,
+repaired using canonical success tokens. No generic status rule was relaxed.
+Public route wiring, final parent outcome commitment, wait-completion triggers,
+restart/refusal/partial/cancel matrices, recruitment/dynamic semantics, current
+dual-version and affected/hosted qualification remain required. The original
+three public negatives still apply; no family acceptance or PR is claimed.
