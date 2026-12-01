@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="5.038" timestamp="2026-12-01T11:34:20.542610-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_coordination_planning_composed" name="test_original_planning_children_join_real_work_and_replay" time="2.476"><failure message="AssertionError: {'canvas_id': 'work-canvas', 'data': {'agent_results': [{'agent_id': 'a1', 'status': 'not_started'}, {'agent_id': 'coord-own2', 'status': 'not_started'}], 'coordination_type': 'dynamic', 'do_not_repeat': True, 'execution_mode': 'governed_dynamic', ...}, 'operation_id': 'agent:canvas-coordinate:governed-five-child', 'status': 'verified', ...}&#10;assert 'uncertain' == 'completed'&#10;  &#10;  - completed&#10;  + uncertain">tests/test_coordination_planning_composed.py:59: in test_original_planning_children_join_real_work_and_replay
+    assert report['status'] == 'completed', result
+E   AssertionError: {'canvas_id': 'work-canvas', 'data': {'agent_results': [{'agent_id': 'a1', 'status': 'not_started'}, {'agent_id': 'coord-own2', 'status': 'not_started'}], 'coordination_type': 'dynamic', 'do_not_repeat': True, 'execution_mode': 'governed_dynamic', ...}, 'operation_id': 'agent:canvas-coordinate:governed-five-child', 'status': 'verified', ...}
+E   assert 'uncertain' == 'completed'
+E     
+E     - completed
+E     + uncertain</failure></testcase></testsuite></testsuites>
