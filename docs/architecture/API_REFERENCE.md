@@ -65,11 +65,13 @@ Implementation: [routes](../../backend/api/admin/skill_routes.py),
 [work order](../engineering/work_orders/SKILL_PACKAGE_CREATE_CURRENT_AUTHORITY_2026_11_30.md).
 
 
-## Canvas handoff decisions (draft successor)
+## Canvas handoff decisions (merged PR1095)
 
 The [handoff work order](../engineering/work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
-describes a separate candidate on PR1093. Controlled dual-version qualification
-is recorded there; hosted qualification and final review remain open. These routes record coordination intent and supplied results;
+records the bounded successor layered on PR1093. PR1095 merged as505dc9e75
+with the exact reviewed tree after17 head checks passed. Controlled dual-version
+qualification is retained there; post-merge main CI is independent. These routes
+record coordination intent and supplied results;
 they do not execute specialists or prove their work correct.
 
 | Method and path | Current contract |
@@ -106,10 +108,11 @@ validation refuses declared-schema writes rather than accepting a keys-only
 fallback. Notification delivery, agent execution, model quality, PostgreSQL,
 multi-worker and long-running task completion are separate claims.
 
-## Canvas context and attached agents (draft PR1093)
+## Canvas context and attached agents (merged PR1093)
 
-This section describes the candidate contract; final-source CI and review remain
-pending. It does not certify all Canvas routes or model quality. Current active
+This bounded contract merged asde1a7514e, tree-identical to reviewedc5c501fb9
+after17 exact-head checks passed. Separate post-merge CI is independent. It does
+not certify all Canvas routes or model quality. Current active
 User authority, the existing Canvas creator/co-editor policy and scoped Agent
 registry determine access. Request scope labels and `expected_actor_id` grant no
 authority. Personal/single-tenant compatibility is preserved.
@@ -173,3 +176,42 @@ flowchart LR
 A failed readback is not a safe instruction to repeat the write or model call.
 The child proof records an original derived outcome; it does not itself establish
 learning quality, agent graduation or unrestricted autonomy.
+
+
+## Original coordinated execution (internal candidate)
+
+The [controller](../../backend/core/canvas_coordination_execution.py) composes the
+existing canonical AgentJob/GenericAgent dispatcher, TaskOperationRecord and
+sealed AuditLog frame. It is **not yet wired** to the public
+`POST /api/agent-coordination/canvas/{canvas_id}/coordinate` route. Strategy and
+public-route qualification remain open in the
+[work order](../engineering/work_orders/CANVAS_COORDINATION_EXECUTION_CURRENT_AUTHORITY_2026_12_01.md).
+A plan or recruitment response does not certify completed specialist work.
+
+For a server-bound coordinated child only, the existing
+`POST /api/agents/{agent_id}/jobs/{job_id}/answer` resumer now validates its original
+actor/root/plan/job/execution and advances the same controller after the same
+execution settles. Its ordinary response is preserved; bound jobs add
+`data.coordination` with the original coordination verification and outcome. A
+missing fact remains a durable wait; no model polling is added. A repeated answer
+does not repeat completed work. Changed actor/source blocks descendants while
+retaining committed-or-unknown uncertainty. Pure recovery reads never execute.
+
+```mermaid
+flowchart LR
+  P[Original sealed plan: internal candidate] --> J[Canonical job and execution]
+  J --> W[Durable missing-information wait]
+  W --> A[Existing authorized answer and same-execution resume]
+  A --> V[Revalidate original root and child identity]
+  V --> N[Next original canonical child]
+  N --> F[Original sealed final outcome]
+  R[Read original result] --> C[Verify stored outcome only]
+```
+
+The controlled canonical/ordinary-wait neighborhood passes36 controls on each
+interpreter. It covers attributed complete outputs, original outcome sealing,
+partial/failure/cancel, answer continuation, authority/source loss and foreign
+failed-execution scope. Reasoning is doubled. Same-agent/same-scope original
+dispatch identity before finalization, actual action-approval continuation,
+never-started crash recovery, restart/affected/hosted and whole-family acceptance
+remain unqualified. No live model-quality, physical-stop or whole-app claim.
