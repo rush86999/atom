@@ -51,6 +51,7 @@ def test_shared_canvas_discovery_does_not_become_a_supervisor_all_users_list(rea
     _prepare(real_env, monkeypatch, admit=False)
     with real_env.SessionLocal() as db:
         other = User(id='nav-other', tenant_id='t1', workspace_id='ws1', email='nav@example.com',
+                     first_name='Navigation', last_name='Peer',
                      role='team_lead', status='active', is_active=True)
         db.add(other)
         db.add(CanvasAudit(id='nav-coeditor', canvas_id='work-canvas', tenant_id='t1', user_id='nav-other',
@@ -220,3 +221,19 @@ def test_discovery_query_uses_existing_json_mechanism_for_both_supported_dialect
             sql=str(_candidate_query(db,actor,'work-canvas').statement.compile(dialect=engine.dialect))
         if dialect=='sqlite':assert 'json_valid' in sql and 'json_extract(' in sql and 'AS JSON' not in sql
         else:assert 'json_extract_path_text' in sql and 'AS JSON' in sql and 'json_valid' not in sql
+
+
+def test_pending_finalization_is_unverified_navigation_not_permission_for_a_new_copy(real_env,monkeypatch):
+    import core.canvas_coordination_discovery as discovery
+    _prepare(real_env,monkeypatch,admit=False);original=_admit(real_env,'nav-unfinalized')
+    def waiting_for_receipt(db,**kwargs):
+        return {'status':'verified','canvas_id':'work-canvas','data':{
+            'status':'pending_finalization','success':False,
+            'do_not_repeat':True,'requires_reconciliation':True}}
+    monkeypatch.setattr(discovery,'read_original_coordination',waiting_for_receipt)
+    response=_public_client(real_env).get('/api/agent-coordination/canvas/work-canvas/coordination/operations')
+    assert response.status_code==200,response.text
+    data=response.json()['data']
+    assert data['items'][0]['operation_id']==original
+    assert data['items'][0]['status']=='unverified'
+    assert data['requires_reconciliation'] is True
