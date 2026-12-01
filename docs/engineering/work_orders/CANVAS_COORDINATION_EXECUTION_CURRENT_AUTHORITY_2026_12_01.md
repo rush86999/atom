@@ -173,3 +173,5 @@ automatic wait triggers, public routes, strategy/restart/affected/hosted and
 original three public negatives remain open; no family acceptance is claimed.
 
 Latest bounded follow-through: full28 gate passed3.11 at584 and3.14 at runtime-identical90b9, evidence384277396. Four corrected partial/cancel terminal negatives fail at976; successor runtime now passes16 canonical controls3.11, preserving absence of execution rows and no repeat/descendant behavior. [Terminal evidence](../../acceptance/evidence/canvas_coordination_terminal_976c85ec8/README.md). New terminal3.14/current-scope races, wait triggers, public negative3 and broader delivery gates remain open.
+
+Terminal extension follow-through: all16 canonical controls also pass3.14 at clean714d4abaf, no source drift. [Evidence](../../acceptance/evidence/canvas_coordination_terminal16_714d4abaf/README.md). Neither this nor earlier28 proves public strategy/wait wiring.
