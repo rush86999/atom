@@ -1,0 +1,9 @@
+# Controlled canvas missing-information browser checkpoint
+
+Served source `135f69c59` (runtime/session repair `41529018d`). An ordinary canvas UI starts one original group, displays the first worker waiting for a source reference and the next worker not started, accepts the answer on that same job, and shows both actual controlled outputs at completion. Current User and original admission/receipts/jobs/executions run through real application services; web-session and backend authentication transport, reasoning, memory and budgets are controlled in an isolated SQLite world. Existing system Chrome was used; no dependency or browser download.
+
+## Original failure retained
+
+The outer browser/pytest wrapper **failed**: it expected an intermediate `Task admitted` state and an explicit continue button. The existing answer route automatically continues the original group, so the actual visible state was `Task completed`. The original status and JUnit are retained unchanged. Both screenshots were visually inspected. Independent read-only retained-data checks join the one posted operation, exact roster, both original job/execution IDs, durable successful outputs and original answered information request. Those checks pass; they do not turn the original wrapper green.
+
+The intended reload step was **not reached**. No paused-reload, process-restart, day-scale, live-model quality, real-account-login or whole-app acceptance is claimed. Earlier separately source-bound normal/reload/lost-confirmation evidence remains unchanged. Unrelated scratch auxiliary APIs return 404; this is a bounded canvas proof, not a full app qualification. No product change or second submission was made to satisfy the erroneous intermediate-state assertion. Original private logs/database/harness remain retained in scratch; only explicitly selected records are published. Servers/browser from this run are stopped.

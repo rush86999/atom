@@ -1,0 +1,217 @@
+{
+  "source": "135f69c5974b2eed73be5b7cd5731ee5a2eaa168",
+  "verification": "passed read-only retained-record checks; original browser wrapper remains failed",
+  "group_operation_id": "agent:canvas-coordinate:a13479af-00af-449c-96d1-68388314223d",
+  "counts": {
+    "groups": 1,
+    "jobs": 2,
+    "executions": 2
+  },
+  "children": [
+    {
+      "agent_id": "coord-own2",
+      "job_id": "9cd06f99-ff28-4284-b275-c505ec57169c",
+      "execution_id": "e96d12c5-4f44-549c-ba30-b64ae75f6d12",
+      "status": "success",
+      "output": "Actual controlled output: coord-own2"
+    },
+    {
+      "agent_id": "a1",
+      "job_id": "fc075607-a96a-4e3d-8aea-b8519bed4cb5",
+      "execution_id": "8b0b4aec-9323-598c-8989-d3c846f9f334",
+      "status": "success",
+      "output": "Actual controlled output: a1"
+    }
+  ],
+  "answer": {
+    "action_id": "036c2755-8c31-4b15-a5c5-ed70a1293450",
+    "status": "approved",
+    "reviewer": "member-1",
+    "value": "Controlled reference R42",
+    "original_job_id": "9cd06f99-ff28-4284-b275-c505ec57169c",
+    "original_execution_id": "e96d12c5-4f44-549c-ba30-b64ae75f6d12"
+  },
+  "browser_waiting": {
+    "posts": 1,
+    "url": "http://127.0.0.1:57477/canvas/work-canvas",
+    "text": "Give your agents a task\n\nUses the attached agents in sequence. Reviews or missing information can pause the original task.\n\nTask waiting\n\nCheck original status\n\nRespond to the original request below, then check this task\u2019s status.\n\nSecond worker: waiting\nAgent job\n\nSame task \u00b7 9cd06f99\n\nWaiting for your answer\n\nThe agent needs one fact before the same job can continue.\n\nWaiting for: source reference\n\nWhat is the source reference?\n\nWaiting for 15s\n\nAttach an authorized source\nSend answer\n\nThis is information for the same task, not approval of an action. Action approvals remain on the Approvals page.\n\nRefresh job state\nAgent One: not_started"
+  },
+  "browser_completed_text": "A\nATOM\nCORE\nDashboard\nChat\nWorkspace\nData\nAgents\nLearning\nAssignments\nActivity\nAudit Trail\nPLATFORM\nSettings\n\nM One\n\nmember@example.com\n\nNo unread notifications\nAll Canvases\nCanvas work-canvas\nDOCUMENT\nLOAD DATA\nUpload file\nZoho WorkDrive\nGoogle Drive\nOneDrive\nGive your agents a task\n\nUses the attached agents in sequence. Reviews or missing information can pause the original task.\n\nTask completed\n\nCheck original status\nSecond worker: success\nActual controlled output: coord-own2\nAgent One: success\nActual controlled output: a1\nStart a new task\nDATA OPERATIONS\nEnable table operations\nAgent Artifact\nv3\nDOCUMENT\n\u25be\n1\n2\n3\n{\n\u00a0\u00a0\"source_marker\":\u00a0\"CONTEXT-SNAPSHOT\"\n}\nHistory\nPreview Mode\nDownload DOCX\nSaved\nMini-App Harness\nChat\nTraining\nJourney\nAutonomy\nAgent Co-Editor\n\nChat with the agent while editing this canvas\n\n\ud83d\udcac Ask the agent to modify this canvas\n\ne.g. \"Add a new row to the spreadsheet\" or \"Change the chart to a bar chart\"\n\nCanvas | Atom",
+  "coordinate_posts": [
+    {
+      "path": "/api/agent-coordination/canvas/work-canvas/coordinate",
+      "query": "",
+      "operation_id": "agent:canvas-coordinate:a13479af-00af-449c-96d1-68388314223d",
+      "expected_actor_id": "member-1",
+      "required_agents": [
+        "coord-own2",
+        "a1"
+      ]
+    }
+  ],
+  "api_responses": [
+    {
+      "path": "/api/meta/version",
+      "status": 404
+    },
+    {
+      "path": "/api/notifications",
+      "status": 404
+    },
+    {
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "path": "/api/notifications",
+      "status": 404
+    },
+    {
+      "path": "/api/v1/preferences",
+      "status": 404
+    },
+    {
+      "path": "/api/product/profile",
+      "status": 404
+    },
+    {
+      "path": "/api/notifications",
+      "status": 404
+    },
+    {
+      "path": "/api/auth/session",
+      "status": 200
+    },
+    {
+      "path": "/api/auth/me",
+      "status": 200
+    },
+    {
+      "path": "/api/notifications",
+      "status": 404
+    },
+    {
+      "path": "/api/product/profile",
+      "status": 404
+    },
+    {
+      "path": "/api/v1/preferences",
+      "status": 404
+    },
+    {
+      "path": "/api/auth/session",
+      "status": 200
+    },
+    {
+      "path": "/api/chat/history/session_1796153651203_f79hvpgjr",
+      "status": 404
+    },
+    {
+      "path": "/api/auth/session",
+      "status": 200
+    },
+    {
+      "path": "/api/auth/session",
+      "status": 200
+    },
+    {
+      "path": "/api/maturity/training/context",
+      "status": 404
+    },
+    {
+      "path": "/api/canvas/work-canvas/context",
+      "status": 200
+    },
+    {
+      "path": "/api/canvas/work-canvas/agents",
+      "status": 200
+    },
+    {
+      "path": "/api/canvas/work-canvas",
+      "status": 200
+    },
+    {
+      "path": "/api/maturity/proposals",
+      "status": 404
+    },
+    {
+      "path": "/api/canvas/work-canvas/history",
+      "status": 200
+    },
+    {
+      "path": "/api/canvas/work-canvas/capability",
+      "status": 404
+    },
+    {
+      "path": "/api/canvas/work-canvas/logic",
+      "status": 200
+    },
+    {
+      "path": "/api/rpc/mini_app_list",
+      "status": 404
+    },
+    {
+      "path": "/api/canvas/work-canvas/capability",
+      "status": 404
+    },
+    {
+      "path": "/api/canvas/work-canvas/logic",
+      "status": 200
+    },
+    {
+      "path": "/api/rpc/mini_app_list",
+      "status": 404
+    },
+    {
+      "path": "/api/agent-coordination/canvas/work-canvas/coordinate",
+      "status": 200
+    },
+    {
+      "path": "/api/maturity/proposals",
+      "status": 404
+    },
+    {
+      "path": "/api/agents/coord-own2/jobs/9cd06f99-ff28-4284-b275-c505ec57169c",
+      "status": 200
+    },
+    {
+      "path": "/api/notifications",
+      "status": 404
+    },
+    {
+      "path": "/api/notifications",
+      "status": 404
+    },
+    {
+      "path": "/api/agents/coord-own2/jobs/9cd06f99-ff28-4284-b275-c505ec57169c/answer",
+      "status": 200
+    },
+    {
+      "path": "/api/agents/coord-own2/jobs/9cd06f99-ff28-4284-b275-c505ec57169c",
+      "status": 200
+    },
+    {
+      "path": "/api/agent-coordination/canvas/work-canvas/coordination/operations/agent%3Acanvas-coordinate%3Aa13479af-00af-449c-96d1-68388314223d",
+      "status": 200
+    },
+    {
+      "path": "/api/maturity/proposals",
+      "status": 404
+    },
+    {
+      "path": "/api/notifications",
+      "status": 404
+    },
+    {
+      "path": "/api/notifications",
+      "status": 404
+    },
+    {
+      "path": "/api/maturity/proposals",
+      "status": 404
+    }
+  ],
+  "reload_captured": false,
+  "actual_behavior": "Answer automatically continues the original coordinated group; final GET displays completed",
+  "outer_harness_failure": "Expected intermediate Task admitted; received Task completed. Reload assertions were not reached."
+}
