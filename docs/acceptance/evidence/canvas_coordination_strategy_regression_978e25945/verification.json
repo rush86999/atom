@@ -13,6 +13,19 @@
       "source_hashes_verified": 21,
       "passed": true,
       "run": "/private/tmp/canvas-coordination-strategy-reg-original16-311-20261201"
+    },
+    {
+      "label": "original16_314",
+      "expected_passed": 16,
+      "counts": {
+        "passed": 16,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_hashes_verified": 21,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-strategy-reg-original16-314-20261201"
     }
   ],
   "full_family": "unqualified",
@@ -21,8 +34,12 @@
     "original16_311_junit.xml": "55675dd771d69b5e64ac09876eee3226e20523d38cf77f25edfb5e54eeee4128",
     "transport_guard.py": "7c39635fda9bcab36648c026fa54335622cb1904e587920b7ac2f7aebc0dbc3f",
     "original16_311_STATUS.json": "abd7479bd2501000f6f96e7967c9cddcf6437f4e439846cf1838ffe664b4ced6",
+    "original16_314_pytest.log": "9c4af941afa53e43eba7cb8e033984b2b3ec63309b95a99697cf0674d14793c4",
+    "original16_314_STATUS.json": "9d90e7007ae66d81d5d2f00e37d7952afc64fd3e0cd746fa3f86e64a2428aad8",
     "original16_311_pytest.log": "d8938c4641f12506c20e1a1a1d2479cd30cdf469645ef53ab44e802f936fed96",
     "README.md": "969714332df51b6ecb35a290f89718d7db9ffb4cda1a2f5afd038c8c69fbcca3",
-    "original16_311_START.json": "89ad766e4280f1791b334e642fdef4833dc6807f94e86b12c2f87b4fd2c24751"
+    "original16_314_START.json": "8358c0d3e16922d2628249c729c2381e88c1824f83fcd679e05bcf3bed38bfcb",
+    "original16_311_START.json": "89ad766e4280f1791b334e642fdef4833dc6807f94e86b12c2f87b4fd2c24751",
+    "original16_314_junit.xml": "39ed209b270c08fbccdad11b7c53e08e8d70749c87d63995037d9e6629dff5ac"
   }
 }
