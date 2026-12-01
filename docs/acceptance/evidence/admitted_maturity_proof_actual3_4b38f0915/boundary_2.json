@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "captured": [
+    {
+      "before": {
+        "allowed": false,
+        "reason": "Maturity check failed. Required: intern",
+        "agent_status": "student",
+        "action_complexity": 2,
+        "required_status": "intern",
+        "requires_human_approval": true,
+        "confidence": 0.35
+      },
+      "after": {
+        "allowed": false,
+        "reason": "Current execution authority is unavailable",
+        "requires_human_approval": false,
+        "status_code": "EXECUTION_AUTHORITY_CHANGED"
+      }
+    }
+  ]
+}
