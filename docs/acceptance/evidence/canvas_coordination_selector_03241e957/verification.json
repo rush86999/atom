@@ -1,0 +1,22 @@
+{
+  "runtime": "03241e957",
+  "passed_per_version": 23,
+  "new_snapshot_controls": 8,
+  "unchanged_strategy_controls": 15,
+  "full_family": "unqualified",
+  "artifacts": {
+    "311_pytest.log": "ead4f7fcb402754e239b6e9c49c01264ecc43a59af189ef49064a18fe276d946",
+    "311_junit.xml": "dec33983be58b8ed14206ccb23e13b2dc8563fc74e3585187d00dcaa60e8338d",
+    "coding-cli-status.json": "99b64b6a63a0594f178e0d02a05149bd8d4ee4f7a8ab1c1247de1300a94249e9",
+    "314_pytest.log": "c50838ad71087c77b4d2cc1f7b8fd530b25596096faace10edcf91f6f2073b0d",
+    "coding-cli-usage.json": "c6c4dd60e2d614cd4a524d8398dd403fe80da604b9a80c674087d1cedee8e237",
+    "README.md": "19779acba6a3cfc0dc7a3d162dd3992f2d2bfea14036c5bcbb7829981fb1f6ca",
+    "314_STATUS.json": "99e104304d358257aa1c48a6de393add436acb2b7a2c662e14b44f234ca4f5a3",
+    "311_START.json": "fd57cbaeb00ac82ad1e8e5c1e95a272755f8b6f0413cde6c38234a4be039ddec",
+    "314_START.json": "a266dae06fcc05848aaf2e28f8f350ebded59ce6166f0fe00c949acc01cef72b",
+    "311_STATUS.json": "548eef083967a042e467b265f8060e8ff543ae054920e0f926d80066d5df904d",
+    "public-source-proof.json": "a4feb77260e4668ad6da33610415cdf6f6a5275c714f2f29c91085afb9356fec",
+    "proposal.md": "da64bb97dad0e88f06a13c0b2445ab9e7aea6340cefc639babe12be20c7ce149",
+    "314_junit.xml": "1af0303f80a1ad47e7bad49303028e68c6d79b75686cfca25afdb867b3d36f02"
+  }
+}

@@ -222,3 +222,16 @@ The65 existing initial-claim/outcome/tier/resource consumers also pass both
 interpreters without test changes. Actual action-approval continuation,
 never-started crash recovery, restart/affected/hosted and whole-family acceptance
 remain unqualified. No live model-quality, physical-stop or whole-app claim.
+
+
+### Unmerged Canvas coordination checkpoint — December 1
+
+Branch `codex/canvas-coordination-current-authority-20261201`, runtime `026914ca4`, tests `d4c4c9c35`. Public sequential coordination has twelve controlled API/actual-worker tests passing on Python3.11/3.14; this is not full-family or shipped-main qualification.
+
+| Boundary | Controlled behavior |
+| --- | --- |
+| `POST /api/agent-coordination/canvas/{canvas_id}/coordinate` | Existing query task/strategy and JSON agent list; additive query `operation_id`. Current authenticated principal and real Canvas authority required before any strategy. Sequential runs original canonical specialist jobs and returns actual attributed durable outputs. Same-operation replay reads original state without dispatch. |
+| `GET /api/agent-coordination/canvas/{canvas_id}/coordination/operations/{operation_id}` | Current-authority, original Canvas-bound status read. Never admits, finalizes or starts work. |
+| `POST /api/agent-coordination/canvas/{canvas_id}/coordination/operations/{operation_id}/continue` | Explicit trusted continuation of original work; cannot change task/roster/actor or repeat completed/started uncertain work. Admission-before-initial-claim recovery remains unfinished. |
+
+Direct `MultiAgentCanvasService.coordinate_agents` callers must now pass explicit `user_id`; tenant-only invocation refuses before plan/model/presence effects. `tenant_id` remains a compatibility hint, not authority. Existing diverse and enabled dynamic execution/contribution integration remain open; do not infer their completion from sequential controls. Public refusals reuse the existing typed decision/error envelope. No schema, extra runner, live model/provider, PostgreSQL/soak or multi-worker claim.

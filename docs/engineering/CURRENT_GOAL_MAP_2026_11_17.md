@@ -1127,3 +1127,12 @@ The reproduced legacy-auth Learning dead end is repaired by reusing the existing
 ### November 30 reviewed-skill merge and Learning integration
 
 Reviewed-skill decision PR1088 merged as129a91fd9 after17 exact-head checks and final source/evidence review; post-merge main CI is tracked separately. Learning PR1089 priorf568 completed17 checks, then required a normal merge of that new main. Its8 product files are unchanged and additive CI registration passes67 controls; fresh integration-head CI/review remains required. These are bounded learning/review deliveries, not graduation or whole-app completion.
+
+
+### December 1 — coordination progress, no goal closure
+
+Canonical runtime4fefa5814 repairs personal/default namespace and completed-child readback during the next original worker. Its focused coordination/information-wait46 and existing run/claim/tier/Canvas-binding65 pass each on3.11/3.14; source-bound evidence: `docs/acceptance/evidence/canvas_coordination_namespace_4fefa5814/`.
+
+Successor public sequential runtime026914ca4/testd4c4c9c35 closes the original three public authority probes, returns actual full specialist work, separates pure GET from explicit continuation, refuses unknown/malformed identity and mismatched subjects, and allows duplicate POST during the original running worker without dispatch. Twelve controls pass each on3.11/3.14; source-bound evidence: `docs/acceptance/evidence/canvas_coordination_public_sequential_026914ca4/`. An actual read-routing prototype failure and its exact source remain retained. Old46/65 qualifications do not certify this changed successor.
+
+Open: scoped diverse strategy/contribution and enabled dynamic planning integration, approval-completion trigger, original admitted-but-never-started recovery, restart/current-authority/source/cancel matrix, combined affected comparison/CI registration/hosted/independent review. No coordination PR or acceptance yet. DeepSeek Flash supplied a small reviewed pure-selector extraction (03241e957) for reuse; its8 snapshot +15 existing strategy controls pass each on3.11/3.14, but it grants no scope and does not close strategic work. All143 original claim identities,18 goals, historical completion counts and `app_complete:false` remain unchanged.

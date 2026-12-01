@@ -1,0 +1,9 @@
+{
+  "phase": "completed",
+  "exit_code": 0,
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "paid_fallback": false,
+  "cli_attempts": 1,
+  "public_packet_only": true,
+  "at": "2026-12-01T09:15:09.876849+00:00"
+}
