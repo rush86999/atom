@@ -1,0 +1,92 @@
+
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles0-excluded0-seen0-risk_profile-1] 
+-------------------------------- live log setup --------------------------------
+2026-12-01 04:50:08 [    INFO] EscalationManager initialized
+2026-12-01 04:50:08 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:50:08 [    INFO] EscalationManager initialized
+2026-12-01 04:50:08 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:50:08 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:50:08 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [  4%]
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles1-excluded1-seen1-risk_profile-0] PASSED [  8%]
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles2-excluded2-seen2-risk_profile-1] PASSED [ 13%]
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles3-excluded3-seen3-risk_profile-0] PASSED [ 17%]
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles4-excluded4-seen4-risk_profile-1] PASSED [ 21%]
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles5-excluded5-seen5-risk_profile-None] PASSED [ 26%]
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles6-excluded6-seen6-risk_profile-None] PASSED [ 30%]
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles7-excluded7-seen7-style-1] PASSED [ 34%]
+tests/test_covpush_w85_strategy.py::TestInitiateStrategy::test_with_initiator_agent_adds_contribution 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:08 [    INFO] Initiated coordinated strategy 38abf091-a51a-44c1-bd40-03f21bb09d8f by agent agent-1
+PASSED                                                                   [ 39%]
+tests/test_covpush_w85_strategy.py::TestInitiateStrategy::test_without_initiator_agent_skips_contribution 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:08 [    INFO] Initiated coordinated strategy 12319fbe-5478-4885-a525-350b02c14931 by agent ghost-agent
+PASSED                                                                   [ 43%]
+tests/test_covpush_w85_strategy.py::TestInitiateStrategy::test_strategy_id_is_uuid_and_committed 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:08 [    INFO] Initiated coordinated strategy b9fefbef-7879-4069-8928-d436a47092ac by agent agent-1
+PASSED                                                                   [ 47%]
+tests/test_covpush_w85_strategy.py::TestRecruitDiversePartner::test_strategy_missing_returns_none PASSED [ 52%]
+tests/test_covpush_w85_strategy.py::TestRecruitDiversePartner::test_picks_agent_with_new_trait_value 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:09 [    INFO] Selected specialty partner candidate for strategy strat-1
+PASSED                                                                   [ 56%]
+tests/test_covpush_w85_strategy.py::TestRecruitDiversePartner::test_skips_candidate_without_profile_and_falls_back 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:09 [    INFO] Selected specialty partner no-profile for strategy strat-1
+PASSED                                                                   [ 60%]
+tests/test_covpush_w85_strategy.py::TestRecruitDiversePartner::test_fallback_never_returns_strategy_own_contributor 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:09 [    INFO] Selected specialty partner same-trait for strategy strat-1
+PASSED                                                                   [ 65%]
+tests/test_covpush_w85_strategy.py::TestRecruitDiversePartner::test_no_new_trait_falls_back_to_any_specialty_agent 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:09 [    INFO] Selected specialty partner same-trait for strategy strat-1
+PASSED                                                                   [ 69%]
+tests/test_covpush_w85_strategy.py::TestRecruitDiversePartner::test_contributor_without_profile_is_skipped_for_trait_collection 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:10 [    INFO] Selected specialty partner candidate for strategy strat-1
+PASSED                                                                   [ 73%]
+tests/test_covpush_w85_strategy.py::TestRecruitDiversePartner::test_no_agents_in_specialty_returns_none PASSED [ 78%]
+tests/test_covpush_w85_strategy.py::TestRecruitDiversePartner::test_custom_complementary_trait 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:50:10 [    INFO] Selected specialty partner candidate for strategy strat-1
+PASSED                                                                   [ 82%]
+tests/test_covpush_w85_strategy.py::TestAddContribution::test_adds_contribution_with_agent_specialty PASSED [ 86%]
+tests/test_covpush_w85_strategy.py::TestAddContribution::test_unknown_agent_raises_value_error PASSED [ 91%]
+tests/test_covpush_w85_strategy.py::TestFinalizeStrategy::test_approves_existing_strategy PASSED [ 95%]
+tests/test_covpush_w85_strategy.py::TestFinalizeStrategy::test_missing_strategy_returns_false PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_strategy_selector_snapshot.py::test_scoped_snapshot_preserves_diversity_exclusion_and_fallback[profiles0-excluded0-seen0-risk_profile-1]
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-strategy-reg-strategy23-311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 23 passed, 6 warnings in 20.54s ========================
