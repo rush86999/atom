@@ -948,6 +948,24 @@ jobs:
         run: |
           python -m pytest tests/test_email_legacy_draft_precedence.py tests/test_email_draft_shared_writer.py tests/test_email_eml_import.py tests/test_email_canvas_attachments.py tests/test_email_attachment_tool.py -q --tb=short --timeout=300 --timeout-method=thread
 
+      - name: Run controlled coordination and admitted-authority regression
+        env:
+          TESTING: '1'
+          DATABASE_URL: sqlite:///${{ runner.temp }}/atom-coordination-ci.db
+          SECRET_KEY: synthetic-coordination-ci-secret
+          PYTHON_DOTENV_DISABLED: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: "git rev-parse HEAD\npython -m pytest -p tests.controlled_network_guard \\\n  tests/test_admitted_action_maturity_boundary.py \\\n  tests/test_admitted_maturity_preflight.py \\\n  tests/test_admitted_maturity_reasoning_boundary.py \\\n  tests/test_agent_run_outcome_join_contract.py \\\n  tests/test_agent_job_claim_interleaving.py \\\n  tests/test_bpe_governance_tier_issuance.py \\\n  tests/test_canvas_run_resource_binding.py \\\n  tests/test_agent_decision_contract.py \\\n  tests/test_agent_delete_scope_contract.py \\\n  tests/test_agent_replace_scope_contract.py \\\n  tests/test_agent_stop_scope_contract.py \\\n  tests/test_canvas_coordination_original_admission.py \\\n  tests/test_canvas_coordination_canonical_work.py \\\n  tests/test_agent_generic_information_wait.py \\\n  tests/test_canvas_coordination_public_work.py \\\n  tests/test_canvas_coordination_strategy_work.py \\\n  tests/test_canvas_strategy_read_fence.py \\\n  tests/test_canvas_coordination_dynamic_work.py \\\n  tests/test_strategy_selector_snapshot.py \\\n  tests/test_covpush_w85_strategy.py \\\n  -q --tb=short --timeout=300 --timeout-method=thread \\\n  --junitxml=/tmp/atom-coordination-current-authority.xml\n"
+      - name: Retain controlled coordination results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coordination-current-authority
+          path: /tmp/atom-coordination-current-authority.xml
+          if-no-files-found: warn
+        env:
+          DATABASE_URL: sqlite:///${{ runner.temp }}/atom-coordination-ci.db
+
   backend-core-extra-isolated:
     runs-on: ubuntu-latest
     defaults:
@@ -1571,45 +1589,6 @@ jobs:
             tests/integration/journeys/test_oracle_registry_mutation_journey.py \
             tests/integration/journeys/test_mini_app_host_receipts_journey.py \
             -q --tb=short --timeout=300 --timeout-method=thread
-
-      - name: Run controlled coordination and admitted-authority regression
-        env:
-          TESTING: "1"
-          DATABASE_URL: "sqlite:////tmp/atom-coordination-ci.db"
-          SECRET_KEY: "synthetic-coordination-ci-secret"
-          PYTHON_DOTENV_DISABLED: "1"
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: |
-          git rev-parse HEAD
-          python -m pytest -p tests.controlled_network_guard \
-            tests/test_admitted_action_maturity_boundary.py \
-            tests/test_admitted_maturity_preflight.py \
-            tests/test_agent_run_outcome_join_contract.py \
-            tests/test_agent_job_claim_interleaving.py \
-            tests/test_bpe_governance_tier_issuance.py \
-            tests/test_canvas_run_resource_binding.py \
-            tests/test_agent_decision_contract.py \
-            tests/test_agent_delete_scope_contract.py \
-            tests/test_agent_replace_scope_contract.py \
-            tests/test_agent_stop_scope_contract.py \
-            tests/test_canvas_coordination_original_admission.py \
-            tests/test_canvas_coordination_canonical_work.py \
-            tests/test_agent_generic_information_wait.py \
-            tests/test_canvas_coordination_public_work.py \
-            tests/test_canvas_coordination_strategy_work.py \
-            tests/test_canvas_strategy_read_fence.py \
-            tests/test_canvas_coordination_dynamic_work.py \
-            tests/test_strategy_selector_snapshot.py \
-            tests/test_covpush_w85_strategy.py \
-            -q --tb=short --timeout=300 --timeout-method=thread \
-            --junitxml=/tmp/atom-coordination-current-authority.xml
-      - name: Retain controlled coordination results
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: coordination-current-authority
-          path: /tmp/atom-coordination-current-authority.xml
-          if-no-files-found: warn
 
   # Reviewed benign executable skills: the prompt-only controls in
   # backend-core are the regression twin. The executable path has NO host

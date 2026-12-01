@@ -71,7 +71,9 @@
       "Run scoped graduation qualification and policy controls",
       "Run graduation measured dispatch authority controls",
       "Run generated Canvas Office export receipt and file controls",
-      "Run shared email draft writer and attachment authority controls"
+      "Run shared email draft writer and attachment authority controls",
+      "Run controlled coordination and admitted-authority regression",
+      "Retain controlled coordination results"
     ],
     "backend-core-extra-isolated": [
       "Run durable LLM settlement and existing-database upgrade controls",
@@ -195,6 +197,8 @@
       "Run graduation measured dispatch authority controls",
       "Run generated Canvas Office export receipt and file controls",
       "Run shared email draft writer and attachment authority controls",
+      "Run controlled coordination and admitted-authority regression",
+      "Retain controlled coordination results",
       "Run durable LLM settlement and existing-database upgrade controls",
       "Run atomic hard-stop reservation and dispatch identity controls",
       "Run ordinary BYOK success settlement controls",
