@@ -306,6 +306,7 @@ def test_same_scope_execution_substitution_cannot_supply_later_specialist_work(r
  import copy
  import api.agent_routes as routes
  import core.canvas_coordination_execution as coordination
+ from tests.test_agent_run_outcome_join_contract import _client
  task,calls,inputs,first=_prepare(real_env,monkeypatch)
  dispatch=routes._dispatch_admitted_run;original_ids=[]
  async def finish_then_relink(agent_id,parameters,job_id,*args,**kwargs):
@@ -327,6 +328,9 @@ def test_same_scope_execution_substitution_cannot_supply_later_specialist_work(r
   assert db.get(AgentExecution,original_ids[0]).metadata_json['public_output']['output']=='Actual controlled output: a1'
   assert db.get(AgentExecution,'same-scope-peer-execution').metadata_json['public_output']['output']=='Different task output from a peer execution'
   assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==0
+  job_id=db.query(AgentJob).one().id
+ read=_client(real_env).get('/api/agents/a1/jobs/'+job_id)
+ assert read.status_code==404 and 'Different task output' not in read.text,read.text
 
 
 def test_competing_dispatcher_cannot_enter_same_child_twice(real_env,monkeypatch):
@@ -353,3 +357,43 @@ def test_competing_dispatcher_cannot_enter_same_child_twice(real_env,monkeypatch
   assert calls==['a1','coord-own2']
   with real_env.SessionLocal() as db:assert db.query(AgentJob).count()==db.query(AgentExecution).count()==2
  asyncio.run(run())
+
+
+def test_business_parameters_cannot_assign_coordinated_execution_identity(real_env):
+ from tests.test_agent_run_outcome_join_contract import _run
+ claimed='11111111-1111-4111-8111-111111111111'
+ response=_run(real_env,operation_id='ordinary-execution-identity',parameters={'sync':True,'task_input':'Ordinary controlled work','coordination_execution_id':claimed,'resource_binding':{'coordination_operation_id':'foreign-parent','coordination_execution_id':claimed}})
+ assert response.status_code==200,response.text
+ data=response.json()['data'];assert data['execution_id']!=claimed
+ with real_env.SessionLocal() as db:
+  job=db.get(AgentJob,data['job_id']);payload=json.loads(job.result_summary)
+  assert not payload.get('resource_binding')
+  assert payload['dispatch_execution_id']==data['execution_id']
+  assert db.get(AgentExecution,claimed) is None
+
+
+def test_legacy_unstarted_plan_stays_readable_but_cannot_receive_new_execution_ids(real_env,monkeypatch):
+ import copy
+ import core.canvas_coordination_execution as coordination
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ # Represent the previously issued schema-1 intent: the same signed material,
+ # before child execution UUIDs existed. This is not an untrusted API edit.
+ with real_env.SessionLocal() as db:
+  record=db.query(TaskOperationRecord).filter_by(operation_type='canvas:coordination').one()
+  material=copy.deepcopy(record.result_json)
+  for child in material['plan']['children']:child.pop('execution_id')
+  record.result_json=material;db.flush()
+  row=db.get(AuditLog,first['operation_id']);metadata=json.loads(row.metadata_json)
+  metadata['result_digest']=coordination.decisions._state_digest(coordination._material(db,record.id))
+  metadata['receipt_seal']=coordination.decisions._feedback_receipt_seal(row,metadata)
+  row.metadata_json=json.dumps(metadata,sort_keys=True);db.commit()
+ with real_env.db_session() as db:
+  read=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+  assert read['status']=='verified' and read['data']['status']=='admitted',read
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert result['status']=='committed_unverified' and result['verification']['replay']=='do_not_repeat',result
+ assert calls==[]
+ with real_env.SessionLocal() as db:
+  assert db.query(AgentJob).count()==db.query(AgentExecution).count()==0
+  assert db.query(AuditLog).count()==1
+  assert all('execution_id' not in child for child in db.query(TaskOperationRecord).one().result_json['plan']['children'])

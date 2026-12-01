@@ -150,7 +150,9 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         plan = {"schema": 1, "actor_id": actor["id"], "canvas_id": canvas_id,
                 **request, "binding": binding, "canvas_context": canvas_context,
                 "children": [{"agent_id": identity, "operation_id": str(uuid.uuid5(
-                    uuid.NAMESPACE_URL, operation_id + ":" + str(index) + ":" + identity))}
+                    uuid.NAMESPACE_URL, operation_id + ":" + str(index) + ":" + identity)),
+                    "execution_id": str(uuid.uuid5(uuid.NAMESPACE_URL,
+                        operation_id + ":execution:" + str(index) + ":" + identity))}
                     for index, identity in enumerate(agent_ids)]}
         row = allocate_generic_operation_record(db, workspace_id=actor["workspace_id"],
             tenant_id=actor["raw_tenant_id"], operation_id=operation_id,
@@ -214,6 +216,15 @@ def _owned_child(db, plan, child, parent_operation):
     binding = dict(payload.get("resource_binding") or {})
     parent = binding.pop("coordination_operation_id", None)
     plan_digest = binding.pop("coordination_plan_digest", None)
+    bound_execution = binding.pop("coordination_execution_id", None)
+    planned_execution = child.get("execution_id")
+    if planned_execution is not None:
+        if (bound_execution != planned_execution
+                or any(payload.get(key) not in (None, planned_execution)
+                       for key in ("execution_id", "dispatch_execution_id"))):
+            raise ValueError("Original child execution identity changed")
+    elif bound_execution is not None:
+        raise ValueError("Legacy coordination has no matching frozen execution")
     if (payload.get("operation_id") != identity or parent != parent_operation
             or plan_digest != decisions._state_digest(plan)
             or binding != plan["binding"]
@@ -379,6 +390,9 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                     operation_id=identity, db_factory=db_factory)
             if current["data"]["status"] in TERMINAL_STATUSES:
                 return current
+            if any(not entry.get("execution_id") for entry in plan["children"]):
+                return decisions._committed_unverified(identity, {"status": "unavailable"},
+                                                       target_id=plan["canvas_id"])
             if index >= len(plan["children"]):
                 return finalize_original_coordination(user_id=user_id,
                     operation_id=identity, db_factory=db_factory)
@@ -396,6 +410,9 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
             report = current["data"]
             if report["status"] in ("failed", "partial", "cancelled", "waiting", "running", "uncertain"):
                 return current
+            if not child.get("execution_id"):
+                return decisions._committed_unverified(identity, {"status": "unavailable"},
+                                                       target_id=plan["canvas_id"])
             prior = [x for x in report["agent_results"][:index] if x["status"] in _RESULT_SUCCESS_STATUSES]
             # GenericAgent's actual prompt consumes task_input, not arbitrary
             # context keys. Preserve the opaque task and complete attributed
@@ -446,7 +463,8 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                 for model, key, snapshot in snapshots:
                     _exact_claim(session, model, key, snapshot)
                 return {**binding, "coordination_operation_id": identity,
-                        "coordination_plan_digest": decisions._state_digest(plan)}
+                        "coordination_plan_digest": decisions._state_digest(plan),
+                        "coordination_execution_id": child["execution_id"]}
             admitted = decisions.admit_agent_run(db, actor=SimpleNamespace(id=str(user_id)),
                 agent_id=child["agent_id"], parameters=parameters,
                 operation_id=child["operation_id"], resource_guard=guard)
@@ -586,6 +604,8 @@ def finalize_original_coordination(*, user_id, operation_id, db_factory):
             plan, actor = _load_original(db, user_id=user_id, operation_id=identity)
             if db.get(AuditLog, _final_id(identity)) is not None:
                 return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            if any(not child.get("execution_id") for child in plan["children"]):
+                raise ValueError("Legacy original has no frozen dispatch identities")
             record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "canvas-coordination:" + identity))
             snapshots = [(model, key, _attachment_physical_row(db, model, key))
                 for model, key in ((TaskOperationRecord, record_id), (AuditLog, identity))]

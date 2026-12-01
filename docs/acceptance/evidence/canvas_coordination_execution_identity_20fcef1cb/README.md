@@ -1,0 +1,9 @@
+Original execution identity before outcome finalization
+
+Actual first canonical worker completes at6b2fb2d81; a peer links its Job to another same-agent/same-scope execution with different complete output. The next specialist consumes that peer output and the parent seals it as completed. One exact negative fails; original SQL/log/JUnit and both executions retained. The original competing-dispatch twin passes at20fcef1cb.
+
+Freeze a deterministic per-child execution UUID in the original sealed plan and child server-owned resource binding. The existing canonical dispatcher uses that sealed binding, not a new request/dispatcher argument. Trusted execution/readback and owned-child checks compare the exact frozen ID, not just namespace. The initial run-slot CAS rejects every second initial dispatcher, including the same stable UUID; information waits retain their separate same-job resume claim. Ordinary callers retain random execution IDs and business input cannot assign the server-owned binding.
+
+Repair pair2PASS3.11, then full canonical/ordinary-wait40PASS3.11 without source drift, exact working blobs retained by containing commit. Includes public child-job refusal, preserved peer/original output, competing-dispatch live twin, body-parameter injection negative and a signed legacy schema-1 unstarted intent fixture. Legacy intent remains read-only and cannot receive fresh execution IDs or new work. No crypto engine/table/runner introduced.
+
+Existing planned-execution-row collision before initial claim, broader canonical run-slot consumers and new3.14 qualification still require controls before delivery. Public strategy/route3 negatives, action-approval continuation, never-started crash recovery, restart/affected/hosted and whole-app acceptance remain open. No live model/provider or physical-stop claim.

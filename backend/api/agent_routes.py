@@ -2630,6 +2630,12 @@ def _trusted_execution_context(
         from core.canvas_run_resource import admitted_canvas_matches
         if binding is None or _state_digest(binding) != resource_commitment:
             return None
+        if binding.get("coordination_operation_id"):
+            planned = binding.get("coordination_execution_id")
+            if (not planned or execution_id != planned
+                    or any(payload.get(key) not in (None, planned)
+                           for key in ("execution_id", "dispatch_execution_id"))):
+                return None
         # Apply the same current-resource check on dispatch and existing wait
         # continuation; a frozen namespace does not preserve Canvas authority.
         with Session(bind=bind) as resource_db:
@@ -3066,7 +3072,9 @@ def _begin_job(
             payload = {}
         claimed_execution = str(
             payload.get("dispatch_execution_id") or "")
-        if claimed_execution and claimed_execution != execution_id:
+        # Stable server-bound execution IDs cannot authorize a second initial
+        # dispatch. Information waits have their separate same-job resume claim.
+        if claimed_execution or payload.get("dispatch_started"):
             return False
         current_summary = job.result_summary
         payload["dispatch_execution_id"] = execution_id
@@ -3337,6 +3345,16 @@ async def _dispatch_admitted_run(
                 admitted_job.result_summary or "{}")
         except (TypeError, ValueError):
             admitted_payload = {}
+        binding = admitted_payload.get("resource_binding") if isinstance(admitted_payload, dict) else None
+        if isinstance(binding, dict) and binding.get("coordination_operation_id"):
+            planned = binding.get("coordination_execution_id")
+            try:
+                if not isinstance(planned, str) or str(uuid.UUID(planned)) != planned:
+                    raise ValueError("Invalid original execution identity")
+            except (ValueError, TypeError, AttributeError):
+                logger.warning("Coordinated dispatch refused: original execution identity unavailable")
+                return None
+            execution_id = planned
         if (
             isinstance(admitted_payload, dict)
             and _deadline_passed(admitted_payload)
