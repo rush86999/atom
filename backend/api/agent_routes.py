@@ -3411,7 +3411,18 @@ def _finish_job(
         if finished.rowcount == 1 and outcome.get("requires_reconciliation") and execution_id:
             row = session.get(AgentExecution, str(execution_id))
             if row is not None:
-                if row.agent_id != (agent_id or job.agent_id):
+                admitted_agent_id = agent_id or job.agent_id
+                receipt = _admission_receipt_metadata(bind, job_id=str(job_id),
+                    agent_id=str(admitted_agent_id), actor_id=None,
+                    operation_id=str(payload.get("operation_id") or ""), db=session)
+                agent = session.get(AgentRegistry, admitted_agent_id)
+                actor = (session.get(User, receipt.get("actor_id"))
+                    if receipt and receipt.get("actor_id") else None)
+                namespace = (_admitted_execution_scope(agent, actor, job, receipt)
+                    if receipt is not None else None)
+                if (namespace is None or row.agent_id != admitted_agent_id
+                        or row.workspace_id != namespace["workspace_id"]
+                        or row.tenant_id != namespace["tenant_id"]):
                     session.rollback()
                     return None
                 if row.status in ("waiting", "running"):
