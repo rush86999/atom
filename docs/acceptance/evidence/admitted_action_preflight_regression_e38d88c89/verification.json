@@ -34,17 +34,38 @@
         "tests/test_admitted_action_maturity_boundary.py::test_admitted_run_preserves_action_maturity[student-False]",
         "tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[demote]"
       ]
+    },
+    {
+      "label": "batch2_311",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 27,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-preflight-batch2_311-20261201",
+      "selected": [
+        "tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[disable]",
+        "tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[deactivate_actor]",
+        "tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[move_actor]"
+      ]
     }
   ],
   "full_family": "unqualified",
   "app_complete": false,
   "artifacts": {
+    "batch2_311_pytest.log": "d5416800c2abad5a736eb4b17e774fe0e88e27b02f2d7cb8e5645010256bd1bc",
     "batch1_314_pytest.log": "a5486cc5dae1ce34447d4817f197c64c8620e5436ecb95e70df1b1e235e38f48",
+    "batch2_311_junit.xml": "1ccc7a6428c7ade508ad443b9caf6ccef3a80de8ab2f2e522b0627b833df6903",
+    "batch2_311_STATUS.json": "94779aa4849ff4f3462b4df04fd317f91d30891f7a7c4487ed6fdace20973177",
     "batch1_311_junit.xml": "cabc27abc7c49b791a17da616c608b4b63223bc670cb1e202ecf5ec7b63e1b82",
     "batch1_311_pytest.log": "681bc6e52579b26eda0041a2afa0cdc7e68986225ce4a9d0786b14c7f1816c85",
     "README.md": "fe5c5ae28aa52d4dd9c7e62ea5b113f9aefae8454344c34c5b4bd539e030756f",
     "batch1_314_boundary1.json": "1315cd87a54a3d79e6cae83945f3c0d9daa161340432c137d6c96a788bb112f5",
     "batch1_314_junit.xml": "b7ba4549e7158f6d375536fffc216bf9143c96f908b1dbb4fcd913e4791dfe87",
+    "batch2_311_START.json": "252e6e43d994448db96cd52688f7b322475f75f596dad242392cedd3893df5d9",
     "batch1_314_boundary0.json": "e3e578f72e3dd1e8c4adecd0e450b3739b3553b55f65eed92e0d011f6178b0ab",
     "batch1_311_STATUS.json": "4bead3979d8c642a46d1c4e5333fdb035a613ade22f7e3b2a4aaecf4140dbe86",
     "batch1_311_boundary0.json": "cbecaccd586be656e7d4fa435bf2846e0c632a1370a0ae3e7ecff12144107656",
