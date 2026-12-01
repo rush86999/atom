@@ -1,0 +1,48 @@
+
+tests/test_agent_job_claim_interleaving.py::test_begin_job_guards_exact_agent_at_dml[True] 
+-------------------------------- live log setup --------------------------------
+2026-12-01 09:27:45 [    INFO] EscalationManager initialized
+2026-12-01 09:27:45 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:27:45 [    INFO] EscalationManager initialized
+2026-12-01 09:27:45 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:27:45 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:27:45 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [ 33%]
+tests/test_agent_job_claim_interleaving.py::test_begin_job_guards_exact_agent_at_dml[False] PASSED [ 66%]
+tests/test_agent_run_outcome_join_contract.py::test_changed_parameters_after_admission_are_refused 
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:27:46 [ WARNING] Admitted agent run not dispatched (admitted parameters changed): agent=a1 job=digest-job
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_agent_job_claim_interleaving.py::test_begin_job_guards_exact_agent_at_dml[True]
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-shared66-current-batch12_311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 3 passed, 6 warnings in 20.31s ========================
