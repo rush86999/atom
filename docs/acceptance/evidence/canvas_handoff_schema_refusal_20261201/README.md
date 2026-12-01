@@ -1,0 +1,5 @@
+# Handoff declared-schema availability repair
+
+Working successor of98ef79752: the7 schema/direct-caller controls pass onPython3.11 in24.29s. Missing input/output schema engine now produces typed503 SCHEMA_VALIDATOR_UNAVAILABLE before effect; it does not degrade to required-key checks. A declared non-object schema value is rejected rather than coerced into absence. Recovery revalidates the declared output schema against the verified stored result and preserves committed-unverified when that cannot be established. No schema gives no new constraint; the existing empty-object schema remains valid. HandoffDecisionError retains ValueError compatibility for direct callers while carrying the typed decision.
+
+The final full34-case/interpreter qualification, affected legacy callers, CI and client boundary remain pending. Earlier30 on3.11 and combined83 on3.14 are explicitly bound to prior98ef79752. This is structural schema validation, not semantic truth/model quality or whole-app acceptance. Original missing-engine negative is retained in ../canvas_handoff_schema_negative_98ef79752/.

@@ -1,0 +1,16 @@
+{
+  "source": "98ef79752",
+  "sources": {
+    "backend/core/agent_coordination.py": "0f5a311d69a3",
+    "backend/core/canvas_handoff_write_service.py": "a9e76432a161",
+    "backend/tests/test_canvas_handoff_write_contract.py": "b41b197eabdc"
+  },
+  "artifacts": {
+    "negative.log": "a2e63396d386",
+    "negative-probe.py": "95bd4aa1def2",
+    "README.md": "bae29b156c31",
+    "frozen-sql-readback.json": "1cb6f2b0becb"
+  },
+  "result": "1 failed in12.33s",
+  "app_complete": false
+}

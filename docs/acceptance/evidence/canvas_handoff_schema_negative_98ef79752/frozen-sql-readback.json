@@ -1,0 +1,18 @@
+{
+  "status": "completed",
+  "declared_schema": {
+    "type": "object",
+    "required": [
+      "total"
+    ],
+    "properties": {
+      "total": {
+        "type": "number"
+      }
+    }
+  },
+  "stored_result": {
+    "total": "not-a-number"
+  },
+  "audit_count": 1
+}

@@ -24,9 +24,9 @@ _ACTIONS = {'create': 'canvas_handoff_created', 'accept': 'canvas_handoff_accept
 _STATUS = {'create': 'pending', 'accept': 'accepted', 'reject': 'rejected', 'complete': 'completed'}
 
 
-class HandoffDecisionError(Exception):
+class HandoffDecisionError(ValueError):
     def __init__(self, decision):
-        super().__init__(decision.get('message') or 'Handoff decision unavailable')
+        super().__init__(decision.get('error') or decision.get('message') or 'Handoff decision unavailable')
         self.decision = decision
 
 
@@ -132,6 +132,14 @@ async def write_handoff_decision(db, *, user_id, kind, operation_id=None, handof
             if material is None or decisions._state_digest(
                     {'state': material, 'decision': expected['extra']}) != expected['result_digest']:
                 return None
+            if expected['result_status'] == 'completed':
+                from core.agent_coordination import AgentHandoffProtocol
+                raw_schema = material['handoff']['output_schema']
+                declared = json.loads(raw_schema) if isinstance(raw_schema, str) else raw_schema
+                raw_result = material['handoff']['result']
+                output = json.loads(raw_result) if isinstance(raw_result, str) else raw_result
+                if declared is not None and not AgentHandoffProtocol(fresh).validate_handoff_payload(output, declared):
+                    return None
             return material
     def check(expected):
         return verified_material(expected) is not None
@@ -171,7 +179,7 @@ async def write_handoff_decision(db, *, user_id, kind, operation_id=None, handof
         if kind == 'create':
             if not all((canvas_id, from_agent_id, to_agent_id)):
                 return decisions._refused('Canvas and both agents are required', http_status=422, error_code='VALIDATION_ERROR')
-            if input_schema and not validator(context, input_schema):
+            if input_schema is not None and not validator(context, input_schema):
                 return decisions._refused('Handoff context does not match its schema', http_status=422, error_code='VALIDATION_ERROR')
             identity = str(uuid.uuid5(uuid.NAMESPACE_URL, operation_id))
             source = _scope(db, actor, canvas_id, from_agent_id, to_agent_id, claim=True)
@@ -199,7 +207,7 @@ async def write_handoff_decision(db, *, user_id, kind, operation_id=None, handof
             if snapshot['status'] != required_status:
                 db.rollback()
                 return decisions._conflict('Handoff state changed or is terminal', code='STALE_HANDOFF')
-            if kind == 'complete' and (not isinstance(result, dict) or (declared_output and not validator(result, declared_output))):
+            if kind == 'complete' and (not isinstance(result, dict) or (declared_output is not None and not validator(result, declared_output))):
                 db.rollback()
                 return decisions._refused('Handoff result does not match its schema', http_status=422, error_code='VALIDATION_ERROR')
             if not _claim_handoff(db, snapshot):

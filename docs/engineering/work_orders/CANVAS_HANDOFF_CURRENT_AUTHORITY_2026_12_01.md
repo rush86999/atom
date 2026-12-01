@@ -78,3 +78,24 @@ Personal null/default User twins use the existing non-null default Canvas source
 Packet: [initial controlled repair](../../acceptance/evidence/canvas_handoff_decisions_initial_20261201/README.md).
 Python3.14, parent regression, affected legacy comparison, final CI/review and
 served client boundary remain pending. This is not a completed submission.
+
+
+## Parent regression and declared-schema availability
+
+At98ef79752 the combined30new+53parent boundary gate passes83controls102.96s
+onPython3.14 with12source hashes unchanged. Packet
+[combined83](../../acceptance/evidence/canvas_handoff_parent83_98ef79752/README.md)
+qualifies that source only. A subsequent controlled missing-engine probe fails:
+the legacy validator checks keys but certifies total:"not-a-number" against a
+number schema when jsonschema is unavailable. Fresh SQL confirms completed plus
+one receipt. The [negative](../../acceptance/evidence/canvas_handoff_schema_negative_98ef79752/README.md)
+and original private world remain retained.
+
+The existing validator now refuses with typed503 when a declared schema cannot
+be validated; no parallel engine or install was added. Unsupported non-object
+schema values are not coerced to absence. Replay/recovery revalidate declared
+completion schema on the verified physical result. Seven targeted schema/direct
+controls pass24.29s onPython3.11; full34 and legacy/current-parent qualification
+remain pending. Direct typed errors preserve ValueError compatibility, but
+committing protocol calls still require authenticated identity. This is not
+semantic/model verification and does not close a whole goal.

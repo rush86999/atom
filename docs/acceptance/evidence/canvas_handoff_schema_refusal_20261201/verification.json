@@ -1,0 +1,14 @@
+{
+  "source": "working successor of98ef79752; containing commit supplies final identity",
+  "sources": {
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/core/canvas_handoff_write_service.py": "f2e791d7f702",
+    "backend/tests/test_canvas_handoff_write_contract.py": "6311f6aaeb02"
+  },
+  "artifacts": {
+    "README.md": "9d0010c0e384",
+    "controlled311.log": "284d8efba098"
+  },
+  "result": "7 passed,27 deselected in24.29s",
+  "app_complete": false
+}

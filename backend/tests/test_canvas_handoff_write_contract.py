@@ -332,3 +332,56 @@ def test_role_loss_between_replay_check_and_response_cannot_certify(handoff_worl
   assert fresh.get(User,actor_id).role=='viewer' and fresh.query(AuditLog).count()==1
  assert response.status_code==503,response.text
  assert len(events)==1
+
+
+def test_missing_schema_engine_cannot_certify_wrong_typed_completion(handoff_world,monkeypatch):
+ import sys
+ from core.models import AuditLog
+ client,engine,_,events=handoff_world
+ seed_handoff(engine,status='accepted',output_schema={'type':'object','required':['total'],'properties':{'total':{'type':'number'}}})
+ monkeypatch.setitem(sys.modules,'jsonschema',None)
+ response=transition(client,'complete',result={'total':'not-a-number'})
+ assert response.status_code==503,response.text
+ with Session(engine) as fresh:
+  assert fresh.get(AgentHandoff,'handoff-inbox').status=='accepted' and fresh.query(AuditLog).count()==0
+ assert events==[]
+
+
+def test_unsupported_schema_value_does_not_become_no_schema(handoff_world):
+    from core.models import AuditLog
+    client,engine,_,events=handoff_world;seed_handoff(engine,status='accepted',output_schema=False)
+    response=transition(client,'complete',result={'total':10});assert response.status_code==422,response.text
+    with Session(engine) as db:assert db.get(AgentHandoff,'handoff-inbox').status=='accepted' and db.query(AuditLog).count()==0
+    assert events==[]
+
+
+def test_recovery_requires_available_declared_schema_validation(handoff_world,monkeypatch):
+    import sys
+    from core.models import AuditLog
+    client,engine,_,events=handoff_world
+    seed_handoff(engine,status='accepted',output_schema={'type':'object','required':['total'],'properties':{'total':{'type':'number'}}})
+    first=transition(client,'complete',result={'total':10});assert first.status_code==200,first.text
+    monkeypatch.setitem(sys.modules,'jsonschema',None)
+    response=client.get('/api/agent-coordination/handoffs/operations/complete/'+first.json()['data']['operation_id'])
+    assert response.status_code==503,response.text
+    assert response.json()['detail']['verification']['effect']=='committed'
+    with Session(engine) as db:assert db.get(AgentHandoff,'handoff-inbox').result=={'total':10} and db.query(AuditLog).count()==1
+    assert len(events)==1
+
+
+@pytest.mark.asyncio
+async def test_missing_input_schema_engine_refuses_before_create(handoff_world,monkeypatch):
+    import sys
+    from core.models import AuditLog
+    from core.agent_coordination import AgentHandoffProtocol
+    from core.canvas_handoff_write_service import HandoffDecisionError
+    client,engine,actor_id,events=handoff_world;db=client.app.dependency_overrides[get_db]()
+    monkeypatch.setitem(sys.modules,'jsonschema',None)
+    with pytest.raises(HandoffDecisionError) as caught:
+        await AgentHandoffProtocol(db).initiate_handoff('attach-own','handoff-own2','own-canvas','t-a',
+            {'total':'not-a-number'},'Synthetic input',initiated_by=actor_id,
+            input_schema={'type':'object','required':['total'],'properties':{'total':{'type':'number'}}})
+    assert caught.value.decision['http_status']==503
+    assert caught.value.decision['verification']['effect']=='none'
+    with Session(engine) as fresh:assert fresh.query(AgentHandoff).count()==fresh.query(AuditLog).count()==0
+    assert events==[]

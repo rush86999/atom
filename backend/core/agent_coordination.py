@@ -108,6 +108,10 @@ class AgentHandoffProtocol:
         Validate a handoff payload against a provided JSON schema.
         Reduces 'Coordination Tax' by catching errors early.
         """
+        if schema is None:
+            return True
+        if not isinstance(schema, dict):
+            return False
         if not schema:
             return True
             
@@ -116,12 +120,9 @@ class AgentHandoffProtocol:
             validate(instance=payload, schema=schema)
             return True
         except ImportError:
-            # Fallback if jsonschema not installed: check keys at top level
-            for key in schema.get("required", []):
-                if key not in payload:
-                    logger.error("Handoff schema validation failed: required field missing")
-                    return False
-            return True
+            from core.canvas_authority import CanvasAuthorityError
+            raise CanvasAuthorityError('Handoff schema validator unavailable',
+                status_code=503, code='SCHEMA_VALIDATOR_UNAVAILABLE')
         except Exception as e:
             logger.error("Handoff schema validation error: error_class=%s", type(e).__name__)
             return False
