@@ -1,0 +1,21 @@
+{
+  "early_resume": {
+    "refused": true,
+    "exit_code": 1,
+    "reason": "48 actual hours have not elapsed"
+  },
+  "duplicate_supervisor": {
+    "refused": true,
+    "exit_code": 1,
+    "reason": "BlockingIOError"
+  },
+  "counts": {
+    "agent_jobs": 1,
+    "agent_executions": 1,
+    "hitl_actions": 1,
+    "board_tasks": 0
+  },
+  "initial_identity_unchanged": true,
+  "elapsed_48_hours_proven": false,
+  "at": "2026-12-01T21:35:51.676182+00:00"
+}

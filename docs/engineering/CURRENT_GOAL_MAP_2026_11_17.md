@@ -17,6 +17,10 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December1 actual-day information wait (running, not qualified)
+
+The [48hour work order](work_orders/TASK_WAIT_REAL_48_HOUR_2026_12_01.md) starts a real original information wait atd6d9b82a8, stops its app worker, and retains only a small model-free supervisor between bounded process phases. Early resume and duplicate-supervisor guards pass with one original job/execution/question and no effect. Earliest48hour completion isDecember3 at21:34UTC; no timestamp projection counts as elapsed days. [Bootstrap evidence](../acceptance/evidence/task_wait_real_48hour_started_d6d9b82a8/README.md) is explicitly not a pass. Controlled API/process scope only; browser/live connector, unrelated useful work, PostgreSQL/multiworker and wholeGoal10 remain open. Full143claims/18goals and app_complete:false are preserved.
+
 ## December1 coordination integration and fresh-session recovery
 
 Canonical runtime [PR1101](https://github.com/rush86999/atom/pull/1101) and web [PR1102](https://github.com/rush86999/atom/pull/1102) replace closed unmerged #1099/#1100 with compact evidence references and actual passing security scans. Historical evidence remains retained. Runtime hosted CI at0b37a6947 failed one constructor-bypass budget fixture (141passed/1failed); the exact local negative and real-shaped fixture repair at668d18640 pass142controls on both Python versions. Production runtime is unchanged. Fresh final-head hosted qualification remains required.

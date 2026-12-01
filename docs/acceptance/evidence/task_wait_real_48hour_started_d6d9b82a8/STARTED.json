@@ -1,0 +1,18 @@
+{
+  "source": "d6d9b82a85dfc5ed30b312e66ad3de7eefbbd6ef",
+  "stage": "started_real_wait_not_complete",
+  "waiting_confirmed_at_utc": "2026-12-01T21:34:17.517239+00:00",
+  "earliest_completion_utc": "2026-12-03T21:34:17.517239+00:00",
+  "minimum_seconds": 172800,
+  "original_job_id": "0ad8759e-3335-4a1d-921c-602bd82fab88",
+  "original_execution_id": "51704876-5b5d-490d-95d1-de4edd53141f",
+  "question": "What title should the closing task have?",
+  "initial_worker_stopped": true,
+  "supervisor_only_while_waiting": true,
+  "model_polling": false,
+  "time_mocking_or_timestamp_projection": false,
+  "real_48_hours_proven": false,
+  "protected_world": "/private/tmp/atom-day-scale-information-wait-20261201",
+  "resume_handle": 27731,
+  "scope": "Controlled API/SQLite/real process; synthetic auth and scripted generation. No ordinary login/browser, live source/provider, PostgreSQL or entireGoal10 qualification."
+}

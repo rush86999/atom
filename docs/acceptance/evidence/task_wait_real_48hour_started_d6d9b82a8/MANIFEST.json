@@ -1,0 +1,14 @@
+{
+  "sources": {
+    "backend/tests/process_support/day_scale_information_wait_supervisor.py": "4bf0d2194ffa",
+    "backend/tests/process_support/day_scale_information_wait_phase.py": "2935911ae9cd",
+    "backend/tests/process_support/day_scale_information_wait_worker.py": "64a504926889",
+    "backend/tests/process_support/generic_information_wait_process_worker.py": "349289cfe0f3",
+    "backend/tests/test_agent_generic_information_wait_process.py": "4575c37c13ce"
+  },
+  "artifacts": {
+    "BOOTSTRAP_GUARDS.json": "6f88eb369284",
+    "README.md": "68602fc121f8",
+    "STARTED.json": "7d546b2ba010"
+  }
+}
