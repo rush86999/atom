@@ -1,0 +1,16 @@
+{
+  "at": "2026-12-01T14:31:54.705652+00:00",
+  "source": "8a235de3a",
+  "worker_handle": 80705,
+  "worker_terminal_exit": 120,
+  "interruption": "No space left on device observed during launch/status writes; worker traceback at final STATUS write; incomplete batch has no JUnit and empty pytest log",
+  "completed_published_batches": 28,
+  "passed_per_version": 42,
+  "incomplete_batch": "batch15_311",
+  "incomplete_batch_counts": "unverified; never inferred as pass or product failure",
+  "original_world_preserved": true,
+  "retry_started": false,
+  "whole_shared66_gate": "incomplete",
+  "app_complete": false,
+  "new_ordinary314_worker": "not created: shell could not create temporary file; no test executed"
+}
