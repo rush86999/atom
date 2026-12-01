@@ -789,6 +789,16 @@ async def _recover_one_accepted_wait(action_id: str) -> Dict[str, Any]:
         if (parent.get("status") == "verified"
                 and (parent.get("data") or {}).get("status") == "completed"):
             return {"status": "skipped", "reason": "original_coordination_already_finalized"}
+        from api.agent_routes import resume_information_wait_action
+        validated = await resume_information_wait_action(
+            str(action_id), approved=True, answer=None,
+            reviewer_id=binding["reviewer_id"], bind=engine,
+            correlation_id=binding["correlation_id"], settled_probe_only=True,
+        )
+        if validated.get("reason") != "job_not_waiting_for_this_answer":
+            return {"status": "refused",
+                    "reason": validated.get("reason") or "settled_answer_unverified",
+                    "job_id": binding["job_id"], "execution_id": binding["execution_id"]}
         joined = await continue_after_information_wait(
             bind=engine, actor_id=binding["actor_id"],
             agent_id=binding["agent_id"], job_id=binding["job_id"],

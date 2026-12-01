@@ -3956,13 +3956,16 @@ async def resume_information_wait_action(
     reviewer_id: Optional[str] = None,
     bind=None,
     correlation_id: Optional[str] = None,
+    settled_probe_only: bool = False,
 ) -> Dict[str, Any]:
     """Answer one durable information wait and continue the SAME job.
 
     A fact answer is not effect approval: the resumed run still goes through
     the normal governance/claim/oracle path for any later action.  The job,
     execution, agent, wait row, subject and correlation are all rechecked
-    from the server-owned snapshot before dispatch.
+    from the server-owned snapshot before dispatch. ``settled_probe_only``
+    is an internal validation mode: it reuses reviewer/source/deadline checks
+    but returns before any child claim or dispatch, even if the row changed.
     """
     from core.information_wait import (
         current_actor_authority,
@@ -3970,6 +3973,9 @@ async def resume_information_wait_action(
         is_information_wait_action,
     )
 
+    if settled_probe_only and not approved:
+        return {"handled": True, "resumed": False, "status": "refused",
+                "reason": "settled_probe_requires_accepted_answer"}
     if bind is None:
         return {"handled": False, "reason": "wait store unavailable"}
     session = Session(bind=bind)
@@ -4225,6 +4231,37 @@ async def resume_information_wait_action(
                 "execution_id": execution_id,
                 "deadline": current_payload.get("deadline"),
             }
+
+        if settled_probe_only:
+            # Startup may need to reconcile the parent of a settled child.
+            # Reuse all answer/reviewer/source/deadline checks above, but
+            # NEVER claim or dispatch a child through this internal probe.
+            # Source validation can await, so refresh current authority too.
+            _actor, reason = current_actor_authority(
+                session, actor_id=actor_id, workspace_id=target_workspace,
+                tenant_id=target_tenant)
+            if not reason and proxy_reviewer:
+                _reviewer, reason = current_reviewer_authority(
+                    session, reviewer_id=reviewer_id,
+                    admitted_actor_id=actor_id, workspace_id=target_workspace,
+                    tenant_id=target_tenant,
+                    proxy_permission=Permission.AGENT_MANAGE)
+            if reason:
+                return {"handled": True, "resumed": False, "status": "refused",
+                        "reason": reason, "job_id": job_id,
+                        "execution_id": execution_id}
+            current_execution = str(current_payload.get("execution_id")
+                                    or current_payload.get("dispatch_execution_id") or "")
+            if (current_job is None
+                    or str(current_job.status or "") != AgentJobStatus.SUCCESS.value
+                    or current_execution != str(execution_id)
+                    or _wait_receipt_action_id(current_payload) != str(action_id)):
+                return {"handled": True, "resumed": False, "status": "refused",
+                        "reason": "settled_job_changed", "job_id": job_id,
+                        "execution_id": execution_id}
+            return {"handled": True, "resumed": False,
+                    "reason": "job_not_waiting_for_this_answer",
+                    "job_id": job_id, "execution_id": execution_id}
 
         if not _claim_waiting_job_for_resume(
             job_id, bind,
