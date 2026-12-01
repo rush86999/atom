@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="3.685" timestamp="2026-12-01T12:40:44.434280-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_canvas_dynamic_planning_admission" name="test_enabled_embedding_planning_has_original_durable_execution" time="1.057"><failure message="ModuleNotFoundError: No module named 'core.agent_auditor'">tests/test_canvas_dynamic_planning_admission.py:17: in test_enabled_embedding_planning_has_original_durable_execution
+    (task, work, inputs, planning, snapshots, uncertain, outcomes, entries, audits) = prepare_planning_world(
+tests/test_coordination_planning_composed.py:48: in prepare_planning_world
+    from core.agent_auditor import auditor
+E   ModuleNotFoundError: No module named 'core.agent_auditor'</failure></testcase><testcase classname="tests.test_canvas_dynamic_planning_admission" name="test_student_planning_refusal_precedes_memory_and_transport" time="0.840"><failure message="AssertionError: assert (not [{'executions': 0, 'jobs': 0, 'kind': 'embedding', 'plans': 0}])">tests/test_canvas_dynamic_planning_admission.py:57: in test_student_planning_refusal_precedes_memory_and_transport
+    assert not entries and not planning and not memory_calls
+E   AssertionError: assert (not [{'executions': 0, 'jobs': 0, 'kind': 'embedding', 'plans': 0}])</failure></testcase></testsuite></testsuites>

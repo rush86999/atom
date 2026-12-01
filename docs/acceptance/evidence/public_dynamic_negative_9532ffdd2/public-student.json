@@ -1,0 +1,32 @@
+{
+  "http": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "coordination_type": "dynamic",
+      "task": "Opaque original task \n with query?",
+      "status": "initiated",
+      "topology": {
+        "adjacency": {},
+        "round": 1,
+        "embeddings_cached": false,
+        "enabled": true
+      },
+      "required_agents": [
+        "a1",
+        "coord-own2"
+      ]
+    },
+    "timestamp": "2026-12-01T17:40:48.114202+00:00",
+    "message": "Coordination state"
+  },
+  "transport_entries": [
+    {
+      "kind": "embedding",
+      "plans": 0,
+      "jobs": 0,
+      "executions": 0
+    }
+  ],
+  "memory_count": 0
+}
