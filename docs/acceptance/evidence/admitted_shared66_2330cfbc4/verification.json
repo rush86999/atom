@@ -68,12 +68,31 @@
         "tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[canvas]",
         "tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[False]"
       ]
+    },
+    {
+      "label": "batch3_311",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 30,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-shared66-batch3_311-20261201",
+      "selected": [
+        "tests/test_canvas_run_resource_binding.py::test_owned_resource_admits_existing_job_and_current_context",
+        "tests/test_canvas_run_resource_binding.py::test_foreign_resource_refuses_before_job_and_receipt[canvas]",
+        "tests/test_canvas_run_resource_binding.py::test_canonical_worker_rechecks_bound_canvas_after_namespace_capture[True]"
+      ]
     }
   ],
   "full_family": "unqualified",
   "app_complete": false,
   "artifacts": {
     "batch2_314_pytest.log": "eac74c7331644ebebcb3fce49a8eef590aae19afeca854c59c970af4e36e1de0",
+    "batch3_311_pytest.log": "715817e7375c2f658663113a2ebc513c00337d2c2648b9d20646b4279de3cc96",
+    "batch3_311_STATUS.json": "b3449d2a4725f218dc3b5f7213bcb3ae9faecba033e9ee82df212691979b6f95",
     "batch2_311_pytest.log": "544b31e216651b64e3a779068bde2c2484edbc307e60262755057c354192d3c7",
     "batch1_314_pytest.log": "db1f3490e05008915eb782fceb6fd55724e481de02ff115f404e9e3ef67a9c94",
     "batch2_311_junit.xml": "ed3ca4661de62af469204f23c4a7f4c673b3a377f229bd4db105acf5fb94c517",
@@ -84,6 +103,8 @@
     "README.md": "064ba657190490c075214e5033c91b652d7b9aba39808846448295e1983ccf31",
     "batch2_314_START.json": "42e67c97f020882076b16ab8f653561e10f75f561d1be82f16cd60453cdb8055",
     "batch1_314_junit.xml": "0f344454d08b6c33543c29dc9ad71cd989f9a4ab4e3eec963c7bbabc9fa227bb",
+    "batch3_311_START.json": "8ef2e18dbbb2aa3b4c2869b1a729c58dd414604898588ec8859cd0087ebe5990",
+    "batch3_311_junit.xml": "fbaf0f179c3c0b1b2ba57d5f9d72dd21e5056774973ba70c7256f04b0b24b152",
     "batch2_311_START.json": "5d1165267c3d07e8acdafb78235b706a43dec1588a7e0fd2bfc4b242e918c282",
     "batch2_314_junit.xml": "0f364291169908118dfab8eeb52d4cb4e1e7fca7a5f82c3bc2f3e1ae408a1270",
     "batch1_311_STATUS.json": "91e52571b3f0ad2b4889dea5465d82dbb9fab8b7cf0c2734228baffb32b41fe3",
