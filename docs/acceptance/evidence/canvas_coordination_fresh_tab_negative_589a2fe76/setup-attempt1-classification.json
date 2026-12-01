@@ -1,0 +1,8 @@
+{
+  "classification": "browser input action timeout before first POST; recovery boundary not reached",
+  "coordinate_posts": 0,
+  "coordination_rows": 0,
+  "production_recovery_defect_proven": false,
+  "outer_error": "readback .one() assumed a submitted task and masked original browser click timeout",
+  "original_logs_unchanged": true
+}
