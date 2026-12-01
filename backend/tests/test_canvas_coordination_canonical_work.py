@@ -198,7 +198,8 @@ def test_terminal_child_without_execution_seals_original_outcome_once(real_env,m
   dispatches.append(agent_id)
   if agent_id==stopped_agent:
    outcome=routes._execution_outcome({'status':terminal})
-   assert routes._finish_job(job_id,outcome,bind,agent_id=agent_id)==terminal
+   assert routes._finish_job(job_id,outcome,bind,agent_id=agent_id)==outcome['job_status']
+   routes._restore_agent_status(agent_id,prior_status,bind)
    return
   return await dispatch(agent_id,parameters,job_id,prior_status,bind,**kwargs)
  monkeypatch.setattr(routes,'_dispatch_admitted_run',transport)
