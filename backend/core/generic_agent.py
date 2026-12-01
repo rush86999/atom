@@ -4306,11 +4306,17 @@ What is your next step?"""
                                 if "tenant_id" in (context or {})
                                 else getattr(self, "tenant_id", None)),
                         }
+                        from core.governance_tier import admitted_action_tier
+                        _bound_writer, _ = admitted_action_tier(None, agent_id=self.id,
+                            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+                        _status_claim = ([AgentExecution.status.in_(("running", "waiting"))]
+                            if _bound_writer else [])
                         with db.no_autoflush:
                             _claimed = db.execute(update(AgentExecution).where(
                                 AgentExecution.id == _execution_id,
                                 *(getattr(AgentExecution, key) == value
                                   for key, value in _scope.items()),
+                                *_status_claim,
                             ).values(id=_execution_id).execution_options(
                                 synchronize_session=False)).rowcount
                         if _claimed != 1:
