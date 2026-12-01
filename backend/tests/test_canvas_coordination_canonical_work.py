@@ -327,3 +327,29 @@ def test_same_scope_execution_substitution_cannot_supply_later_specialist_work(r
   assert db.get(AgentExecution,original_ids[0]).metadata_json['public_output']['output']=='Actual controlled output: a1'
   assert db.get(AgentExecution,'same-scope-peer-execution').metadata_json['public_output']['output']=='Different task output from a peer execution'
   assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==0
+
+
+def test_competing_dispatcher_cannot_enter_same_child_twice(real_env,monkeypatch):
+ import api.agent_routes as routes
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ async def run():
+  started=asyncio.Event();release=asyncio.Event()
+  async def reasoning(self,task_input,memory,history,context=None,utility_delta=None):
+   calls.append(self.id)
+   if self.id=='a1' and calls.count('a1')==1:
+    started.set();await release.wait()
+   return ReActStep(thought='Only the original dispatcher owns work',final_answer='Actual controlled output: '+self.id)
+  monkeypatch.setattr('core.generic_agent.GenericAgent._react_step',reasoning)
+  owner=asyncio.create_task(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+  await asyncio.wait_for(started.wait(),15)
+  try:
+   with real_env.SessionLocal() as db:
+    job=db.query(AgentJob).filter_by(agent_id='a1').one();payload=json.loads(job.result_summary);job_id=job.id
+   await routes._dispatch_admitted_run('a1',payload['resume_parameters'],job_id,payload['prior_status'],real_env.engine,actor_id='member-1')
+   assert calls==['a1']
+  finally:
+   release.set();result=await owner
+  assert result['status']=='verified' and result['data']['status']=='completed',result
+  assert calls==['a1','coord-own2']
+  with real_env.SessionLocal() as db:assert db.query(AgentJob).count()==db.query(AgentExecution).count()==2
+ asyncio.run(run())
