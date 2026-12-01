@@ -1,0 +1,23 @@
+{
+  "artifacts": {
+    "collection_START.json": "8e525fd49be48d2665161682beb833a82ae381220b45862dc1abfe37d5532733",
+    "first_new_twin_pytest.log": "09ab1c6843b65182c1c60fbdf0979f6670fd28b37849266ffa5cb4e3b715a6ee",
+    "fixed314_junit.xml": "5a531e42577a50a0f19f97d6760cff0f0642a97aa00db69b0b047d07aabdbbc5",
+    "fixed311_START.json": "8e27b8401972ff70de5a71c619e1e1c228a4b93ad96372a3f17af2681c9ab8a2",
+    "fixed314_START.json": "c59ca522aaa979d7bf4a574d0fea9da9085b62d8536115ccd8aafafbcf903fe9",
+    "README.md": "413d2f055980a44f04e56084700c30f06e04a56048b5917422d8029feb4fc270",
+    "first_new_twin_START.json": "cc7e566b638f1170688ad51a8da218f27e285e04a15e9728511d650e0a6160ae",
+    "first_new_twin_STATUS.json": "d665f0f5966e4ce4b0c6d053d8e6883ac982d9418ae1efbf5621d1301274c696",
+    "collection_NODEIDS.json": "e104bc496ecb3842a9436af8b19aea1f2a0187fba346d368fbebfd9770b59cb8",
+    "collection_collection.log": "18c5a92c67258e26f91ac45a64ad049c11dd64679c98967b7ba0468cb6590c00",
+    "fixed314_STATUS.json": "20eedf9ba018431b93c3f7e1092c7ac770bc5e31ee9fa64d035bebab1740dab4",
+    "first_new_twin_junit.xml": "7d679d6fd52471055fd2ace299b06528719096400983df821c07ee56a00698b4",
+    "fixed311_pytest.log": "3e1818d59d1d84968c568674249550d96c45de1f9736ef469a5debfc1cd643e1",
+    "fixed314_pytest.log": "2b71b5c15376c60ea7fe8d2fcfd24db6406c7ad0474fa634508aa45aba1b3aaf",
+    "fixed311_junit.xml": "1ec14b14d4edbe774d212e508837fabc4bb94f25eea0bd67a8968f46a9ebbec6",
+    "fixed311_STATUS.json": "49e24ee6e8df2a5fbf45dde9a04f63f6ed5a65528ddafd94d0302da3641ae3da",
+    "collection_STATUS.json": "db1855dbc5bd9c5eb0071d8006a28189facf282379ecc31b4b8fbc878ff87efa"
+  },
+  "runtime_changed": false,
+  "app_complete": false
+}

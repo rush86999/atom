@@ -1,0 +1,145 @@
+
+----------------------------- live log collection ------------------------------
+2026-12-01 08:12:20 [    INFO] Dev secret key loaded (persisted for restart survival). Set SECRET_KEY to override.
+2026-12-01 08:12:21 [    INFO] MCP Service initialized
+2026-12-01 08:12:21 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 08:12:21 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 08:12:21 [    INFO] EscalationManager initialized
+2026-12-01 08:12:21 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:12:21 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 08:12:21 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 08:12:21 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 08:12:21 [    INFO] EscalationManager initialized
+2026-12-01 08:12:21 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:12:21 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 08:12:21 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+tests/test_canvas_run_resource_binding.py::test_canvas_change_during_readback_is_not_certified
+tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[configuration]
+tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[True]
+tests/test_canvas_run_resource_binding.py::test_tampered_private_binding_is_not_dispatch_authority
+tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[canvas]
+tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[False]
+tests/test_canvas_run_resource_binding.py::test_owned_resource_admits_existing_job_and_current_context
+tests/test_canvas_run_resource_binding.py::test_foreign_resource_refuses_before_job_and_receipt[canvas]
+tests/test_canvas_run_resource_binding.py::test_canonical_worker_rechecks_bound_canvas_after_namespace_capture[True]
+tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[role]
+tests/test_canvas_run_resource_binding.py::test_peer_program_change_between_resolution_and_claim_wins
+tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[agent]
+tests/test_canvas_run_resource_binding.py::test_foreign_resource_refuses_before_job_and_receipt[agent]
+tests/test_canvas_run_resource_binding.py::test_canonical_worker_rechecks_bound_canvas_after_namespace_capture[False]
+tests/test_bpe_governance_tier_issuance.py::test_legacy_runtime_state_gets_a_restricted_student_ceiling[idle]
+tests/test_bpe_governance_tier_issuance.py::test_authority_denial_message_does_not_erase_prior_results
+tests/test_bpe_governance_tier_issuance.py::test_recoverable_invalid_argument_can_replan_to_success
+tests/test_bpe_governance_tier_issuance.py::test_admitted_actor_is_verified_with_bounded_sessions
+tests/test_bpe_governance_tier_issuance.py::test_legacy_runtime_state_gets_a_restricted_student_ceiling[success]
+tests/test_bpe_governance_tier_issuance.py::test_stable_run_scope_key_prefers_durable_job_identity
+tests/test_bpe_governance_tier_issuance.py::test_terminal_denial_marker_is_typed_not_message_based
+tests/test_bpe_governance_tier_issuance.py::test_legacy_runtime_state_gets_a_restricted_student_ceiling[unknown]
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[supervised]
+tests/test_bpe_governance_tier_issuance.py::test_public_note_respects_actor_revocation_after_real_review[False]
+tests/test_bpe_governance_tier_issuance.py::test_forged_body_tier_and_provenance_are_rebuilt_from_admission
+tests/test_bpe_governance_tier_issuance.py::test_effective_tier_only_narrows_and_never_promotes
+tests/test_bpe_governance_tier_issuance.py::test_public_note_respects_actor_revocation_after_real_review[True]
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[student]
+tests/test_bpe_governance_tier_issuance.py::test_running_is_execution_state_and_never_a_frozen_tier
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[autonomous]
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[intern]
+tests/test_bpe_governance_tier_issuance.py::test_initial_and_resumed_trusted_contexts_share_the_job_tier
+tests/test_bpe_governance_tier_issuance.py::test_terminal_denial_does_not_hide_prior_uncertain_effect
+tests/test_agent_job_claim_interleaving.py::test_begin_job_guards_exact_agent_at_dml[True]
+tests/test_agent_job_claim_interleaving.py::test_begin_job_guards_exact_agent_at_dml[False]
+tests/test_agent_run_outcome_join_contract.py::test_changed_parameters_after_admission_are_refused
+tests/test_agent_run_outcome_join_contract.py::test_unscoped_agent_uses_the_scoped_actor_workspace
+tests/test_agent_run_outcome_join_contract.py::test_late_success_cannot_overwrite_peer_cancellation
+tests/test_agent_run_outcome_join_contract.py::test_background_run_uses_the_same_truthful_join
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result6-unknown-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False]
+tests/test_agent_run_outcome_join_contract.py::test_stale_dispatcher_cannot_finish_the_winning_run_slot
+tests/test_agent_run_outcome_join_contract.py::test_foreign_or_settled_review_is_not_durable_authority
+tests/test_agent_run_outcome_join_contract.py::test_duplicate_dispatch_claims_one_run_slot
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result7-contradictory-AGENT_EXECUTION_UNCERTAIN-reconcile_operation-True]
+tests/test_agent_run_outcome_join_contract.py::test_replay_and_cold_read_do_not_dispatch_again
+tests/test_agent_run_outcome_join_contract.py::test_legacy_unscoped_hitl_row_cannot_certify_a_scoped_task
+tests/test_agent_run_outcome_join_contract.py::test_receipt_freezes_original_actor_and_workspace
+tests/test_agent_run_outcome_join_contract.py::test_unbacked_wait_reference_is_not_durable[result2]
+tests/test_agent_run_outcome_join_contract.py::test_unbacked_wait_reference_is_not_durable[result0]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result2-blocked-AGENT_EXECUTION_NOT_SUCCESSFUL-resolve_blocker-False]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result5-unknown-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result0-uncertain-AGENT_EXECUTION_UNCERTAIN-reconcile_operation-True]
+tests/test_agent_run_outcome_join_contract.py::test_unbacked_wait_reference_is_not_durable[result1]
+tests/test_agent_run_outcome_join_contract.py::test_receiptless_duplicate_dispatch_cannot_enter_runner
+tests/test_agent_run_outcome_join_contract.py::test_backed_wait_is_non_terminal_and_does_not_consume_the_slot
+tests/test_agent_run_outcome_join_contract.py::test_inactive_admission_actor_refuses_dispatch
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result8-success-AGENT_EXECUTION_UNCERTAIN-reconcile_operation-True]
+tests/test_agent_run_outcome_join_contract.py::test_real_generic_agent_binds_execution_and_audit_identity
+tests/test_agent_run_outcome_join_contract.py::test_continued_read_preserves_running_state
+tests/test_agent_run_outcome_join_contract.py::test_success_joins_truth_scope_and_durable_execution_identity
+tests/test_agent_run_outcome_join_contract.py::test_foreign_scope_is_refused_before_any_dispatch
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result3-cancelled-AGENT_EXECUTION_NOT_SUCCESSFUL-none-False]
+tests/test_agent_run_outcome_join_contract.py::test_execution_exception_is_failed_without_public_leak
+tests/test_agent_run_outcome_join_contract.py::test_governance_producer_persists_admitted_scope_and_binding
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result1-failed-AGENT_EXECUTION_NOT_SUCCESSFUL-review_failure-False]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result4-waiting-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+core/graphrag_engine.py:196
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+66 tests collected in 22.59s

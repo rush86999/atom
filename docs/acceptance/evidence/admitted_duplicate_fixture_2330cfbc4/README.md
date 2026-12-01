@@ -1,0 +1,5 @@
+# Duplicate dispatch uses genuine admission
+
+The retained shared-callers failure at c031906c6 attempted a positive duplicate dispatch with a hand-built actorless Job and no admission receipt. Fresh preflight correctly refused model entry. The positive twin now calls the real admit_agent_run with the current actor and original parameters; competing dispatchers produce one runner execution, one job, one receipt and one success. The original receiptless setup is retained as a negative: zero runner entries, failed job with typed blocked outcome, zero receipts. No runtime authority was weakened.
+
+Test source2330cfbc4: 2 passed on Python3.11 and2 on3.14. First new negative expectation incorrectly asserted outcome failed rather than typed blocked; that assertion failure is retained separately and fixed without product changes. Updated shared caller collection:66 node ids; no collection result is claimed as a passing test gate. Original runtime3efec3a99 and its22-control matrix remain source-bound; full shared and hosted gates remain open.

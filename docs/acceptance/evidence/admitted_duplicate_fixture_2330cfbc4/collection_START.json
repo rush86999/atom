@@ -1,0 +1,29 @@
+{
+  "source": "2330cfbc4",
+  "args": [
+    "/usr/local/bin/python3.11",
+    "-m",
+    "pytest",
+    "--collect-only",
+    "-q",
+    "-o",
+    "addopts=",
+    "-p",
+    "no:cacheprovider",
+    "-p",
+    "canvas_comparison_guard",
+    "-p",
+    "decision_collection",
+    "tests/test_agent_run_outcome_join_contract.py",
+    "tests/test_agent_job_claim_interleaving.py",
+    "tests/test_bpe_governance_tier_issuance.py",
+    "tests/test_canvas_run_resource_binding.py"
+  ],
+  "test_bodies_executed": false,
+  "hashes": {
+    "backend/tests/test_agent_run_outcome_join_contract.py": "c385f608bf02eb8911f5f8d475de1ba2bf073d0e12d2b2e351b4ae86c56c624a",
+    "backend/tests/test_agent_job_claim_interleaving.py": "d48173227e0d2c5a2904780d8434882b142740fbcb1a79e4d3984d973db8bffe",
+    "backend/tests/test_bpe_governance_tier_issuance.py": "572036f65a66b8dda03ab08bbdc2bfdcbda53ca5b694f2738b6884255f49ba95",
+    "backend/tests/test_canvas_run_resource_binding.py": "943b7ff1d078de33e54803f6cfec7bcbd68c27724733726d29163b5bc2e7558c"
+  }
+}
