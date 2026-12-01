@@ -1,0 +1,17 @@
+{
+  "revoked": false,
+  "status": 200,
+  "calls": [
+    {
+      "value": "opaque original work",
+      "job_id": "2ede4333-67f9-4dea-931a-3048432bbf2b",
+      "execution_id": "07a21ebc-7312-4957-ae8b-2e9c3b06789f"
+    }
+  ],
+  "results": [
+    {
+      "success": true,
+      "output": "Actual controlled plan result"
+    }
+  ]
+}
