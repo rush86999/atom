@@ -1,0 +1,11 @@
+{
+  "source": "775a36f25728",
+  "status": {
+    "passed": 0,
+    "failed": 4,
+    "errors": 0,
+    "skipped": 0
+  },
+  "failure": "Current proxy demotion/deactivation after child commit incorrectly permits original parent continuation",
+  "retained": "/private/tmp/coordination-startup-proxy-negative311-20261201"
+}

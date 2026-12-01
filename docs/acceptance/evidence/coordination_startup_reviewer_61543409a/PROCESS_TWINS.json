@@ -1,0 +1,108 @@
+{
+  "coordination-startup-hard-exit-reviewer-20261201": {
+    "source": "61543409ad2b",
+    "producer_exit": 79,
+    "successor_exit": 0,
+    "original_job": "6299f0c0-fb10-4f36-be41-f4aa4b8d139f",
+    "original_execution": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+    "original_completed_rows_unchanged": true,
+    "counts": {
+      "jobs": 5,
+      "executions": 5,
+      "receipts": 1
+    },
+    "recovery": {
+      "examined": 1,
+      "resumed": 1,
+      "skipped": 0,
+      "refused": 0,
+      "uncertain": 0,
+      "details": [
+        {
+          "status": "resumed",
+          "reason": "original_coordination_reconciled",
+          "job_id": "6299f0c0-fb10-4f36-be41-f4aa4b8d139f",
+          "execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+          "action_id": "29c788e8-0e10-481c-9046-6bf20b16213a"
+        }
+      ],
+      "pages": 6,
+      "scanned_jobs": 5,
+      "complete": true
+    },
+    "repeat": {
+      "examined": 1,
+      "resumed": 0,
+      "skipped": 1,
+      "refused": 0,
+      "uncertain": 0,
+      "details": [
+        {
+          "status": "skipped",
+          "reason": "original_coordination_already_finalized",
+          "action_id": "29c788e8-0e10-481c-9046-6bf20b16213a"
+        }
+      ],
+      "pages": 6,
+      "scanned_jobs": 5,
+      "complete": true
+    },
+    "final_status": "completed",
+    "remaining_generation_calls": [],
+    "retained": "/private/tmp/coordination-startup-hard-exit-reviewer-20261201"
+  },
+  "coordination-startup-first-child-hard-exit-reviewer-20261201": {
+    "source": "61543409ad2b",
+    "producer_exit": 79,
+    "successor_exit": 0,
+    "original_job": "ffd8495f-e19f-4665-8e35-e0e423f0856d",
+    "original_execution": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+    "original_completed_rows_unchanged": true,
+    "counts": {
+      "jobs": 5,
+      "executions": 5,
+      "receipts": 1
+    },
+    "recovery": {
+      "examined": 1,
+      "resumed": 1,
+      "skipped": 0,
+      "refused": 0,
+      "uncertain": 0,
+      "details": [
+        {
+          "status": "resumed",
+          "reason": "original_coordination_reconciled",
+          "job_id": "ffd8495f-e19f-4665-8e35-e0e423f0856d",
+          "execution_id": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+          "action_id": "9c5a6f24-318d-43ba-8c44-2b1313271ec2"
+        }
+      ],
+      "pages": 5,
+      "scanned_jobs": 4,
+      "complete": true
+    },
+    "repeat": {
+      "examined": 1,
+      "resumed": 0,
+      "skipped": 1,
+      "refused": 0,
+      "uncertain": 0,
+      "details": [
+        {
+          "status": "skipped",
+          "reason": "original_coordination_already_finalized",
+          "action_id": "9c5a6f24-318d-43ba-8c44-2b1313271ec2"
+        }
+      ],
+      "pages": 6,
+      "scanned_jobs": 5,
+      "complete": true
+    },
+    "final_status": "completed",
+    "remaining_generation_calls": [
+      "a1"
+    ],
+    "retained": "/private/tmp/coordination-startup-first-child-hard-exit-reviewer-20261201"
+  }
+}
