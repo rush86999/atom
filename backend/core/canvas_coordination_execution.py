@@ -477,7 +477,8 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
     Read/replay endpoints call read_original_coordination instead. A wait stops
     this pass; integrating its durable completion trigger remains separate.
     """
-    from api.agent_routes import _dispatch_admitted_run, _RESULT_SUCCESS_STATUSES
+    from api.agent_routes import (_dispatch_admitted_run, _RESULT_SUCCESS_STATUSES,
+        _JOB_ACTIVE_STATUSES, _admitted_parameters_match)
     identity = decisions._operation_id("canvas-coordinate", operation_id)
     index = 0
     while True:
@@ -504,17 +505,27 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                     operation_id=identity, db_factory=db_factory)
             child = plan["children"][index]
             original = _owned_child(db, plan, child, identity)
+            reserved = None
             if original is not None:
                 job, payload, receipt = original
                 if job.status in _RESULT_SUCCESS_STATUSES and not payload.get("requires_reconciliation"):
                     index += 1
                     continue
-                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+                # Admission is durable before initial dispatch. Recover only
+                # an original reservation with no evidence of ever starting;
+                # the canonical _begin_job CAS still chooses the sole worker.
+                if (job.status not in _JOB_ACTIVE_STATUSES
+                        or any(payload.get(key) for key in (
+                            "dispatch_started", "dispatch_execution_id", "dispatch_owner",
+                            "execution_id", "resume_claim", "requires_reconciliation"))):
+                    return read_original_coordination(db, user_id=user_id, operation_id=identity)
+                reserved = {"job_id": job.id, "prior_status": payload.get("prior_status")}
             current = read_original_coordination(db, user_id=user_id, operation_id=identity)
             if current.get("status") != "verified":
                 return current
             report = current["data"]
-            if report["status"] in ("failed", "partial", "cancelled", "waiting", "running", "uncertain"):
+            if (report["status"] in ("failed", "partial", "cancelled", "waiting", "uncertain")
+                    or (report["status"] == "running" and reserved is None)):
                 return current
             if not child.get("execution_id"):
                 return decisions._committed_unverified(identity, {"status": "unavailable"},
@@ -571,13 +582,18 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                 return {**binding, "coordination_operation_id": identity,
                         "coordination_plan_digest": decisions._state_digest(plan),
                         "coordination_execution_id": child["execution_id"]}
-            admitted = decisions.admit_agent_run(db, actor=SimpleNamespace(id=str(user_id)),
-                agent_id=child["agent_id"], parameters=parameters,
-                operation_id=child["operation_id"], resource_guard=guard)
-            if admitted.get("status") != "verified":
-                return read_original_coordination(db, user_id=user_id, operation_id=identity)
-            data = admitted["data"]
             bind = db.get_bind()
+            if reserved is not None:
+                if not _admitted_parameters_match(bind, job_id=reserved["job_id"], parameters=parameters):
+                    return read_original_coordination(db, user_id=user_id, operation_id=identity)
+                data = reserved
+            else:
+                admitted = decisions.admit_agent_run(db, actor=SimpleNamespace(id=str(user_id)),
+                    agent_id=child["agent_id"], parameters=parameters,
+                    operation_id=child["operation_id"], resource_guard=guard)
+                if admitted.get("status") != "verified":
+                    return read_original_coordination(db, user_id=user_id, operation_id=identity)
+                data = admitted["data"]
         await _dispatch_admitted_run(child["agent_id"], parameters, data["job_id"],
                                     data["prior_status"], bind, actor_id=str(user_id))
         index += 1
