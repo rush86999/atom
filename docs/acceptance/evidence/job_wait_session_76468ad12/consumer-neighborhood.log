@@ -1,0 +1,11 @@
+PASS tests/pages/canvas-detail.test.tsx (5.328 s)
+PASS tests/pages/agents-index.test.tsx
+PASS tests/pages/agents-information-job.test.tsx
+PASS lib/__tests__/canvas-attachment-intent.test.ts
+PASS components/canvas/__tests__/CanvasCoordinationPanel.test.tsx
+PASS lib/__tests__/canvas-coordination-intent.test.ts
+
+Test Suites: 6 passed, 6 total
+Tests:       165 passed, 165 total
+Snapshots:   0 total
+Time:        8.338 s

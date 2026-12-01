@@ -1,0 +1,25 @@
+FAIL components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx
+  ● cookie-backed session authorizes original job read without a local token
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "Bearer cookie-backed-test-session"
+    Received: "Bearer "
+
+      10 |  await waitFor(()=>expect(fetchMock).toHaveBeenCalled());
+      11 |  const headers=new Headers(fetchMock.mock.calls[0][1]?.headers);
+    > 12 |  expect(headers.get('Authorization')).toBe('Bearer cookie-backed-test-session');
+         |                                       ^
+      13 |  expect(localStorage.getItem('auth_token')).toBeNull();
+      14 | });
+      15 |
+
+      at components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx:12:39
+      at step (components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx:33:23)
+      at Object.next (components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx:14:53)
+      at fulfilled (components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx:5:58)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 total
+Snapshots:   0 total
+Time:        1.953 s

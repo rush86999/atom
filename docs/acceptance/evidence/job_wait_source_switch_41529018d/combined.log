@@ -1,0 +1,15 @@
+PASS tests/pages/canvas-detail.test.tsx (5.205 s)
+PASS tests/pages/agents-index.test.tsx
+PASS components/Agents/__tests__/AgentJobWaitPanel.test.tsx
+PASS tests/pages/agents-information-job.test.tsx
+PASS lib/__tests__/canvas-attachment-intent.test.ts
+PASS components/canvas/__tests__/CanvasCoordinationPanel.test.tsx
+PASS lib/__tests__/canvas-coordination-intent.test.ts
+PASS components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx
+PASS tests/lib/api-request-authorization.test.ts
+PASS tests/lib/auth-headers.test.ts
+
+Test Suites: 10 passed, 10 total
+Tests:       216 passed, 216 total
+Snapshots:   0 total
+Time:        10.334 s

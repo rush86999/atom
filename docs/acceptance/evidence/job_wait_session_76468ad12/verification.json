@@ -1,0 +1,12 @@
+{
+  "source": "76468ad12902904fbe0132237ca9ab7836ad93e7",
+  "negative_source": "4cd04e385f8147d16e59269f0b8979ef2b10e5d6",
+  "negative_exit": 1,
+  "focused_passed": 50,
+  "consumer_neighborhood_passed": 165,
+  "typecheck_exit": 0,
+  "controlled_transports": true,
+  "browser_qualification": false,
+  "live_provider_used": false,
+  "app_complete": false
+}

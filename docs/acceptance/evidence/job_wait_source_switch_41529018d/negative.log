@@ -1,0 +1,25 @@
+FAIL components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx
+  ● switching jobs during source credential lookup restores the new source picker
+
+    expect(element).not.toBeDisabled()
+
+    Received element is disabled:
+      <button class="inline-flex items-center justify-center text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-background border border-input hover:bg-accent hover:text-accent-foreground h-9 px-3 rounded-md" data-testid="agent-job-source-open" disabled="" />
+
+      84 |  await act(async()=>{resolve(session);});
+      85 |  const button=screen.getByText('Attach an authorized source').closest('button');
+    > 86 |  expect(button).not.toBeDisabled();
+         |                     ^
+      87 |  fireEvent.click(button!);
+      88 |  await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>String(url).includes('/assignments/sources'))).toBe(true));
+      89 | });
+
+      at components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx:86:21
+      at step (components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx:33:23)
+      at Object.next (components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx:14:53)
+      at fulfilled (components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx:5:58)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 6 skipped, 7 total
+Snapshots:   0 total
+Time:        2.281 s

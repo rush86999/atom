@@ -1,0 +1,19 @@
+{
+  "source": "76468ad12902904fbe0132237ca9ab7836ad93e7",
+  "source_sha256": {
+    "frontend-nextjs/components/Agents/AgentJobWaitPanel.tsx": "2df7877b8f56368655f9a1ba7c99bc0fb082d7406753054c5eccfcba9332ab40",
+    "frontend-nextjs/components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx": "ab4c30aca6240fca55fef740f8d01ee961458ad17e1c8259e7be39579c0f3c3d",
+    "frontend-nextjs/components/Agents/__tests__/AgentJobWaitPanel.test.tsx": "312ad7437fec0a71a88fcd93205d27bf966a014c4539e9d0a2dfcf4f0b5c5dba",
+    "frontend-nextjs/lib/auth-headers.ts": "52dcd127c622a365e313c5245908cec3a067c14f5382d55ada119f313713e026",
+    ".github/workflows/ci.yml": "0437eb4c0805cb06c4248b60e6455279bf3a97c8b5676a0854e32b2f3ec420e4"
+  },
+  "artifact_sha256": {
+    "consumer-neighborhood.log": "8a3f45e5afe35ff1f7d166a950d6eba8a29b2ff85038a8d641725cfb908c337d",
+    "negative.log": "7e08bde707afd87ea83d84e1a72e13f8ef409f0deb3e7d8cb9ab19587e26c4ef",
+    "typecheck.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "README.md": "a464c6ca0759bdb41ac1b2a6aac9b32cc9df8a282376ef2d467afed80fd918c4",
+    "negative-status.json": "1c0232a81abd0e4eac559ca9500fa33bd80c454f263a31d57780927fbefa52c6",
+    "verification.json": "c46730abaf548c2ab05f2d36e0e99d9b6415684c3ef0c2ce32bebe2fccba1b1f",
+    "focused.log": "67dbfd16a847cffecb68e69b62b2d137c9264549cc40611bb0373f831ae3fb3f"
+  }
+}
