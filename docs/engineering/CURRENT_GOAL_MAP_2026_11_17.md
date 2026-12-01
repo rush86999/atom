@@ -19,14 +19,32 @@ layer over them.
 
 ## December 1 coordination execution candidate (in progress)
 
-Latest candidate runtime: `bedf87824`, integrated with main topology merge
-`beca74942` at `fcb735999`. The public scoped/personal information-wait answer
+Latest candidate runtime: `d9091d9cb`, including the nullable-scope repair
+`bedf87824`, batch-attribution API `fc80ab509`, and main topology merge
+`beca74942` integrated at `fcb735999`. The public scoped/personal information-wait answer
 twins pass 2/2 on each Python version after a hosted failure exposed a runtime
 fallback that replaced an explicitly admitted null tenant. The repair preserves
 key presence through the runtime; it adds no scope wildcard.
 [Nullable-scope evidence](../acceptance/evidence/admitted_nullable_scope_fixed_bedf87824/verification.json).
 Current shared-callers, affected comparison and full-order hosted qualification
 remain required for this changed runtime.
+
+The named-agent embedding prerequisite passes two transport/real-ledger controls
+per Python version, plus three existing no-agent batch compatibility controls
+per version. This proves attribution through existing reservation/settlement,
+not execution permission or a governed topology planner.
+[Attribution evidence](../acceptance/evidence/coordination_embedding_lineage_fc80ab509/verification.json),
+[existing callers](../acceptance/evidence/coordination_embedding_legacy_8814fca34/verification.json).
+
+Typed descriptor and stable phase-child material passes 20 pure controls per
+Python version. Existing admissions use only the legacy-preserving extraction;
+dynamic phase execution is not enabled by this helper. The public enabled-path
+negative remains open: controlled embeddings were attempted without a durable
+planning plan/job/execution. Full hosted run `46672357048` is frozen at
+`c8edacab4` and does not qualify these newer attribution or planning-material
+changes.
+[Pure material](../acceptance/evidence/coordination_planning_material_d9091d9cb/verification.json),
+[open planning admission negative](../acceptance/evidence/dynamic_planning_admission_negative_2ed775864/verification.json).
 
 Historical shared-governance matrix runtime: `8a235de3a`. Its 26 small-batch controls
 pass on each Python version after retaining two actual failures and a partial-fix
