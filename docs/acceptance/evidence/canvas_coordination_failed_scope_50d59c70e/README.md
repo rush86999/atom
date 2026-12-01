@@ -1,0 +1,7 @@
+Failed-child execution scope before outcome finalization
+
+Three exact peer-SQL probes fail at50d59c70e: a failed admitted child with a referenced execution belonging to another agent/workspace/tenant is certified and sealed as an original failure. Job scope was checked, but failed execution scope was not. No peer output is exposed; this is an incorrect original-outcome join. Original SQL/JUnit/logs retained.
+
+Apply exact current AgentExecution agent, nullable tenant and canonical workspace validation in the shared owned-child reader for every outcome, including failure. Pre-execution refusals retain absent execution rows; no fabricated record, overwrite or second dispatch. Scope mismatches yield original committed_unverified/do_not_repeat and no completion receipt. Existing original/public-answer/partial/cancel/wait controls plus3 new cases:36 passed3.11, no source drift, exact working blobs retained by containing repair commit. The local run directory has an old37 label; JUnit/status actual count is36. New3.14 gate remains required.
+
+Same-agent/same-scope execution pointer binding to its original dispatch before parent finalization is still unqualified and must be probed before family acceptance. Public coordination strategy/route3 negatives, approval continuation, restart/affected/hosted and whole-app qualification remain open. No new runner/schema/provider or live-model claim.

@@ -189,7 +189,7 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
 
 def _owned_child(db, plan, child, parent_operation):
     """Resolve this plan's original canonical admission, never an id-only job."""
-    from core.models import AuditLog, AgentJob, AgentRegistry
+    from core.models import AuditLog, AgentJob, AgentRegistry, AgentExecution
     identity = decisions._operation_id("run", child["operation_id"])
     receipt = db.get(AuditLog, identity)
     if receipt is None:
@@ -220,6 +220,17 @@ def _owned_child(db, plan, child, parent_operation):
             or decisions._state_digest(payload["resource_binding"])
                 != expected["extra"].get("resource_binding_digest")):
         raise ValueError("Original child material changed")
+    # Failure is not a scope exemption. A pre-execution refusal can have no
+    # execution row; an existing referenced row must belong to this exact
+    # agent and canonical namespace before ANY outcome can be joined/sealed.
+    execution = (db.get(AgentExecution, payload["execution_id"], populate_existing=True)
+                 if payload.get("execution_id") else None)
+    if execution is not None and (
+            execution.agent_id != child["agent_id"]
+            or execution.tenant_id != job.tenant_id
+            or execution.workspace_id != (expected["target_workspace_id"]
+                or plan["binding"]["actor"]["raw_workspace_id"] or "default")):
+        raise ValueError("Original child execution scope changed")
     return job, payload, expected
 
 
