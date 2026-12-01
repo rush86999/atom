@@ -1,0 +1,3 @@
+Admitted action maturity repair — in progress
+
+Product and tests 714856ff8: actual public-run controlled decision/capability matrix, Python3.11 11 passed. Autonomous valid and student refusal; fresh demotion, disabled agent, actor deactivation/move, foreign agent tenant, missing receipt, changed execution claim, terminal job and foreign execution controls. Fresh proof is evaluated for every action/capability read; the running latch and independent budget/never/tool gates remain. Reasoning and budget are controlled; this gate does not prove actual tool dispatch, day-scale restart, multi-worker behavior or app completion. Additional qualification remains required. Original failure is retained separately.

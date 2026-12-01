@@ -1,0 +1,70 @@
+{
+  "tier": "student",
+  "http_status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "agent_id": "a1",
+      "job_id": "1bfc371c-3b98-473e-a878-2f1e1cd479f8",
+      "execution_id": "c72dac4e-2073-4d9b-b37b-099548d615e1",
+      "job_status": "success",
+      "outcome": "success",
+      "reason": "execution_succeeded",
+      "next_action": "none",
+      "requires_reconciliation": false,
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "audit_id": "agent:run:maturity-boundary-student"
+      },
+      "result": {
+        "output": "Captured",
+        "status": "success",
+        "requires_reconciliation": false,
+        "timestamp": "2026-12-01T10:56:41.944158+00:00",
+        "steps": [
+          {
+            "step": 1,
+            "thought": "Controlled boundary capture",
+            "action": null,
+            "output": null,
+            "timestamp": "2026-12-01T10:56:41.978211+00:00",
+            "final_answer": "Captured"
+          }
+        ]
+      }
+    },
+    "timestamp": "2026-12-01T10:56:42.010127+00:00",
+    "message": "Agent execution completed"
+  },
+  "captured": [
+    {
+      "stored_status": "running",
+      "effective_tier": "student",
+      "verdict": {
+        "allowed": false,
+        "reason": "Maturity check failed. Required: intern",
+        "agent_status": "student",
+        "action_complexity": 2,
+        "required_status": "intern",
+        "requires_human_approval": true,
+        "confidence": 0.35,
+        "never_autonomous": {
+          "applicable": false,
+          "matched": false,
+          "potential": false,
+          "outcome": "unaffected",
+          "rule_ids": [],
+          "rule_names": [],
+          "rule_bindings": [],
+          "reason": null,
+          "profile": null,
+          "metadata_state": "not_required",
+          "action_complexity": 2,
+          "owner_user_id": "member-1",
+          "error": null
+        }
+      }
+    }
+  ]
+}
