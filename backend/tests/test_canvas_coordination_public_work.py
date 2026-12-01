@@ -126,3 +126,58 @@ def test_public_unknown_or_malformed_operation_never_creates_work(real_env,monke
  assert malformed.status_code==422,malformed.text
  assert calls==[]
  with real_env.SessionLocal() as db:assert db.query(AgentJob).count()==db.query(TaskOperationRecord).count()==0
+
+
+def test_public_post_replay_during_original_worker_never_dispatches_again(real_env,monkeypatch):
+ import asyncio,threading
+ from concurrent.futures import ThreadPoolExecutor
+ from fastapi.testclient import TestClient
+ task,calls,inputs,_=_prepare(real_env,monkeypatch,admit=False)
+ client=_public_client(real_env)
+ original=__import__('core.generic_agent',fromlist=['GenericAgent']).GenericAgent._react_step
+ entered=threading.Event();release=threading.Event()
+ async def hold_second(self,*args,**kwargs):
+  if self.id=='coord-own2':
+   entered.set()
+   for _ in range(500):
+    if release.is_set():break
+    await asyncio.sleep(.01)
+   assert release.is_set(),'Test release was not delivered'
+  return await original(self,*args,**kwargs)
+ monkeypatch.setattr('core.generic_agent.GenericAgent._react_step',hold_second)
+ params={'task':task,'operation_id':'public-live-original'}
+ path='/api/agent-coordination/canvas/work-canvas/coordinate'
+ def own():
+  with TestClient(real_env.app,raise_server_exceptions=False) as worker:
+   return worker.post(path,params=params,json=['a1','coord-own2'])
+ with ThreadPoolExecutor(max_workers=1) as executor:
+  owner=executor.submit(own)
+  try:
+   assert entered.wait(15),'Original second specialist never entered'
+   read=client.get('/api/agent-coordination/canvas/work-canvas/coordination/operations/public-live-original')
+   assert read.status_code==200,read.text
+   assert read.json()['data']['status']=='running'
+   replay=client.post(path,params=params,json=['a1','coord-own2'])
+   assert replay.status_code==200,replay.text
+   assert replay.json()['data']['status']=='running'
+   assert calls==['a1']
+   with real_env.SessionLocal() as db:assert db.query(AgentJob).count()==2
+  finally:release.set()
+  completed=owner.result(timeout=15)
+ assert completed.status_code==200,completed.text
+ assert completed.json()['data']['status']=='completed'
+ assert calls==['a1','coord-own2']
+
+
+def test_public_permission_subject_cannot_substitute_authenticated_actor(real_env,monkeypatch):
+ from types import SimpleNamespace
+ task,calls,inputs,_=_prepare(real_env,monkeypatch,admit=False)
+ client=_public_client(real_env)
+ for route in real_env.app.routes:
+  if getattr(route,'path','')=='/api/agent-coordination/canvas/{canvas_id}/coordinate':
+   permission=next(x.call for x in route.dependant.dependencies if x.name=='user')
+   real_env.app.dependency_overrides[permission]=lambda:SimpleNamespace(id='different-actor',tenant_id='t1')
+ response=client.post('/api/agent-coordination/canvas/work-canvas/coordinate',params={'task':task},json=['a1','coord-own2'])
+ assert response.status_code==403,response.text
+ assert calls==[]
+ with real_env.SessionLocal() as db:assert db.query(AgentJob).count()==db.query(TaskOperationRecord).count()==db.query(AuditLog).count()==0
