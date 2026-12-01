@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="31.006" timestamp="2026-12-01T14:42:11.772663-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_canvas_coordination_wait_process" name="test_canvas_wait_survives_process_loss_and_answer_finishes_original_group" time="29.958"><failure message="AssertionError: assert 'agent:canvas...wait-original' == 'canvas-process-wait-original'&#10;  &#10;  - canvas-process-wait-original&#10;  + agent:canvas-coordinate:canvas-process-wait-original">tests/test_canvas_coordination_wait_process.py:79: in test_canvas_wait_survives_process_loss_and_answer_finishes_original_group
+    assert report['operation_id'] == identity
+E   AssertionError: assert 'agent:canvas...wait-original' == 'canvas-process-wait-original'
+E     
+E     - canvas-process-wait-original
+E     + agent:canvas-coordinate:canvas-process-wait-original</failure></testcase></testsuite></testsuites>

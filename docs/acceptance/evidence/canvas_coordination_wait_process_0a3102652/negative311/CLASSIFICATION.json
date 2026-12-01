@@ -1,0 +1,1 @@
+{"classification":"test assertion used unnamespaced raw operation id, while canonical controller returns agent:canvas-coordinate prefix","production_failure":false,"original_logs_preserved":true,"recovery_and_answer_completed_before_assertion":true}

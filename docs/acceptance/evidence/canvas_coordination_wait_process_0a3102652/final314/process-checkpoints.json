@@ -1,0 +1,78 @@
+{
+  "pids": [
+    48805,
+    48976
+  ],
+  "operation_id": "agent:canvas-coordinate:canvas-process-wait-original",
+  "original_job_id": "9ca02fb8-09f3-430c-b8ef-693d7ce0b832",
+  "original_execution_id": "a2d5b111-1729-5969-a7cb-c23a5a665551",
+  "controlled_wait_age_seconds": 259204,
+  "final_report": {
+    "coordination_type": "sequential",
+    "task": "Create the closing task then summarize its result",
+    "status": "completed",
+    "success": true,
+    "agent_results": [
+      {
+        "agent_id": "a1",
+        "job_id": "9ca02fb8-09f3-430c-b8ef-693d7ce0b832",
+        "execution_id": "a2d5b111-1729-5969-a7cb-c23a5a665551",
+        "status": "success",
+        "output": "Created the task from the authorized title.",
+        "model_provenance": {
+          "source": "unknown"
+        }
+      },
+      {
+        "agent_id": "coord-second",
+        "job_id": "bd127584-0a40-4869-8af2-30b9815da70a",
+        "execution_id": "26cb6390-1a6e-5674-bd5a-a595e193b124",
+        "status": "success",
+        "output": "Created the task from the authorized title.",
+        "model_provenance": {
+          "source": "unknown"
+        }
+      }
+    ],
+    "incomplete_agents": [],
+    "requires_reconciliation": false,
+    "do_not_repeat": false,
+    "final_output": "[a1]\nCreated the task from the authorized title.\n\n[coord-second]\nCreated the task from the authorized title.",
+    "canvas_id": "process-canvas",
+    "operation_id": "agent:canvas-coordinate:canvas-process-wait-original",
+    "verification": {
+      "status": "verified",
+      "effect": "committed",
+      "replay": "read_only",
+      "completion_audit_id": "agent:canvas-coordinate-final:ca6c88d6-6d6b-5dc3-94d3-3092b0d5a626"
+    }
+  },
+  "real_tool_effect_count": 1,
+  "oracle_verified": true,
+  "first_process_exit": -9,
+  "model_transport_steps": 4,
+  "replay_status": 200,
+  "late_answer_status": 409,
+  "restart_recovery": {
+    "ran": true,
+    "result": {
+      "agent_jobs_recovered": 0,
+      "agent_recovered": 0,
+      "agent_unknown_detail": [],
+      "agent_unknown_owner": 0,
+      "agent_untouched_detail": [],
+      "agent_untouched_live": 0,
+      "chat_requests_released": 0,
+      "enabled": true,
+      "fleet_chain_scope_skipped": [],
+      "fleet_chains_recovered": 0,
+      "fleet_links_reconciled": 0,
+      "workflow_event_detail": [],
+      "workflow_event_left_running": 0,
+      "workflow_event_ownership_dependency": false,
+      "workflow_event_reconciliation_required": false,
+      "workflow_event_recovered": 0,
+      "workflow_recovered": 0
+    }
+  }
+}
