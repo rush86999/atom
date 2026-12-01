@@ -12,8 +12,10 @@
     "current4_pytest.log": "e13d2660e27217387c67fa1b5602eb4453450d4dbdb78668ed8aa4cd7552cda9",
     "full46_311_pytest.log": "09529e0655fbc976cd6fde2ad29f29e6f1e93bc5c5e33c6af3f47d5c91c4d501",
     "full46_314_pytest.log": "afe26d41888e615cce9c9b088ee8beb733d199f568c2e344cfe2ec97ad795ed7",
+    "callers65_311_START.json": "30362db35771f5d4f75032080c7f2d23a3ab749bf77017ced240995f1a324aaf",
     "full46_311_junit.xml": "915f763db9142afd3d3af964d56c3f88e3c7b9b0715f6459d2f320ff418a211c",
     "active_sibling_negative1_junit.xml": "513baf391774c27522c07e81ca380c0b3dd2709778dfa603253e0af7b538b924",
+    "callers65_311_STATUS.json": "3c4c700fe34a79a014fbd9ff5adcd0b641c603840ee1f4f9ad5793c08926006f",
     "active_sibling_negative1_STATUS.json": "2a8b531514ee0ce5cde0df3dcd71acfa93980d03f29c43a7f41e194e4c3c8c07",
     "active_sibling_negative1_pytest.log": "acd2ffed69796b521720389947d3882cd49c71788e55e5eb5ad22beef25730db",
     "README.md": "64877252f65cac85f07b52e13afc8bf24b46a90c8b177a8b3228f4642ac359bc",
@@ -28,10 +30,13 @@
     "current4_START.json": "1e0b0607be143bfbdf8b8f1748f9a6b3133c4af12670691b1b21d78da1b38a40",
     "active_sibling_negative1_START.json": "8871d9c2ab572027c2aff91f06cbaf65d153e82139e4c62eda87e4008f7d6bca",
     "full46_314_START.json": "c2e8f50c32760cec7307d6b5d11cb6cedad521d9d8804c8969f5e73de865d35b",
+    "callers65_311_pytest.log": "b26aa2e35706f8c13a7fedd870f7f74a25ca9f9f9dd6cce3af5fe283fe37435d",
+    "callers65_311_junit.xml": "e02d78f0067f1c12178100a9719ce80e33ce0782c9b63980ef50b191d834a875",
     "negative_executed_source/backend/core/canvas_coordination_execution.py": "79b89681a9a4e3365d59c66987b938e0682f7d0bc439d852a5a71885c06f71e0",
     "negative_executed_source/backend/tests/test_canvas_coordination_canonical_work.py": "ec0ba1172979c3430bc39a3b59e01db0cf8552faa402b177ce9613ae5eaa9fa7",
     "negative_executed_source/backend/api/agent_routes.py": "c6b35e9e519aa231ad882d34d8ec5384e0aec49f7102b75ded3560eb29c05556"
   },
   "full_311_passed": 46,
-  "full_314_passed": 46
+  "full_314_passed": 46,
+  "callers65_311_passed": 65
 }
