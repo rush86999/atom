@@ -65,6 +65,47 @@ Implementation: [routes](../../backend/api/admin/skill_routes.py),
 [work order](../engineering/work_orders/SKILL_PACKAGE_CREATE_CURRENT_AUTHORITY_2026_11_30.md).
 
 
+## Canvas handoff decisions (unsubmitted successor)
+
+The [handoff work order](../engineering/work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
+describes a separate candidate on PR1093. Final affected/hosted qualification and
+review remain open. These routes record coordination intent and supplied results;
+they do not execute specialists or prove their work correct.
+
+| Method and path | Current contract |
+| --- | --- |
+| `POST /api/agent-coordination/canvas/{canvas_id}/handoffs` | Require current `AGENT_RUN`, owned active Canvas and both scoped Agents; create one pending handoff and sealed receipt. |
+| `POST /api/agent-coordination/handoffs/{handoff_id}/accept` | Claim exact pending material and receiving Agent; set accepted once. |
+| `POST /api/agent-coordination/handoffs/{handoff_id}/reject` | Claim exact pending material and receiving Agent; set rejected once. |
+| `POST /api/agent-coordination/handoffs/{handoff_id}/complete` | Claim exact accepted material; validate the declared output schema before storing the supplied result. |
+| `GET /api/agent-coordination/handoffs/operations/{kind}/{operation_id}` | Recover only the original sealed operation under current authority and source checks; no fresh receiving-Agent input or repeated mutation. |
+| `GET /api/agent-coordination/canvas/{canvas_id}/handoffs` | Require current `AGENT_VIEW` and Canvas access; return only scoped rows and scoped Agent identities. |
+
+Optional mutation `operation_id` retains the original across retries. REST and
+WebSocket creation use the authenticated principal; caller tenant labels grant no
+authority. Direct transitions require explicit trusted `user_id`. Personal scope
+works without requiring a tenant provisioning step. Exact nullable context,
+schemas, result and lifecycle material participate in the target claim. A later
+role/source change cannot be certified by an earlier dependency grant.
+
+```mermaid
+flowchart LR
+  P[Authenticated principal] --> G[Current User, Canvas and both Agent claims]
+  G --> C[Exact handoff state CAS]
+  C --> T[Target and sealed AuditLog commit together]
+  T --> V[Fresh result and authority verification]
+  V --> N[Best effort notification, original winner only]
+  R[GET original operation] --> V
+```
+
+Original replay neither changes a later peer winner nor sends another
+notification. Confirmed rollback is no-effect; committed readback failure and lost
+confirmation stay distinct, with the retained original and `do_not_repeat`.
+An owned original remains uncertain after later authority denial. Missing schema
+validation refuses declared-schema writes rather than accepting a keys-only
+fallback. Notification delivery, agent execution, model quality, PostgreSQL,
+multi-worker and long-running task completion are separate claims.
+
 ## Canvas context and attached agents (draft PR1093)
 
 This section describes the candidate contract; final-source CI and review remain
