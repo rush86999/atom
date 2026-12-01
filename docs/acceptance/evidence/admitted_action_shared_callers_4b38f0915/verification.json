@@ -68,12 +68,31 @@
         "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result3-cancelled-AGENT_EXECUTION_NOT_SUCCESSFUL-none-False]",
         "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result4-waiting-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False]"
       ]
+    },
+    {
+      "label": "batch3_311",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 29,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-callers-batch3_311-20261201",
+      "selected": [
+        "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result5-unknown-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False]",
+        "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result6-unknown-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False]",
+        "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result7-contradictory-AGENT_EXECUTION_UNCERTAIN-reconcile_operation-True]"
+      ]
     }
   ],
   "full_family": "unqualified",
   "app_complete": false,
   "artifacts": {
     "batch2_314_pytest.log": "36fc773e678dddc3d3b1396a5aa22b91d2aaed42ed709bc4b0f376cda0751848",
+    "batch3_311_pytest.log": "bc8ccf885d969cb95332f23dd375a357d9d8fec9ce23a527d201656029a9782e",
+    "batch3_311_STATUS.json": "1d255a9cabfca3573165ab8fc1cc905003537992c04d093274e57c56fb5a8f8e",
     "batch2_311_pytest.log": "f59531abe29799095f4ee7d54f9292f39365b41f0e2119b34cf683ce778c2e00",
     "batch1_314_pytest.log": "4db17b11d529bc7f306a512f3f24791b30928606ffc2e0d650cdf2f45801de33",
     "batch2_311_junit.xml": "690fa83a26a7fa6583fc9c73c1b9bc5258a15d7b375189dfb9f4bb5079c6d997",
@@ -84,6 +103,8 @@
     "README.md": "f98c8be6871a002e99c06a1d05bfb4f2145b128e3922182726ce7efff1383f5c",
     "batch2_314_START.json": "db2b7fed5caf60d7d7964e67266471fc6763c33c5794a3bb36c4c039d8da229c",
     "batch1_314_junit.xml": "9823288809da35a4b61a91a513d9117fba6caf48ed13458980c036b0af094bd8",
+    "batch3_311_START.json": "995e01f84c13006b1962bce08590ae0f46aa4eb1418e46f746926417091dc068",
+    "batch3_311_junit.xml": "39781aacf6ea82c191e544dadbf6231f9033e0a9935842382d2bd3e11896dc14",
     "batch2_311_START.json": "2d500ad357bc5b13f46ccd1d14accaae77964d88314c2efbdad0d9f752a41fac",
     "batch2_314_junit.xml": "b7735779f84ce581628a240edbc22f4a40d6b95a6018e6ae482eed6910d4e74c",
     "batch1_311_STATUS.json": "8cffa7d8f0501c7f455aa6034b76c5e8d2eb0fe77a0cc0df71f049df744e6893",
