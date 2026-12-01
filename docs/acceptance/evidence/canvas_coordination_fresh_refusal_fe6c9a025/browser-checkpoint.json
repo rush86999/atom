@@ -1,0 +1,33 @@
+{
+  "source": "fe6c9a02541a35d4cf95eaef8de62f8011c6ffae",
+  "auth": "synthetic web issuer and backend auth transport; current User row and product authority real",
+  "generation": "controlled reasoning, actual canonical jobs/executions",
+  "posts": [
+    {
+      "path": "/api/agent-coordination/canvas/work-canvas/coordinate",
+      "query": "",
+      "operation_id": "agent:canvas-coordinate:ac1c0f21-6f88-497d-add5-e65f92c7b884",
+      "expected_actor_id": "member-1",
+      "required_agents": [
+        "coord-own2",
+        "a1"
+      ]
+    }
+  ],
+  "refusal_response": {
+    "status": 409,
+    "body": {
+      "detail": {
+        "error": "AGENT_INVALID_STATE",
+        "operation_id": "agent:canvas-coordinate:ac1c0f21-6f88-497d-add5-e65f92c7b884",
+        "verification": {
+          "status": "not_attempted",
+          "effect": "none"
+        }
+      }
+    }
+  },
+  "retained": [],
+  "final_text": "Give your agents a task\n\nUses the attached agents in sequence. Reviews or missing information can pause the original task.\n\nTask for attached agents\nStart task\n\nThe task was not started. Refresh your access or agent selection before trying again.",
+  "passed": true
+}

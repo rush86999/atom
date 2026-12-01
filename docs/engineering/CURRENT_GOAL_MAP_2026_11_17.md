@@ -17,6 +17,14 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December 1 compact coordination delivery — current queue
+
+The current runtime submission is [PR #1101](https://github.com/rush86999/atom/pull/1101), source `0b37a6947`, with all43 executable/test/CI files byte-identical to frozen `bd8d6019a`. Its actual GitGuardian scan passes; fresh hosted qualification is in progress. [Runtime reference](COORDINATION_RUNTIME_EVIDENCE_REFERENCE_2026_12_01.md). Original PR #1099 was closed unmerged because its1,556 evidence files/387commits exceeded the scanner size limit; its branch, source and evidence remain pinned without deletion or history rewrite. Its401-pass coordination job retains its own tree/source scope and is not inherited as a green check on the compact commit.
+
+The stacked web successor is [PR #1102](https://github.com/rush86999/atom/pull/1102), executable source `fe6c9a025`, with all14 source changes identical to frozen `892b2c4ec`. [Web reference](COORDINATION_WEB_EVIDENCE_REFERENCE_2026_12_01.md) records216 shared UI/auth checks, TypeScript, original JSON API controls, bounded browser observations and the real-process information-wait join (3.11new+ordinary2passed/3.14new1passed). A fresh-refusal served browser passes1/1: exact no-effect refusal, typed task retained, no duplicate, zero new jobs/executions/groups/model calls, unchanged audits/member role/peer state. Original PR #1100 is closed superseded; its evidence/negative logs remain retained.
+
+After parent acceptance/merge, the web successor must integrate current main and pass fresh exact-head hosted checks. Paused-browser reload, real multi-day soak, full-app startup, live model quality and PostgreSQL/multiworker qualification remain open. Three-day process-test display is a controlled age projection only. No deployment or whole-goal completion is declared;143 original claims/18 goals and `app_complete:false` remain unchanged. Older dated sections below preserve their historical source scope and do not override this current delivery queue.
+
 ## December1 Canvas handoff successor (draft)
 
 The [separate handoff family](work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)

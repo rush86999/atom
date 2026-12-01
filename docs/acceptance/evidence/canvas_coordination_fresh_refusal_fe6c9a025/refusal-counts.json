@@ -1,0 +1,12 @@
+{
+  "jobs": 0,
+  "executions": 0,
+  "groups": 0,
+  "audits_before": 2,
+  "audits_after": 2,
+  "actor_role_before": "member",
+  "actor_role_after": "member",
+  "disabled_peer": "coord-own2",
+  "peer_preserved": true,
+  "model_calls": 0
+}
