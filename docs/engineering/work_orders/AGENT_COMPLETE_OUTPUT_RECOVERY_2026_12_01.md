@@ -70,3 +70,8 @@ execution scope claim repair both gaps; expanded output/outcome/readback/wait37
 passes on3.11. Original SQL/logs retained. Equal-null internal personal twins remain
 valid. See [scope review](../../acceptance/evidence/agent_output_scope_review_352467bde/README.md).
 Final3.14 and exact-head hosted qualification remain required.
+
+Final scope follow-through:37/37 pass on Python3.14 at55369b53a as well, all captured
+source hashes unchanged. Both versions cover the six reproduced negatives and
+equal-null helper twins plus existing wait/outcome/readback controls. Hosted final
+checks and any broader affected regressions remain separate requirements.

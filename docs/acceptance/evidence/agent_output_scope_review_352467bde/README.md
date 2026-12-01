@@ -10,8 +10,8 @@ peer. Recovery compares nullable scope exactly. Equal-null personal scope remain
 valid in internal writer/reader twins; null never grants another scope.
 
 Expanded real API/GenericAgent/SQL output/readback/outcome/wait gate:37 passed on
-Python3.11, with external transport blocked and no source drift. Final3.14 and hosted
-qualification remain open. No live-model, restart, multi-worker or whole-app claim.
+Python3.11 and Python3.14, with external transport blocked and no source drift.
+Final exact-head hosted qualification remains open. No live-model, restart, multi-worker or whole-app claim.
 
 JSON files are terminal extracts. Original failure SQL/log/JUnit remain retained at
 /private/tmp/agent-output-scope-negative-352467bde-20261201/. Negative-probe bytes
