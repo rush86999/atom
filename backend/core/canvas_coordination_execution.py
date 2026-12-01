@@ -256,11 +256,24 @@ def _owned_child(db, plan, child, parent_operation):
         raise ValueError("Original child job unavailable")
     agent = db.get(AgentRegistry, child["agent_id"], populate_existing=True)
     if (agent is None or expected["target_tenant_id"] != agent.tenant_id
-            or expected["target_workspace_id"] != agent.workspace_id
-            or job.tenant_id != (agent.tenant_id if agent.tenant_id is not None
-                else plan["binding"]["actor"]["raw_tenant_id"])):
+            or expected["target_workspace_id"] != agent.workspace_id):
         raise ValueError("Original child scope changed")
     payload = json.loads(job.result_summary or "{}")
+    expected_job_tenant = (agent.tenant_id if agent.tenant_id is not None
+        else plan["binding"]["actor"]["raw_tenant_id"])
+    if 'execution_scope' in payload or 'execution_scope' in (expected.get('extra') or {}):
+        # A shared/default registry owner is not the effective owner of the
+        # admitted job. Reuse the original keyed scope verifier; never treat
+        # null as a wildcard or relax the raw-target checks above.
+        from api.agent_routes import _admitted_execution_scope
+        from core.models import User
+        namespace = _admitted_execution_scope(agent,
+            db.get(User, plan['actor_id'], populate_existing=True), job, expected)
+        if namespace is None:
+            raise ValueError("Original child execution scope unavailable")
+        expected_job_tenant = namespace['tenant_id']
+    if job.tenant_id != expected_job_tenant:
+        raise ValueError("Original child scope changed")
     binding = dict(payload.get("resource_binding") or {})
     from core.coordination_planning import coordination_phase_for_child
     coordination_phase_for_child(child, binding)
