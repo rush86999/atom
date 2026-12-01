@@ -42,3 +42,23 @@ test.each(['failed','waiting','not_started'])('completed business rows cannot hi
  expect(()=>verifyCoordinationReport(v,i)).toThrow();
  expect(readCoordinationIntent('actor','canvas')).toEqual(i);
 });
+
+const planningResult=(i:CoordinationIntent):any=>({...result(i),execution_mode:'governed_dynamic',planning_results:[...i.agentIds.map(id=>({agent_id:id,phase:'descriptor',status:'success',job_id:'descriptor-'+id,output:'private descriptor'})),{agent_id:i.agentIds[0],phase:'topology',status:'success',job_id:'topology-job',output:'private topology'}]});
+test('valid completed governed planning keeps original business roster and minimal intent',()=>{
+ const i=beginCoordination('actor','canvas',['b','a']);const v=planningResult(i);
+ expect(verifyCoordinationReport(v,i)).toBe(v);
+ expect(JSON.stringify(readCoordinationIntent('actor','canvas'))).not.toContain('private');
+ finishCoordination(i,v);expect(readCoordinationIntent('actor','canvas')).toBeNull();
+});
+test.each(['missing','wrong_mode','foreign_agent','duplicate_descriptor','unknown_phase','missing_job','duplicate_job','business_job'])('rejects %s planning material without clearing original',kind=>{
+ const i=beginCoordination('actor','canvas',['a','b']);const v=planningResult(i);
+ if(kind==='missing')delete v.planning_results;
+ if(kind==='wrong_mode')v.execution_mode='sequential';
+ if(kind==='foreign_agent')v.planning_results[0].agent_id='foreign';
+ if(kind==='duplicate_descriptor')v.planning_results[1].agent_id='a';
+ if(kind==='unknown_phase')v.planning_results[0].phase='arbitrary';
+ if(kind==='missing_job')delete v.planning_results[0].job_id;
+ if(kind==='duplicate_job')v.planning_results[0].job_id=v.planning_results[1].job_id;
+ if(kind==='business_job')v.agent_results[0].job_id=v.planning_results[0].job_id;
+ expect(()=>verifyCoordinationReport(v,i)).toThrow();expect(readCoordinationIntent('actor','canvas')).toEqual(i);
+});

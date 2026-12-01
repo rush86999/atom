@@ -86,6 +86,14 @@ function CanvasCoordinationTask({actorId,canvasId,agents,onFinished,onStarted}:P
    {report?.status==='admitted'&&!report.do_not_repeat&&!report.requires_reconciliation&&<Button disabled={visible.busy} onClick={()=>void act('continue')}>Continue original task</Button>}
    {report?.status==='waiting'&&<p>Respond to the original request below, then check this task’s status.</p>}
    {report?.requires_reconciliation&&<p>Reconcile this original task before repeating any work.</p>}
+   {report?.planning_results&&<div aria-label="Task planning" className="mt-2">
+    <p>Planning prepares the team. It is separate from the agents’ completed work.</p>
+    {report.planning_results.map(row=><div key={`${row.phase}:${row.agent_id}`}>
+     <h3>{row.phase==='topology'?'Team plan':`Planning for ${agents.find(a=>a.agent_id===row.agent_id)?.name||'Agent'}`}</h3>
+     <p>{`Planning: ${row.status}`}</p>
+     {row.job_id&&['waiting','awaiting_information','awaiting_input','awaiting_approval','paused'].includes(row.status)&&<AgentJobWaitPanel key={`planning:${row.job_id}`} agentId={row.agent_id} jobId={row.job_id}/>}
+    </div>)}
+   </div>}
    {report?.agent_results.map(row=><div key={row.agent_id} className="mt-2"><h3>{agents.find(a=>a.agent_id===row.agent_id)?.name||'Agent'}: {row.status}</h3>{row.output&&<pre className="whitespace-pre-wrap text-sm">{row.output}</pre>}{row.job_id&&['waiting','awaiting_information','awaiting_input','awaiting_approval','paused'].includes(row.status)&&<AgentJobWaitPanel key={`${row.agent_id}:${row.job_id}`} agentId={row.agent_id} jobId={row.job_id}/>}</div>)}
    {canFinish&&<Button variant="outline" disabled={visible.busy} onClick={newTask}>Start a new task</Button>}
   </div>}

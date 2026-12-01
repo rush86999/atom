@@ -7,6 +7,8 @@ export interface CoordinationIntent {
 export interface CoordinationReport {
   operation_id: string; canvas_id: string; status: string; success: boolean;
   agent_results: { agent_id: string; status: string; job_id?: string; output?: string }[];
+  execution_mode?: string;
+  planning_results?: {agent_id:string;phase:'descriptor'|'topology';status:string;job_id?:string;output?:string}[];
   final_output?: string; requires_reconciliation?: boolean; do_not_repeat?: boolean;
   verification: { status: string; effect: string; completion_audit_id?: string };
 }
@@ -67,6 +69,24 @@ export function verifyCoordinationReport(value:any,intent:CoordinationIntent):Co
         || typeof x.output!=='string'||!x.output.trim())))
     || (value.status==='uncertain' && (value.do_not_repeat!==true||value.requires_reconciliation!==true)))
     throw new CoordinationError('The original task result is unverified. Check its status; do not repeat it.');
+  if(value.execution_mode==='governed_dynamic'||value.planning_results!==undefined) {
+    const planning=value.planning_results;
+    const successful=['success','completed','objective_satisfied'];
+    const known=[...successful,'not_started','pending','running','waiting','awaiting_information','awaiting_input','awaiting_approval','paused','failed','cancelled','stopped','uncertain'];
+    if(value.execution_mode!=='governed_dynamic'||!Array.isArray(planning)
+      ||planning.length!==intent.agentIds.length+1
+      ||planning.some((row:any)=>!intent.agentIds.includes(row?.agent_id)
+        ||!['descriptor','topology'].includes(row?.phase)||!known.includes(row?.status)
+        ||(row.status!=='not_started'&&(typeof row.job_id!=='string'||!row.job_id))
+        ||(row.job_id!==undefined&&(typeof row.job_id!=='string'||!row.job_id))
+        ||(row.output!==undefined&&typeof row.output!=='string'))
+      ||intent.agentIds.some(id=>planning.filter((row:any)=>row.agent_id===id&&row.phase==='descriptor').length!==1)
+      ||planning.filter((row:any)=>row.phase==='topology').length!==1
+      ||new Set(planning.filter((row:any)=>row.job_id).map((row:any)=>row.job_id)).size!==planning.filter((row:any)=>row.job_id).length
+      ||planning.some((row:any)=>row.job_id&&rows.some((work:any)=>work.job_id===row.job_id))
+      ||(value.status==='completed'&&planning.some((row:any)=>!successful.includes(row.status))))
+      throw new CoordinationError('The original planning result is unverified. Check its status; do not repeat it.');
+  }
   return value;
 }
 async function request(intent:CoordinationIntent,method:'GET'|'POST',suffix:string,body?:object):Promise<CoordinationReport> {
