@@ -1,0 +1,40 @@
+{
+  "source": "2eed85edeba7",
+  "tests": {
+    "311": {
+      "source": "2eed85edeba7",
+      "exit_code": 0,
+      "counts": {
+        "passed": 41,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "retained_path": "/private/tmp/coordination-startup-settled-final311-20261201"
+    },
+    "314": {
+      "source": "2eed85edeba7",
+      "exit_code": 0,
+      "counts": {
+        "passed": 41,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "retained_path": "/private/tmp/coordination-startup-settled-final314-20261201"
+    }
+  },
+  "fresh_process": "FRESH_PROCESS.json",
+  "app_complete": false,
+  "accepted": false,
+  "not_claimed": [
+    "actual new kill/restart campaign",
+    "first-child generation in fresh interpreter",
+    "deadline after child settlement",
+    "large-history performance",
+    "PostgreSQL or multi-worker",
+    "whole goal or whole app completion"
+  ]
+}

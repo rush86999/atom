@@ -1,0 +1,248 @@
+{
+  "source": "2eed85edeba7",
+  "interpreter": "3.14",
+  "cases": [
+    {
+      "case": "test_startup_recovers_settled_7",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "job_execution_mismatch",
+            "action_id": "8cb922d1-76f6-45e4-ae03-95348628aba8"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "completed_specialists": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_0",
+      "recovery": {
+        "examined": 1,
+        "resumed": 1,
+        "skipped": 0,
+        "refused": 0,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "resumed",
+            "reason": "original_coordination_reconciled",
+            "job_id": "1d33f44b-0ec7-4e40-8235-e87bd38a65af",
+            "execution_id": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+            "action_id": "a43c611c-9a06-4295-8c6a-30dfef901ef0"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": "completed",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 1
+      },
+      "completed_specialists": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_1",
+      "recovery": {
+        "examined": 1,
+        "resumed": 1,
+        "skipped": 0,
+        "refused": 0,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "resumed",
+            "reason": "original_coordination_reconciled",
+            "job_id": "ff9099d7-95d8-4147-a97b-d129f5bdadce",
+            "execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+            "action_id": "2025bdf3-9821-41b1-b745-6d267c122c81"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": "completed",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 1
+      },
+      "completed_specialists": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_6",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "job_execution_mismatch",
+            "action_id": "dda9dfb0-6b81-40a9-954e-bbf40a7085ce"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "completed_specialists": [
+        "coord-own2"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_3",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "actor_unavailable",
+            "action_id": "a8f161cd-d596-48c4-b9e7-e9813b32cc45"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "completed_specialists": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_4",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "original_coordination_unverified",
+            "action_id": "e49d8cc6-5ae6-422a-acf9-a0b7ae18fef0"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "completed_specialists": [
+        "coord-own2"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_5",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "original_coordination_unverified",
+            "action_id": "ab3a466c-505d-42a1-a08e-64eb5df23068"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "completed_specialists": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_2",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "actor_unavailable",
+            "action_id": "30b3561c-7ea1-4442-9325-6aeb53ef000b"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "completed_specialists": [
+        "coord-own2"
+      ]
+    }
+  ],
+  "controls": "All eight cases assert current actor/canvas/execution peer preservation or exact one-time completion; normal cases assert second startup resumed=0"
+}
