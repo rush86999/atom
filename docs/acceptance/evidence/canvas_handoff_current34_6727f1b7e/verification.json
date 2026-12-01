@@ -15,8 +15,9 @@
     "backend/tests/conftest.py": "66344a00be23"
   },
   "artifacts": {
-    "README.md": "e7a07283ddc3",
-    "controlled311.log": "a19500b35277"
+    "README.md": "e249c1eda3a7",
+    "controlled311.log": "a19500b35277",
+    "controlled314.log": "96195fa62c16"
   },
   "results": {
     "passed": 34,
@@ -25,5 +26,18 @@
     "skipped": 0
   },
   "source_changes": [],
-  "app_complete": false
+  "app_complete": false,
+  "by_interpreter": {
+    "3.11": {
+      "executed_source": "6727f1b7e",
+      "passed": 34,
+      "seconds": 48.44
+    },
+    "3.14": {
+      "executed_source": "ab4bd24cd",
+      "same_source_bytes": "6727f1b7e",
+      "passed": 34,
+      "seconds": 49.12
+    }
+  }
 }

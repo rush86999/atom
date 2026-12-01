@@ -1,6 +1,6 @@
 # Canvas handoffs: current authority and truthful transitions
 
-Status: intermediate controlled repair; final qualification/review still open. Independent successor on frozen
+Status: controlled repair frozen for draft submission; hosted qualification/final review still open. Independent successor on frozen
 Canvas parentd784ba583 (PR1093), not a rewrite of that submitted family. Original
 143 claims/18 goals remain intact; align to fleet/background work and whole-app
 ORACLE mutations. Single-tenant/personal use stays first-class, with existing
@@ -109,3 +109,5 @@ Root review found original accept/reject GET recovery incorrectly required a fre
 Expanded complete4file legacy selection (the earlier3 plus w78b API routes), Python3.11: pinned main748300pass20fail; originalba800candidate278pass42fail; current fixture-aligned candidate300pass20fail, exactsame20IDs. All existing test names/order retained; presence unit positives now use the real scoped fixture, w78b seeds owned Canvas/current workspace/scoped Agents, protocol mocks assert trusted user/original kwargs and missing reader returns typed503. Partial preparation run was explicitly aborted and retained, not a result. Runtime guards unchanged. New34-case handoff file is appended to existing Canvas CI step/additive catalogue; original ledger and other step inputs preserved. Python3.14/full current matrix/hosted gates remain open.
 
 At reconciled6727f1b7e: full current34Python3.11 passes48.44s; complete4file legacy selection300pass/same20fail on both interpreters; CI preservation692passes. [Full consumer comparison](../../acceptance/evidence/canvas_handoff_full_legacy_6727f1b7e/README.md) and [current34matrix](../../acceptance/evidence/canvas_handoff_current34_6727f1b7e/README.md) preserve exact scope. Final3.14 current34matrix/hosted gates and independent review still required. Source tracing finds REST and authenticated websocket_routes.py handler consumers; no frontend handoff-route consumer found. Handler tests do not claim mounted WebSocket transport qualification.
+
+Final current34matrix passes both: Python3.11 at6727f1b7e48.44s; Python3.14 atab4bd24cd49.12s, all12recorded source bytes identical to6727. Full4file legacy300/20sameIDs both; CI preservation692pass. No mounted frontend handoff consumer exists in source tracing; REST real API and authenticated WebSocket handler controlled tests are distinguished from full WebSocket transport/execution. Next: draft main-target PR dependent on parent1093, exact finished-head hostedCI, source/artifact integrity, final review. No whole-app acceptance.

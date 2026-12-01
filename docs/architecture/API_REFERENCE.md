@@ -65,11 +65,11 @@ Implementation: [routes](../../backend/api/admin/skill_routes.py),
 [work order](../engineering/work_orders/SKILL_PACKAGE_CREATE_CURRENT_AUTHORITY_2026_11_30.md).
 
 
-## Canvas handoff decisions (unsubmitted successor)
+## Canvas handoff decisions (draft successor)
 
 The [handoff work order](../engineering/work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
-describes a separate candidate on PR1093. Final affected/hosted qualification and
-review remain open. These routes record coordination intent and supplied results;
+describes a separate candidate on PR1093. Controlled dual-version qualification
+is recorded there; hosted qualification and final review remain open. These routes record coordination intent and supplied results;
 they do not execute specialists or prove their work correct.
 
 | Method and path | Current contract |
