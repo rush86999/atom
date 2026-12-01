@@ -4313,6 +4313,10 @@ What is your next step?"""
                     _was_started = bool(_existing is not None and _existing.status == 'running'
                         and _metadata.get('canonical_execution_start') == {
                             'job_id': (context or {}).get('job_id'), 'execution_id': _execution_id})
+                    from core.governance_tier import admitted_coordination_declaration
+                    _planning_phase = admitted_coordination_declaration(agent_id=self.id)
+                    if _planning_phase is not None:
+                        _metadata['coordination_phase'] = _planning_phase
                     if starting:
                         _metadata['canonical_execution_start'] = {
                             'job_id': context['job_id'], 'execution_id': _execution_id}
@@ -4427,8 +4431,9 @@ What is your next step?"""
                                 workspace_id=self.workspace_id, tenant_id=self.tenant_id)
                             if fresh_tier is None:
                                 return False
-                    if not starting and persisted_status != "waiting" and (
-                            _existing is None or _was_waiting or _was_started):
+                    if (not starting and not _metadata.get('coordination_phase')
+                            and persisted_status != "waiting" and (
+                            _existing is None or _was_waiting or _was_started)):
                         from core.episode_service import EpisodeService
 
                         # R83: must be awaited — this is a coroutine. The bare
@@ -4449,6 +4454,13 @@ What is your next step?"""
 
     async def _record_execution(self, input_text: str, result: Dict, context: Dict = None):
         """Save result to World Model and update Governance maturity"""
+        from core.governance_tier import admitted_coordination_declaration
+        if admitted_coordination_declaration(agent_id=self.id) is not None:
+            # Internal planning is auditable execution, not a business success
+            # or employee training sample. Role comes only from the private
+            # original admission, never caller-controlled context tags.
+            await self._persist_execution_record(input_text, result, context, force=True)
+            return
         # 1. Save to World Model
         success = result["status"] in _SUCCESS_STATUSES
         persisted_status = (
