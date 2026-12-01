@@ -1,0 +1,21 @@
+{
+  "executed_source": "42ea4c25876a",
+  "sources": {
+    "backend/core/canvas_coordination_execution.py": "2a0b783b5147",
+    "backend/api/agent_routes.py": "7145416cb15a",
+    "backend/core/agent_task_admission_resume.py": "f32edbad31d1",
+    "backend/tests/test_coordination_phase_resume.py": "435a3224b01f",
+    "backend/tests/test_coordination_phase_resume_replay.py": "340e70d57f9a",
+    "backend/tests/test_coordination_proxy_parent_visibility.py": "f20ec0ab104f",
+    "backend/tests/test_canvas_coordination_task_review.py": "50aa3d07e4f7",
+    "backend/tests/test_coordination_planning_composed.py": "bfd2f0458beb",
+    ".github/workflows/ci.yml": "ae511f201960",
+    "backend/tests/fixtures/ci_backend_additions.json": "bf56b04f710f"
+  },
+  "artifacts": {
+    "RETAINED_NEGATIVES.json": "65b3b25cb2e8",
+    "PUBLIC_OUTCOMES.json": "dd9117eb0e4c",
+    "README.md": "1e85af6f0f36",
+    "VERIFICATION.json": "1eac88e1c60d"
+  }
+}

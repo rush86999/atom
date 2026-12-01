@@ -17,6 +17,10 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December1 original phase and proxy-report repair (submitted)
+
+Independent public probes on the runtime-parent bytes found three gaps: same-agent planning/work collisions on answer resume, a lost parent join not reconciled by exact answer replay, and a proxy answer returning an owner-only team report after its direct group GET was denied. Source42ea4c258 binds the frozen execution, reconciles only the original group after a benign settled-job replay, and reuses one owner-only projection for information and permission callbacks. Current74controls pass on each Python version; [packet](../acceptance/evidence/coordination_phase_resume_42ea4c258/README.md) preserves all prior negatives and explicitly scoped earlier gates. PR1101 stays draft pending fresh exact-head hosted qualification. Startup recovery without a caller replay remains open. The actual48hour direct-job trial and UI successors are separate pinned deliveries. All143claims/18goals and app_complete:false remain unchanged.
+
 ## December1 coordination integration and fresh-session recovery
 
 Canonical runtime [PR1101](https://github.com/rush86999/atom/pull/1101) and web [PR1102](https://github.com/rush86999/atom/pull/1102) replace closed unmerged #1099/#1100 with compact evidence references and actual passing security scans. Historical evidence remains retained. Runtime hosted CI at0b37a6947 failed one constructor-bypass budget fixture (141passed/1failed); the exact local negative and real-shaped fixture repair at668d18640 pass142controls on both Python versions. Production runtime is unchanged. Fresh final-head hosted qualification remains required.
