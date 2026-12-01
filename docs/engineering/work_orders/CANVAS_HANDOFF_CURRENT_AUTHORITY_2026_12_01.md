@@ -1,0 +1,52 @@
+# Canvas handoffs: current authority and truthful transitions
+
+Status: baseline captured; runtime unrepaired. Independent successor on frozen
+Canvas parentd784ba583 (PR1093), not a rewrite of that submitted family. Original
+143 claims/18 goals remain intact; align to fleet/background work and whole-app
+ORACLE mutations. Single-tenant/personal use stays first-class, with existing
+workspace/account parity boundaries preserved.
+
+## Measured gap
+
+Five real public-route/scratch-SQL probes atd784ba583 yield3failed/2validpassed
+in6.35s onPython3.11. Source AST proves AgentHandoffProtocol and four mutation
+handlers are unchanged from main748b3c09e. An out-of-workspace destination agent
+is accepted; a foreign Canvas/tenant handoff is completed; and current actor
+demotion after permission grant does not prevent completion. All return200 and
+fresh retained SQL confirms unauthorized rows/results and preserved viewer role.
+See the [baseline packet](../../acceptance/evidence/canvas_handoff_baseline_d784ba583/README.md).
+Original private SQL/logs are protected; do not regenerate or delete them.
+
+## Required repair and evidence
+
+- Trace all REST, WebSocket and direct protocol callers, lifecycle consumers and
+  existing tests before editing. Reuse current Canvas ownership/active-source,
+  scoped Agent reader, current User/role claims and sealed decision frame.
+  Entry tenant labels, a dependency grant or an arbitrary agent ID are not authority.
+- Bind current principal/role plus exact durable Canvas and both Agent source
+  identities in the same transaction as the effect. Bind the exact prior handoff
+  material, including nullable context/schemas/results and lifecycle state.
+  Preserve peer winners and pending/already-flushed unrelated caller work.
+- Use one original receipt for create/accept/reject/complete. Reconcile original
+  replay without a second row, overwritten result, fresh operation or notification.
+  Competing/stale/terminal transitions refuse; original-only recovery does not
+  execute an agent. Distinguish confirmed rollback from committed readback failure
+  and genuinely unknown confirmation. Preserve original identity on later denial.
+- Keep existing supported schema validation; validate a declared completion
+  schema before certifying that output. Do not broaden agent execution or claim
+  model correctness from a stored handoff result.
+- Notify only after a verified commit, once for the original winning transition;
+  notification failure is separate from target/audit commit. Scope handoff reads
+  under the same current principal and Canvas policy. REST/WebSocket parallel
+  paths cannot bypass it or derive default authority from a raw tenant string.
+- Retain valid owned and Personal-Edition twins, foreign/role/peer-material
+  negatives, exact-null material, original replay/recovery, rollback/readback/
+  unknown, caller transaction and terminal first-writer controls. Compare affected
+  tests to pinned parent/main and qualify the real consuming boundary before
+  acceptance. Count baseline failures honestly; do not weaken guards or skip tests.
+
+No new table, migration, permission engine, runner, new provider/model operation,
+spend/send/download, deployment or physical worker-stop claim. Parent1093 and
+docs-only1094 retain their own exact-head CI observers. Implement in this isolated
+successor worktree; do not touch either submitted branch. Missing receipt/UI or
+provider/multi-worker evidence remains explicitly open until actually measured.

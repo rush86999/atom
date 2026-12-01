@@ -1,0 +1,21 @@
+{
+  "executed_source": "d784ba583",
+  "main_equivalent_handoff_source": "748b3c09e",
+  "result": "3 failed, 2 passed in 6.35s",
+  "sources": {
+    "backend/core/agent_coordination.py": "5e0385beac75",
+    "backend/api/agent_coordination_routes.py": "1678ff896825",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "91d6ed8298b7",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "a0afefe76d44",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256"
+  },
+  "artifacts": {
+    "negative.log": "746aa3c60fd4",
+    "negative-probe.py": "220794fe2763",
+    "README.md": "fca5419c73cf",
+    "frozen-sql-readback.json": "62bcde7c8a71",
+    "source-proof.json": "252bff597105"
+  },
+  "app_complete": false
+}
