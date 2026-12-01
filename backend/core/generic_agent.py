@@ -3594,6 +3594,13 @@ What is your next step?"""
         evidence.setdefault("tool", str(tool_name or "")[:120])
         evidence.setdefault("dispatched", False)
         evidence.setdefault("status", "not_dispatched")
+        admission_denial = self._admitted_authority_denial()
+        if admission_denial:
+            frozen, _unused_expected, _operation_id = self._freeze_authorized_request(args, context)
+            return self._refuse_approved_material(tool_name, evidence,
+                {'code': 'admitted_authority_changed',
+                 'message': 'The original admitted execution authority is no longer valid.'},
+                self._declared_mutation(tool_name), context, frozen)
         # W5 (P5c): agent-extensible tool surface — custom registered actions
         # dispatch locally, before governance/MCP (they are agent-scoped and
         # pre-authorized by registration).
@@ -4917,7 +4924,7 @@ What is your next step?"""
         # business success (same semantics as the leaf's own denial).
         terminal = code in {
             "approval_actor_inactive", "approval_actor_scope_denied",
-            "approval_actor_unavailable"}
+            "approval_actor_unavailable", "admitted_authority_changed"}
         if isinstance(evidence, dict):
             evidence["dispatched"] = False
             evidence["status"] = "denied"
@@ -4940,7 +4947,8 @@ What is your next step?"""
                 "oracle_verified": False,
                 "terminal_authority_denial": True,
                 "denial_kind": code,
-                "denial_scope": "actor",
+                "denial_scope": (
+                    "admitted_execution" if code == "admitted_authority_changed" else "actor"),
                 "code": code,
                 "error_class": code,
                 "requires_reconciliation": False,
