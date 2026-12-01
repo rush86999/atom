@@ -394,6 +394,34 @@ class AgentGovernanceService:
             ),
         )
 
+    def _action_agent(self, agent_id, include_global_agent_id=None):
+        """Use an active server admission only inside its freshly proven scope."""
+        from core.governance_tier import admitted_action_tier, effective_governance_tier
+        bound, tier = admitted_action_tier(self.db, agent_id=agent_id,
+            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+        if not bound:
+            agent = self.db.query(AgentRegistry).filter(AgentRegistry.id == agent_id,
+                self._agent_scope_condition(include_global_agent_id)).first()
+            return agent, False, None
+        if tier is None:
+            return None, True, None
+        from core.agent_access import scoped_agent_for_scope
+        from core.personal_scope import PERSONAL_TENANT_ID, PERSONAL_WORKSPACE_ID
+        agent = scoped_agent_for_scope(self.db, {
+            'workspace_id': self.workspace_id or PERSONAL_WORKSPACE_ID,
+            'tenant_id': self.tenant_id or PERSONAL_TENANT_ID,
+            'personal': self.workspace_id in (None, PERSONAL_WORKSPACE_ID),
+        }, agent_id)
+        if agent is None:
+            return None, True, None
+        # The registry read itself must not undo a demotion/disable committed
+        # after the verifier read. No global id-only fallback is permitted.
+        tier, source = effective_governance_tier(tier, agent.status,
+            current_enabled=agent.enabled)
+        if source in ('revoked', 'current_unverified'):
+            return None, True, None
+        return agent, True, tier
+
     def list_agents(self, category: Optional[str] = None) -> List[AgentRegistry]:
         """List all agents in the registry, optionally filtered by category"""
         query = self.db.query(AgentRegistry).filter(
@@ -1042,21 +1070,10 @@ class AgentGovernanceService:
         task (context dict or raw value); it can only clear the never policy,
         never the maturity/budget/recursion guards below.
         """
-        from core.governance_tier import admitted_action_tier
-        bound, admitted_tier = admitted_action_tier(self.db, agent_id=agent_id,
-            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+        agent, bound, admitted_tier = self._action_agent(agent_id, include_global_agent_id)
         if bound and admitted_tier is None:
             return {'allowed': False, 'reason': 'Current execution authority is unavailable',
                 'requires_human_approval': False, 'status_code': 'EXECUTION_AUTHORITY_CHANGED'}
-        agent = self.db.query(AgentRegistry).filter(
-            AgentRegistry.id == agent_id,
-            self._agent_scope_condition(include_global_agent_id)
-        ).populate_existing().first()
-        if agent is None and bound:
-            # The server verifier already re-resolved this exact shared or
-            # personal hire through the ordinary reader scope, not a global
-            # registry bypass. Other/unbound lookups retain their old rule.
-            agent = self.db.get(AgentRegistry, agent_id, populate_existing=True)
         
         if not agent:
             return {"allowed": False, "reason": "Agent not found", "requires_human_approval": True}
@@ -1221,7 +1238,7 @@ class AgentGovernanceService:
         result = {
             "allowed": allowed,
             "reason": reason,
-            "agent_status": stored_status,
+            "agent_status": admitted_tier if bound else agent.status,
             "action_complexity": complexity,
             "required_status": required_status.value,
             "requires_human_approval": approval_needed,
@@ -1252,17 +1269,9 @@ class AgentGovernanceService:
                 "confidence_score": 0.5,
             }
 
-        from core.governance_tier import admitted_action_tier
-        bound, admitted_tier = admitted_action_tier(self.db, agent_id=agent_id,
-            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+        agent, bound, admitted_tier = self._action_agent(agent_id)
         if bound and admitted_tier is None:
             return None
-        agent = self.db.query(AgentRegistry).filter(
-            AgentRegistry.id == agent_id,
-            self._workspace_scope_condition(),
-        ).populate_existing().first()
-        if agent is None and bound:
-            agent = self.db.get(AgentRegistry, agent_id, populate_existing=True)
 
         if not agent:
             return None

@@ -1824,6 +1824,18 @@ def _run_target_check(db: Session):
         if _job_operation_id(job) != str(expected.get("operation_id") or ""):
             return False
         payload = json.loads(job.result_summary or '{}')
+        if 'execution_scope' in payload or 'execution_scope' in extra:
+            from core.agent_access import admitted_agent_scope
+            with _fresh_session(db) as fresh:
+                actor = fresh.get(User, expected.get('actor_id'))
+                agent = fresh.get(AgentRegistry, job.agent_id)
+                if actor is None or agent is None:
+                    return False
+                scope = admitted_agent_scope(actor_workspace_id=actor.workspace_id,
+                    actor_tenant_id=actor.tenant_id, agent=agent)
+                if (payload.get('execution_scope') != scope or extra.get('execution_scope') != scope
+                        or job.tenant_id != scope['tenant_id']):
+                    return False
         binding = payload.get('resource_binding')
         commitment = extra.get('resource_binding_digest')
         if binding is not None or commitment is not None:
@@ -2026,6 +2038,11 @@ def admit_agent_run(
             "The agent run could not be admitted; no effect was committed")
 
     from core.execution_ownership import current_owner
+    from core.agent_access import admitted_agent_scope
+
+    execution_scope = admitted_agent_scope(
+        actor_workspace_id=authority['raw_workspace_id'],
+        actor_tenant_id=authority['raw_tenant_id'], agent=agent)
 
     job_id = str(uuid.uuid4())
     job_material = {
@@ -2040,6 +2057,7 @@ def admit_agent_run(
         "governance_tier": governance_tier,
         "governance_tier_source": governance_tier_source,
         "prior_status": prior_status,
+        "execution_scope": execution_scope,
     }
     if canonical is not None:
         # Owner-set absolute deadline. Additive key in the existing JSON; all
@@ -2049,10 +2067,7 @@ def admit_agent_run(
         job_material['resource_binding'] = resource_binding
     job = AgentJob(
         id=job_id,
-        tenant_id=(
-            agent.tenant_id
-            if agent.tenant_id is not None
-            else authority["raw_tenant_id"]),
+        tenant_id=execution_scope['tenant_id'],
         agent_id=agent_id,
         status=AgentJobStatus.RUNNING.value,
         result_summary=json.dumps(job_material, sort_keys=True),
@@ -2066,7 +2081,7 @@ def admit_agent_run(
         request_digest=request_digest, prior_digest=prior_digest,
         result_digest=_fingerprint(
             "agent-run", agent_id, prior_digest, job_id,
-            parameters_digest),
+            parameters_digest, _state_digest(execution_scope)),
         actor=authority,
         extra={
             "job_id": job_id,
@@ -2078,6 +2093,7 @@ def admit_agent_run(
             "governance_tier": governance_tier,
             "governance_tier_source": governance_tier_source,
             "prior_status": prior_status,
+            "execution_scope": execution_scope,
             **({"deadline": canonical} if canonical is not None else {}),
             **({'resource_binding_digest': _state_digest(resource_binding)}
                if resource_binding is not None else {}),

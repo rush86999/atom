@@ -2335,6 +2335,26 @@ def _admission_receipt_metadata(
         return None
     if actor_id is not None and receipt_actor != str(actor_id):
         return None
+    # Current admissions bind the exact effective/raw execution scope in the
+    # existing keyed result digest. Legacy receipts keep their original digest
+    # formula; stripping the new scope cannot turn a new receipt into that one.
+    from core.agent_decision_write_service import _fingerprint, _state_digest, REVIEW_SCHEMA
+    if metadata.get('schema') == REVIEW_SCHEMA:
+        job = db.get(AgentJob, job_id, populate_existing=True) if db is not None else _safe_get(bind, AgentJob, job_id)
+        try:
+            payload = json.loads(job.result_summary or '{}') if job else {}
+            if not isinstance(payload, dict):
+                return None
+            parts = ['agent-run', str(agent_id), metadata.get('prior_digest'),
+                     str(job_id), payload.get('parameters_digest')]
+            if 'execution_scope' in extra or 'execution_scope' in payload:
+                if extra.get('execution_scope') != payload.get('execution_scope'):
+                    return None
+                parts.append(_state_digest(payload.get('execution_scope')))
+            if metadata.get('result_digest') != _fingerprint(*parts):
+                return None
+        except (TypeError, ValueError, AttributeError):
+            return None
     return metadata
 
 
@@ -2483,6 +2503,28 @@ def _admitted_execution_scope(agent, actor, job, receipt):
     """Project frozen scope without dispatch-phase resource validation."""
     namespace = _execution_namespace(agent, {})
     job_id = job.id
+    try:
+        payload = json.loads(job.result_summary or '{}')
+    except (TypeError, ValueError):
+        return None
+    extra = receipt.get('extra') or {}
+    if not isinstance(payload, dict) or not isinstance(extra, dict):
+        return None
+    if 'execution_scope' in payload or 'execution_scope' in extra:
+        from core.agent_access import admitted_agent_scope
+        from core.agent_decision_write_service import _fingerprint, _state_digest
+        if actor is None or agent is None:
+            return None
+        scope = admitted_agent_scope(actor_workspace_id=actor.workspace_id,
+            actor_tenant_id=actor.tenant_id, agent=agent)
+        if (payload.get('execution_scope') != scope or extra.get('execution_scope') != scope
+                or job.tenant_id != scope['tenant_id']
+                or receipt.get('result_digest') != _fingerprint('agent-run', str(agent.id),
+                    receipt.get('prior_digest'), str(job.id), payload.get('parameters_digest'),
+                    _state_digest(scope))):
+            return None
+        namespace.update(workspace_id=scope['workspace_id'], tenant_id=scope['tenant_id'])
+        return namespace
     # Freeze the accepted admission scope; never let a moved agent or a
     # different current owner relabel this already-admitted run.
     resolved_workspace = None
@@ -2693,7 +2735,7 @@ def _admitted_action_verifier(bind, trusted, agent_id):
         try:
             original_payload = json.loads(original.result_summary or '{}') if original else {}
             claim = {key: copy.deepcopy(original_payload.get(key)) for key in (
-                'dispatch_execution_id', 'dispatch_owner', 'resume_claim')}
+                'dispatch_execution_id', 'dispatch_owner', 'resume_claim', 'execution_scope')}
             active_owner = ((claim.get('resume_claim') or {}).get('claim_owner')
                 if claim.get('resume_claim') else claim.get('dispatch_owner'))
             if (not isinstance(active_owner, dict) or any(
