@@ -29,8 +29,23 @@ has zero review rows; its verified scope is revocation during reasoning, not
 human-review consumption.
 [Current reasoning evidence](../acceptance/evidence/admitted_reasoning_boundary_8a235de3a/README.md).
 The current matrix proof is [source-bound](../acceptance/evidence/admitted_reasoning_full26_8a235de3a/ROOT_VERIFICATION.json).
-Shared 66 callers, central 79 decision controls and full-order hosted qualification
-remain pending; previous gates are source-bound.
+Shared 66 callers: 42 controls pass per Python version at this runtime. Disk
+exhaustion terminated the worker before the next batch could produce JUnit;
+the remaining 24 controls per version are unqualified. The original incomplete
+records are retained in the [interruption packet](../acceptance/evidence/admitted_shared66_disk_interruption_20261201/INTERRUPTION.json).
+Central 79 decision controls remain pending. Full-order hosted run `46665049354`
+is bound to frozen head `e38ca612f`; it was still running at the latest readback.
+Previous gates are source-bound and do not fill these gaps.
+
+A separate task-review continuation candidate now joins two real reviews to
+the original coordinated result, retains completed work during lost wake and
+lost confirmation, and recovers an original admitted-but-unstarted child via
+the existing initial-dispatch CAS. Runtime `8f6e11a8a` closes a captured public
+admission-to-dispatch loss on both Python versions; three adjacent approval
+paths pass on Python 3.11. Authority/source/claimed/reconciliation negatives,
+current affected-callers qualification and integration into this authority
+branch remain required. This candidate is unmerged and not accepted.
+[Separate source-bound repair evidence](https://github.com/rush86999/atom/tree/838a8fb3a/docs/acceptance/evidence/canvas_review_dispatch_recovery_8f6e11a8a).
 
 Previous preflight runtime: `3efec3a99`, CI/test checkpoint `e38d88c89`.
 The fresh authority verifier now runs before reasoning, and preflight refusal
