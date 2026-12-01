@@ -19,6 +19,7 @@ from core.rbac_service import Permission, RBACService
 
 logger = logging.getLogger(__name__)
 ACTION = "canvas_coordination_admitted"
+FINAL_ACTION = "canvas_coordination_finalized"
 OPERATION_TYPE = "canvas:coordination"
 STRATEGIES = frozenset({"sequential", "coordinated_strategy", "dynamic"})
 
@@ -263,7 +264,7 @@ def _load_original(db, *, user_id, operation_id):
     return value["plan"], actor
 
 
-def read_original_coordination(db, *, user_id, operation_id):
+def _read_current_coordination(db, *, user_id, operation_id):
     """Read attributed durable outputs; this function never admits or dispatches."""
     from api.agent_routes import (_durable_public_result, _JOB_WAITING_STATUSES,
                                   _RESULT_SUCCESS_STATUSES, _RESULT_CANCELLED_STATUSES)
@@ -299,6 +300,11 @@ def read_original_coordination(db, *, user_id, operation_id):
                     if output is None or output.get("output_complete") is False:
                         raise ValueError("Complete original child output unavailable")
                     item["output"] = output["output"]
+                    from core.models import AgentExecution
+                    from core.llm.model_provenance import provenance_from_metadata, unknown_provenance
+                    execution = fresh.get(AgentExecution, payload["execution_id"], populate_existing=True)
+                    item["model_provenance"] = (provenance_from_metadata(execution.metadata_json)
+                                                or unknown_provenance())
                 results.append(item)
             if not _current_plan(fresh, plan, identity):
                 raise ValueError("Coordination scope changed during readback")
@@ -354,7 +360,8 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
             except Exception:
                 return read_original_coordination(db, user_id=user_id, operation_id=identity)
             if index >= len(plan["children"]):
-                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+                return finalize_original_coordination(user_id=user_id,
+                    operation_id=identity, db_factory=db_factory)
             child = plan["children"][index]
             original = _owned_child(db, plan, child, identity)
             if original is not None:
@@ -427,3 +434,176 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
         await _dispatch_admitted_run(child["agent_id"], parameters, data["job_id"],
                                     data["prior_status"], bind, actor_id=str(user_id))
         index += 1
+
+
+def _final_id(identity):
+    return decisions._operation_id("canvas-coordinate-final", str(
+        uuid.uuid5(uuid.NAMESPACE_URL, "coordination-outcome:" + identity)))
+
+
+def _final_material(db, record_id):
+    row = db.get(TaskOperationRecord, record_id, populate_existing=True)
+    if row is None or not isinstance(row.result_json, dict):
+        return None
+    return {"intent": _material(db, record_id), "status": row.status,
+            "outcome": row.result_json.get("outcome"),
+            "child_state": row.result_json.get("child_state")}
+
+
+def _final_request(plan, identity):
+    return decisions._request_digest(FINAL_ACTION, plan["canvas_id"], {
+        "parent_operation_id": identity, "plan_digest": decisions._state_digest(plan)})
+
+
+def read_original_coordination(db, *, user_id, operation_id):
+    """Certify terminal work only against its original sealed outcome.
+
+    Reading never finalizes a missing receipt or replaces a changed result.
+    """
+    from core.models import AuditLog
+    identity = decisions._operation_id("canvas-coordinate", operation_id)
+    current = _read_current_coordination(db, user_id=user_id, operation_id=identity)
+    if current.get("status") != "verified":
+        return current
+    try:
+        with decisions._fresh_session(db) as fresh:
+            plan, actor = _load_original(fresh, user_id=user_id, operation_id=identity)
+            record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "canvas-coordination:" + identity))
+            row = fresh.get(AuditLog, _final_id(identity), populate_existing=True)
+            material = _final_material(fresh, record_id)
+            if row is None:
+                if material["status"] != "claimed" or material["outcome"] is not None:
+                    raise ValueError("Original finalization receipt unavailable")
+                if current["data"]["status"] == "completed":
+                    report = {**current["data"], "status": "pending_finalization", "success": False,
+                              "requires_reconciliation": True, "do_not_repeat": True}
+                    return {**current, "data": report}
+                return current
+            expected = decisions._expected_from_metadata(json.loads(row.metadata_json or "{}"),
+                                                          operation_id=_final_id(identity))
+            if (expected["action"] != FINAL_ACTION or expected["actor_id"] != str(user_id)
+                    or expected["target_id"] != plan["canvas_id"]
+                    or expected["resource"] != "canvas_coordination_result:" + record_id
+                    or expected["request_digest"] != _final_request(plan, identity)
+                    or expected["extra"].get("parent_operation_id") != identity
+                    or expected["extra"].get("record_id") != record_id
+                    or not decisions._feedback_authority_matches(expected, actor)
+                    or decisions._verify_audit(fresh, expected).get("status") != "verified"
+                    or decisions._state_digest(material) != expected["result_digest"]
+                    or material["status"] != expected["result_status"]
+                    or decisions._state_digest(_child_states(fresh, plan, identity))
+                        != decisions._state_digest(material["child_state"])
+                    or decisions._state_digest(current["data"])
+                        != decisions._state_digest(material["outcome"])):
+                raise ValueError("Original coordination result changed")
+            # Neither a cached SQL row nor a preceding capture certifies a
+            # peer change committed during readback.
+            latest = _read_current_coordination(db, user_id=user_id, operation_id=identity)
+            if (latest.get("status") != "verified"
+                    or decisions._state_digest(latest["data"]) != decisions._state_digest(current["data"])
+                    or decisions._verify_audit(fresh, expected).get("status") != "verified"):
+                raise ValueError("Coordination result changed during verification")
+            return {**current, "verification": {**current["verification"],
+                    "completion_audit_id": expected["operation_id"]}}
+    except Exception:
+        return decisions._committed_unverified(identity, {"status": "unavailable"}, target_id="")
+
+
+def finalize_original_coordination(*, user_id, operation_id, db_factory):
+    """First-writer finalization in the existing ledger/audit transaction.
+
+    This operation never dispatches a child. An uncertain finalization cannot
+    become permission to regenerate already completed specialist work.
+    """
+    from core.models import AuditLog, AgentJob, AgentExecution, AgentRegistry
+    from core.canvas_correction_followthrough import _exact_claim
+    from services.canvas_context_service import _attachment_physical_row
+    identity = decisions._operation_id("canvas-coordinate", operation_id)
+    with db_factory() as db:
+        try:
+            plan, actor = _load_original(db, user_id=user_id, operation_id=identity)
+            if db.get(AuditLog, _final_id(identity)) is not None:
+                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "canvas-coordination:" + identity))
+            snapshots = [(model, key, _attachment_physical_row(db, model, key))
+                for model, key in ((TaskOperationRecord, record_id), (AuditLog, identity))]
+            for child in plan["children"]:
+                original = _owned_child(db, plan, child, identity)
+                if original is None or not original[1].get("execution_id"):
+                    return read_original_coordination(db, user_id=user_id, operation_id=identity)
+                job, payload, receipt = original
+                snapshots.extend((model, key, _attachment_physical_row(db, model, key))
+                    for model, key in ((AgentJob, job.id),
+                        (AgentExecution, payload["execution_id"]), (AuditLog, receipt["operation_id"])))
+            current = _read_current_coordination(db, user_id=user_id, operation_id=identity)
+            if current.get("status") != "verified" or current["data"]["status"] != "completed":
+                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            binding = canvas_run_guard(plan["canvas_id"], plan["agent_ids"])(db, actor,
+                db.get(AgentRegistry, plan["agent_ids"][0]))
+            if binding != plan["binding"] or not decisions._claim_actor(db, actor):
+                raise ValueError("Finalization authority or source changed")
+            check = _read_current_coordination(db, user_id=user_id, operation_id=identity)
+            if (check.get("status") != "verified"
+                    or decisions._state_digest(check["data"]) != decisions._state_digest(current["data"])):
+                raise ValueError("Finalization material changed")
+            for model, key, snapshot in snapshots:
+                _exact_claim(db, model, key, snapshot)
+            record = db.get(TaskOperationRecord, record_id, populate_existing=True)
+            if record.status != "claimed":
+                raise ValueError("Original outcome already has a winner")
+            before = _final_material(db, record_id)
+            record.status = "completed"
+            record.result_json = {**record.result_json, "outcome": copy.deepcopy(current["data"]),
+                                  "child_state": _child_states(db, plan, identity)}
+            db.flush()
+            parent = db.get(AuditLog, identity)
+            original = decisions._expected_from_metadata(json.loads(parent.metadata_json), operation_id=identity)
+            expected = {**original, "operation_id": _final_id(identity), "action": FINAL_ACTION,
+                "event_type": AuditEventType.UPDATE.value, "prior_status": "claimed",
+                "result_status": "completed", "prior_digest": decisions._state_digest(before),
+                "result_digest": decisions._state_digest(_final_material(db, record_id)),
+                "request_digest": _final_request(plan, identity),
+                "resource": "canvas_coordination_result:" + record_id,
+                "extra": {**original["extra"], "parent_operation_id": identity}}
+            verified = lambda: read_original_coordination(db, user_id=user_id, operation_id=identity).get("status") == "verified"
+            outcome = decisions._commit_and_verify(db, expected=expected,
+                audit_row=decisions._audit_row(expected=expected, actor=actor),
+                target_check=verified, success_data={"coordination_id": record_id}, authority=actor,
+                replay_check=lambda expected: verified(),
+                authority_check=lambda expected: decisions._feedback_authority_matches(expected, actor),
+                resource_check=lambda metadata: metadata.get("resource") == expected["resource"])
+            if outcome.get("status") in ("verified", "already_applied"):
+                return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            if outcome.get("status") == "effect_unknown":
+                return decisions._effect_unknown(identity, plan["canvas_id"])
+            return decisions._committed_unverified(identity, {"status": "unavailable"},
+                                                   target_id=plan["canvas_id"])
+        except Exception as exc:
+            db.rollback()
+            logger.warning("Coordination finalization unavailable: error_class=%s", type(exc).__name__)
+            return decisions._committed_unverified(identity, {"status": "unavailable"}, target_id="")
+
+
+def _child_states(db, plan, identity):
+    """Private keyed commitments to outcome-bearing rows; never public payloads."""
+    from core.models import AgentJob, AgentExecution, AuditLog
+    from services.canvas_context_service import _attachment_physical_row
+    states = []
+    for child in plan["children"]:
+        original = _owned_child(db, plan, child, identity)
+        if original is None:
+            material = None
+        else:
+            job, payload, receipt = original
+            job_row = _attachment_physical_row(db, AgentJob, job.id)
+            execution = (_attachment_physical_row(db, AgentExecution, payload["execution_id"])
+                         if payload.get("execution_id") else None)
+            material = {"job": {key: job_row[key] for key in
+                ("id", "agent_id", "tenant_id", "status", "result_summary")},
+                "execution": None if execution is None else {key: execution[key] for key in
+                    ("id", "agent_id", "tenant_id", "workspace_id", "status",
+                     "output_summary", "metadata_json", "error_message")},
+                "receipt": _attachment_physical_row(db, AuditLog, receipt["operation_id"])}
+        states.append({"agent_id": child["agent_id"], "operation_id": child["operation_id"],
+                       "commitment": decisions._state_digest(material)})
+    return states

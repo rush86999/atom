@@ -27,7 +27,11 @@ workers, and the first complete output reaches the second reasoning boundary.
 This is controlled transport, not model-quality proof or a mounted public route.
 Further probes retain3 failures/1validsealcontrol. Source2f81 repairs unknown child
 progression and relocated output scope (3targeted passes); same-scope changed
-completed output still needs final parent outcome binding. Public coordinate's
+completed output still needs final parent outcome binding. A subsequent final-result candidate closes that retained output-reset negative
+in12 controlled3.11 cases: one sealed completion outcome, read-only recovery,
+private row commitments, recorded/unknown provenance and rollback/confirmation
+recovery without another worker. Full current/dual-version qualification is
+still required. Public coordinate's
 original3negative cases, wait triggers, restart/strategy semantics, current dual-
 version/affected/hosted gates and whole-family acceptance remain open.
 

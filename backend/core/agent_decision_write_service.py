@@ -560,7 +560,7 @@ def _audit_expected(
 
 
 _SEALED_FEEDBACK_ACTIONS = frozenset({
-    "canvas_coordination_admitted",
+    "canvas_coordination_admitted", "canvas_coordination_finalized",
     "canvas_handoff_created", "canvas_handoff_accepted", "canvas_handoff_rejected", "canvas_handoff_completed",
     "agent_feedback_submitted", "canvas_chat_feedback_cleared", "canvas_context_corrected", "canvas_context_state_updated", "canvas_context_history_added", "canvas_context_reset", "canvas_context_initialized", "canvas_context_chat_bound", "canvas_context_created", "canvas_agent_attached", "canvas_agent_detached", "canvas_correction_distilled", "canvas_correction_dispatch_admitted",
 })

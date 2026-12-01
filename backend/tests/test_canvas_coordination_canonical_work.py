@@ -83,3 +83,105 @@ def test_completed_original_does_not_certify_changed_child_output(real_env,monke
  assert read['verification']['replay']=='do_not_repeat'
  assert calls==['a1','coord-own2']
  with real_env.SessionLocal() as db:assert db.get(AgentExecution,child['execution_id']).metadata_json['public_output']['output']=='PEER-CHANGED-OUTPUT'
+
+
+def test_readback_does_not_finalize_missing_receipt_or_dispatch(real_env,monkeypatch):
+ import core.canvas_coordination_execution as coordination
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ original_finalize=coordination.finalize_original_coordination
+ def defer(**kwargs):
+  with real_env.db_session() as db:return read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+ monkeypatch.setattr(coordination,'finalize_original_coordination',defer)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert result['data']['status']=='pending_finalization' and result['data']['success'] is False,result
+ for _ in range(2):
+  with real_env.db_session() as db:
+   read=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+   assert read['data']['status']=='pending_finalization'
+   assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==0
+ assert calls==['a1','coord-own2']
+ monkeypatch.setattr(coordination,'finalize_original_coordination',original_finalize)
+ completed=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert completed['data']['status']=='completed',completed
+ assert calls==['a1','coord-own2']
+ with real_env.SessionLocal() as db:
+  assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==1
+  assert db.query(TaskOperationRecord).filter_by(operation_type='canvas:coordination').one().status=='completed'
+
+@pytest.mark.parametrize('damage',['delete','tamper'])
+def test_final_receipt_loss_never_refinalizes_or_reexecutes(real_env,monkeypatch,damage):
+ import core.canvas_coordination_execution as coordination
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert result['data']['status']=='completed',result
+ with real_env.SessionLocal() as peer:
+  row=peer.get(AuditLog,coordination._final_id(first['operation_id']))
+  if damage=='delete':peer.delete(row)
+  else:
+   metadata=json.loads(row.metadata_json);metadata['extra']['parent_operation_id']='peer-original';row.metadata_json=json.dumps(metadata)
+  peer.commit()
+ with real_env.db_session() as db:read=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+ assert read['status']=='committed_unverified' and read['verification']['replay']=='do_not_repeat',read
+ replay=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert replay['status']=='committed_unverified',replay
+ assert calls==['a1','coord-own2']
+ with real_env.SessionLocal() as db:assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==(0 if damage=='delete' else 1)
+
+@pytest.mark.parametrize('mode',['rollback','lost_confirmation'])
+def test_finalization_commit_failure_preserves_child_work_and_original_identity(real_env,monkeypatch,mode):
+ from contextlib import contextmanager
+ from sqlalchemy.exc import IntegrityError
+ import core.canvas_coordination_execution as coordination
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ @contextmanager
+ def fault_factory():
+  with real_env.db_session() as db:
+   commit=db.commit
+   def faulty_commit():
+    final=any(isinstance(row,AuditLog) and row.action==coordination.FINAL_ACTION for row in db.new)
+    if final and mode=='rollback':raise IntegrityError('synthetic completion',{},Exception('synthetic'))
+    commit()
+    if final:raise OSError('synthetic lost confirmation')
+   monkeypatch.setattr(db,'commit',faulty_commit)
+   yield db
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=fault_factory))
+ assert result['status']==('committed_unverified' if mode=='rollback' else 'effect_unknown'),result
+ assert result['operation_id']==first['operation_id']
+ assert result['verification']['effect']==('committed' if mode=='rollback' else 'unknown'),result
+ assert calls==['a1','coord-own2']
+ with real_env.SessionLocal() as db:
+  assert db.query(AgentJob).count()==db.query(AgentExecution).count()==2
+  assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==(0 if mode=='rollback' else 1)
+  root=db.query(TaskOperationRecord).filter_by(operation_type='canvas:coordination').one()
+  assert root.status==('claimed' if mode=='rollback' else 'completed')
+ recovered=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert recovered['data']['status']=='completed',recovered
+ assert calls==['a1','coord-own2']
+ with real_env.SessionLocal() as db:assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==1
+
+
+def test_final_outcome_binds_recorded_provenance_and_never_invents_a_served_model(real_env,monkeypatch):
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert result['data']['status']=='completed',result
+ assert all(x['model_provenance']=={'source':'unknown'} for x in result['data']['agent_results'])
+ child=result['data']['agent_results'][0]
+ with real_env.SessionLocal() as peer:
+  execution=peer.get(AgentExecution,child['execution_id']);metadata=dict(execution.metadata_json);metadata['model_provenance']={'provider':'controlled-peer','model':'controlled-peer-model','source':'runtime_result'};execution.metadata_json=metadata;peer.commit()
+ with real_env.db_session() as db:read=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+ assert read['status']=='committed_unverified',read
+ assert calls==['a1','coord-own2']
+
+
+def test_private_completed_execution_change_refutes_original_without_exposing_private_fields(real_env,monkeypatch):
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert result['data']['status']=='completed',result
+ assert 'child_state' not in json.dumps(result)
+ child=result['data']['agent_results'][0]
+ with real_env.SessionLocal() as peer:
+  peer.get(AgentExecution,child['execution_id']).error_message='Synthetic peer failure material';peer.commit()
+ with real_env.db_session() as db:read=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+ assert read['status']=='committed_unverified',read
+ assert 'Synthetic peer failure material' not in json.dumps(read)
+ assert calls==['a1','coord-own2']

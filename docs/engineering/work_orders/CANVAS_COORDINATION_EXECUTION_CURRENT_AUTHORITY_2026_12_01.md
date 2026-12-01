@@ -158,3 +158,16 @@ and first-writer reconciliation are the next required implementation, not an
 accepted limitation. Public route is still unwired; automatic wait-completion
 trigger, restart, strategy semantics, full current dual-version/affected/hosted
 qualification and original3public negatives all remain required.
+
+## Original final outcome repair candidate
+
+The measured same-scope changed completed output negative now passes. Explicit
+finalization uses one deterministic sealed completion receipt plus the original
+TaskOperationRecord outcome/status in the existing transaction/frame, with exact
+parent/child claims. GET never finalizes, verifies full report/private keyed row
+commitments and current provenance, and refuses changed/missing original proof.
+Twelve canonical completion/reconciliation controls pass on3.11, including
+rollback/lost-confirmation recovery without another worker. [Evidence](../../acceptance/evidence/canvas_coordination_final_result_132988faf/README.md).
+Current full gate and3.14 remain required. Partial/failure/cancel terminal sealing,
+automatic wait triggers, public routes, strategy/restart/affected/hosted and
+original three public negatives remain open; no family acceptance is claimed.
