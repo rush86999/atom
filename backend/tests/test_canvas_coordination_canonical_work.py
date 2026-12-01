@@ -8,7 +8,7 @@ from core.canvas_coordination_execution import admit_coordination_plan,execute_o
 from tests.test_agent_run_outcome_join_contract import real_env
 from tests.test_agent_complete_output_readback import no_network_transport
 
-def _prepare(real_env,monkeypatch,long=False,scope=('t1','ws1')):
+def _prepare(real_env,monkeypatch,long=False,scope=('t1','ws1'),admit=True):
  task='Opaque original task \n with query?'
  with real_env.SessionLocal() as db:
   db.add_all([Canvas(id='work-canvas',tenant_id=scope[0],workspace_id=scope[1],created_by='member-1',name='Work',canvas_type='document',status='active',content={'source_marker':'CONTEXT-SNAPSHOT'}),
@@ -21,6 +21,7 @@ def _prepare(real_env,monkeypatch,long=False,scope=('t1','ws1')):
   text='Actual controlled output: '+self.id+(' useful material.'*100 if long else '')
   return ReActStep(thought='Controlled specialist output',final_answer=text)
  monkeypatch.setattr('core.generic_agent.GenericAgent._react_step',reasoning)
+ if not admit:return task,calls,inputs,None
  with real_env.db_session() as db:
   first=admit_coordination_plan(db,user_id='member-1',canvas_id='work-canvas',task=task,requested_targets=['a1','coord-own2'],agent_ids=['a1','coord-own2'],operation_id='actual-original')
   assert first['status']=='verified',first

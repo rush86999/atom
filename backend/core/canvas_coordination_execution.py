@@ -25,6 +25,21 @@ STRATEGIES = frozenset({"sequential", "coordinated_strategy", "dynamic"})
 TERMINAL_STATUSES = frozenset({"completed", "partial", "failed", "cancelled"})
 
 
+class CoordinationDecisionError(Exception):
+    """Carry the existing typed decision across service/API boundaries."""
+    def __init__(self, decision):
+        self.decision = decision
+        super().__init__("Canvas coordination decision refused")
+
+
+def coordination_data(decision):
+    if decision.get("status") not in ("verified", "already_applied"):
+        raise CoordinationDecisionError(decision)
+    return {**decision["data"], "canvas_id": decision.get("canvas_id"),
+            "operation_id": decision["operation_id"],
+            "verification": decision.get("verification")}
+
+
 def _material(db, record_id):
     row = db.get(TaskOperationRecord, record_id, populate_existing=True)
     if row is None or not isinstance(row.result_json, dict):
@@ -106,11 +121,9 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
                     or value is None or decisions._state_digest(value) != expected["result_digest"]):
                 return None
             plan = value["plan"]
-            binding = plan["binding"]
-            # Admission-only verification: no running child is implied. The
-            # controller must supply verified original child material later.
-            if not admitted_canvas_matches(fresh, binding, agent_id=plan["agent_ids"][0],
-                    job_payload={}):
+            # Replay may observe this original group's legitimate active child;
+            # it never grants permission to dispatch another worker.
+            if not _current_plan(fresh, plan, operation_id):
                 return None
             return value
 
@@ -396,7 +409,7 @@ def _read_current_coordination(db, *, user_id, operation_id):
             if successful:
                 report["final_output"] = "\n\n".join(
                     "[" + x["agent_id"] + "]\n" + x["output"] for x in successful)
-            return {"status": "verified", "operation_id": identity, "data": report,
+            return {"status": "verified", "operation_id": identity, "canvas_id": plan["canvas_id"], "data": report,
                     "verification": {"status": "verified", "effect": "committed", "replay": "read_only"}}
     except CanvasAuthorityError as exc:
         result = decisions._refused(str(exc), http_status=exc.status_code, error_code=exc.code)

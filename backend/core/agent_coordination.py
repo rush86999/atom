@@ -352,13 +352,51 @@ class MultiAgentCanvasService:
         tenant_id: str,
         task: str,
         required_agents: List[str],
-        coordination_strategy: str = "sequential"
+        coordination_strategy: str = "sequential",
+        *, user_id: Optional[str] = None, operation_id: Optional[str] = None,
     ) -> Dict:
-        """
-        Coordinate multiple agents to complete a task together.
-        """
+        """Coordinate for a current authenticated actor, including direct callers."""
+        from types import SimpleNamespace
+        from core import agent_decision_write_service as decisions
+        from core.canvas_authority import CanvasAuthorityError
+        from core.canvas_coordination_execution import (
+            CoordinationDecisionError, admit_coordination_plan, coordination_data,
+            execute_original_sequential, read_original_coordination)
+        from services.canvas_context_service import CanvasContextService
+        from core.models import UserRole
+        from core.rbac_service import RBACService, Permission
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        if decisions.caller_work_pending(self.db) or caller_has_orm_writes(self.db):
+            raise CoordinationDecisionError(decisions._not_applied(
+                "Finish caller-owned work before coordination"))
+        actor = decisions._resolve_actor(self.db, SimpleNamespace(id=str(user_id or "")),
+            minimum_role=UserRole.MEMBER, authority_label="Canvas coordination")
+        if not actor.get("ok"):
+            raise CoordinationDecisionError(decisions._actor_refusal(actor))
+        if not RBACService.check_permission(SimpleNamespace(role=actor["role"]), Permission.AGENT_RUN):
+            raise CoordinationDecisionError(decisions._refused(
+                "Current role cannot run agents", http_status=403, error_code="PERMISSION_DENIED"))
+        # Read the real Canvas authority before planning, specialty recruitment,
+        # presence writes or model dispatch. tenant_id is a compatibility hint.
+        CanvasContextService(self.db, tenant_id=actor["tenant_id"])._read_context_authority(
+            str(canvas_id), actor["id"])
+        if tenant_id is not None and str(tenant_id) not in (
+                str(actor["raw_tenant_id"]), str(actor["tenant_id"])):
+            raise CanvasAuthorityError("Coordination scope changed", status_code=403,
+                                       code="AUTHORITY_CHANGED")
         if coordination_strategy == "sequential":
-            return await self._coordinate_sequential(canvas_id, tenant_id, task, required_agents)
+            decision = admit_coordination_plan(self.db, user_id=actor["id"],
+                canvas_id=canvas_id, task=task, requested_targets=required_agents,
+                agent_ids=required_agents, strategy=coordination_strategy, operation_id=operation_id)
+            if decision.get("status") not in ("verified", "already_applied"):
+                raise CoordinationDecisionError(decision)
+            identity = decision["operation_id"]
+            if decision["status"] == "already_applied":
+                return coordination_data(read_original_coordination(self.db,
+                    user_id=actor["id"], operation_id=identity))
+            bind = self.db.get_bind()
+            return coordination_data(await execute_original_sequential(user_id=actor["id"],
+                operation_id=identity, db_factory=lambda: Session(bind=bind)))
         elif coordination_strategy == "coordinated_strategy":
             return await self._coordinate_diverse_strategy(canvas_id, tenant_id, task, required_agents)
         elif coordination_strategy == "dynamic":
