@@ -1,0 +1,19 @@
+{
+  "change": "actor",
+  "http": 403,
+  "body": {
+    "detail": {
+      "success": false,
+      "error": {
+        "code": "ACCOUNT_INACTIVE",
+        "message": "This account is not active; refresh and sign in again",
+        "timestamp": "2026-12-01T14:39:09.141889+00:00"
+      }
+    }
+  },
+  "calls": [
+    "a1"
+  ],
+  "job_id": "416b4968-5c43-4fef-9b5b-a9c67b352b76",
+  "original_execution_id": "8edecc1e-e086-5f80-84d6-08a4e06c1602"
+}

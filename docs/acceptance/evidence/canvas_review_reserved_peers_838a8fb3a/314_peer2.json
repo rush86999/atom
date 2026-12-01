@@ -1,0 +1,68 @@
+{
+  "change": "claimed",
+  "http": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "86b29797-a921-4c48-b7b0-ec6cd687a600",
+      "already_resolved": true,
+      "resume": {
+        "handled": true,
+        "resumed": false,
+        "status": "already_claimed_or_settled",
+        "job_id": "a928c51d-a729-4fcd-a8ca-bfdd53a31b0c",
+        "execution_id": "386e1412-7857-5fa5-a4d2-edb344f88743",
+        "job_status": "success",
+        "do_not_repeat": true,
+        "coordination": {
+          "status": "verified",
+          "operation_id": "agent:canvas-coordinate:reserved-peer-claimed",
+          "canvas_id": "work-canvas",
+          "data": {
+            "coordination_type": "sequential",
+            "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+            "status": "running",
+            "success": false,
+            "agent_results": [
+              {
+                "agent_id": "a1",
+                "job_id": "a928c51d-a729-4fcd-a8ca-bfdd53a31b0c",
+                "execution_id": "386e1412-7857-5fa5-a4d2-edb344f88743",
+                "status": "success",
+                "output": "Actual controlled output: a1",
+                "model_provenance": {
+                  "source": "unknown"
+                }
+              },
+              {
+                "agent_id": "coord-own2",
+                "job_id": "aec64784-4d95-4f2f-97af-4ae90175b7ef",
+                "execution_id": null,
+                "status": "running"
+              }
+            ],
+            "incomplete_agents": [
+              "coord-own2"
+            ],
+            "requires_reconciliation": false,
+            "do_not_repeat": false,
+            "final_output": "[a1]\nActual controlled output: a1"
+          },
+          "verification": {
+            "status": "verified",
+            "effect": "committed",
+            "replay": "read_only"
+          }
+        }
+      }
+    },
+    "timestamp": "2026-12-01T14:39:12.882253+00:00",
+    "message": "Action 86b29797-a921-4c48-b7b0-ec6cd687a600 already resolved as approved"
+  },
+  "calls": [
+    "a1"
+  ],
+  "job_id": "aec64784-4d95-4f2f-97af-4ae90175b7ef",
+  "original_execution_id": "435d6ed2-bb35-5133-b796-6aee9de7715e"
+}

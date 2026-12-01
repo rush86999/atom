@@ -1,0 +1,33 @@
+{
+  "source": "838a8fb3a",
+  "runtime": "8f6e11a8a",
+  "scope": "four reserved-child replay negatives per Python version: inactive actor, changed Canvas, real canonical initial claim, reconciliation-required peer; no repeated specialist work or changed peer state",
+  "qualification": "small batches, controlled transports; integration and full affected/full-order gates still required",
+  "app_complete": false,
+  "artifacts": {
+    "311_peer2.json": "e02542ab86f0ac37f9e19de2db04f73b665dbf25a42ab29d77752b83ac7ebb34",
+    "311_pytest.log": "9f5c7b18cab2a594e67f3308ae1a1ed31e59d1ad693701fc2cce4620a521e1a6",
+    "311_junit.xml": "09a29c4e0ba5e494dd5583d3db2cbede59fc1080962e1e9e8104d83dd63cfeed",
+    "reconciliation311_peer0.json": "2c47779aec9a778019336f3c5a51e8b29b322b5fb5c96cf86bfffd3d7fc6f1f3",
+    "reconciliation314_peer0.json": "e5375e9c16afe1fb3cd75bb70ffdc7e0994df739b066591cbdbe69a0c4792c4a",
+    "314_pytest.log": "ca0f66acdca86248dea2c7f86d5a4ac31a03337f08270a8d68b4905db59e2f1b",
+    "314_peer2.json": "c4791c717bce51da25c955eedafac4a8006bb0d9613d686eb03f805bd2a8916b",
+    "reconciliation311_junit.xml": "dcc38b86b958c0e395994fd19b7b851ce722d4041ce157b68a90f726ac22c2f1",
+    "reconciliation311_START.json": "94914afe1410854f50cd1389f5cf189ccf193eb632b20c2b0cde25f179eb9ee5",
+    "reconciliation311_STATUS.json": "5e3bba0ac5e7d567ae50b0dbb4b492dd979adadb09e07c92b3929ea28d674e0f",
+    "reconciliation314_STATUS.json": "00e755ca3fa63734c591adbcaee413d23734bb1f27e252ac806833b34c57a56c",
+    "reconciliation314_START.json": "ebc06b360b60d2a85cce5ccbb570e27075bad7f65af2b7e0de2e6ec4e20ee4f0",
+    "314_STATUS.json": "ea10bb43e4180f9c0c332027215943057ba21f176e959a1367eb0d6df29c6526",
+    "311_START.json": "6ea078292d60bd1e927212585cd48c003673a906da8d2ea553f5f354a89545b8",
+    "314_START.json": "58e594e5090c3d668ace3d5bd92a829f62f8fd511896c3d83f8801a1b2dec9f0",
+    "311_STATUS.json": "627734329631f71f1d172b727233cde33f334c6f2db594a546baf8a58a8cd21d",
+    "314_peer1.json": "fb988bb0d5abe9c48fa45f393e7a4338c459ba02b3e01c9ea8f39054bd559746",
+    "311_peer0.json": "7e42d3eae323def98587762a683a56ca8bde4448516b22c884ae0b57c78e7843",
+    "reconciliation311_pytest.log": "f3f24e36ffe44545b1ed7d12be095f0f129c9a5ef543451c4ec6f23af0de2a87",
+    "reconciliation314_junit.xml": "0c5d77dad16e582fa1079cf2f73ead56e0fb12b89c0205a94f25518b012c6055",
+    "reconciliation314_pytest.log": "f80e07a4f1eaa0f7770d9df7ab9db5183a39bd6734239233ac8a3502cb027d61",
+    "314_junit.xml": "c428cbc82aa49403286a61dd093664983c04ba1d31f448dd234f4c6a6c3625c6",
+    "311_peer1.json": "8eab9f05b347a6b5cf1c8b246d5745ec350f9d899d1618aca77ad0fd8f5bf032",
+    "314_peer0.json": "4c3fdbf3f24a577fe1d896189bed4df5f8cc2c143fe288aa802202dc010c3fc5"
+  }
+}
