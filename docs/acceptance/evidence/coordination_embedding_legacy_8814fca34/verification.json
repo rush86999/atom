@@ -1,0 +1,17 @@
+{
+  "source": "8814fca34",
+  "runtime": "fc80ab509",
+  "scope": "three existing no-agent-id batch controls on each Python version: real durable batch attempt, legacy service delegation and unit service delegation",
+  "whole_app": false,
+  "dynamic_planning": "still unimplemented; attribution is a prerequisite only",
+  "artifacts": {
+    "311_pytest.log": "db8a614d8e46c51ffbe64f6b936e39e7b6931ec7060cbf3ee5a0e76b82970539",
+    "311_junit.xml": "f2f2c807b6d0d6e8747a749c8c939c2a9dff20ce72d5da9ec6ac6919e23f4bd2",
+    "314_pytest.log": "a7229ac1ef1ed1995c855eae1826f6b11d36907d49caf0259cf014c3d7126b72",
+    "314_STATUS.json": "d4f406a7a300bc0e0c28ae2bd3734dc5bfc0d39e56987d6c261b9cf2381d2b68",
+    "311_START.json": "f7530d412ad638cc6ff42c4f5a1caa010dc329df068810db71784d9f8310c979",
+    "314_START.json": "b97e2351c4562f3c6f42a1f0d928f5679ec180d09ac726acf381fb3a55ea34a8",
+    "311_STATUS.json": "f53ef6cf899ace43aeac6f0d39b5c001d43e016bc017fe8d6d00454fe266e601",
+    "314_junit.xml": "4ba48ef2135fb22cbf57ce3890ae363b1b014472fd8cc10477eda1079ffaa9ee"
+  }
+}

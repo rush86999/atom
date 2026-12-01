@@ -1,0 +1,50 @@
+
+tests/test_goal9_embedding_attempts.py::test_embedding_batch_is_one_physical_attempt 
+-------------------------------- live log setup --------------------------------
+2026-12-01 10:09:22 [    INFO] EscalationManager initialized
+2026-12-01 10:09:22 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 10:09:22 [    INFO] EscalationManager initialized
+2026-12-01 10:09:22 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 10:09:22 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 10:09:22 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-12-01 10:09:23 [    INFO] EscalationManager initialized
+2026-12-01 10:09:23 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 10:09:23 [    INFO] LocalOnlyGuard initialized
+2026-12-01 10:09:23 [    INFO] Attempting batch embedding with provider: openai (model: text-embedding-3-small, count: 2)
+PASSED                                                                   [ 33%]
+tests/test_llm_service.py::TestLLMServiceEmbedding::test_generate_embeddings_batch_basic PASSED [ 66%]
+tests/unit/test_llm_service.py::TestEmbeddings::test_generate_embeddings_batch PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_goal9_embedding_attempts.py::test_embedding_batch_is_one_physical_attempt
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-embedding-legacy3-311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 3 passed, 6 warnings in 18.05s ========================
