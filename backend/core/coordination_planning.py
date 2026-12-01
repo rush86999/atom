@@ -71,3 +71,54 @@ def coordination_phase_for_child(child, binding):
     if expected not in ("descriptor", "topology") or binding.get("coordination_phase") != expected:
         raise ValueError("Original coordination phase changed")
     return expected
+
+
+from graphlib import CycleError, TopologicalSorter
+
+_BAD = "invalid dynamic dependency graph"
+
+
+def dynamic_dependency_order(agent_ids, adjacency):
+    """Return supplier-before-consumer work order, ties by original roster.
+
+    Pure data validation only; this does not dispatch work or confer authority.
+    A source query points to its prerequisite supplier (destination offer).
+    """
+    if not isinstance(agent_ids, (list, tuple)) or not agent_ids:
+        raise ValueError(_BAD)
+    if (any((not isinstance(node, str) or not node) for node in agent_ids)
+            or len(agent_ids) != len(set(agent_ids))):
+        raise ValueError(_BAD)
+    if (not isinstance(adjacency, dict) or len(adjacency) != len(agent_ids)
+            or set(adjacency) != set(agent_ids)):
+        raise ValueError(_BAD)
+
+    index = {node: i for i, node in enumerate(agent_ids)}
+    graph = {}
+    for source in agent_ids:
+        preds = adjacency[source]
+        if not isinstance(preds, list) or len(preds) > 3:
+            raise ValueError(_BAD)
+        seen = set()
+        for pred in preds:
+            if (not isinstance(pred, str) or pred not in index
+                    or pred == source or index[pred] in seen):
+                raise ValueError(_BAD)
+            seen.add(index[pred])
+        graph[source] = sorted(preds, key=index.__getitem__)
+
+    sorter = TopologicalSorter(graph)
+    try:
+        sorter.prepare()
+    except CycleError:
+        raise ValueError(_BAD) from None
+    order, ready = [], list(sorter.get_ready())
+    while ready:
+        node = min(ready, key=index.__getitem__)
+        ready.remove(node)
+        order.append(node)
+        sorter.done(node)
+        ready.extend(sorter.get_ready())
+    if sorter.is_active():
+        raise ValueError(_BAD)
+    return order
