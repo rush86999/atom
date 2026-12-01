@@ -1970,7 +1970,9 @@ class LLMService:
         texts: List[str],
         model: str = "text-embedding-3-small",
         workspace_id: Optional[str] = None,
-        tenant_id: Optional[str] = None
+        tenant_id: Optional[str] = None,
+        *,
+        agent_id: Optional[str] = None,
     ) -> List[List[float]]:
         """
         Generate embedding vectors for multiple texts in a single batch operation using unified BYOK.
@@ -1986,11 +1988,12 @@ class LLMService:
             provider = "cohere"
 
         try:
-            all_embeddings = await handler.generate_embeddings_batch(
-                texts=texts,
-                model=model,
-                provider=provider
-            )
+            batch_kwargs = {"texts": texts, "model": model, "provider": provider}
+            # Preserve the call shape for existing handler adapters. This is
+            # usage attribution only; callers still need execution authority.
+            if agent_id is not None:
+                batch_kwargs["agent_id"] = agent_id
+            all_embeddings = await handler.generate_embeddings_batch(**batch_kwargs)
             
             # Metadata for tracking
             total_tokens = sum(len(t) // 4 for t in texts)

@@ -49,7 +49,9 @@ from core.models import (
     User,
     UserRole,
 )
-from core.personal_scope import resolve_tenant_id, resolve_workspace_id
+from core.personal_scope import (
+    resolve_tenant_id, resolve_workspace_id, PERSONAL_TENANT_ID, PERSONAL_WORKSPACE_ID,
+)
 from core.security.rbac import role_level
 
 logger = logging.getLogger(__name__)
@@ -352,20 +354,21 @@ def _agent_visible(actor: Dict[str, Any], agent: AgentRegistry) -> bool:
     """Apply the bounded tenant/workspace target policy.
 
     - A real foreign tenant is never visible.
-    - Legacy tenant-less rows remain visible to a tenant-bound actor.
+    - Legacy tenant-less/empty/personal rows remain visible to a tenant-bound
+      actor, matching the existing shared agent reader surface.
     - A workspace-bound actor below ADMIN sees only the same workspace or a
       legacy workspace-less row; ADMIN+ may cross workspaces inside the tenant.
     - An unscoped/platform actor keeps the existing global-legacy policy.
     """
     if actor["raw_tenant_id"] is not None:
-        if agent.tenant_id is not None and str(agent.tenant_id) != str(
+        if agent.tenant_id not in (None, "", PERSONAL_TENANT_ID) and str(agent.tenant_id) != str(
                 actor["raw_tenant_id"]):
             return False
     if role_level(actor["role"]) < role_level(UserRole.ADMIN):
         actor_workspace = actor["raw_workspace_id"]
         if (
             actor_workspace is not None
-            and agent.workspace_id is not None
+            and agent.workspace_id not in (None, "", PERSONAL_WORKSPACE_ID)
             and str(agent.workspace_id) != str(actor_workspace)
         ):
             return False
@@ -560,6 +563,7 @@ def _audit_expected(
 
 
 _SEALED_FEEDBACK_ACTIONS = frozenset({
+    "canvas_coordination_admitted", "canvas_coordination_finalized",
     "canvas_handoff_created", "canvas_handoff_accepted", "canvas_handoff_rejected", "canvas_handoff_completed",
     "agent_feedback_submitted", "canvas_chat_feedback_cleared", "canvas_context_corrected", "canvas_context_state_updated", "canvas_context_history_added", "canvas_context_reset", "canvas_context_initialized", "canvas_context_chat_bound", "canvas_context_created", "canvas_agent_attached", "canvas_agent_detached", "canvas_correction_distilled", "canvas_correction_dispatch_admitted",
 })
@@ -1811,14 +1815,47 @@ def _job_operation_id(job: Optional[AgentJob]) -> str:
     return str(payload.get("operation_id") or "")
 
 
+def _run_result_digest(*, agent_id, job_id, prior_digest, payload, actor_id, operation_id):
+    """Authenticate new admission authority, retaining the legacy digest shape."""
+    parts = ['agent-run', str(agent_id), prior_digest, str(job_id), payload.get('parameters_digest')]
+    if 'execution_scope' in payload:
+        parts.append(_state_digest({key: payload.get(key) for key in (
+            'execution_scope', 'governance_tier', 'governance_tier_source', 'prior_status')}
+            | {'actor_id': actor_id, 'operation_id': operation_id}))
+    return _fingerprint(*parts)
+
+
 def _run_target_check(db: Session):
     def check(expected: Dict[str, Any]) -> bool:
         extra = expected.get("extra") or {}
         job = _load_job(db, extra.get("job_id") or "")
         if job is None:
             return False
-        return _job_operation_id(job) == str(
-            expected.get("operation_id") or "")
+        if _job_operation_id(job) != str(expected.get("operation_id") or ""):
+            return False
+        payload = json.loads(job.result_summary or '{}')
+        if 'execution_scope' in payload or 'execution_scope' in extra:
+            from core.agent_access import admitted_agent_scope
+            with _fresh_session(db) as fresh:
+                actor = fresh.get(User, expected.get('actor_id'))
+                agent = fresh.get(AgentRegistry, job.agent_id)
+                if actor is None or agent is None:
+                    return False
+                scope = admitted_agent_scope(actor_workspace_id=actor.workspace_id,
+                    actor_tenant_id=actor.tenant_id, agent=agent)
+                if (payload.get('execution_scope') != scope or extra.get('execution_scope') != scope
+                        or job.tenant_id != scope['tenant_id']):
+                    return False
+        binding = payload.get('resource_binding')
+        commitment = extra.get('resource_binding_digest')
+        if binding is not None or commitment is not None:
+            if binding is None or _state_digest(binding) != commitment:
+                return False
+            from core.canvas_run_resource import admitted_canvas_matches
+            with _fresh_session(db) as fresh:
+                return admitted_canvas_matches(fresh, binding,
+                    agent_id=job.agent_id, job_payload=payload)
+        return True
     return check
 
 
@@ -1842,6 +1879,7 @@ def admit_agent_run(
     parameters: Optional[Dict[str, Any]] = None,
     operation_id: Optional[str] = None,
     deadline: Any = None,
+    resource_guard: Optional[Callable[[Session, Dict[str, Any], AgentRegistry], Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Admit one agent run before dispatch.
 
@@ -1957,6 +1995,24 @@ def admit_agent_run(
 
     prior_digest = _state_digest(_state_material(agent))
 
+    # Trusted internal resource adapters compose with this same job/receipt
+    # transaction. HTTP callers cannot provide executable guards or bindings.
+    resource_binding = None
+    if resource_guard is not None:
+        from core.canvas_authority import CanvasAuthorityError
+        try:
+            resource_binding = json.loads(_canonical(resource_guard(db, authority, agent)))
+            if not isinstance(resource_binding, dict) or resource_binding.get('kind') != 'canvas':
+                raise ValueError('Unregistered admission resource')
+        except CanvasAuthorityError as exc:
+            if exc.code != 'CALLER_TRANSACTION_OWNED':
+                db.rollback()
+            return _refused(str(exc), http_status=exc.status_code, error_code=exc.code)
+        except Exception as exc:
+            db.rollback()
+            logger.warning('Run resource admission refused: error_class=%s', type(exc).__name__)
+            return _not_applied('The bound resource could not be admitted')
+
     if not _claim_actor(db, authority):
         db.rollback()
         return _conflict(
@@ -1992,6 +2048,11 @@ def admit_agent_run(
             "The agent run could not be admitted; no effect was committed")
 
     from core.execution_ownership import current_owner
+    from core.agent_access import admitted_agent_scope
+
+    execution_scope = admitted_agent_scope(
+        actor_workspace_id=authority['raw_workspace_id'],
+        actor_tenant_id=authority['raw_tenant_id'], agent=agent)
 
     job_id = str(uuid.uuid4())
     job_material = {
@@ -2006,17 +2067,17 @@ def admit_agent_run(
         "governance_tier": governance_tier,
         "governance_tier_source": governance_tier_source,
         "prior_status": prior_status,
+        "execution_scope": execution_scope,
     }
     if canonical is not None:
         # Owner-set absolute deadline. Additive key in the existing JSON; all
         # later summary writers are read-modify-write and preserve it.
         job_material["deadline"] = canonical
+    if resource_binding is not None:
+        job_material['resource_binding'] = resource_binding
     job = AgentJob(
         id=job_id,
-        tenant_id=(
-            agent.tenant_id
-            if agent.tenant_id is not None
-            else authority["raw_tenant_id"]),
+        tenant_id=execution_scope['tenant_id'],
         agent_id=agent_id,
         status=AgentJobStatus.RUNNING.value,
         result_summary=json.dumps(job_material, sort_keys=True),
@@ -2028,9 +2089,9 @@ def admit_agent_run(
         event_type=AuditEventType.UPDATE.value, agent=agent,
         prior_status=prior_status, result_status="running",
         request_digest=request_digest, prior_digest=prior_digest,
-        result_digest=_fingerprint(
-            "agent-run", agent_id, prior_digest, job_id,
-            parameters_digest),
+        result_digest=_run_result_digest(agent_id=agent_id, job_id=job_id,
+            prior_digest=prior_digest, payload=job_material,
+            actor_id=authority['id'], operation_id=operation_id),
         actor=authority,
         extra={
             "job_id": job_id,
@@ -2042,7 +2103,10 @@ def admit_agent_run(
             "governance_tier": governance_tier,
             "governance_tier_source": governance_tier_source,
             "prior_status": prior_status,
+            "execution_scope": execution_scope,
             **({"deadline": canonical} if canonical is not None else {}),
+            **({'resource_binding_digest': _state_digest(resource_binding)}
+               if resource_binding is not None else {}),
         })
     audit_row = _audit_row(expected=expected, actor=authority)
     return _commit_and_verify(

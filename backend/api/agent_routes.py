@@ -1408,6 +1408,31 @@ async def execute_agent_task(
                 logger.error(f"Agent {agent_id} not found in background task")
                 return
 
+            if admitted:
+                # A Canvas can change after the dispatcher captures its
+                # namespace. Re-check bound jobs at the worker boundary too,
+                # including direct/continued calls through this shared worker.
+                bound_job = db.get(AgentJob, str(trusted['job_id']), populate_existing=True)
+                try:
+                    bound_payload = json.loads(bound_job.result_summary or '{}') if bound_job else {}
+                except (TypeError, ValueError):
+                    bound_payload = {}
+                if not isinstance(bound_payload, dict):
+                    bound_payload = {}
+                bound_receipt = _admission_receipt_metadata(db.get_bind(),
+                    job_id=str(trusted['job_id']), agent_id=agent_id,
+                    actor_id=trusted.get('actor_id'),
+                    operation_id=str(bound_payload.get('operation_id') or ''), db=db)
+                has_resource = (bound_payload.get('resource_binding') is not None
+                    or ((bound_receipt or {}).get('extra') or {}).get('resource_binding_digest') is not None)
+                if has_resource:
+                    current = _trusted_execution_context(db.get_bind(), agent_id=agent_id,
+                        job_id=str(trusted['job_id']), actor_id=trusted.get('actor_id'),
+                        execution_id=str(trusted.get('execution_id') or ''), db=db)
+                    if current is None or current.get('_governance_tier_error'):
+                        return {'status': 'blocked', 'terminal_authority_denial': True,
+                            'reason': 'admitted_resource_changed'}
+
             logger.info(f"Starting agent {agent.name} (ID: {agent_id})...")
 
             namespace = _execution_namespace(agent, trusted)
@@ -1466,11 +1491,10 @@ async def execute_agent_task(
                     workspace_id=workspace_id,
                     managed_overrides=managed_overrides,
                 )
-                # GenericAgent persists the execution row with
-                # getattr(self, "tenant_id") or "default". Carry the real
-                # tenant instead of silently landing the run in "default".
-                if namespace.get("tenant_id"):
-                    runner.tenant_id = namespace["tenant_id"]
+                # The server namespace includes an authoritative null for
+                # personal admissions. Preserve it through runtime attribution
+                # instead of retaining the registry row's fallback tenant.
+                runner.tenant_id = namespace["tenant_id"]
 
                 # 3. Determine Input
                 # ReAct loop needs a natural language instruction.
@@ -1511,7 +1535,26 @@ async def execute_agent_task(
                     await _broadcast_agent_step(
                         agent_id, step_record, namespace)
 
-                result_obj = await runner.execute(task_input, context=scoped_params, step_callback=streaming_callback)
+                preflight_refused = False
+                if admitted:
+                    from core.governance_tier import admitted_action_boundary
+                    verifier = _admitted_action_verifier(db.get_bind(), trusted, agent_id)
+                    if verifier(db) is None:
+                        preflight_refused = True
+                        result_obj = {'status': 'blocked',
+                            'terminal_authority_denial': True,
+                            'reason': 'admitted_authority_changed'}
+                    else:
+                        # Store access is supplied by this verified worker, never body context.
+                        runner._coordination_bind = db.get_bind()
+                        with admitted_action_boundary(agent_id=agent_id,
+                                workspace_id=namespace.get('workspace_id'),
+                                tenant_id=namespace.get('tenant_id'), verify=verifier,
+                                coordination_phase=namespace.get('_trusted_coordination_phase')):
+                            result_obj = await runner.execute(task_input, context=scoped_params,
+                                step_callback=streaming_callback)
+                else:
+                    result_obj = await runner.execute(task_input, context=scoped_params, step_callback=streaming_callback)
 
                 # 5. Process Result
                 result = result_obj
@@ -1529,7 +1572,7 @@ async def execute_agent_task(
                     scoped_params.get("recipient_id")
                     or scoped_params.get("channel_id"))
 
-                if source_platform and recipient_id:
+                if source_platform and recipient_id and not preflight_refused:
                     try:
                         from core.agent_integration_gateway import (
                             ActionType,
@@ -1749,6 +1792,7 @@ _TRUSTED_CONTEXT_KEYS = (
     # override it.
     "_trusted_job_deadline",
     "_task_admission_input",
+    "_trusted_coordination_phase",
 )
 
 
@@ -2083,9 +2127,8 @@ def _execution_namespace(
     agent_tenant = (
         None if agent is None else getattr(agent, "tenant_id", None))
     workspace = trusted.get("workspace_id") or agent_workspace or "default"
-    tenant = trusted.get("tenant_id")
-    if tenant is None:
-        tenant = agent_tenant
+    # Explicit null is frozen admission material, not a missing hint.
+    tenant = trusted["tenant_id"] if "tenant_id" in trusted else agent_tenant
     namespace = dict(trusted)
     namespace["workspace_id"] = str(workspace)
     namespace["tenant_id"] = None if tenant is None else str(tenant)
@@ -2106,6 +2149,7 @@ def _scoped_agent_context(
     context = dict(params or {})
     if not trusted:
         context.pop("_trusted_job_deadline", None)
+        context.pop("_trusted_coordination_phase", None)
         return context
     namespace = _execution_namespace(agent, trusted)
     for key in _TRUSTED_CONTEXT_KEYS:
@@ -2301,6 +2345,37 @@ def _admission_receipt_metadata(
         return None
     if actor_id is not None and receipt_actor != str(actor_id):
         return None
+    # Current admissions bind the exact effective/raw execution scope in the
+    # existing keyed result digest. Legacy receipts keep their original digest
+    # formula; stripping the new scope cannot turn a new receipt into that one.
+    from core.agent_decision_write_service import _run_result_digest, _state_digest, _state_material, REVIEW_SCHEMA
+    if metadata.get('schema') == REVIEW_SCHEMA:
+        job = db.get(AgentJob, job_id, populate_existing=True) if db is not None else _safe_get(bind, AgentJob, job_id)
+        try:
+            payload = json.loads(job.result_summary or '{}') if job else {}
+            if not isinstance(payload, dict):
+                return None
+            if 'execution_scope' in extra or 'execution_scope' in payload:
+                if extra.get('execution_scope') != payload.get('execution_scope'):
+                    return None
+                if (any(extra.get(key) != payload.get(key) for key in (
+                        'governance_tier', 'governance_tier_source', 'prior_status'))
+                        or metadata.get('prior_status') != payload.get('prior_status')):
+                    return None
+            else:
+                # Legacy maturity was committed inside the exact prior-agent
+                # digest. Reconstruct that proof, never trust matching editable
+                # strings merely because both rows say autonomous.
+                agent = db.get(AgentRegistry, agent_id, populate_existing=True) if db is not None else _safe_get(bind, AgentRegistry, agent_id)
+                if (agent is None or metadata.get('prior_digest') != _state_digest(
+                        _state_material(agent, status=metadata.get('prior_status')))):
+                    return None
+            if metadata.get('result_digest') != _run_result_digest(agent_id=agent_id,
+                    job_id=job_id, prior_digest=metadata.get('prior_digest'), payload=payload,
+                    actor_id=receipt_actor, operation_id=operation_id):
+                return None
+        except (TypeError, ValueError, AttributeError):
+            return None
     return metadata
 
 
@@ -2445,6 +2520,94 @@ def _admitted_governance_tier(
     return None, "legacy_unverified", None
 
 
+def _admitted_execution_scope(agent, actor, job, receipt):
+    """Project frozen scope without dispatch-phase resource validation."""
+    namespace = _execution_namespace(agent, {})
+    job_id = job.id
+    try:
+        payload = json.loads(job.result_summary or '{}')
+    except (TypeError, ValueError):
+        return None
+    extra = receipt.get('extra') or {}
+    if not isinstance(payload, dict) or not isinstance(extra, dict):
+        return None
+    if 'execution_scope' in payload or 'execution_scope' in extra:
+        from core.agent_access import admitted_agent_scope
+        from core.agent_decision_write_service import _run_result_digest
+        if actor is None or agent is None:
+            return None
+        from types import SimpleNamespace
+        frozen = payload.get('execution_scope')
+        if (not isinstance(frozen, dict)
+                or actor.workspace_id != frozen.get('actor_workspace_id')
+                or actor.tenant_id != frozen.get('actor_tenant_id')):
+            return None
+        # A historical receipt keeps its original namespace when its agent moves.
+        # Current dispatch authority is checked separately before reasoning/actions.
+        scope = admitted_agent_scope(
+            actor_workspace_id=frozen.get('actor_workspace_id'),
+            actor_tenant_id=frozen.get('actor_tenant_id'),
+            agent=SimpleNamespace(workspace_id=frozen.get('agent_workspace_id'),
+                tenant_id=frozen.get('agent_tenant_id')))
+        if (frozen != scope or extra.get('execution_scope') != scope
+                or job.tenant_id != scope['tenant_id']
+                or receipt.get('result_digest') != _run_result_digest(agent_id=agent.id,
+                    job_id=job.id, prior_digest=receipt.get('prior_digest'), payload=payload,
+                    actor_id=receipt.get('actor_id'), operation_id=receipt.get('operation_id'))):
+            return None
+        namespace.update(workspace_id=scope['workspace_id'], tenant_id=scope['tenant_id'])
+        return namespace
+    # Freeze the accepted admission scope; never let a moved agent or a
+    # different current owner relabel this already-admitted run.
+    resolved_workspace = None
+    if receipt:
+        receipt_workspace = receipt.get("target_workspace_id")
+        if receipt_workspace not in (None, ""):
+            resolved_workspace = str(receipt_workspace)
+        receipt_tenant = (
+            receipt.get("target_tenant_id")
+            if receipt.get("target_tenant_id") is not None
+            else receipt.get("tenant_id"))
+        if receipt_tenant is not None:
+            namespace["tenant_id"] = str(receipt_tenant)
+        receipt_actor_tenant = (
+            None if actor is None else getattr(actor, "tenant_id", None))
+        if (
+            receipt_actor_tenant is not None
+            and receipt.get("tenant_id") is not None
+            and str(receipt_actor_tenant) != str(receipt.get("tenant_id"))
+        ):
+            logger.debug(
+                "trusted context refused: receipt actor tenant "
+                "mismatch job=%s", job_id)
+            return None
+    if resolved_workspace is None and agent is not None:
+        agent_workspace = getattr(agent, "workspace_id", None)
+        if agent_workspace not in (None, ""):
+            resolved_workspace = str(agent_workspace)
+    if resolved_workspace is None and actor is not None:
+        actor_workspace = getattr(actor, "workspace_id", None)
+        if actor_workspace is not None:
+            resolved_workspace = str(actor_workspace)
+    namespace["workspace_id"] = resolved_workspace or "default"
+    job_tenant = getattr(job, "tenant_id", None)
+    if job_tenant is not None:
+        if actor is not None and getattr(actor, "tenant_id", None) is not None:
+            if str(actor.tenant_id) != str(job_tenant):
+                logger.debug(
+                    "trusted context refused: job actor tenant mismatch "
+                    "job=%s", job_id)
+                return None
+        if namespace.get("tenant_id") is None:
+            namespace["tenant_id"] = str(job_tenant)
+    if namespace.get("tenant_id") is None and actor is not None:
+        actor_tenant = getattr(actor, "tenant_id", None)
+        namespace["tenant_id"] = (
+            None if actor_tenant is None else str(actor_tenant))
+
+    return namespace
+
+
 def _trusted_execution_context(
     bind,
     *,
@@ -2533,53 +2696,10 @@ def _trusted_execution_context(
     else:
         namespace["governance_tier_restricted"] = True
         namespace["governance_tier_next_action"] = "review_agent_maturity"
-    # Freeze the accepted admission scope; never let a moved agent or a
-    # different current owner relabel this already-admitted run.
-    resolved_workspace = None
-    if receipt:
-        receipt_workspace = receipt.get("target_workspace_id")
-        if receipt_workspace is not None:
-            resolved_workspace = str(receipt_workspace)
-        receipt_tenant = (
-            receipt.get("target_tenant_id")
-            if receipt.get("target_tenant_id") is not None
-            else receipt.get("tenant_id"))
-        if receipt_tenant is not None:
-            namespace["tenant_id"] = str(receipt_tenant)
-        receipt_actor_tenant = (
-            None if actor is None else getattr(actor, "tenant_id", None))
-        if (
-            receipt_actor_tenant is not None
-            and receipt.get("tenant_id") is not None
-            and str(receipt_actor_tenant) != str(receipt.get("tenant_id"))
-        ):
-            logger.debug(
-                "trusted context refused: receipt actor tenant "
-                "mismatch job=%s", job_id)
-            return None
-    if resolved_workspace is None and agent is not None:
-        agent_workspace = getattr(agent, "workspace_id", None)
-        if agent_workspace is not None:
-            resolved_workspace = str(agent_workspace)
-    if resolved_workspace is None and actor is not None:
-        actor_workspace = getattr(actor, "workspace_id", None)
-        if actor_workspace is not None:
-            resolved_workspace = str(actor_workspace)
-    namespace["workspace_id"] = resolved_workspace or "default"
-    job_tenant = getattr(job, "tenant_id", None)
-    if job_tenant is not None:
-        if actor is not None and getattr(actor, "tenant_id", None) is not None:
-            if str(actor.tenant_id) != str(job_tenant):
-                logger.debug(
-                    "trusted context refused: job actor tenant mismatch "
-                    "job=%s", job_id)
-                return None
-        if namespace.get("tenant_id") is None:
-            namespace["tenant_id"] = str(job_tenant)
-    if namespace.get("tenant_id") is None and actor is not None:
-        actor_tenant = getattr(actor, "tenant_id", None)
-        namespace["tenant_id"] = (
-            None if actor_tenant is None else str(actor_tenant))
+    scope = _admitted_execution_scope(agent, actor, job, receipt)
+    if scope is None:
+        return None
+    namespace.update(scope)
 
     # Freezing the admitted namespace is not enough: the original actor must
     # still hold current authority for that exact scope. A moved/deactivated
@@ -2598,9 +2718,113 @@ def _trusted_execution_context(
                 "job=%s actor=%s", authority_reason, job_id, actor_id)
             return None
 
+    namespace["_trusted_coordination_phase"] = None
+    binding = payload.get('resource_binding')
+    resource_commitment = (receipt.get('extra') or {}).get('resource_binding_digest')
+    if binding is not None or resource_commitment is not None:
+        from core.agent_decision_write_service import _state_digest
+        from core.canvas_run_resource import admitted_canvas_matches
+        if binding is None or _state_digest(binding) != resource_commitment:
+            return None
+        if binding.get("coordination_operation_id"):
+            planned = binding.get("coordination_execution_id")
+            if (not planned or execution_id != planned
+                    or any(payload.get(key) not in (None, planned)
+                           for key in ("execution_id", "dispatch_execution_id"))):
+                return None
+        # Apply the same current-resource check on dispatch and existing wait
+        # continuation; a frozen namespace does not preserve Canvas authority.
+        with Session(bind=bind) as resource_db:
+            if binding.get("coordination_operation_id"):
+                from core.canvas_coordination_execution import coordination_binding_matches
+                if not coordination_binding_matches(resource_db, binding,
+                        agent_id=agent_id, job_id=job_id, actor_id=actor_id):
+                    return None
+                namespace["_trusted_coordination_phase"] = binding.get("coordination_phase")
+            elif not admitted_canvas_matches(resource_db, binding,
+                    agent_id=agent_id, job_payload=payload):
+                return None
+
     namespace["operation_id"] = operation_id or None
     namespace["trigger"] = "agent_run_route"
     return namespace
+
+
+def _admitted_action_verifier(bind, trusted, agent_id):
+    """Reconcile this runner's original claim for nested governance consumers.
+
+    This is the same receipt/current actor/resource verifier used by dispatch,
+    plus the exact active job/execution claim. A fresh session prevents a caller's
+    identity map from certifying authority that another transaction revoked.
+    """
+    from core.agent_access import scoped_agent_for_scope
+    from core.governance_tier import effective_governance_tier
+
+    expected = {key: trusted.get(key) for key in (
+        'job_id', 'execution_id', 'actor_id', 'workspace_id', 'tenant_id')}
+    original_tier = trusted.get('_trusted_governance_tier') or 'student'
+    from core.execution_ownership import current_owner
+    local_owner = current_owner()
+    with Session(bind=bind) as proof:
+        original = proof.get(AgentJob, str(expected['job_id']))
+        try:
+            original_payload = json.loads(original.result_summary or '{}') if original else {}
+            claim = {key: copy.deepcopy(original_payload.get(key)) for key in (
+                'dispatch_execution_id', 'dispatch_owner', 'resume_claim', 'execution_scope')}
+            active_owner = ((claim.get('resume_claim') or {}).get('claim_owner')
+                if claim.get('resume_claim') else claim.get('dispatch_owner'))
+            if (not isinstance(active_owner, dict) or any(
+                    active_owner.get(key) != local_owner.get(key)
+                    for key in ('pid', 'token', 'host'))):
+                claim = None
+        except (TypeError, ValueError, AttributeError):
+            claim = None
+
+    def verify(db):
+        if not claim or (db is not None and db.get_bind() is not bind):
+            return None
+        with Session(bind=bind) as proof:
+            job = proof.get(AgentJob, str(expected['job_id']))
+            if (job is None or job.agent_id != agent_id
+                    or str(job.status) != AgentJobStatus.RUNNING.value):
+                return None
+            payload = json.loads(job.result_summary or '{}')
+            if (not isinstance(payload, dict) or not payload.get('operation_id')
+                    or str(payload.get('dispatch_execution_id') or '') != str(expected['execution_id'])
+                    or any(payload.get(key) != value for key, value in claim.items())):
+                return None
+            current = _trusted_execution_context(bind, agent_id=agent_id,
+                job_id=str(expected['job_id']), actor_id=expected['actor_id'],
+                execution_id=str(expected['execution_id']), db=proof)
+            if (not current or current.get('_governance_tier_error')
+                    or any(current.get(key) != value for key, value in expected.items())):
+                return None
+            actor = proof.get(User, expected['actor_id']) if expected['actor_id'] else None
+            if actor is None:
+                return None
+            agent = scoped_agent_for_scope(proof, _reader_scope(actor), agent_id)
+            if agent is None or not agent.enabled:
+                return None
+            scope = claim.get('execution_scope')
+            if isinstance(scope, dict) and (
+                    agent.workspace_id != scope.get('agent_workspace_id')
+                    or agent.tenant_id != scope.get('agent_tenant_id')):
+                return None
+            execution = proof.get(AgentExecution, str(expected['execution_id']))
+            if payload.get('execution_start_recorded') and execution is None:
+                return None
+            if execution is not None and (
+                    execution.agent_id != agent_id
+                    or execution.workspace_id != expected['workspace_id']
+                    or execution.tenant_id != expected['tenant_id']
+                    or str(execution.status) not in ('running', 'pending', 'waiting')):
+                return None
+            tier, source = effective_governance_tier(current.get('_trusted_governance_tier'),
+                agent.status, current_enabled=agent.enabled)
+            if source in ('revoked', 'current_unverified'):
+                return None
+            return effective_governance_tier(original_tier, tier)[0]
+    return verify
 
 
 def _job_outcome_projection(job_id: str, bind) -> Optional[Dict[str, Any]]:
@@ -3025,9 +3249,16 @@ def _begin_job(
             payload = {}
         if not isinstance(payload, dict):
             payload = {}
+        binding = payload.get("resource_binding")
+        if isinstance(binding, dict) and binding.get("coordination_operation_id"):
+            if (binding.get("coordination_execution_id") != execution_id
+                    or session.get(AgentExecution, execution_id) is not None):
+                return False
         claimed_execution = str(
             payload.get("dispatch_execution_id") or "")
-        if claimed_execution and claimed_execution != execution_id:
+        # Stable server-bound execution IDs cannot authorize a second initial
+        # dispatch. Information waits have their separate same-job resume claim.
+        if claimed_execution or payload.get("dispatch_started"):
             return False
         current_summary = job.result_summary
         payload["dispatch_execution_id"] = execution_id
@@ -3177,13 +3408,25 @@ def _finish_job(
             .where(*conditions)
             .values(**values)
             .execution_options(synchronize_session=False))
-        if finished.rowcount == 1 and outcome.get("requires_reconciliation") and execution_id:
+        if (finished.rowcount == 1 and execution_id
+                and (outcome.get("requires_reconciliation") or expired_wait_action)):
             row = session.get(AgentExecution, str(execution_id))
             if row is not None:
-                if row.agent_id != (agent_id or job.agent_id):
+                admitted_agent_id = agent_id or job.agent_id
+                receipt = _admission_receipt_metadata(bind, job_id=str(job_id),
+                    agent_id=str(admitted_agent_id), actor_id=None,
+                    operation_id=str(payload.get("operation_id") or ""), db=session)
+                agent = session.get(AgentRegistry, admitted_agent_id)
+                actor = (session.get(User, receipt.get("actor_id"))
+                    if receipt and receipt.get("actor_id") else None)
+                namespace = (_admitted_execution_scope(agent, actor, job, receipt)
+                    if receipt is not None else None)
+                if (namespace is None or row.agent_id != admitted_agent_id
+                        or row.workspace_id != namespace["workspace_id"]
+                        or row.tenant_id != namespace["tenant_id"]):
                     session.rollback()
                     return None
-                if row.status in ("waiting", "running"):
+                if outcome.get("requires_reconciliation") and row.status in ("waiting", "running"):
                     metadata = dict(row.metadata_json or {})
                     metadata["outcome_uncertainty"] = {
                         "job_id": str(job_id), "execution_id": str(execution_id),
@@ -3215,11 +3458,14 @@ def _finish_job(
                     )),
                 )
                 .values(status=HITLActionStatus.EXPIRED.value))
-            if execution_id:
+            if execution_id and row is not None:
                 session.execute(
                     update(AgentExecution)
                     .where(
                         AgentExecution.id == str(execution_id),
+                        AgentExecution.agent_id == (agent_id or job.agent_id),
+                        AgentExecution.workspace_id == namespace["workspace_id"],
+                        AgentExecution.tenant_id == namespace["tenant_id"],
                         AgentExecution.status == "waiting",
                     )
                     .values(
@@ -3298,6 +3544,16 @@ async def _dispatch_admitted_run(
                 admitted_job.result_summary or "{}")
         except (TypeError, ValueError):
             admitted_payload = {}
+        binding = admitted_payload.get("resource_binding") if isinstance(admitted_payload, dict) else None
+        if isinstance(binding, dict) and binding.get("coordination_operation_id"):
+            planned = binding.get("coordination_execution_id")
+            try:
+                if not isinstance(planned, str) or str(uuid.UUID(planned)) != planned:
+                    raise ValueError("Invalid original execution identity")
+            except (ValueError, TypeError, AttributeError):
+                logger.warning("Coordinated dispatch refused: original execution identity unavailable")
+                return None
+            execution_id = planned
         if (
             isinstance(admitted_payload, dict)
             and _deadline_passed(admitted_payload)
@@ -4141,7 +4397,10 @@ async def resume_information_wait_action(
         await _broadcast_agent_outcome(
             agent_id, effective,
             _execution_namespace(None, trusted), result)
-        return {
+        from core.canvas_coordination_execution import continue_after_information_wait
+        coordination = await continue_after_information_wait(bind=bind, actor_id=actor_id,
+            agent_id=agent_id, job_id=job_id, execution_id=execution_id)
+        response = {
             "handled": True,
             "resumed": True,
             "status": "resumed",
@@ -4151,6 +4410,9 @@ async def resume_information_wait_action(
             "outcome": effective,
             "result": result,
         }
+        if coordination is not None:
+            response["coordination"] = coordination
+        return response
     except Exception as exc:  # noqa: BLE001 — answer already durable
         logger.error(
             "Information wait resume failed: wait=%s error_class=%s",
@@ -5286,6 +5548,8 @@ async def answer_agent_job_information_wait(
             "requires_reconciliation", False),
         "resumed": True,
     }
+    if resume.get("coordination") is not None:
+        data["coordination"] = resume["coordination"]
     if current.get("wait_receipt") is not None:
         data["wait_receipt"] = current["wait_receipt"]
     if data["job_status"] in _JOB_WAITING_STATUSES:

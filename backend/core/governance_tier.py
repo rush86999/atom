@@ -22,6 +22,90 @@ source code.
 from __future__ import annotations
 
 from typing import Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Callable, Any
+
+
+@dataclass
+class _AdmittedActionBoundary:
+    agent_id: str
+    workspace_id: Optional[str]
+    tenant_id: Optional[str]
+    verify: Callable[[Any], Optional[str]]
+    active: bool = True
+    coordination_phase: Optional[str] = None
+
+
+_ACTION_BOUNDARY: ContextVar[Optional[_AdmittedActionBoundary]] = ContextVar(
+    'admitted_action_governance', default=None)
+
+
+@contextmanager
+def admitted_action_boundary(*, agent_id, workspace_id, tenant_id, verify, coordination_phase=None):
+    """Bind server-owned admission proof for this runner, never request data.
+
+    The durable verifier is called for EACH action/capability read. Token reset
+    isolates concurrent runs; active=False also invalidates copied contexts after
+    this runner exits. This follows Python's ContextVar set/try/finally/reset
+    pattern (https://docs.python.org/3/library/contextvars.html).
+    """
+    if coordination_phase not in (None, "descriptor", "topology"):
+        raise ValueError("Unknown server-owned coordination phase")
+    boundary = _AdmittedActionBoundary(str(agent_id), workspace_id, tenant_id, verify,
+        coordination_phase=coordination_phase)
+    token = _ACTION_BOUNDARY.set(boundary)
+    try:
+        yield
+    finally:
+        boundary.active = False
+        _ACTION_BOUNDARY.reset(token)
+
+
+def admitted_action_tier(db, *, agent_id, workspace_id, tenant_id):
+    """Return (bound, verified tier); bound/None is a current-authority refusal.
+
+    Other agents keep their ordinary governance lookup. A matching agent may
+    never borrow this run's tier under another scope or after proof expires.
+    No serialized tier, job id, or caller-supplied context can create a boundary.
+    A None session asks the server-owned verifier to use its captured store;
+    reasoning checks need no caller session or alternate database connection.
+    """
+    boundary = _ACTION_BOUNDARY.get()
+    if boundary is None or boundary.agent_id != str(agent_id):
+        return False, None
+    if (not boundary.active or boundary.workspace_id != workspace_id
+            or boundary.tenant_id != tenant_id):
+        return True, None
+    try:
+        return True, canonical_governance_tier(boundary.verify(db))
+    except Exception:
+        # Unavailable proof cannot become a legacy/current-row promotion.
+        return True, None
+
+def admitted_coordination_declaration(*, agent_id):
+    """Read the original phase label only; this never verifies or grants access."""
+    boundary = _ACTION_BOUNDARY.get()
+    if boundary is None or boundary.agent_id != str(agent_id):
+        return None
+    return boundary.coordination_phase
+
+
+def admitted_coordination_phase(db, *, agent_id, workspace_id, tenant_id):
+    """Return (bound, original phase, freshly verified tier), never a grant.
+
+    A copied/expired context retains its declaration but no valid tier. Callers
+    must refuse that phase rather than falling back to another model path;
+    maturity, task policy and budget remain independent existing checks.
+    """
+    boundary = _ACTION_BOUNDARY.get()
+    if boundary is None or boundary.agent_id != str(agent_id):
+        return False, None, None
+    bound, tier = admitted_action_tier(db, agent_id=agent_id,
+        workspace_id=workspace_id, tenant_id=tenant_id)
+    return bound, boundary.coordination_phase, tier
+
 
 CANONICAL_GOVERNANCE_TIERS: Tuple[str, ...] = (
     "student",

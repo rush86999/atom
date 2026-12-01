@@ -849,6 +849,32 @@ def test_late_success_cannot_overwrite_peer_cancellation(env):
 
 
 def test_duplicate_dispatch_claims_one_run_slot(env):
+    from core.agent_decision_write_service import admit_agent_run
+
+    parameters = {"task_input": "x"}
+    with env.SessionLocal() as session:
+        admitted = admit_agent_run(session, actor=env.actors["member-1"],
+            agent_id="a1", parameters=parameters, operation_id="duplicate-dispatch-proof")
+    assert admitted["status"] == "verified", admitted
+    job_id = admitted["data"]["job_id"]
+
+    async def both():
+        return await asyncio.gather(*[
+            agent_routes._dispatch_admitted_run("a1", parameters, job_id, "student",
+                env.engine, actor_id="member-1") for _ in range(2)])
+
+    results = asyncio.run(both())
+    assert len(env.executions) == 1
+    assert sum(result is not None for result in results) == 1
+    job, payload = _job_payload(env, job_id)
+    assert job.status == "success"
+    assert payload["outcome"] == "success"
+    with env.SessionLocal() as session:
+        assert session.query(AgentJob).count() == 1
+        assert session.query(AuditLog).count() == 1
+
+
+def test_receiptless_duplicate_dispatch_cannot_enter_runner(env):
     session = env.SessionLocal()
     try:
         job = AgentJob(id="race-job", agent_id="a1", status="pending")
@@ -868,11 +894,15 @@ def test_duplicate_dispatch_claims_one_run_slot(env):
         )
 
     results = asyncio.run(both())
-    assert len(env.executions) == 1
+    assert env.executions == []
     assert sum(result is not None for result in results) == 1
     job, payload = _job_payload(env, "race-job")
-    assert job.status == "success"
-    assert payload["outcome"] == "success"
+    assert job.status == "failed"
+    assert payload["outcome"] == "blocked"
+
+    with env.SessionLocal() as session:
+        assert session.query(AgentJob).count() == 1
+        assert session.query(AuditLog).count() == 0
 
 
 def test_execution_exception_is_failed_without_public_leak(env):
