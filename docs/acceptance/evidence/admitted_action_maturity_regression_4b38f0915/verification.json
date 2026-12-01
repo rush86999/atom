@@ -1,0 +1,34 @@
+{
+  "source": "4b38f0915",
+  "records": [
+    {
+      "label": "batch1_311",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 26,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-tier-batch1_311-20261201",
+      "selected": [
+        "tests/test_admitted_action_maturity_boundary.py::test_admitted_run_preserves_action_maturity[autonomous-True]",
+        "tests/test_admitted_action_maturity_boundary.py::test_admitted_run_preserves_action_maturity[student-False]",
+        "tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[demote]"
+      ]
+    }
+  ],
+  "full_family": "unqualified",
+  "app_complete": false,
+  "artifacts": {
+    "batch1_311_boundary2.json": "cdce469d48c587b3c783ccfa32e1ada8907bf0c7a5378f4d06c3d4c79f2e7c2e",
+    "batch1_311_boundary3.json": "f15461bdaf79873d94ac56e59da3110217f52e70f11740d653fd8f1cb0cbf7ab",
+    "batch1_311_junit.xml": "012cbe4c022ac0f4d8d0b72343ee0a6897e03b216955d08a946e3431961f757b",
+    "batch1_311_pytest.log": "09296763392471edf00516b1deb2c7e592963b25df6656a3a6e081d6f999673b",
+    "README.md": "74816c0fd5b52610ab483c9ca9bb81945ba42e245710d2e67bd8b33253fc1177",
+    "batch1_311_STATUS.json": "d1092109d0e4727fd46e0ece835eff5269c8d1191937e67fed84be187bbbf5a4",
+    "batch1_311_boundary0.json": "682fe2a2c96e3a8fda17d6ac371b317736da02a96f2e32f466aed9f91da6b420",
+    "batch1_311_START.json": "1484ffaf58a920d7cfb3dc57ad9fc6c0a328ebb7755a06d1a94c80ee63438f8a"
+  }
+}

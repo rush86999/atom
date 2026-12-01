@@ -1,0 +1,34 @@
+{
+  "change": "demote",
+  "status": 200,
+  "captured": [
+    {
+      "before": {
+        "allowed": true,
+        "reason": "Maturity check passed.",
+        "agent_status": "autonomous",
+        "action_complexity": 2,
+        "required_status": "intern",
+        "requires_human_approval": false,
+        "confidence": 0.35
+      },
+      "capabilities": {
+        "maturity_level": "autonomous",
+        "confidence_score": 0.35
+      },
+      "after": {
+        "allowed": false,
+        "reason": "Maturity check failed. Required: intern",
+        "agent_status": "student",
+        "action_complexity": 2,
+        "required_status": "intern",
+        "requires_human_approval": true,
+        "confidence": 0.35
+      },
+      "after_capabilities": {
+        "maturity_level": "student",
+        "confidence_score": 0.35
+      }
+    }
+  ]
+}
