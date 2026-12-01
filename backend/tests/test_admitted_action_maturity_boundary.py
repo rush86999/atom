@@ -218,3 +218,33 @@ def test_copied_context_cannot_outlive_finished_runner(real_env, monkeypatch):
         gov = AgentGovernanceService(db, workspace_id='ws1', tenant_id='t1')
         verdict = copies[0].run(lambda: gov.can_perform_action('a1', 'plan', _skip_budget=True))
         assert verdict['allowed'] is False and verdict.get('requires_human_approval') is False, verdict
+
+
+def test_matching_job_and_receipt_edits_cannot_invent_a_higher_tier(real_env, monkeypatch, tmp_path):
+    from core.models import AgentJob, AuditLog
+    from core.agent_governance_service import AgentGovernanceService
+    captured = []
+    async def budget(self, *args, **kwargs): return {'allowed': True}
+    async def reasoning(self, task_input, memory, history, context, **kwargs):
+        with real_env.SessionLocal() as db:
+            gov = AgentGovernanceService(db, workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+            before = await gov.can_perform_action_async(self.id, 'plan')
+            with real_env.SessionLocal() as peer:
+                job = peer.get(AgentJob, context['job_id'])
+                receipt = peer.get(AuditLog, context['operation_id'])
+                payload = json.loads(job.result_summary); metadata = json.loads(receipt.metadata_json)
+                payload.update(governance_tier='autonomous', governance_tier_source='admission', prior_status='autonomous')
+                metadata['prior_status'] = 'autonomous'
+                metadata['extra'].update(governance_tier='autonomous', governance_tier_source='admission', prior_status='autonomous')
+                job.result_summary = json.dumps(payload); receipt.metadata_json = json.dumps(metadata); peer.commit()
+            after = await gov.can_perform_action_async(self.id, 'plan')
+            captured.append({'before': before, 'after': after})
+        return ReActStep(thought='Controlled proof corruption', final_answer='Captured')
+    monkeypatch.setattr(AgentGovernanceService, '_check_budget_async', budget)
+    monkeypatch.setattr('core.generic_agent.GenericAgent._react_step', reasoning)
+    response = _run(real_env, parameters={'sync': True, 'task_input': 'Synthetic tier proof'},
+                    operation_id='maturity-dual-tier-edit')
+    evidence = {'status': response.status_code, 'captured': captured}
+    (tmp_path / 'maturity-proof-edit.json').write_text(json.dumps(evidence, indent=2) + '\n')
+    assert len(captured) == 1 and captured[0]['before']['allowed'] is False, evidence
+    assert captured[0]['after']['allowed'] is False, evidence
