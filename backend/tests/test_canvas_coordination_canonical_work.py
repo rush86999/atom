@@ -300,3 +300,30 @@ def test_failed_child_cannot_join_foreign_execution_before_parent_finalization(r
   assert db.query(AgentJob).count()==db.query(AgentExecution).count()==1
   assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==0
   assert db.get(AgentExecution,'peer-execution').output_summary=='Private peer result'
+
+
+def test_same_scope_execution_substitution_cannot_supply_later_specialist_work(real_env,monkeypatch):
+ import copy
+ import api.agent_routes as routes
+ import core.canvas_coordination_execution as coordination
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ dispatch=routes._dispatch_admitted_run;original_ids=[]
+ async def finish_then_relink(agent_id,parameters,job_id,*args,**kwargs):
+  result=await dispatch(agent_id,parameters,job_id,*args,**kwargs)
+  if agent_id=='a1':
+   with real_env.SessionLocal() as peer:
+    job=peer.get(AgentJob,job_id);payload=json.loads(job.result_summary);original=peer.get(AgentExecution,payload['execution_id']);original_ids.append(original.id)
+    metadata=copy.deepcopy(original.metadata_json);metadata['public_output'].update(execution_id='same-scope-peer-execution',output='Different task output from a peer execution')
+    peer.add(AgentExecution(id='same-scope-peer-execution',agent_id=original.agent_id,workspace_id=original.workspace_id,tenant_id=original.tenant_id,status=original.status,input_summary='Different original task',output_summary='Different task output from a peer execution',metadata_json=metadata))
+    payload.update(execution_id='same-scope-peer-execution',dispatch_execution_id='same-scope-peer-execution');job.result_summary=json.dumps(payload,sort_keys=True);peer.commit()
+  return result
+ monkeypatch.setattr(routes,'_dispatch_admitted_run',finish_then_relink)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert calls==['a1'],result
+ assert result['status']=='committed_unverified' and result['verification']['replay']=='do_not_repeat',result
+ assert 'Different task output' not in json.dumps(result)
+ with real_env.SessionLocal() as db:
+  assert db.query(AgentJob).count()==1 and db.query(AgentExecution).count()==2
+  assert db.get(AgentExecution,original_ids[0]).metadata_json['public_output']['output']=='Actual controlled output: a1'
+  assert db.get(AgentExecution,'same-scope-peer-execution').metadata_json['public_output']['output']=='Different task output from a peer execution'
+  assert db.query(AuditLog).filter_by(action=coordination.FINAL_ACTION).count()==0
