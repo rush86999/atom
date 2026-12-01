@@ -242,11 +242,14 @@ async def execute_planning_phase(agent, task_input, memory, history, context):
                 return denied('COORDINATION_PLANNING_REFUSED')
         return ReActStep(thought='Planning complete',
                         final_answer=json.dumps(value, ensure_ascii=False, allow_nan=False))
-    except Exception:
+    except Exception as exc:
         if started:
             # A lost transport/result is not permission to regenerate this child.
             agent._record_uncertain_operation(context, 'coordination:' + phase,
-                str(context.get('job_id') or ''), 'COORDINATION_PLANNING_UNAVAILABLE')
+                str(context.get('job_id') or ''), 'COORDINATION_PLANNING_UNAVAILABLE:'
+                + (type(exc).__name__ if type(exc).__name__ in (
+                    'AssertionError', 'TypeError', 'ValueError', 'ValidationError',
+                    'AttributeError', 'KeyError') else 'TransportOrResultError'))
             return ReActStep(thought='Planning outcome unverified',
                             final_answer='Planning outcome unverified')
         return denied('COORDINATION_PLANNING_UNAVAILABLE')

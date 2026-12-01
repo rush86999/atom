@@ -16,7 +16,7 @@ from tests.test_canvas_coordination_canonical_work import _prepare
 ORIGINAL_STEP = GenericAgent._react_step
 
 
-def test_original_planning_children_join_real_work_and_replay(real_env, monkeypatch):
+def test_original_planning_children_join_real_work_and_replay(real_env, monkeypatch, tmp_path):
     from core.llm_service import LLMService
     from core.agent_governance_service import AgentGovernanceService
     task, work_calls, inputs, _ = _prepare(real_env, monkeypatch, admit=False)
@@ -54,6 +54,8 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
         assert admitted['status'] == 'verified', admitted
     result = asyncio.run(execute_original_sequential(user_id='member-1',
         operation_id=admitted['operation_id'], db_factory=real_env.db_session))
+    (tmp_path / 'composed-capture.json').write_text(json.dumps({'result': result,
+        'planning_calls': planning_calls, 'work_calls': work_calls}, indent=2)+'\n')
     assert result['status'] == 'verified', result
     report = result['data']
     assert report['status'] == 'completed', result
