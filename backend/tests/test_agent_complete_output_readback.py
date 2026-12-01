@@ -3,6 +3,7 @@ import asyncio
 import json
 import pytest
 from core.models import AgentExecution
+from sqlalchemy import update
 from core.react_models import ReActStep
 from tests.test_agent_run_outcome_join_contract import real_env,_run,_client
 
@@ -75,7 +76,12 @@ def test_historical_summary_is_explicitly_incomplete_without_regeneration(real_e
 def test_malformed_public_record_never_falls_back_to_a_success_summary(real_env,monkeypatch,field,value):
  data,calls,_=_complete(real_env,monkeypatch)
  with real_env.SessionLocal() as db:
-  row=db.get(AgentExecution,data['execution_id']);metadata=dict(row.metadata_json);public=dict(metadata['public_output']);public[field]=value;metadata['public_output']=public;row.metadata_json=metadata;db.commit()
+  row=db.get(AgentExecution,data['execution_id']);metadata=dict(row.metadata_json);public=dict(metadata['public_output']);public[field]=value;metadata['public_output']=public
+  # Python considers True == 1; force the physical JSON change so the
+  # corruption twin cannot pass against an unchanged integer schema.
+  db.execute(update(AgentExecution).where(AgentExecution.id==row.id)
+   .values(metadata_json=metadata).execution_options(synchronize_session=False))
+  db.commit()
  result=_read(real_env,data)
  assert 'result' not in result
  assert result['result_status']=='unavailable' and result['do_not_repeat'] is True

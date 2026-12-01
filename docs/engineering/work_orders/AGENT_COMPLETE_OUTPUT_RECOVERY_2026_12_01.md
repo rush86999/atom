@@ -52,3 +52,13 @@ All143 original claims/18 goals and mobile-last priorities remain intact.
 ## Independent main-based readback
 
 Main4a4c9c22d itself reproduces1failed1valid5.33s3.11; original9ae prototype remains separatelyretained. Cherry-picked independent63e82b9c5 touches only GenericAgent public result producer, agent job result reader, new tests and this work order; no Canvas binding/coordination code. Initial13casespass28.56s3.11with unchanged source. [Packet](../../acceptance/evidence/agent_complete_output_main_baseline_4a4c9c22d/README.md). Subsequent explicit no-network fixture, strict integer schema and additive14-case CI step are separate final source and require final dual-version gates. Existing immutable CI baseline is unchanged.
+
+## Final local schema fixture follow-through
+
+The first expanded 14-case run retained 13 passes and one fixture failure: Python
+`True == 1` caused ORM JSON dirty checking to leave integer schema 1 unchanged.
+The corruption fixture now writes the intended physical JSON with a Core UPDATE;
+no runtime guard was relaxed. The corrected 14 cases pass on Python 3.11 and
+3.14, with external transport blocked and unchanged captured source hashes.
+Original failed SQL, log and JUnit remain retained. Hosted qualification and
+existing job-readback/wait regression remain open; this does not close coordination.
