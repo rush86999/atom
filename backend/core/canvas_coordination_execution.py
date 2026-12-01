@@ -22,6 +22,7 @@ ACTION = "canvas_coordination_admitted"
 FINAL_ACTION = "canvas_coordination_finalized"
 OPERATION_TYPE = "canvas:coordination"
 STRATEGIES = frozenset({"sequential", "coordinated_strategy", "dynamic"})
+TERMINAL_STATUSES = frozenset({"completed", "partial", "failed", "cancelled"})
 
 
 def _material(db, record_id):
@@ -359,6 +360,14 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                 plan, actor = _load_original(db, user_id=user_id, operation_id=identity)
             except Exception:
                 return read_original_coordination(db, user_id=user_id, operation_id=identity)
+            current = read_original_coordination(db, user_id=user_id, operation_id=identity)
+            if current.get("status") != "verified":
+                return current
+            if current["data"]["status"] == "pending_finalization":
+                return finalize_original_coordination(user_id=user_id,
+                    operation_id=identity, db_factory=db_factory)
+            if current["data"]["status"] in TERMINAL_STATUSES:
+                return current
             if index >= len(plan["children"]):
                 return finalize_original_coordination(user_id=user_id,
                     operation_id=identity, db_factory=db_factory)
@@ -404,6 +413,9 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                 current_plan, _ = _load_original(session, user_id=user_id, operation_id=identity)
                 if decisions._state_digest(current_plan) != decisions._state_digest(plan):
                     raise ValueError("Original coordination intent changed")
+                parent = session.get(TaskOperationRecord, record_id, populate_existing=True)
+                if parent is None or parent.status != "claimed":
+                    raise ValueError("Original coordination is already terminal")
                 for item in prior:
                     snapshots.extend((model, key, _attachment_physical_row(session, model, key))
                         for model, key in ((AgentJob, item["job_id"]), (AgentExecution, item["execution_id"])))
@@ -474,7 +486,7 @@ def read_original_coordination(db, *, user_id, operation_id):
             if row is None:
                 if material["status"] != "claimed" or material["outcome"] is not None:
                     raise ValueError("Original finalization receipt unavailable")
-                if current["data"]["status"] == "completed":
+                if current["data"]["status"] in TERMINAL_STATUSES:
                     report = {**current["data"], "status": "pending_finalization", "success": False,
                               "requires_reconciliation": True, "do_not_repeat": True}
                     return {**current, "data": report}
@@ -529,14 +541,16 @@ def finalize_original_coordination(*, user_id, operation_id, db_factory):
                 for model, key in ((TaskOperationRecord, record_id), (AuditLog, identity))]
             for child in plan["children"]:
                 original = _owned_child(db, plan, child, identity)
-                if original is None or not original[1].get("execution_id"):
-                    return read_original_coordination(db, user_id=user_id, operation_id=identity)
+                if original is None:
+                    continue
                 job, payload, receipt = original
                 snapshots.extend((model, key, _attachment_physical_row(db, model, key))
-                    for model, key in ((AgentJob, job.id),
-                        (AgentExecution, payload["execution_id"]), (AuditLog, receipt["operation_id"])))
+                    for model, key in ((AgentJob, job.id), (AuditLog, receipt["operation_id"])))
+                if payload.get("execution_id"):
+                    snapshots.append((AgentExecution, payload["execution_id"],
+                        _attachment_physical_row(db, AgentExecution, payload["execution_id"])))
             current = _read_current_coordination(db, user_id=user_id, operation_id=identity)
-            if current.get("status") != "verified" or current["data"]["status"] != "completed":
+            if current.get("status") != "verified" or current["data"]["status"] not in TERMINAL_STATUSES:
                 return read_original_coordination(db, user_id=user_id, operation_id=identity)
             binding = canvas_run_guard(plan["canvas_id"], plan["agent_ids"])(db, actor,
                 db.get(AgentRegistry, plan["agent_ids"][0]))
@@ -548,11 +562,15 @@ def finalize_original_coordination(*, user_id, operation_id, db_factory):
                 raise ValueError("Finalization material changed")
             for model, key, snapshot in snapshots:
                 _exact_claim(db, model, key, snapshot)
+            locked = _read_current_coordination(db, user_id=user_id, operation_id=identity)
+            if (locked.get("status") != "verified"
+                    or decisions._state_digest(locked["data"]) != decisions._state_digest(current["data"])):
+                raise ValueError("Finalization changed before the original parent claim")
             record = db.get(TaskOperationRecord, record_id, populate_existing=True)
             if record.status != "claimed":
                 raise ValueError("Original outcome already has a winner")
             before = _final_material(db, record_id)
-            record.status = "completed"
+            record.status = current["data"]["status"]
             record.result_json = {**record.result_json, "outcome": copy.deepcopy(current["data"]),
                                   "child_state": _child_states(db, plan, identity)}
             db.flush()
@@ -560,7 +578,7 @@ def finalize_original_coordination(*, user_id, operation_id, db_factory):
             original = decisions._expected_from_metadata(json.loads(parent.metadata_json), operation_id=identity)
             expected = {**original, "operation_id": _final_id(identity), "action": FINAL_ACTION,
                 "event_type": AuditEventType.UPDATE.value, "prior_status": "claimed",
-                "result_status": "completed", "prior_digest": decisions._state_digest(before),
+                "result_status": record.status, "prior_digest": decisions._state_digest(before),
                 "result_digest": decisions._state_digest(_final_material(db, record_id)),
                 "request_digest": _final_request(plan, identity),
                 "resource": "canvas_coordination_result:" + record_id,
