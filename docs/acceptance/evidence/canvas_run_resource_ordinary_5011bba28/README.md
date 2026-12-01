@@ -1,0 +1,5 @@
+# Ordinary agent-run caller regression
+
+At5011bba28, the two full existing files test_agent_run_admission_contract.py and test_agent_job_outcome_projection.py pass17/17onPython3.11in26.24s, with no source drift. These cover ordinary owned/foreign/invalid/busy run admission, actor/target changes, original replay, rollback/readback and truthful job outcomes. Their execution doubles remain unchanged; this does not certify real specialist work. The optional Canvas resource adapter is not passed by ordinary runs.
+
+Four selected existing real GenericAgent/HITL/job wait controls additionally pass21.87s3.11 at5011: same-job resume, duplicate-answer refusal, cancellation and second missing fact. Reasoning is controlled at _react_step; these are mechanics, not model quality or multi-day soak. Python3.14 remains a separate pending check. The public coordination route remains unwired; the full work order remains open. Logs here are terminal extracts; raw/JUnit/START retained privately. Passing scratch copies may be reclaimed after Git/closed-handle/hash/restore proof; original failure worlds and browser/process worlds stay protected.

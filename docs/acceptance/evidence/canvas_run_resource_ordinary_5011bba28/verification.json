@@ -1,0 +1,40 @@
+{
+  "source": "5011bba28",
+  "sources": {
+    "backend/tests/test_agent_run_admission_contract.py": "002108e72187",
+    "backend/tests/test_agent_job_outcome_projection.py": "b7cb816f985e",
+    "backend/core/canvas_handoff_write_service.py": "5ef17542eb06",
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/core/agent_decision_write_service.py": "9cb218fe3273",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/api/canvas_routes.py": "5fa947142934",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "82b8cf097d74",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "a0afefe76d44",
+    "backend/tests/conftest.py": "66344a00be23",
+    "backend/core/canvas_run_resource.py": "c5c26e4c25d1",
+    "backend/api/agent_routes.py": "3c4482f83db8",
+    "backend/tests/test_agent_generic_information_wait.py": "3fecf343f4bf",
+    "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bce"
+  },
+  "artifacts": {
+    "README.md": "dc0dc20c4a47",
+    "controlled311.log": "bdc01cf334b9",
+    "generic-wait311.log": "6bb2e718357a"
+  },
+  "counts": {
+    "passed": 17,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "source_changes": [],
+  "app_complete": false,
+  "generic_wait_subset": {
+    "passed": 4,
+    "seconds": 21.87,
+    "full_file": false
+  }
+}
