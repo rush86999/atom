@@ -8,12 +8,12 @@ from core.canvas_coordination_execution import admit_coordination_plan,execute_o
 from tests.test_agent_run_outcome_join_contract import real_env
 from tests.test_agent_complete_output_readback import no_network_transport
 
-def _prepare(real_env,monkeypatch,long=False):
+def _prepare(real_env,monkeypatch,long=False,scope=('t1','ws1')):
  task='Opaque original task \n with query?'
  with real_env.SessionLocal() as db:
-  db.add_all([Canvas(id='work-canvas',tenant_id='t1',workspace_id='ws1',created_by='member-1',name='Work',canvas_type='document',status='active',content={'source_marker':'CONTEXT-SNAPSHOT'}),
-   CanvasAudit(id='work-create',canvas_id='work-canvas',tenant_id='t1',user_id='member-1',canvas_type='document',action_type='create',details_json={'content':{'source_marker':'CONTEXT-SNAPSHOT'}}),
-   AgentRegistry(id='coord-own2',name='Second worker',description='Synthetic',category='operations',module_path='agents.two',class_name='GenericAgent',status='student',capabilities=[],promotion_episode_floor=None,tenant_id='t1',workspace_id='ws1',configuration={},enabled=True)])
+  db.add_all([Canvas(id='work-canvas',tenant_id=scope[0],workspace_id=scope[1],created_by='member-1',name='Work',canvas_type='document',status='active',content={'source_marker':'CONTEXT-SNAPSHOT'}),
+   CanvasAudit(id='work-create',canvas_id='work-canvas',tenant_id=scope[0],user_id='member-1',canvas_type='document',action_type='create',details_json={'content':{'source_marker':'CONTEXT-SNAPSHOT'}}),
+   AgentRegistry(id='coord-own2',name='Second worker',description='Synthetic',category='operations',module_path='agents.two',class_name='GenericAgent',status='student',capabilities=[],promotion_episode_floor=None,tenant_id=scope[0],workspace_id=scope[1],configuration={},enabled=True)])
   db.commit()
  calls=[];inputs={}
  async def reasoning(self,*args,**kwargs):
@@ -421,3 +421,28 @@ def test_existing_planned_execution_is_never_overwritten_or_regenerated(real_env
   assert peer.output_summary==peer.metadata_json['public_output']['output']=='Existing peer result'
   assert db.query(AgentExecution).count()==1
   assert db.query(AgentJob).count()==(0 if when=='before_child_admission' else 1)
+
+
+@pytest.mark.parametrize('profile',['personal_null','admin_legacy_empty_workspace','member_legacy_null_registry'])
+def test_actual_specialist_results_follow_canonical_personal_and_legacy_namespace(real_env,monkeypatch,profile):
+ from core.models import User,Tenant,Workspace
+ scope=('t1','ws1')
+ with real_env.SessionLocal() as db:
+  user=db.get(User,'member-1');agent=db.get(AgentRegistry,'a1')
+  if profile=='personal_null':
+   db.add(Tenant(id='default',name='Personal',subdomain='personal-controlled'))
+   db.add(Workspace(id='default',name='Personal',tenant_id='default'))
+   user.tenant_id=None;user.workspace_id=None;agent.tenant_id=None;agent.workspace_id=None;scope=('default','default')
+  elif profile=='admin_legacy_empty_workspace':user.role='admin';agent.workspace_id=''
+  else:agent.tenant_id=None;agent.workspace_id=None
+  db.commit()
+ task,calls,inputs,first=_prepare(real_env,monkeypatch,scope=scope)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert result['status']=='verified' and result['data']['status']=='completed',result
+ assert calls==['a1','coord-own2']
+ assert inputs['coord-own2']['prior_specialist_outputs']==[{'agent_id':'a1','output':'Actual controlled output: a1'}]
+ with real_env.db_session() as db:
+  assert read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])['data']==result['data']
+ replay=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert replay['data']==result['data'] and calls==['a1','coord-own2']
+ with real_env.SessionLocal() as db:assert db.query(AgentExecution).count()==db.query(AgentJob).count()==2
