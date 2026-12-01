@@ -34,16 +34,37 @@
         "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result0-uncertain-AGENT_EXECUTION_UNCERTAIN-reconcile_operation-True]",
         "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result1-failed-AGENT_EXECUTION_NOT_SUCCESSFUL-review_failure-False]"
       ]
+    },
+    {
+      "label": "batch2_311",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 29,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-callers-batch2_311-20261201",
+      "selected": [
+        "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result2-blocked-AGENT_EXECUTION_NOT_SUCCESSFUL-resolve_blocker-False]",
+        "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result3-cancelled-AGENT_EXECUTION_NOT_SUCCESSFUL-none-False]",
+        "tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result4-waiting-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False]"
+      ]
     }
   ],
   "full_family": "unqualified",
   "app_complete": false,
   "artifacts": {
+    "batch2_311_pytest.log": "f59531abe29799095f4ee7d54f9292f39365b41f0e2119b34cf683ce778c2e00",
     "batch1_314_pytest.log": "4db17b11d529bc7f306a512f3f24791b30928606ffc2e0d650cdf2f45801de33",
+    "batch2_311_junit.xml": "690fa83a26a7fa6583fc9c73c1b9bc5258a15d7b375189dfb9f4bb5079c6d997",
+    "batch2_311_STATUS.json": "41e5e6c265812d9611624d9b2522428f08a7ab73766ea4150565f13219de849c",
     "batch1_311_junit.xml": "d34ba182e4ab2868abae23c26149399e0c3370fd08ff5e70ee49263de5184bc6",
     "batch1_311_pytest.log": "fdf7349e06888c6935fccb21dd9ef6bfedc2da514e09ba60e72f30ebbb6886fc",
     "README.md": "f98c8be6871a002e99c06a1d05bfb4f2145b128e3922182726ce7efff1383f5c",
     "batch1_314_junit.xml": "9823288809da35a4b61a91a513d9117fba6caf48ed13458980c036b0af094bd8",
+    "batch2_311_START.json": "2d500ad357bc5b13f46ccd1d14accaae77964d88314c2efbdad0d9f752a41fac",
     "batch1_311_STATUS.json": "8cffa7d8f0501c7f455aa6034b76c5e8d2eb0fe77a0cc0df71f049df744e6893",
     "batch1_314_START.json": "f97e8dd05c2ffa94a4b47ea093f39e35c53edb6937447952859025093c334985",
     "batch1_311_START.json": "b5fe67f70e6dfe6975ffe9fbb6b3be4c74de1fba3590840e89cc4e14da255925",
