@@ -243,13 +243,32 @@ def _owned_child(db, plan, child, parent_operation):
     # agent and canonical namespace before ANY outcome can be joined/sealed.
     execution = (db.get(AgentExecution, payload["execution_id"], populate_existing=True)
                  if payload.get("execution_id") else None)
-    if execution is not None and (
-            execution.agent_id != child["agent_id"]
-            or execution.tenant_id != job.tenant_id
-            or execution.workspace_id != (expected["target_workspace_id"]
-                or plan["binding"]["actor"]["raw_workspace_id"] or "default")):
-        raise ValueError("Original child execution scope changed")
+    if execution is not None:
+        namespace = _child_namespace(db, plan, child, job, payload, expected)
+        if (execution.agent_id != child["agent_id"]
+                or execution.tenant_id != namespace["tenant_id"]
+                or execution.workspace_id != namespace["workspace_id"]):
+            raise ValueError("Original child execution scope changed")
     return job, payload, expected
+
+
+def _child_namespace(db, plan, child, job, payload, receipt):
+    if not child.get("execution_id"):
+        # Preserve the previous read-only projection for old sealed results;
+        # legacy unstarted intents cannot receive a new execution identity.
+        actor = plan["binding"]["actor"]
+        return {"workspace_id": receipt["target_workspace_id"]
+                or actor["raw_workspace_id"] or "default",
+                "tenant_id": job.tenant_id if job.tenant_id is not None
+                else actor["raw_tenant_id"]}
+    from api.agent_routes import _admitted_execution_scope
+    from core.models import AgentRegistry, User
+    namespace = _admitted_execution_scope(
+        db.get(AgentRegistry, child["agent_id"], populate_existing=True),
+        db.get(User, plan["actor_id"], populate_existing=True), job, receipt)
+    if namespace is None:
+        raise ValueError("Original canonical namespace is unavailable")
+    return namespace
 
 
 def _current_plan(db, plan, operation_id):
@@ -294,6 +313,24 @@ def _load_original(db, *, user_id, operation_id):
     return value["plan"], actor
 
 
+def coordination_binding_matches(db, binding, *, agent_id, job_id, actor_id):
+    """Verify the original group, including its one legitimate active child."""
+    try:
+        operation = binding["coordination_operation_id"]
+        plan, actor = _load_original(db, user_id=actor_id, operation_id=operation)
+        if decisions._state_digest(plan) != binding.get("coordination_plan_digest"):
+            return False
+        child = next((entry for entry in plan["children"]
+                      if entry["agent_id"] == agent_id
+                      and entry.get("execution_id") == binding.get("coordination_execution_id")), None)
+        if child is None:
+            return False
+        original = _owned_child(db, plan, child, operation)
+        return original is not None and original[0].id == job_id
+    except (CanvasAuthorityError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _read_current_coordination(db, *, user_id, operation_id):
     """Read attributed durable outputs; this function never admits or dispatches."""
     from api.agent_routes import (_durable_public_result, _JOB_WAITING_STATUSES,
@@ -322,11 +359,8 @@ def _read_current_coordination(db, *, user_id, operation_id):
                     item["requires_reconciliation"] = True
                 if item["status"] in _RESULT_SUCCESS_STATUSES:
                     output = _durable_public_result(fresh.get_bind(), payload.get("execution_id"),
-                        agent_id=job.agent_id, namespace={
-                            "workspace_id": receipt["target_workspace_id"]
-                                or actor["raw_workspace_id"] or "default",
-                            "tenant_id": job.tenant_id if job.tenant_id is not None
-                                else actor["raw_tenant_id"]})
+                        agent_id=job.agent_id,
+                        namespace=_child_namespace(fresh, plan, child, job, payload, receipt))
                     if output is None or output.get("output_complete") is False:
                         raise ValueError("Complete original child output unavailable")
                     item["output"] = output["output"]
@@ -463,10 +497,8 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                             or original_job[1].get("execution_id") != item["execution_id"]):
                         raise ValueError("Prerequisite child changed")
                     output = _durable_public_result(session.get_bind(), item["execution_id"],
-                        agent_id=item["agent_id"], namespace={
-                            "workspace_id": original_job[2]["target_workspace_id"]
-                                or authority["raw_workspace_id"] or "default",
-                            "tenant_id": original_job[0].tenant_id})
+                        agent_id=item["agent_id"],
+                        namespace=_child_namespace(session, plan, original_child, *original_job))
                     if output is None or output.get("output") != item["output"] or output.get("output_complete") is False:
                         raise ValueError("Prerequisite output changed")
                 for model, key, snapshot in snapshots:

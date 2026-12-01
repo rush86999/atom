@@ -446,3 +446,29 @@ def test_actual_specialist_results_follow_canonical_personal_and_legacy_namespac
  replay=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
  assert replay['data']==result['data'] and calls==['a1','coord-own2']
  with real_env.SessionLocal() as db:assert db.query(AgentExecution).count()==db.query(AgentJob).count()==2
+
+
+def test_completed_child_and_parent_remain_readable_while_next_original_child_runs(real_env,monkeypatch):
+ from tests.test_agent_run_outcome_join_contract import _client
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ from core.generic_agent import GenericAgent
+ original_reasoning=GenericAgent._react_step
+ async def run():
+  started=asyncio.Event();release=asyncio.Event()
+  async def reasoning(self,*args,**kwargs):
+   if self.id=='coord-own2':started.set();await release.wait()
+   return await original_reasoning(self,*args,**kwargs)
+  monkeypatch.setattr(GenericAgent,'_react_step',reasoning)
+  owner=asyncio.create_task(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+  await asyncio.wait_for(started.wait(),15)
+  try:
+   with real_env.SessionLocal() as db:job_id=db.query(AgentJob).filter_by(agent_id='a1').one().id
+   child=_client(real_env).get('/api/agents/a1/jobs/'+job_id)
+   with real_env.db_session() as db:parent=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+   assert parent['status']=='verified' and parent['data']['status']=='running',{'parent':parent,'child_status':child.status_code}
+   assert parent['data']['agent_results'][0]['output']=='Actual controlled output: a1'
+   assert child.status_code==200 and child.json()['data']['result']['output']=='Actual controlled output: a1',child.text
+   assert calls==['a1']
+  finally:release.set();result=await owner
+  assert result['data']['status']=='completed' and calls==['a1','coord-own2'],result
+ asyncio.run(run())

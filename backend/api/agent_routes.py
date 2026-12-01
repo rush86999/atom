@@ -2470,6 +2470,61 @@ def _admitted_governance_tier(
     return None, "legacy_unverified", None
 
 
+def _admitted_execution_scope(agent, actor, job, receipt):
+    """Project frozen scope without dispatch-phase resource validation."""
+    namespace = _execution_namespace(agent, {})
+    job_id = job.id
+    # Freeze the accepted admission scope; never let a moved agent or a
+    # different current owner relabel this already-admitted run.
+    resolved_workspace = None
+    if receipt:
+        receipt_workspace = receipt.get("target_workspace_id")
+        if receipt_workspace not in (None, ""):
+            resolved_workspace = str(receipt_workspace)
+        receipt_tenant = (
+            receipt.get("target_tenant_id")
+            if receipt.get("target_tenant_id") is not None
+            else receipt.get("tenant_id"))
+        if receipt_tenant is not None:
+            namespace["tenant_id"] = str(receipt_tenant)
+        receipt_actor_tenant = (
+            None if actor is None else getattr(actor, "tenant_id", None))
+        if (
+            receipt_actor_tenant is not None
+            and receipt.get("tenant_id") is not None
+            and str(receipt_actor_tenant) != str(receipt.get("tenant_id"))
+        ):
+            logger.debug(
+                "trusted context refused: receipt actor tenant "
+                "mismatch job=%s", job_id)
+            return None
+    if resolved_workspace is None and agent is not None:
+        agent_workspace = getattr(agent, "workspace_id", None)
+        if agent_workspace not in (None, ""):
+            resolved_workspace = str(agent_workspace)
+    if resolved_workspace is None and actor is not None:
+        actor_workspace = getattr(actor, "workspace_id", None)
+        if actor_workspace is not None:
+            resolved_workspace = str(actor_workspace)
+    namespace["workspace_id"] = resolved_workspace or "default"
+    job_tenant = getattr(job, "tenant_id", None)
+    if job_tenant is not None:
+        if actor is not None and getattr(actor, "tenant_id", None) is not None:
+            if str(actor.tenant_id) != str(job_tenant):
+                logger.debug(
+                    "trusted context refused: job actor tenant mismatch "
+                    "job=%s", job_id)
+                return None
+        if namespace.get("tenant_id") is None:
+            namespace["tenant_id"] = str(job_tenant)
+    if namespace.get("tenant_id") is None and actor is not None:
+        actor_tenant = getattr(actor, "tenant_id", None)
+        namespace["tenant_id"] = (
+            None if actor_tenant is None else str(actor_tenant))
+
+    return namespace
+
+
 def _trusted_execution_context(
     bind,
     *,
@@ -2558,53 +2613,10 @@ def _trusted_execution_context(
     else:
         namespace["governance_tier_restricted"] = True
         namespace["governance_tier_next_action"] = "review_agent_maturity"
-    # Freeze the accepted admission scope; never let a moved agent or a
-    # different current owner relabel this already-admitted run.
-    resolved_workspace = None
-    if receipt:
-        receipt_workspace = receipt.get("target_workspace_id")
-        if receipt_workspace is not None:
-            resolved_workspace = str(receipt_workspace)
-        receipt_tenant = (
-            receipt.get("target_tenant_id")
-            if receipt.get("target_tenant_id") is not None
-            else receipt.get("tenant_id"))
-        if receipt_tenant is not None:
-            namespace["tenant_id"] = str(receipt_tenant)
-        receipt_actor_tenant = (
-            None if actor is None else getattr(actor, "tenant_id", None))
-        if (
-            receipt_actor_tenant is not None
-            and receipt.get("tenant_id") is not None
-            and str(receipt_actor_tenant) != str(receipt.get("tenant_id"))
-        ):
-            logger.debug(
-                "trusted context refused: receipt actor tenant "
-                "mismatch job=%s", job_id)
-            return None
-    if resolved_workspace is None and agent is not None:
-        agent_workspace = getattr(agent, "workspace_id", None)
-        if agent_workspace is not None:
-            resolved_workspace = str(agent_workspace)
-    if resolved_workspace is None and actor is not None:
-        actor_workspace = getattr(actor, "workspace_id", None)
-        if actor_workspace is not None:
-            resolved_workspace = str(actor_workspace)
-    namespace["workspace_id"] = resolved_workspace or "default"
-    job_tenant = getattr(job, "tenant_id", None)
-    if job_tenant is not None:
-        if actor is not None and getattr(actor, "tenant_id", None) is not None:
-            if str(actor.tenant_id) != str(job_tenant):
-                logger.debug(
-                    "trusted context refused: job actor tenant mismatch "
-                    "job=%s", job_id)
-                return None
-        if namespace.get("tenant_id") is None:
-            namespace["tenant_id"] = str(job_tenant)
-    if namespace.get("tenant_id") is None and actor is not None:
-        actor_tenant = getattr(actor, "tenant_id", None)
-        namespace["tenant_id"] = (
-            None if actor_tenant is None else str(actor_tenant))
+    scope = _admitted_execution_scope(agent, actor, job, receipt)
+    if scope is None:
+        return None
+    namespace.update(scope)
 
     # Freezing the admitted namespace is not enough: the original actor must
     # still hold current authority for that exact scope. A moved/deactivated
@@ -2639,7 +2651,12 @@ def _trusted_execution_context(
         # Apply the same current-resource check on dispatch and existing wait
         # continuation; a frozen namespace does not preserve Canvas authority.
         with Session(bind=bind) as resource_db:
-            if not admitted_canvas_matches(resource_db, binding,
+            if binding.get("coordination_operation_id"):
+                from core.canvas_coordination_execution import coordination_binding_matches
+                if not coordination_binding_matches(resource_db, binding,
+                        agent_id=agent_id, job_id=job_id, actor_id=actor_id):
+                    return None
+            elif not admitted_canvas_matches(resource_db, binding,
                     agent_id=agent_id, job_payload=payload):
                 return None
 
