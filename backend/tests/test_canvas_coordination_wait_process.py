@@ -23,7 +23,7 @@ def test_canvas_wait_survives_process_loss_and_answer_finishes_original_group(tm
     _require_python()
     scratch = tmp_path / 'canvas-wait-world'
     mode = {'GENERIC_WAIT_COORDINATION': '1'}
-    identity = 'canvas-process-wait-original'
+    identity = 'agent:canvas-coordinate:canvas-process-wait-original'
     path = '/api/agent-coordination/canvas/process-canvas/coordination/operations/' + quote(identity, safe='')
     first, port, log, _ = _start(scratch, 'first-process.log', mode)
     try:
