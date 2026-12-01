@@ -38,7 +38,8 @@ Same-scope execution substitution was then reproduced and repaired by freezing
 each child execution UUID in the original sealed plan and child resource binding.
 Initial claims remain first-writer-only even with a stable UUID; occupied IDs are
 refused rather than overwritten or regenerated. The expanded42-control gate
-passes both interpreters;65 existing direct/public claim consumers pass3.11.
+passes both interpreters;65 unchanged direct/public claim consumers also pass
+on both. Main reconciliation2aecf7b0e preserves all17 captured runtime/test files.
 [Execution identity evidence](../acceptance/evidence/canvas_coordination_execution_current42_700327b84/README.md).
 Reasoning is doubled: this is not model-quality proof or mounted public
 coordination. Original public coordinate3 negatives, strategy admission, actual
@@ -51,7 +52,9 @@ Its runtime55369b53a has37 controls passing on each interpreter, including ordin
 readback/waits and repaired exact nullable execution scope; final evidence5ac21f69d
 is superseded by main reconciliationa7d6eaf38 after handoff merge505dc9e75.
 Both CI additions are preserved and the full692 preservation controls pass;
-new exact-head hosted qualification is in progress. No earlier head's green is inherited.
+all17 exact-head checks passed and PR1096 merged as1b533188a, with the identical
+reviewed tree. Separate post-merge main CI is tracked independently; no earlier
+head's green is inherited.
 All143 claim identities,18 goal states and `app_complete:false` remain unchanged.
 
 ## December1 Canvas handoff successor (merged)

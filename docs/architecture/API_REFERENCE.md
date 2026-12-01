@@ -218,6 +218,7 @@ and competing-dispatch ownership. New coordinated children use an execution UUID
 from their original sealed plan and sealed child resource binding; ordinary runs
 retain random UUIDs. Unstarted legacy plans without that frozen identity remain
 readable but cannot receive new execution IDs or dispatch. Reasoning is doubled.
-Broader cross-version claim consumers, actual action-approval continuation,
+The65 existing initial-claim/outcome/tier/resource consumers also pass both
+interpreters without test changes. Actual action-approval continuation,
 never-started crash recovery, restart/affected/hosted and whole-family acceptance
 remain unqualified. No live model-quality, physical-stop or whole-app claim.
