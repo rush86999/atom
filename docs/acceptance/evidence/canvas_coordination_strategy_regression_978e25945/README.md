@@ -1,0 +1,3 @@
+# Source-bound strategy regression follow-through
+
+Runtime978e25945. A bounded model-free worker runs the explicit unchanged selections on3.11/3.14, records exact commands/source hashes/logs, and publishes each result. It stops at the first failure/source drift/low-space condition. This is controlled local qualification only, not independent acceptance, hosted qualification, diverse/dynamic completion or whole-app completion. The transport guard blocks external connections and disables only the actual correction model; application authority/policy are unchanged. Failure worlds are never deleted. Passing SQL copies may be reclaimed only after remote/source/status/lsof verification using the existing guarded helper.
