@@ -19,6 +19,7 @@ from unittest.mock import Mock, AsyncMock, patch, MagicMock
 from fastapi.testclient import TestClient
 
 from core.models import UserRole
+from tests.test_canvas_coordination_scope_contract import coordination_world,attach_world,context_world,scratch
 
 
 # =============================================================================
@@ -97,40 +98,11 @@ def client(app):
 class TestAgentCanvasCollaboration:
     """Tests for canvas agent management endpoints"""
 
-    @patch('api.agent_coordination_routes.AgentRegistry')
-    @patch('api.agent_coordination_routes.MultiAgentCanvasService')
-    @patch('api.agent_coordination_routes.require_permission')
-    def test_add_agent_to_canvas_success(self, mock_permission, mock_service_class, mock_agent_registry, client):
-        """RED: Test successfully adding agent to canvas."""
-        # Setup mocks
-        mock_agent = Mock(
-            id="agent-001",
-            name="Test Agent",
-            tenant_id="tenant-123"
-        )
-        mock_permission.return_value = Mock(tenant_id="tenant-123")
-
-        mock_query = Mock()
-        mock_query.first.return_value = mock_agent
-        mock_agent_registry.query.return_value.filter.return_value = mock_query
-
-        mock_service = AsyncMock()
-        mock_service.add_agent_to_canvas.return_value = {
-            "agent_id": "agent-001",
-            "canvas_id": "canvas-123",
-            "role": "collaborator",
-            "status": "active"
-        }
-        mock_service_class.return_value = mock_service
-
-        # Act
-        response = client.post(
-            "/api/agent-coordination/canvas/canvas-123/agents/agent-001/join?role=collaborator"
-        )
-
-        # Assert
-        # May fail due to production code bug, but test structure is correct
-        assert response.status_code in [200, 500]
+    def test_add_agent_to_canvas_success(self, coordination_world):
+        client,_,_,_=coordination_world
+        response=client.post('/api/agent-coordination/canvas/own-canvas/agents/attach-own/join')
+        assert response.status_code==200,response.text
+        assert response.json()['data']['verification']['status']=='verified'
 
 
 # =============================================================================
@@ -140,28 +112,13 @@ class TestAgentCanvasCollaboration:
 class TestRemoveAgentFromCanvas:
     """Tests for DELETE /canvas/{canvas_id}/agents/{agent_id}"""
 
-    @patch('api.agent_coordination_routes.MultiAgentCanvasService')
-    @patch('api.agent_coordination_routes.require_permission')
-    def test_remove_agent_from_canvas_success(self, mock_permission, mock_service_class, client):
-        """RED: Test successfully removing agent from canvas."""
-        # Setup mocks
-        mock_permission.return_value = Mock(tenant_id="tenant-123")
-        mock_service = AsyncMock()
-        mock_service.remove_agent_from_canvas.return_value = {
-            "agent_id": "agent-001",
-            "canvas_id": "canvas-123",
-            "status": "removed"
-        }
-        mock_service_class.return_value = mock_service
-
-        # Act
-        response = client.delete(
-            "/api/agent-coordination/canvas/canvas-123/agents/agent-001"
-        )
-
-        # Assert
-        # May fail due to production code bug, but test structure is correct
-        assert response.status_code in [200, 500]
+    def test_remove_agent_from_canvas_success(self, coordination_world):
+        client,_,_,_=coordination_world
+        first=client.post('/api/agent-coordination/canvas/own-canvas/agents/attach-own/join')
+        assert first.status_code==200,first.text
+        response=client.delete('/api/agent-coordination/canvas/own-canvas/agents/attach-own')
+        assert response.status_code==200,response.text
+        assert response.json()['data']['verification']['status']=='verified'
 
 
 # =============================================================================
@@ -171,43 +128,13 @@ class TestRemoveAgentFromCanvas:
 class TestListCanvasAgents:
     """Tests for GET /canvas/{canvas_id}/agents"""
 
-    @patch('core.models.AgentCanvasPresence')
-    @patch('api.agent_coordination_routes.MultiAgentCanvasService')
-    @patch('api.agent_coordination_routes.require_permission')
-    def test_list_canvas_agents(self, mock_permission, mock_service_class, mock_presence, client):
-        """RED: Test listing all agents on a canvas."""
-        # Setup mocks
-        mock_permission.return_value = Mock(tenant_id="tenant-123")
-        mock_service = AsyncMock()
-        mock_service.get_canvas_agents.return_value = [
-            {
-                "agent_id": "agent-001",
-                "role": "collaborator",
-                "status": "active"
-            },
-            {
-                "agent_id": "agent-002",
-                "role": "leader",
-                "status": "active"
-            }
-        ]
-        mock_service_class.return_value = mock_service
-
-        # The route queries AgentCanvasPresence directly (imported locally
-        # inside the handler) — patch the source module and return one row.
-        presence = Mock()
-        presence.agent_id = "agent-001"
-        presence.role = "collaborator"
-        presence.status = "active"
-        mock_presence.query.return_value.filter.return_value.all.return_value = [presence]
-        mock_presence.query.return_value.filter.return_value.first.return_value = None
-
-        # Act
-        response = client.get("/api/agent-coordination/canvas/canvas-123/agents")
-
-        # Assert
-        # May fail due to production code bug, but test structure is correct
-        assert response.status_code in [200, 500]
+    def test_list_canvas_agents(self, coordination_world):
+        client,_,_,_=coordination_world
+        first=client.post('/api/agent-coordination/canvas/own-canvas/agents/attach-own/join')
+        assert first.status_code==200,first.text
+        response=client.get('/api/agent-coordination/canvas/own-canvas/agents')
+        assert response.status_code==200,response.text
+        assert [item['agent_id'] for item in response.json()['data']]==['attach-own']
 
 
 # =============================================================================

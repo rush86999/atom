@@ -81,104 +81,76 @@ async def get_canvas_agents(canvas_id: str,
         message=f'Retrieved {len(items)} agents on canvas')
 
 
-@router.post("/canvas/{canvas_id}/handoffs")
-async def initiate_agent_handoff(
-    canvas_id: str,
-    from_agent_id: str,
-    to_agent_id: str,
-    reason: str,
-    context: Optional[Dict[str, Any]] = None,
-    user: User = Depends(require_permission(Permission.AGENT_RUN)),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """
-    Initiate a handoff from one agent to another on a canvas.
-    """
-    protocol = AgentHandoffProtocol(db)
-    result = await protocol.initiate_handoff(
-        from_agent_id=from_agent_id,
-        to_agent_id=to_agent_id,
-        canvas_id=canvas_id,
-        tenant_id=user.tenant_id,
-        context=context or {},
-        reason=reason,
-        initiated_by=user.id
-    )
+async def _handoff_boundary(db, current_user, operation_id, call):
+    from core.canvas_handoff_write_service import HandoffDecisionError
+    from api.canvas_routes import _canvas_attachment_response
+    try:
+        return await call
+    except HandoffDecisionError as exc:
+        return _canvas_attachment_response(exc.decision, operation_id, 'canvas-handoff',
+            db=db, actor_id=str(current_user.id))
 
-    return router.success_response(
-        data=result,
-        message="Agent handoff initiated"
-    )
+
+@router.post("/canvas/{canvas_id}/handoffs")
+async def initiate_agent_handoff(canvas_id: str, from_agent_id: str, to_agent_id: str,
+    reason: str, context: Optional[Dict[str, Any]] = None,
+    user: User = Depends(require_permission(Permission.AGENT_RUN)),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    operation_id: Optional[str] = None):
+    _same_coordination_subject(user, current_user)
+    result = await _handoff_boundary(db, current_user, operation_id,
+        AgentHandoffProtocol(db).initiate_handoff(from_agent_id=from_agent_id,
+            to_agent_id=to_agent_id, canvas_id=canvas_id, tenant_id=user.tenant_id,
+            context=context if context is not None else {}, reason=reason,
+            initiated_by=str(current_user.id), operation_id=operation_id))
+    return router.success_response(data=result, message='Handoff initiated')
 
 
 @router.post("/handoffs/{handoff_id}/accept")
-async def accept_agent_handoff(
-    handoff_id: str,
-    agent_id: str,
+async def accept_agent_handoff(handoff_id: str, agent_id: str,
     user: User = Depends(require_permission(Permission.AGENT_RUN)),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """Accept an agent handoff request."""
-    # In upstream, we might need to verify the agent belongs to the tenant.
-    protocol = AgentHandoffProtocol(db)
-    result = await protocol.accept_handoff(
-        handoff_id=handoff_id,
-        agent_id=agent_id,
-        tenant_id=user.tenant_id
-    )
-
-    return router.success_response(
-        data=result,
-        message="Handoff accepted"
-    )
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    operation_id: Optional[str] = None):
+    _same_coordination_subject(user, current_user)
+    result = await _handoff_boundary(db, current_user, operation_id,
+        AgentHandoffProtocol(db).accept_handoff(handoff_id=handoff_id, agent_id=agent_id,
+            tenant_id=user.tenant_id, user_id=str(current_user.id), operation_id=operation_id))
+    return router.success_response(data=result, message='Handoff accepted')
 
 
 @router.post("/handoffs/{handoff_id}/reject")
-async def reject_agent_handoff(
-    handoff_id: str,
-    agent_id: str,
-    reason: Optional[str] = None,
+async def reject_agent_handoff(handoff_id: str, agent_id: str, reason: Optional[str] = None,
     user: User = Depends(require_permission(Permission.AGENT_RUN)),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """Reject an agent handoff request."""
-    protocol = AgentHandoffProtocol(db)
-    result = await protocol.reject_handoff(
-        handoff_id=handoff_id,
-        agent_id=agent_id,
-        tenant_id=user.tenant_id,
-        reason=reason
-    )
-
-    return router.success_response(
-        data=result,
-        message="Handoff rejected"
-    )
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    operation_id: Optional[str] = None):
+    _same_coordination_subject(user, current_user)
+    result = await _handoff_boundary(db, current_user, operation_id,
+        AgentHandoffProtocol(db).reject_handoff(handoff_id=handoff_id, agent_id=agent_id,
+            tenant_id=user.tenant_id, reason=reason, user_id=str(current_user.id), operation_id=operation_id))
+    return router.success_response(data=result, message='Handoff rejected')
 
 
 @router.post("/handoffs/{handoff_id}/complete")
-async def complete_agent_handoff(
-    handoff_id: str,
-    result_data: Dict[str, Any],
+async def complete_agent_handoff(handoff_id: str, result_data: Dict[str, Any],
     user: User = Depends(require_permission(Permission.AGENT_RUN)),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """ Mark an agent handoff as completed with result. """
-    protocol = AgentHandoffProtocol(db)
-    result = await protocol.complete_handoff(
-        handoff_id=handoff_id,
-        result=result_data,
-        tenant_id=user.tenant_id
-    )
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    operation_id: Optional[str] = None):
+    _same_coordination_subject(user, current_user)
+    result = await _handoff_boundary(db, current_user, operation_id,
+        AgentHandoffProtocol(db).complete_handoff(handoff_id=handoff_id, result=result_data,
+            tenant_id=user.tenant_id, user_id=str(current_user.id), operation_id=operation_id))
+    return router.success_response(data=result, message='Handoff completed')
 
-    return router.success_response(
-        data=result,
-        message="Handoff completed"
-    )
+
+@router.get("/handoffs/operations/{kind}/{operation_id}")
+async def recover_agent_handoff(kind: str, operation_id: str,
+    user: User = Depends(require_permission(Permission.AGENT_RUN)),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _same_coordination_subject(user, current_user)
+    result = await _handoff_boundary(db, current_user, operation_id,
+        AgentHandoffProtocol(db)._decision(user_id=str(current_user.id), kind=kind,
+            operation_id=operation_id, read_only=True))
+    return router.success_response(data=result, message='Original handoff verified')
 
 
 @router.get("/canvas/{canvas_id}/handoffs")
@@ -189,36 +161,15 @@ async def get_canvas_handoffs(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Get all handoffs for a canvas."""
-    from core.models import AgentHandoff
-    
-    query = db.query(AgentHandoff).filter(
-        AgentHandoff.canvas_id == canvas_id,
-        AgentHandoff.tenant_id == user.tenant_id
-    )
-    
-    if status:
-        query = query.filter(AgentHandoff.status == status)
-        
-    handoffs = query.all()
-
-    handoff_list = [
-        {
-            "handoff_id": str(h.id),
-            "from_agent_id": h.from_agent_id,
-            "to_agent_id": h.to_agent_id,
-            "status": h.status,
-            "reason": h.reason,
-            "initiated_at": h.initiated_at.isoformat() if h.initiated_at else None
-        }
-        for h in handoffs
-    ]
-
-    return router.success_list_response(
-        items=handoff_list,
-        total=len(handoff_list),
-        message=f"Retrieved {len(handoff_list)} handoffs"
-    )
+    from core.canvas_handoff_write_service import read_handoffs
+    _same_coordination_subject(user, current_user)
+    decision = read_handoffs(db, user_id=str(current_user.id), canvas_id=canvas_id, status=status)
+    if decision.get('status') != 'verified':
+        raise HTTPException(int(decision.get('http_status') or 503), detail={
+            'error': decision.get('error_code'), 'verification': decision.get('verification')})
+    items = decision['data']
+    return router.success_list_response(items=items, total=len(items),
+        message=f'Retrieved {len(items)} handoffs')
 
 
 @router.post("/canvas/{canvas_id}/coordinate")

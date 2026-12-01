@@ -17,6 +17,19 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December1 Canvas handoff successor (draft)
+
+The [separate handoff family](work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
+repairs measured cross-scope/current-role mutation gaps using the existing Canvas
+policy and sealed SQL decision frame. It includes pending/accepted/terminal
+transitions, exact nullable material, original-only recovery, scoped reads and
+best-effort notifications. Root review additionally reproduced and repaired
+accept/reject receipt recovery. Current34controls pass on both interpreters;
+complete4file legacy comparisons each match main300/20 and CI preservation692pass.
+Final hosted qualification/review remain open; this is not accepted specialist execution, learning,
+graduation or a closed app goal. Original143 claims/18 goals and mobile-last scope
+remain unchanged.
+
 ## November30 Canvas authority and original recovery (draft)
 
 Draft [PR1093](https://github.com/rush86999/atom/pull/1093) binds Canvas context,

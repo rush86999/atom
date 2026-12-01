@@ -1,0 +1,87 @@
+{
+  "source": "d784ba583",
+  "case_count": 5,
+  "pytest": "3 failed, 2 passed in 6.35s",
+  "records": [
+    {
+      "world": "worlds/test_permission_grant_does_not0/skill-delete-truth.db",
+      "bytes": 8810496,
+      "actor_role": "viewer",
+      "handoffs": [
+        {
+          "id": "handoff-inbox",
+          "canvas_id": "own-canvas",
+          "tenant_id": "t-a",
+          "from_agent_id": "attach-own",
+          "to_agent_id": "handoff-own2",
+          "status": "completed",
+          "result": "{\"result\": \"Synthetic result\"}"
+        }
+      ]
+    },
+    {
+      "world": "worlds/test_complete_requires_current0/skill-delete-truth.db",
+      "bytes": 8810496,
+      "actor_role": "workspace_admin",
+      "handoffs": [
+        {
+          "id": "handoff-inbox",
+          "canvas_id": "own-canvas",
+          "tenant_id": "t-a",
+          "from_agent_id": "attach-own",
+          "to_agent_id": "handoff-own2",
+          "status": "completed",
+          "result": "{\"result\": \"Synthetic result\"}"
+        }
+      ]
+    },
+    {
+      "world": "worlds/test_complete_requires_current1/skill-delete-truth.db",
+      "bytes": 8810496,
+      "actor_role": "workspace_admin",
+      "handoffs": [
+        {
+          "id": "handoff-inbox",
+          "canvas_id": "peer-canvas",
+          "tenant_id": "t-b",
+          "from_agent_id": "handoff-peer-from",
+          "to_agent_id": "handoff-peer-to",
+          "status": "completed",
+          "result": "{\"result\": \"Synthetic result\"}"
+        }
+      ]
+    },
+    {
+      "world": "worlds/test_initiate_requires_scoped_0/skill-delete-truth.db",
+      "bytes": 8810496,
+      "actor_role": "workspace_admin",
+      "handoffs": [
+        {
+          "id": "6e9724ca-45f2-4927-b1ba-2bc5f3f8ea19",
+          "canvas_id": "own-canvas",
+          "tenant_id": "t-a",
+          "from_agent_id": "attach-own",
+          "to_agent_id": "handoff-own2",
+          "status": "pending",
+          "result": "null"
+        }
+      ]
+    },
+    {
+      "world": "worlds/test_initiate_requires_scoped_1/skill-delete-truth.db",
+      "bytes": 8810496,
+      "actor_role": "workspace_admin",
+      "handoffs": [
+        {
+          "id": "286f4ded-d5ff-4bdc-95e0-131b7acdd417",
+          "canvas_id": "own-canvas",
+          "tenant_id": "t-a",
+          "from_agent_id": "attach-own",
+          "to_agent_id": "attach-peer",
+          "status": "pending",
+          "result": "null"
+        }
+      ]
+    }
+  ]
+}

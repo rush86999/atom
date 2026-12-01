@@ -1,0 +1,5 @@
+# Missing schema engine counterexample
+
+At98ef79752 a real public completion declares total:number but, with jsonschema explicitly unavailable, commits total:"not-a-number" and returns200 verified. The supplied probe fails1in12.33s. Fresh retained SQL confirms completed status, incompatible stored result, original declared schema and one audit row. This is a controlled dependency-loss probe, not a live package removal or a claim that structural schemas detect semantic hallucination.
+
+The legacy required-keys-only fallback cannot establish the declared type contract. Original log, source identity and SQL world stay private under /private/tmp/canvas-handoff-schema-unavailable-negative-20261201/. Published log substitutes that path and trims trailing whitespace; private original bytes remain unchanged. The fixed successor must refuse new effects when schema validation is unavailable and must not replay an unverifiable declared result as verified. No additional provider/model, schema migration, parallel validator or dependency installation is authorized by this probe.

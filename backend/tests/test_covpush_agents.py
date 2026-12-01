@@ -605,6 +605,22 @@ def _coord_manager_mock():
 
 
 class TestAgentHandoffProtocol:
+
+    @pytest.fixture(autouse=True)
+    def scoped_handoff_source(self, db_session):
+        from core.models import User,UserRole,Tenant,AgentRegistry,Canvas,CanvasAudit
+        db_session.add(Tenant(id='tenant-1',name='Unit account',subdomain='handoff-unit'))
+        db_session.add(User(id='user-1',email='handoff-unit@example.com',hashed_password='h',
+            first_name='Unit',last_name='Operator',role=UserRole.MEMBER.value,status='active',is_active=True,tenant_id='tenant-1',workspace_id=None))
+        db_session.add_all([AgentRegistry(id=identity,name=name,category=category,module_path='m',class_name='c',
+            tenant_id='tenant-1',workspace_id=None,user_id='user-1')
+            for identity,name,category in [('a1','Alpha','Ops'),('a2','Beta','Finance')]])
+        db_session.add(Canvas(id='canvas-1',tenant_id='tenant-1',created_by='user-1',name='Unit Canvas',
+            canvas_type='document',content={}))
+        db_session.add(CanvasAudit(id='handoff-unit-created',canvas_id='canvas-1',tenant_id='tenant-1',
+            user_id='user-1',canvas_type='document',action_type='create',details_json={'content':{}}))
+        db_session.commit()
+
     def test_validate_payload_no_schema(self, db_session):
         from core.agent_coordination import AgentHandoffProtocol
         protocol = AgentHandoffProtocol(db_session)
@@ -625,60 +641,43 @@ class TestAgentHandoffProtocol:
     def test_validate_payload_import_error_fallback(self, db_session):
         from core.agent_coordination import AgentHandoffProtocol
         protocol = AgentHandoffProtocol(db_session)
+        from core.canvas_authority import CanvasAuthorityError
         with patch.dict(sys.modules, {"jsonschema": None}):
-            assert protocol.validate_handoff_payload({"task": 1},
-                                                     {"required": ["task"]}) is True
-            assert protocol.validate_handoff_payload({},
-                                                     {"required": ["task"]}) is False
+            for payload in ({'task':1}, {}):
+                with pytest.raises(CanvasAuthorityError) as refused:
+                    protocol.validate_handoff_payload(payload, {'required':['task']})
+                assert refused.value.status_code==503
+                assert refused.value.code=='SCHEMA_VALIDATOR_UNAVAILABLE'
 
     @pytest.mark.asyncio
     async def test_initiate_handoff_invalid_agents(self, db_session):
         from core.agent_coordination import AgentHandoffProtocol
         protocol = AgentHandoffProtocol(db_session)
         with pytest.raises(ValueError):
-            await protocol.initiate_handoff(
-                "missing-a", "missing-b", "canvas-1", "tenant-1", {}, "because")
+            await protocol.initiate_handoff('missing-a', 'missing-b', 'canvas-1', 'tenant-1', {}, 'because', initiated_by='user-1')
 
     @pytest.mark.asyncio
     async def test_initiate_handoff_invalid_canvas(self, db_session):
         from core.agent_coordination import AgentHandoffProtocol
         from core.models import AgentRegistry
-        db_session.add_all([
-            AgentRegistry(id="a1", name="A", category="Ops", module_path="m", class_name="c"),
-            AgentRegistry(id="a2", name="B", category="Ops", module_path="m", class_name="c"),
-        ])
         db_session.commit()
         protocol = AgentHandoffProtocol(db_session)
         with pytest.raises(ValueError):
-            await protocol.initiate_handoff("a1", "a2", "canvas-1", "tenant-1", {}, "because")
+            await protocol.initiate_handoff('a1', 'a2', 'missing-canvas', 'tenant-1', {}, 'because', initiated_by='user-1')
 
     @pytest.mark.asyncio
     async def test_initiate_handoff_schema_mismatch(self, db_session):
         from core.agent_coordination import AgentHandoffProtocol
         from core.models import AgentRegistry, Canvas, Tenant
-        db_session.add_all([
-            Tenant(id="tenant-1", name="T", subdomain="t1"),
-            AgentRegistry(id="a1", name="A", category="Ops", module_path="m", class_name="c"),
-            AgentRegistry(id="a2", name="B", category="Ops", module_path="m", class_name="c"),
-        ])
-        db_session.add(Canvas(id="canvas-1", tenant_id="tenant-1", created_by="user-1", name="Test Canvas"))
         db_session.commit()
         protocol = AgentHandoffProtocol(db_session)
         with pytest.raises(ValueError):
-            await protocol.initiate_handoff(
-                "a1", "a2", "canvas-1", "tenant-1", {},
-                "because", input_schema={"required": ["task"]})
+            await protocol.initiate_handoff('a1', 'a2', 'canvas-1', 'tenant-1', {}, 'because', input_schema={'required': ['task']}, initiated_by='user-1')
 
     @pytest.mark.asyncio
     async def test_initiate_handoff_success(self, db_session):
         from core.agent_coordination import AgentHandoffProtocol
         from core.models import AgentRegistry, Canvas, Tenant, AgentHandoff
-        db_session.add_all([
-            Tenant(id="tenant-1", name="T", subdomain="t1"),
-            AgentRegistry(id="a1", name="Alpha", category="Ops", module_path="m", class_name="c"),
-            AgentRegistry(id="a2", name="Beta", category="Finance", module_path="m", class_name="c"),
-        ])
-        db_session.add(Canvas(id="canvas-1", tenant_id="tenant-1", created_by="user-1", name="Test Canvas"))
         db_session.commit()
         protocol = AgentHandoffProtocol(db_session)
         manager = _coord_manager_mock()
@@ -704,7 +703,7 @@ class TestAgentHandoffProtocol:
         protocol = AgentHandoffProtocol(db_session)
         manager = _coord_manager_mock()
         with patch("core.websockets.get_connection_manager", return_value=manager):
-            result = await protocol.accept_handoff("h1", "a2", "tenant-1")
+            result = await protocol.accept_handoff('h1', 'a2', 'tenant-1', user_id='user-1')
         assert result["status"] == "accepted"
         row = db_session.query(AgentHandoff).filter(AgentHandoff.id == "h1").first()
         assert row.status == "accepted"
@@ -715,7 +714,7 @@ class TestAgentHandoffProtocol:
         from core.agent_coordination import AgentHandoffProtocol
         protocol = AgentHandoffProtocol(db_session)
         with pytest.raises(ValueError):
-            await protocol.accept_handoff("missing", "a2", "tenant-1")
+            await protocol.accept_handoff('missing', 'a2', 'tenant-1', user_id='user-1')
 
     @pytest.mark.asyncio
     async def test_accept_handoff_unauthorized(self, db_session):
@@ -727,7 +726,7 @@ class TestAgentHandoffProtocol:
         db_session.commit()
         protocol = AgentHandoffProtocol(db_session)
         with pytest.raises(ValueError):
-            await protocol.accept_handoff("h1", "intruder", "tenant-1")
+            await protocol.accept_handoff('h1', 'intruder', 'tenant-1', user_id='user-1')
 
     @pytest.mark.asyncio
     async def test_reject_handoff(self, db_session):
@@ -740,7 +739,7 @@ class TestAgentHandoffProtocol:
         protocol = AgentHandoffProtocol(db_session)
         manager = _coord_manager_mock()
         with patch("core.websockets.get_connection_manager", return_value=manager):
-            result = await protocol.reject_handoff("h1", "a2", "tenant-1", reason="busy")
+            result = await protocol.reject_handoff('h1', 'a2', 'tenant-1', reason='busy', user_id='user-1')
         assert result["status"] == "rejected"
         row = db_session.query(AgentHandoff).filter(AgentHandoff.id == "h1").first()
         assert row.status == "rejected"
@@ -751,7 +750,7 @@ class TestAgentHandoffProtocol:
         from core.agent_coordination import AgentHandoffProtocol
         protocol = AgentHandoffProtocol(db_session)
         with pytest.raises(ValueError):
-            await protocol.reject_handoff("missing", "a2", "tenant-1")
+            await protocol.reject_handoff('missing', 'a2', 'tenant-1', user_id='user-1')
 
     @pytest.mark.asyncio
     async def test_complete_handoff(self, db_session):
@@ -764,7 +763,7 @@ class TestAgentHandoffProtocol:
         protocol = AgentHandoffProtocol(db_session)
         manager = _coord_manager_mock()
         with patch("core.websockets.get_connection_manager", return_value=manager):
-            result = await protocol.complete_handoff("h1", {"out": 1}, "tenant-1")
+            result = await protocol.complete_handoff('h1', {'out': 1}, 'tenant-1', user_id='user-1')
         assert result["status"] == "completed"
         row = db_session.query(AgentHandoff).filter(AgentHandoff.id == "h1").first()
         assert row.status == "completed"
@@ -775,7 +774,7 @@ class TestAgentHandoffProtocol:
         from core.agent_coordination import AgentHandoffProtocol
         protocol = AgentHandoffProtocol(db_session)
         with pytest.raises(ValueError):
-            await protocol.complete_handoff("missing", {}, "tenant-1")
+            await protocol.complete_handoff('missing', {}, 'tenant-1', user_id='user-1')
 
 
 class TestMultiAgentCanvasService:

@@ -356,6 +356,7 @@ jobs:
           tests/test_canvas_training_current_authority.py
           tests/test_canvas_training_context.py
           tests/test_canvas_coordination_scope_contract.py
+          tests/test_canvas_handoff_write_contract.py
           tests/test_canvas_correction_followthrough_authority.py
           tests/test_correction_lesson_distillation.py
           tests/test_canvas_document_save_learning_consumer.py

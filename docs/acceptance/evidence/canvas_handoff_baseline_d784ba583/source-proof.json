@@ -1,0 +1,23 @@
+{
+  "executed_source": "d784ba583",
+  "pinned_main": "748b3c09e",
+  "unchanged_ast": {
+    "backend/core/agent_coordination.py": {
+      "functions_unchanged_from_main": [
+        "AgentHandoffProtocol"
+      ],
+      "baseline_git_blob": "ae541e0fe4f3",
+      "executed_git_blob": "5e0385beac75"
+    },
+    "backend/api/agent_coordination_routes.py": {
+      "functions_unchanged_from_main": [
+        "initiate_agent_handoff",
+        "accept_agent_handoff",
+        "reject_agent_handoff",
+        "complete_agent_handoff"
+      ],
+      "baseline_git_blob": "0f3dff2c0223",
+      "executed_git_blob": "1678ff896825"
+    }
+  }
+}
