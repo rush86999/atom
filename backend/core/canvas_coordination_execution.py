@@ -61,7 +61,8 @@ def _material(db, record_id):
 
 
 def admit_coordination_plan(db, *, user_id, canvas_id, task, requested_targets,
-                            agent_ids, strategy="sequential", operation_id=None):
+                            agent_ids, strategy="sequential", operation_id=None,
+                            read_only=False, execution_mode=None):
     """Freeze one server-resolved roster/task and receipt before child effects.
 
     ``requested_targets`` preserves the original API vocabulary. ``agent_ids``
@@ -75,13 +76,14 @@ def admit_coordination_plan(db, *, user_id, canvas_id, task, requested_targets,
                                   error_code="VALIDATION_ERROR")
     result = _admit(db, user_id=str(user_id), canvas_id=str(canvas_id), task=task,
                     requested_targets=requested_targets, agent_ids=agent_ids,
-                    strategy=strategy, operation_id=identity)
+                    strategy=strategy, operation_id=identity, read_only=read_only,
+                    execution_mode=execution_mode)
     return decisions.retain_original_refusal(db, result, operation_id=identity,
                                              actor_id=str(user_id))
 
 
 def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
-           strategy, operation_id):
+           strategy, operation_id, read_only=False, execution_mode=None):
     if decisions.caller_work_pending(db) or caller_has_orm_writes(db):
         return decisions._not_applied("Finish caller-owned work before coordination")
     actor = decisions._resolve_actor(db, SimpleNamespace(id=user_id),
@@ -92,6 +94,9 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         return decisions._refused("Current role cannot run agents", http_status=403,
                                   error_code="PERMISSION_DENIED")
     resolve_specialties = strategy == "coordinated_strategy" and agent_ids is None
+    if execution_mode is not None and (strategy != "dynamic" or execution_mode != "sequential_fallback"):
+        return decisions._refused("Unsupported coordination execution mode", http_status=422,
+                                  error_code="VALIDATION_ERROR")
     if (strategy not in STRATEGIES or not isinstance(task, str) or not task.strip()
             or not isinstance(requested_targets, list) or not requested_targets
             or not all(isinstance(x, str) and x.strip() for x in requested_targets)
@@ -145,6 +150,15 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         success_data=data, authority_check=authority, resource_check=resource)
     if replay is not None:
         return replay
+    if read_only:
+        try:
+            original = db.get(TaskOperationRecord, record_id, populate_existing=True)
+        except Exception:
+            return decisions._effect_unknown(operation_id, canvas_id)
+        if original is not None:
+            return decisions._committed_unverified(operation_id, {"status": "unavailable"},
+                                                   target_id=canvas_id)
+        return decisions._refused("Coordination not found", http_status=404, error_code="NOT_FOUND")
     try:
         from core.agent_access import scoped_agent_for_scope
         from services.canvas_context_service import CanvasContextService
@@ -180,6 +194,8 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
                     "execution_id": str(uuid.uuid5(uuid.NAMESPACE_URL,
                         operation_id + ":execution:" + str(index) + ":" + identity))}
                     for index, identity in enumerate(agent_ids)]}
+        if execution_mode is not None:
+            plan["execution_mode"] = execution_mode
         if selection is not None:
             from core.coordinated_strategy_service import prepare_coordination_strategy
             plan["strategy_record"] = prepare_coordination_strategy(db,
@@ -435,6 +451,9 @@ def _read_current_coordination(db, *, user_id, operation_id):
                 "incomplete_agents": [x["agent_id"] for x in results if x["status"] not in _RESULT_SUCCESS_STATUSES],
                 "requires_reconciliation": status == "uncertain",
                 "do_not_repeat": status == "uncertain"}
+            if plan.get("execution_mode") == "sequential_fallback":
+                report.update(coordination_type="sequential", requested_strategy=plan["strategy"],
+                              execution_mode="sequential_fallback")
             if plan.get("strategy_record"):
                 report["strategy_id"] = plan["strategy_record"]["id"]
                 report["recruited_partners"] = [{"agent_id": child["agent_id"], "specialty": specialty}

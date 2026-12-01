@@ -379,17 +379,49 @@ class MultiAgentCanvasService:
                 "Current role cannot run agents", http_status=403, error_code="PERMISSION_DENIED"))
         # Read the real Canvas authority before planning, specialty recruitment,
         # presence writes or model dispatch. tenant_id is a compatibility hint.
-        CanvasContextService(self.db, tenant_id=actor["tenant_id"])._read_context_authority(
+        authority = CanvasContextService(self.db, tenant_id=actor["tenant_id"])._read_context_authority(
             str(canvas_id), actor["id"])
         if tenant_id is not None and str(tenant_id) not in (
                 str(actor["raw_tenant_id"]), str(actor["tenant_id"])):
             raise CanvasAuthorityError("Coordination scope changed", status_code=403,
                                        code="AUTHORITY_CHANGED")
-        if coordination_strategy in ("sequential", "coordinated_strategy"):
+        execution_mode = None
+        if coordination_strategy == "dynamic":
+            try:
+                from core.dytopo_router import DYTOPO_ROUTING_ENABLED
+                enabled = bool(DYTOPO_ROUTING_ENABLED)
+            except Exception as exc:
+                logger.warning("Dynamic router unavailable: error_class=%s", type(exc).__name__)
+                enabled = False
+            if enabled:
+                # A flag change never turns replay of original fallback work
+                # into permission for another planner/model call.
+                original = admit_coordination_plan(self.db, user_id=actor["id"],
+                    canvas_id=canvas_id, task=task, requested_targets=required_agents,
+                    agent_ids=required_agents, strategy="dynamic", operation_id=operation_id,
+                    read_only=True)
+                if original.get("status") in ("verified", "already_applied"):
+                    return coordination_data(read_original_coordination(self.db,
+                        user_id=actor["id"], operation_id=original["operation_id"]))
+                if (original.get("error_code") != "NOT_FOUND"
+                        or original.get("verification", {}).get("effect") != "none"):
+                    raise CoordinationDecisionError(original)
+                from core.agent_access import scoped_agent_for_scope
+                specialists = [scoped_agent_for_scope(self.db, authority["agent_scope"], identity)
+                               for identity in required_agents]
+                if any(agent is None for agent in specialists):
+                    raise CanvasAuthorityError("Agent not found", status_code=404, code="NOT_FOUND")
+                # Enabled planning is still an explicit unqualified path;
+                # scope validation does not certify budgeted canonical work.
+                return await self._coordinate_dynamic(canvas_id, tenant_id, task, required_agents,
+                    specialists=specialists, actor=actor)
+            execution_mode = "sequential_fallback"
+        if coordination_strategy in ("sequential", "coordinated_strategy", "dynamic"):
             decision = admit_coordination_plan(self.db, user_id=actor["id"],
                 canvas_id=canvas_id, task=task, requested_targets=required_agents,
                 agent_ids=(None if coordination_strategy == "coordinated_strategy" else required_agents),
-                strategy=coordination_strategy, operation_id=operation_id)
+                strategy=coordination_strategy, operation_id=operation_id,
+                execution_mode=execution_mode)
             if decision.get("status") not in ("verified", "already_applied"):
                 raise CoordinationDecisionError(decision)
             identity = decision["operation_id"]
@@ -405,10 +437,9 @@ class MultiAgentCanvasService:
             bind = self.db.get_bind()
             return coordination_data(await execute_original_sequential(user_id=actor["id"],
                 operation_id=identity, db_factory=lambda: Session(bind=bind)))
-        elif coordination_strategy == "dynamic":
-            return await self._coordinate_dynamic(canvas_id, tenant_id, task, required_agents)
         else:
-            raise ValueError(f"Coordination strategy {coordination_strategy} not supported yet in upstream.")
+            raise CoordinationDecisionError(decisions._refused(
+                "Unsupported coordination strategy", http_status=422, error_code="VALIDATION_ERROR"))
 
     async def _coordinate_sequential(
         self,
@@ -439,6 +470,7 @@ class MultiAgentCanvasService:
         tenant_id: str,
         task: str,
         required_agents: List[str],
+        *, specialists, actor,
     ) -> Dict:
         """DyTopo-guided coordination (single-tenant port).
 
@@ -456,15 +488,7 @@ class MultiAgentCanvasService:
             return await self._coordinate_sequential(canvas_id, tenant_id, task, required_agents)
 
         try:
-            specialists = (
-                self.db.query(AgentRegistry).filter(
-                    AgentRegistry.id.in_(required_agents)
-                ).all()
-                if required_agents
-                else []
-            )
-
-            llm = LLMService()
+            llm = LLMService(workspace_id=actor["workspace_id"], tenant_id=actor["tenant_id"])
             router = DyTopoRouter(db=self.db, llm=llm)
             topology = await router.compute_round_topology(
                 execution_id=f"canvas:{canvas_id}",
