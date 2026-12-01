@@ -27,3 +27,7 @@ remain open. Dynamic/recruitment semantics, automatic approval/missing-info
 continuation, pending/crash recovery, final outcome commitment/peer mutation,
 full corrected current gate on3.14, affected regressions and hosted checks remain
 required. This is not a guard-only substitute for the complete work order.
+
+Exact executed helper bytes are also retained as executed_service.py: only the
+module docstring changed after that run; all implementation AST nodes match7da.
+The source-blobs reference resolves to this Git-tracked executed artifact.
