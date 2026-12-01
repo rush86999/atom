@@ -1,0 +1,25 @@
+{
+  "executed_source": "working successor of f83a9d5b2; source Git blobs below",
+  "results": {
+    "controlled311": "30 passed in45.03s",
+    "original_scope_baseline": "3 failed,2 passed at d784ba583",
+    "prototype_replay_race": "1 failed in3.70s; subsequently included in final30"
+  },
+  "sources": {
+    "backend/core/canvas_handoff_write_service.py": "a9e76432a161",
+    "backend/core/agent_coordination.py": "0f5a311d69a3",
+    "backend/core/agent_decision_write_service.py": "21799aaebe99",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/api/canvas_routes.py": "5fa947142934",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/tests/test_canvas_handoff_write_contract.py": "b41b197eabdc"
+  },
+  "artifacts": {
+    "prototype-negative.log": "4e86996867af",
+    "README.md": "1aac3e6d6a8d",
+    "prototype-negative-probe.py": "3aeb999ecd37",
+    "controlled311.log": "0f7fafebc359",
+    "prototype-service-snapshot.py": "98c76a88e34c"
+  },
+  "app_complete": false
+}

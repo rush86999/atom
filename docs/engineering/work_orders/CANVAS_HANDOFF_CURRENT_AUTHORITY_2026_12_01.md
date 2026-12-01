@@ -1,6 +1,6 @@
 # Canvas handoffs: current authority and truthful transitions
 
-Status: baseline captured; runtime unrepaired. Independent successor on frozen
+Status: intermediate controlled repair; final qualification/review still open. Independent successor on frozen
 Canvas parentd784ba583 (PR1093), not a rewrite of that submitted family. Original
 143 claims/18 goals remain intact; align to fleet/background work and whole-app
 ORACLE mutations. Single-tenant/personal use stays first-class, with existing
@@ -50,3 +50,31 @@ spend/send/download, deployment or physical worker-stop claim. Parent1093 and
 docs-only1094 retain their own exact-head CI observers. Implement in this isolated
 successor worktree; do not touch either submitted branch. Missing receipt/UI or
 provider/multi-worker evidence remains explicitly open until actually measured.
+
+
+## Intermediate shared decision checkpoint
+
+One shared writer now handles protocol/REST/WebSocket handoff writes using the
+existing sealed decision frame. Current User/role, canonical Canvas and both
+scoped agents are claimed before exact-prior lifecycle CAS. Original replay and
+read-only recovery retain identity; primary target/audit commit is atomic.
+Confirmed rollback, committed readback failure and lost confirmation differ.
+Existing schema validation is reused for declared completion output, with only
+error class logged. Listing applies current principal/Canvas/both-agent scope.
+
+Both agents are claimed in one existing Canvas guard pass via an additive
+internal additional_agent_ids keyword. Existing single-agent callers keep their
+default behavior. The actor-owned original-refusal lookup was extracted from the
+Canvas response adapter into the existing decision service so protocol errors
+preserve the same original truth; no foreign metadata or target is inspected.
+Direct committing transitions now require user_id; initiate uses its existing
+trusted initiated_by. REST and WebSocket pass authenticated identity. Entry tenant
+labels are compatibility values, not authority. This caller change requires
+legacy positive fixtures to supply real authority rather than bypass the guard.
+
+Initial5 scope probes pass; expanded26 pass. Root captured/fixed a further
+intermediate replay response race; final30 controls pass45.03s onPython3.11.
+Personal null/default User twins use the existing non-null default Canvas source.
+Packet: [initial controlled repair](../../acceptance/evidence/canvas_handoff_decisions_initial_20261201/README.md).
+Python3.14, parent regression, affected legacy comparison, final CI/review and
+served client boundary remain pending. This is not a completed submission.

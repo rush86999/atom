@@ -197,6 +197,30 @@ def _effect_unknown(operation_id: str, target_id: str) -> Dict[str, Any]:
     }
 
 
+def retain_original_refusal(db, result, *, operation_id, actor_id):
+    """A denied repeat cannot certify that its owned original never committed.
+
+    Inspect only the authenticated subject's receipt identity. No target or
+    foreign metadata is read; unavailable confirmation keeps do_not_repeat.
+    """
+    if not operation_id or not actor_id:
+        return result
+    result = {**result, 'operation_id': result.get('operation_id') or str(operation_id)}
+    proof = result.get('verification') or {}
+    if proof.get('effect') != 'none' or proof.get('replay') == 'do_not_repeat':
+        return result
+    try:
+        with _fresh_session(db) as fresh:
+            bound = fresh.query(AuditLog.id).filter(
+                AuditLog.id == str(result['operation_id']), AuditLog.user_id == str(actor_id)).first() is not None
+    except Exception:
+        bound = None
+    if bound is not False:
+        result = {**result, 'verification': {**proof, 'status': 'unavailable',
+            'effect': 'unknown', 'replay': 'do_not_repeat'}}
+    return result
+
+
 def _with_receipt(
     data: Dict[str, Any], *, operation_id: str, audit_id: Optional[str],
     verification_status: str = "verified",
@@ -536,6 +560,7 @@ def _audit_expected(
 
 
 _SEALED_FEEDBACK_ACTIONS = frozenset({
+    "canvas_handoff_created", "canvas_handoff_accepted", "canvas_handoff_rejected", "canvas_handoff_completed",
     "agent_feedback_submitted", "canvas_chat_feedback_cleared", "canvas_context_corrected", "canvas_context_state_updated", "canvas_context_history_added", "canvas_context_reset", "canvas_context_initialized", "canvas_context_chat_bound", "canvas_context_created", "canvas_agent_attached", "canvas_agent_detached", "canvas_correction_distilled", "canvas_correction_dispatch_admitted",
 })
 

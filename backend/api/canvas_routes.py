@@ -370,23 +370,9 @@ def _canvas_attachment_response(result,original_operation=None,operation_kind="c
         from core.agent_decision_write_service import _operation_id
         try:operation=_operation_id(operation_kind,original_operation)
         except ValueError:pass
-    if (operation and db is not None and actor_id
-            and result.get("verification",{}).get("effect")=="none"
-            and result.get("verification",{}).get("replay")!="do_not_repeat"):
-        # A refused repeat is not proof that its original never committed.
-        # Inspect only this authenticated caller's receipt identity, never
-        # another actor's metadata or an out-of-scope target's material.
-        from core.agent_decision_write_service import _fresh_session
-        from core.models import AuditLog
-        try:
-            with _fresh_session(db) as fresh:
-                bound=fresh.query(AuditLog.id).filter(AuditLog.id==str(operation),
-                    AuditLog.user_id==str(actor_id)).first() is not None
-        except Exception:
-            bound=None
-        if bound is not False:
-            result={**result,"verification":{**result.get("verification",{}),
-                "status":"unavailable","effect":"unknown","replay":"do_not_repeat"}}
+    if db is not None:
+        from core.agent_decision_write_service import retain_original_refusal
+        result=retain_original_refusal(db,result,operation_id=operation,actor_id=actor_id)
     raise HTTPException(int(result.get("http_status") or 503),detail={
         "error":result.get("error_code"),"operation_id":operation,"verification":result.get("verification")})
 
