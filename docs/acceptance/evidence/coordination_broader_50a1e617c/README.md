@@ -1,0 +1,1 @@
+Python 3.11 broader coordination/material/phase/dependency/embedding/output controls: 80 passed at 50a1e617c, no source changes. Controlled transport only. Separate CI lane preservation run: 692 passed; console result observed, no saved full log claimed. Hosted run 46707806135 targets exact head 50a1e617c, pending at dispatch.

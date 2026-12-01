@@ -1,0 +1,763 @@
+
+----------------------------- live log collection ------------------------------
+2026-12-01 12:50:12 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 12:50:12 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 12:50:12 [    INFO] EscalationManager initialized
+2026-12-01 12:50:12 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:12 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 12:50:12 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 12:50:12 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 12:50:12 [    INFO] EscalationManager initialized
+2026-12-01 12:50:12 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:12 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 12:50:12 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:12 [    INFO] MCP Service initialized
+
+tests/test_coordination_planning_material.py::test_legacy_child_identity_material_is_unchanged 
+-------------------------------- live log setup --------------------------------
+2026-12-01 12:50:12 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [  1%]
+tests/test_coordination_planning_material.py::test_dynamic_prefix_is_stable_distinct_and_preserves_original_work PASSED [  2%]
+tests/test_coordination_planning_material.py::test_single_agent_needs_no_topology_phase_and_opaque_ids_are_not_trimmed PASSED [  3%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[None-roster0-False] PASSED [  5%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[-roster1-False] PASSED [  6%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster2-False] PASSED [  7%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-agent-False] PASSED [  8%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster4-False] PASSED [ 10%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster5-False] PASSED [ 11%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster6-False] PASSED [ 12%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster7-false] PASSED [ 13%]
+tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster8-1] PASSED [ 15%]
+tests/test_coordination_planning_material.py::test_descriptor_is_typed_data_with_outer_whitespace_normalization PASSED [ 16%]
+tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[] PASSED [ 17%]
+tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[  ] PASSED [ 18%]
+tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx] PASSED [ 20%]
+tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[1] PASSED [ 21%]
+tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[True] PASSED [ 22%]
+tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[None] PASSED [ 23%]
+tests/test_coordination_planning_material.py::test_model_output_cannot_supply_extra_authority_material PASSED [ 25%]
+tests/test_coordination_planning_material.py::test_phase_is_bound_to_the_original_child[descriptor] PASSED [ 26%]
+tests/test_coordination_planning_material.py::test_phase_is_bound_to_the_original_child[topology] PASSED [ 27%]
+tests/test_coordination_planning_material.py::test_ordinary_child_cannot_be_relabelled_as_planning[binding0] PASSED [ 28%]
+tests/test_coordination_planning_material.py::test_ordinary_child_cannot_be_relabelled_as_planning[binding1] PASSED [ 30%]
+tests/test_coordination_phase_boundary.py::test_no_phase_without_private_admission_boundary PASSED [ 31%]
+tests/test_coordination_phase_boundary.py::test_original_phase_is_independent_of_mutable_context_and_refreshes_proof[descriptor] PASSED [ 32%]
+tests/test_coordination_phase_boundary.py::test_original_phase_is_independent_of_mutable_context_and_refreshes_proof[topology] PASSED [ 33%]
+tests/test_coordination_phase_boundary.py::test_phase_declaration_cannot_be_used_under_a_different_scope[changes0] PASSED [ 35%]
+tests/test_coordination_phase_boundary.py::test_phase_declaration_cannot_be_used_under_a_different_scope[changes1] PASSED [ 36%]
+tests/test_coordination_phase_boundary.py::test_copied_context_cannot_keep_live_phase_proof_after_runner_exit PASSED [ 37%]
+tests/test_coordination_phase_boundary.py::test_legacy_boundary_has_no_planning_phase_or_implicit_maturity_grant PASSED [ 38%]
+tests/test_coordination_phase_boundary.py::test_unknown_server_phase_is_refused[work] PASSED [ 40%]
+tests/test_coordination_phase_boundary.py::test_unknown_server_phase_is_refused[unknown] PASSED [ 41%]
+tests/test_coordination_phase_boundary.py::test_unknown_server_phase_is_refused[False] PASSED [ 42%]
+tests/test_coordination_phase_boundary.py::test_unknown_server_phase_is_refused[kind3] PASSED [ 43%]
+tests/test_coordination_dependency_order.py::test_supplier_precedes_consumer_and_new_ready_ties_follow_roster PASSED [ 45%]
+tests/test_coordination_dependency_order.py::test_opaque_identities_and_exact_degree_three_are_preserved PASSED [ 46%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster0-graph0] PASSED [ 47%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster1-graph1] PASSED [ 48%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster2-graph2] PASSED [ 50%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster3-graph3] PASSED [ 51%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster4-graph4] PASSED [ 52%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster5-graph5] PASSED [ 53%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster6-graph6] PASSED [ 55%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster7-graph7] PASSED [ 56%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster8-graph8] PASSED [ 57%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster9-graph9] PASSED [ 58%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster10-graph10] PASSED [ 60%]
+tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster11-graph11] PASSED [ 61%]
+tests/test_coordination_dependency_order.py::test_all_four_node_dags_choose_first_available_original_roster_node PASSED [ 62%]
+tests/test_coordination_embedding_lineage.py::test_service_batch_attributes_original_agent_before_transport_and_settlement[openai] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:13 [    INFO] EscalationManager initialized
+2026-12-01 12:50:13 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:13 [    INFO] LocalOnlyGuard initialized
+2026-12-01 12:50:13 [    INFO] Attempting batch embedding with provider: openai (model: text-embedding-3-small, count: 2)
+PASSED                                                                   [ 63%]
+tests/test_coordination_embedding_lineage.py::test_service_batch_attributes_original_agent_before_transport_and_settlement[cohere] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:14 [    INFO] EscalationManager initialized
+2026-12-01 12:50:14 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:14 [    INFO] Attempting batch embedding with provider: cohere (model: embed-english-v3.0, count: 2)
+PASSED                                                                   [ 65%]
+tests/test_canvas_coordination_dynamic_work.py::test_flag_off_dynamic_executes_original_work_and_binds_requested_strategy 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:15 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:15 [    INFO] EscalationManager initialized
+2026-12-01 12:50:15 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:15 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:15 [    INFO] EscalationManager initialized
+2026-12-01 12:50:15 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:15 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:15 [    INFO] Executing ReAct loop: agent=a1 input_characters=198
+2026-12-01 12:50:15 [    INFO] Starting agent task: agent=a1 input_characters=198
+2026-12-01 12:50:15 [    INFO] EscalationManager initialized
+2026-12-01 12:50:15 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:15 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:15 [    INFO] LanceDBHandler initialized. ID: 5606571536. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:15 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:15 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:15 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:15 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:15 [    INFO] EscalationManager initialized
+2026-12-01 12:50:15 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:15 [    INFO] Starting agent Second worker (ID: coord-own2)...
+2026-12-01 12:50:15 [    INFO] EscalationManager initialized
+2026-12-01 12:50:15 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:15 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:15 [    INFO] EscalationManager initialized
+2026-12-01 12:50:15 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:15 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:16 [    INFO] Executing ReAct loop: agent=coord-own2 input_characters=258
+2026-12-01 12:50:16 [    INFO] Starting agent task: agent=coord-own2 input_characters=258
+2026-12-01 12:50:16 [    INFO] EscalationManager initialized
+2026-12-01 12:50:16 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:16 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:16 [    INFO] LanceDBHandler initialized. ID: 5581187536. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:16 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:16 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:16 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:16 [    INFO] Recorded outcome for coord-own2: success
+2026-12-01 12:50:16 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 12:50:16 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 1}
+2026-12-01 12:50:16 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 12:50:16 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 2}
+2026-12-01 12:50:16 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=dynamic&operation_id=dynamic-off-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:16 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=dynamic&operation_id=dynamic-off-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:16 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=sequential&operation_id=dynamic-off-original "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 66%]
+tests/test_canvas_coordination_dynamic_work.py::test_enabled_dynamic_refuses_foreign_agent_before_any_planner_call 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:17 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=dynamic&operation_id=dynamic-foreign "HTTP/1.1 404 Not Found"
+PASSED                                                                   [ 67%]
+tests/test_canvas_coordination_dynamic_work.py::test_unsupported_strategy_is_typed_validation_without_effect 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:18 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=not-supported&operation_id=dynamic-invalid "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 68%]
+tests/test_canvas_coordination_dynamic_work.py::test_flag_change_reconciles_original_fallback_without_planning[False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:18 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:18 [    INFO] EscalationManager initialized
+2026-12-01 12:50:18 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:18 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:18 [    INFO] EscalationManager initialized
+2026-12-01 12:50:18 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:18 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:18 [    INFO] Executing ReAct loop: agent=a1 input_characters=198
+2026-12-01 12:50:18 [    INFO] Starting agent task: agent=a1 input_characters=198
+2026-12-01 12:50:18 [    INFO] EscalationManager initialized
+2026-12-01 12:50:18 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:18 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:18 [    INFO] LanceDBHandler initialized. ID: 5552261200. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:18 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:18 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:18 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:19 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:19 [    INFO] Starting agent Second worker (ID: coord-own2)...
+2026-12-01 12:50:19 [    INFO] EscalationManager initialized
+2026-12-01 12:50:19 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:19 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:19 [    INFO] EscalationManager initialized
+2026-12-01 12:50:19 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:19 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:19 [    INFO] Executing ReAct loop: agent=coord-own2 input_characters=258
+2026-12-01 12:50:19 [    INFO] Starting agent task: agent=coord-own2 input_characters=258
+2026-12-01 12:50:19 [    INFO] EscalationManager initialized
+2026-12-01 12:50:19 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:19 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:19 [    INFO] LanceDBHandler initialized. ID: 5611037968. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:19 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:19 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:19 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:19 [    INFO] Recorded outcome for coord-own2: success
+2026-12-01 12:50:19 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 12:50:19 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 3}
+2026-12-01 12:50:19 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 12:50:19 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 4}
+2026-12-01 12:50:19 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=dynamic&operation_id=dynamic-flag-replay "HTTP/1.1 200 OK"
+2026-12-01 12:50:19 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=dynamic&operation_id=dynamic-flag-replay "HTTP/1.1 200 OK"
+PASSED                                                                   [ 70%]
+tests/test_canvas_coordination_dynamic_work.py::test_flag_change_reconciles_original_fallback_without_planning[True] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:20 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:20 [    INFO] EscalationManager initialized
+2026-12-01 12:50:20 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:20 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:20 [    INFO] EscalationManager initialized
+2026-12-01 12:50:20 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:20 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:20 [    INFO] Executing ReAct loop: agent=a1 input_characters=198
+2026-12-01 12:50:20 [    INFO] Starting agent task: agent=a1 input_characters=198
+2026-12-01 12:50:20 [    INFO] EscalationManager initialized
+2026-12-01 12:50:20 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:20 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:20 [    INFO] LanceDBHandler initialized. ID: 5615165008. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:20 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:20 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:20 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:20 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:20 [    INFO] Starting agent Second worker (ID: coord-own2)...
+2026-12-01 12:50:20 [    INFO] EscalationManager initialized
+2026-12-01 12:50:20 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:20 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:20 [    INFO] EscalationManager initialized
+2026-12-01 12:50:20 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:20 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:20 [    INFO] Executing ReAct loop: agent=coord-own2 input_characters=258
+2026-12-01 12:50:20 [    INFO] Starting agent task: agent=coord-own2 input_characters=258
+2026-12-01 12:50:20 [    INFO] EscalationManager initialized
+2026-12-01 12:50:20 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:20 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:20 [    INFO] LanceDBHandler initialized. ID: 5616063952. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:20 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:20 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:20 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:20 [    INFO] Recorded outcome for coord-own2: success
+2026-12-01 12:50:21 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 12:50:21 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 5}
+2026-12-01 12:50:21 [ WARNING] turn_fact circuit breaker OPENED after 5 consecutive failures (cooldown=120s) — extraction skipped
+2026-12-01 12:50:21 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=dynamic&operation_id=dynamic-flag-replay "HTTP/1.1 200 OK"
+2026-12-01 12:50:21 [    INFO] HTTP Request: POST http://testserver/api/agent-coordination/canvas/work-canvas/coordinate?task=Opaque+original+task+%0A+with+query%3F&coordination_strategy=dynamic&operation_id=dynamic-flag-replay "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 71%]
+tests/test_canvas_coordination_dynamic_work.py::test_readonly_reconciliation_never_creates_and_read_failure_is_unknown PASSED [ 72%]
+tests/test_agent_complete_output_readback.py::test_real_worker_job_readback_keeps_complete_answer[False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:22 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:22 [    INFO] EscalationManager initialized
+2026-12-01 12:50:22 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:22 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:22 [    INFO] EscalationManager initialized
+2026-12-01 12:50:22 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:22 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:22 [    INFO] Executing ReAct loop: agent=a1 input_characters=30
+2026-12-01 12:50:22 [    INFO] Starting agent task: agent=a1 input_characters=30
+2026-12-01 12:50:22 [    INFO] EscalationManager initialized
+2026-12-01 12:50:22 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:22 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:22 [    INFO] LanceDBHandler initialized. ID: 5619747024. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:22 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:22 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:22 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:22 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:22 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=complete-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:22 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/316c3fe6-4be8-4ea2-8e97-501dbab81a44 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 73%]
+tests/test_agent_complete_output_readback.py::test_real_worker_job_readback_keeps_complete_answer[True] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:23 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:23 [    INFO] EscalationManager initialized
+2026-12-01 12:50:23 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:23 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:23 [    INFO] EscalationManager initialized
+2026-12-01 12:50:23 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:23 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:23 [    INFO] Executing ReAct loop: agent=a1 input_characters=30
+2026-12-01 12:50:23 [    INFO] Starting agent task: agent=a1 input_characters=30
+2026-12-01 12:50:23 [    INFO] EscalationManager initialized
+2026-12-01 12:50:23 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:23 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:23 [    INFO] LanceDBHandler initialized. ID: 5621699600. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:23 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:23 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:23 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:23 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:23 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=complete-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:23 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/ae2c6cd9-b188-4416-a0f5-42c98d8301ae "HTTP/1.1 200 OK"
+PASSED                                                                   [ 75%]
+tests/test_agent_complete_output_readback.py::test_readback_does_not_silently_cap_a_large_public_answer 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:24 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:24 [    INFO] EscalationManager initialized
+2026-12-01 12:50:24 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:24 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:24 [    INFO] EscalationManager initialized
+2026-12-01 12:50:24 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:24 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:24 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:24 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:24 [    INFO] EscalationManager initialized
+2026-12-01 12:50:24 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:24 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:24 [    INFO] LanceDBHandler initialized. ID: 5623533776. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:24 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:24 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:24 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:24 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:24 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:24 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/32442834-2770-4d16-a030-fe821504f5b3 "HTTP/1.1 200 OK"
+2026-12-01 12:50:24 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/32442834-2770-4d16-a030-fe821504f5b3 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 76%]
+tests/test_agent_complete_output_readback.py::test_historical_summary_is_explicitly_incomplete_without_regeneration 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:25 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:25 [    INFO] EscalationManager initialized
+2026-12-01 12:50:25 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:25 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:25 [    INFO] EscalationManager initialized
+2026-12-01 12:50:25 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:25 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:25 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:25 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:25 [    INFO] EscalationManager initialized
+2026-12-01 12:50:25 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:25 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:25 [    INFO] LanceDBHandler initialized. ID: 5625855184. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:25 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:25 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:25 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:25 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:26 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:26 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/44982f8b-b46d-4483-8857-1baf60a09c58 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 77%]
+tests/test_agent_complete_output_readback.py::test_malformed_public_record_never_falls_back_to_a_success_summary[schema-0] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:26 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:27 [    INFO] EscalationManager initialized
+2026-12-01 12:50:27 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:27 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:27 [    INFO] EscalationManager initialized
+2026-12-01 12:50:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:27 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:27 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:27 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:27 [    INFO] EscalationManager initialized
+2026-12-01 12:50:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:27 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:27 [    INFO] LanceDBHandler initialized. ID: 5623044176. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:27 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:27 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:27 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:27 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:27 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:27 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/7b54db42-50d0-40a5-894b-c6a2ce2be9b4 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 78%]
+tests/test_agent_complete_output_readback.py::test_malformed_public_record_never_falls_back_to_a_success_summary[schema-True] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:27 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:27 [    INFO] EscalationManager initialized
+2026-12-01 12:50:27 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:27 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:27 [    INFO] EscalationManager initialized
+2026-12-01 12:50:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:27 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:27 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:28 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:28 [    INFO] EscalationManager initialized
+2026-12-01 12:50:28 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:28 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:28 [    INFO] LanceDBHandler initialized. ID: 5618449552. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:28 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:28 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:28 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:28 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:28 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:28 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/9663276f-b48d-4942-9d13-ce8286827bda "HTTP/1.1 200 OK"
+PASSED                                                                   [ 80%]
+tests/test_agent_complete_output_readback.py::test_malformed_public_record_never_falls_back_to_a_success_summary[execution_id-foreign-execution] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:28 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:28 [    INFO] EscalationManager initialized
+2026-12-01 12:50:28 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:28 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:28 [    INFO] EscalationManager initialized
+2026-12-01 12:50:28 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:28 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:28 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:29 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:29 [    INFO] EscalationManager initialized
+2026-12-01 12:50:29 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:29 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:29 [    INFO] LanceDBHandler initialized. ID: 5550530128. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:29 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:29 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:29 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:29 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:29 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:29 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/bcca6d1f-0c09-43e1-b2dc-1ded67b5bf1c "HTTP/1.1 200 OK"
+PASSED                                                                   [ 81%]
+tests/test_agent_complete_output_readback.py::test_malformed_public_record_never_falls_back_to_a_success_summary[status-failed] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:29 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:29 [    INFO] EscalationManager initialized
+2026-12-01 12:50:29 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:29 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:29 [    INFO] EscalationManager initialized
+2026-12-01 12:50:29 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:29 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:29 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:30 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:30 [    INFO] EscalationManager initialized
+2026-12-01 12:50:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:30 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:30 [    INFO] LanceDBHandler initialized. ID: 5528934160. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:30 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:30 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:30 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:30 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:30 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:30 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/435535e8-8b51-47d1-9fc1-4ec098d0c218 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 82%]
+tests/test_agent_complete_output_readback.py::test_malformed_public_record_never_falls_back_to_a_success_summary[output-None] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:31 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:31 [    INFO] EscalationManager initialized
+2026-12-01 12:50:31 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:31 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:31 [    INFO] EscalationManager initialized
+2026-12-01 12:50:31 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:31 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:31 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:31 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:31 [    INFO] EscalationManager initialized
+2026-12-01 12:50:31 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:31 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:31 [    INFO] LanceDBHandler initialized. ID: 5569230288. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:31 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:31 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:31 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:31 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:31 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:31 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/96d5da43-ba55-4e33-bd53-a9d26fe30f20 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 83%]
+tests/test_agent_complete_output_readback.py::test_non_success_execution_cannot_expose_stale_success_text[failed] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:31 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:31 [    INFO] EscalationManager initialized
+2026-12-01 12:50:31 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:31 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:31 [    INFO] EscalationManager initialized
+2026-12-01 12:50:31 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:31 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:32 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:32 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:32 [    INFO] EscalationManager initialized
+2026-12-01 12:50:32 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:32 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:32 [    INFO] LanceDBHandler initialized. ID: 5615101328. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:32 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:32 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:32 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:32 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:32 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:32 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/d67e469a-e129-4355-9faf-2d3f8bf8032c "HTTP/1.1 200 OK"
+PASSED                                                                   [ 85%]
+tests/test_agent_complete_output_readback.py::test_non_success_execution_cannot_expose_stale_success_text[cancelled] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:33 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:33 [    INFO] EscalationManager initialized
+2026-12-01 12:50:33 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:33 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:33 [    INFO] EscalationManager initialized
+2026-12-01 12:50:33 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:33 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:33 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:33 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:33 [    INFO] EscalationManager initialized
+2026-12-01 12:50:33 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:33 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:33 [    INFO] LanceDBHandler initialized. ID: 5606541136. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:33 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:33 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:33 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:33 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:33 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:33 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/ebf861e4-8e68-42ec-8c88-61c23f40cfc6 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 86%]
+tests/test_agent_complete_output_readback.py::test_non_success_execution_cannot_expose_stale_success_text[waiting] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:34 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:34 [    INFO] EscalationManager initialized
+2026-12-01 12:50:34 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:34 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:34 [    INFO] EscalationManager initialized
+2026-12-01 12:50:34 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:34 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:34 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:34 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:34 [    INFO] EscalationManager initialized
+2026-12-01 12:50:34 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:34 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:34 [    INFO] LanceDBHandler initialized. ID: 5626526800. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:34 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:34 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:34 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:34 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:34 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:34 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/890206a7-16f3-470e-a244-6e530896a5a5 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 87%]
+tests/test_agent_complete_output_readback.py::test_producer_clears_prior_public_output_on_non_success_update[waiting] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:35 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:35 [    INFO] EscalationManager initialized
+2026-12-01 12:50:35 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:35 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:35 [    INFO] EscalationManager initialized
+2026-12-01 12:50:35 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:35 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:35 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:35 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:35 [    INFO] EscalationManager initialized
+2026-12-01 12:50:35 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:35 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:35 [    INFO] LanceDBHandler initialized. ID: 5627501008. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:35 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:35 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:35 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:35 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:35 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 88%]
+tests/test_agent_complete_output_readback.py::test_producer_clears_prior_public_output_on_non_success_update[failed] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:35 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:35 [    INFO] EscalationManager initialized
+2026-12-01 12:50:35 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:35 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:35 [    INFO] EscalationManager initialized
+2026-12-01 12:50:35 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:35 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:35 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:36 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:36 [    INFO] EscalationManager initialized
+2026-12-01 12:50:36 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:36 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:36 [    INFO] LanceDBHandler initialized. ID: 5630129616. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:36 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:36 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:36 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:36 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:36 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 90%]
+tests/test_agent_complete_output_readback.py::test_missing_execution_scope_cannot_certify_scoped_output[workspace_id] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:36 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:37 [    INFO] EscalationManager initialized
+2026-12-01 12:50:37 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:37 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:37 [    INFO] EscalationManager initialized
+2026-12-01 12:50:37 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:37 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:37 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:37 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:37 [    INFO] EscalationManager initialized
+2026-12-01 12:50:37 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:37 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:37 [    INFO] LanceDBHandler initialized. ID: 5632127888. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:37 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:37 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:37 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:37 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:37 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:37 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/f52b228d-2c99-4203-b9a5-0382fa4aa03d "HTTP/1.1 200 OK"
+PASSED                                                                   [ 91%]
+tests/test_agent_complete_output_readback.py::test_missing_execution_scope_cannot_certify_scoped_output[tenant_id] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:38 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:38 [    INFO] EscalationManager initialized
+2026-12-01 12:50:38 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:38 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:38 [    INFO] EscalationManager initialized
+2026-12-01 12:50:38 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:38 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:38 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:38 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:38 [    INFO] EscalationManager initialized
+2026-12-01 12:50:38 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:38 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:38 [    INFO] LanceDBHandler initialized. ID: 5631992592. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:38 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:38 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:38 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:38 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:38 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+2026-12-01 12:50:38 [    INFO] HTTP Request: GET http://testserver/api/agents/a1/jobs/2d8ef8e6-43d8-421a-ab7a-ee64fac39685 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 92%]
+tests/test_agent_complete_output_readback.py::test_producer_preserves_foreign_or_unscoped_execution_row[agent_id-a2] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:39 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:39 [    INFO] EscalationManager initialized
+2026-12-01 12:50:39 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:39 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:39 [    INFO] EscalationManager initialized
+2026-12-01 12:50:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:39 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:39 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:39 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:39 [    INFO] EscalationManager initialized
+2026-12-01 12:50:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:39 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:39 [    INFO] LanceDBHandler initialized. ID: 5628839184. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:39 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:39 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:39 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:39 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:39 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 93%]
+tests/test_agent_complete_output_readback.py::test_producer_preserves_foreign_or_unscoped_execution_row[workspace_id-ws2] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:40 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:40 [    INFO] EscalationManager initialized
+2026-12-01 12:50:40 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:40 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:40 [    INFO] EscalationManager initialized
+2026-12-01 12:50:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:40 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:40 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:40 [    INFO] EscalationManager initialized
+2026-12-01 12:50:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:40 [    INFO] LanceDBHandler initialized. ID: 5549016464. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:40 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:40 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:40 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:40 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:40 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 95%]
+tests/test_agent_complete_output_readback.py::test_producer_preserves_foreign_or_unscoped_execution_row[tenant_id-t2] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:41 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:41 [    INFO] EscalationManager initialized
+2026-12-01 12:50:41 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:41 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:41 [    INFO] EscalationManager initialized
+2026-12-01 12:50:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:41 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:41 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:41 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:41 [    INFO] EscalationManager initialized
+2026-12-01 12:50:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:41 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:41 [    INFO] LanceDBHandler initialized. ID: 5551640784. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:41 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:41 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:41 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:41 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:41 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 96%]
+tests/test_agent_complete_output_readback.py::test_producer_preserves_foreign_or_unscoped_execution_row[workspace_id-None] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:42 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:42 [    INFO] EscalationManager initialized
+2026-12-01 12:50:42 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:42 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:42 [    INFO] EscalationManager initialized
+2026-12-01 12:50:42 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:42 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:42 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:42 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:42 [    INFO] EscalationManager initialized
+2026-12-01 12:50:42 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:42 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:42 [    INFO] LanceDBHandler initialized. ID: 5569157968. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:42 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:42 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:42 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:42 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:42 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 97%]
+tests/test_agent_complete_output_readback.py::test_exact_nullable_scope_remains_valid_for_internal_output_writer_and_reader[None] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:43 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:43 [    INFO] EscalationManager initialized
+2026-12-01 12:50:43 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:43 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:43 [    INFO] EscalationManager initialized
+2026-12-01 12:50:43 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:43 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:43 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:43 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:43 [    INFO] EscalationManager initialized
+2026-12-01 12:50:43 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:43 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:43 [    INFO] LanceDBHandler initialized. ID: 5550390800. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:43 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:43 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:43 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:43 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:43 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+PASSED                                                                   [ 98%]
+tests/test_agent_complete_output_readback.py::test_exact_nullable_scope_remains_valid_for_internal_output_writer_and_reader[t1] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 12:50:44 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 12:50:44 [    INFO] EscalationManager initialized
+2026-12-01 12:50:44 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 12:50:44 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 12:50:44 [    INFO] EscalationManager initialized
+2026-12-01 12:50:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:44 [    INFO] Executing ReAct loop: agent=a1 input_characters=25
+2026-12-01 12:50:44 [    INFO] Starting agent task: agent=a1 input_characters=25
+2026-12-01 12:50:44 [    INFO] EscalationManager initialized
+2026-12-01 12:50:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 12:50:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 12:50:44 [    INFO] LanceDBHandler initialized. ID: 5619694032. LANCEDB_AVAILABLE: True
+2026-12-01 12:50:44 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 12:50:44 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 12:50:44 [    INFO] LanceDB connected successfully
+2026-12-01 12:50:44 [    INFO] Recorded outcome for a1: success
+2026-12-01 12:50:44 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=full-output-original "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+core/graphrag_engine.py:196
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-public-dynamic-broader-311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 80 passed, 6 warnings in 54.85s ========================

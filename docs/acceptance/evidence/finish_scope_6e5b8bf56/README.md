@@ -1,0 +1,1 @@
+Late uncertain finalizer scoped to authenticated original admission. Python 3.11 at 6e5b8bf56: three passed, no source changes. Two foreign execution namespaces preserve peer row and original job; original namespace successfully records uncertainty. Actual HTTP setup and durable rows, controlled reasoning only. Broader finalizer/deadline and restart qualification remains open.
