@@ -263,7 +263,7 @@ async def discover_coordination_operations(canvas_id: str,
     user: User = Depends(require_permission(Permission.AGENT_VIEW)),
     current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
     expected_actor_id: Optional[str] = None, limit: int = Query(20, ge=1, le=50),
-    offset: int = Query(0, ge=0, le=10000)):
+    offset: int = Query(0, ge=0)):
     """Navigation only: never admit, finalize, dispatch or answer a task."""
     from core.canvas_coordination_discovery import list_original_coordinations
     _same_coordination_subject(user, current_user)

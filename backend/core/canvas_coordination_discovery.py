@@ -81,7 +81,7 @@ def list_original_coordinations(db, *, user_id, canvas_id, limit=20, offset=0):
     counterparts cannot silently authorize replacing an unknown original.
     Caller-owned ORM edits are never flushed, committed or rolled back.
     """
-    if type(limit) is not int or not 1 <= limit <= 50 or type(offset) is not int or not 0 <= offset <= 10000:
+    if type(limit) is not int or not 1 <= limit <= 50 or type(offset) is not int or offset < 0:
         return decisions._refused('Invalid task discovery page', http_status=422, error_code='VALIDATION_ERROR')
     try:
         with decisions._fresh_session(db) as fresh:

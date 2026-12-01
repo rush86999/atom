@@ -1,6 +1,6 @@
-# Canvas team-task web successor — compact evidence reference
+# PR #1102 frozen parent — compact evidence reference
 
-The 14 executable/test/CI changes in this stacked successor are byte-identical to [frozen source892b2c4ec](https://github.com/rush86999/atom/tree/892b2c4ec47d55b44a361f1bde69c1dc0eff420d). The adjacent JSON lists their exact blobs and SHA-256. The base is compact runtime PR #1101. Original PR #1100 and its branch remain retained, with [all original evidence](https://github.com/rush86999/atom/tree/892b2c4ec47d55b44a361f1bde69c1dc0eff420d/docs/acceptance/evidence). No source/test relaxation, history rewrite or original evidence deletion occurred. Fresh current-head hosted/security qualification is required; retarget to main after the parent is accepted and merged.
+This document describes frozen parent PR #1102; later discovery recovery additions have their own work order and evidence. The 14 executable/test/CI changes in that submission are byte-identical to [frozen source892b2c4ec](https://github.com/rush86999/atom/tree/892b2c4ec47d55b44a361f1bde69c1dc0eff420d). The adjacent JSON lists their exact blobs and SHA-256. The base is compact runtime PR #1101. Original PR #1100 and its branch remain retained, with [all original evidence](https://github.com/rush86999/atom/tree/892b2c4ec47d55b44a361f1bde69c1dc0eff420d/docs/acceptance/evidence). No source/test relaxation, history rewrite or original evidence deletion occurred. Fresh current-head hosted/security qualification is required; retarget to main after the parent is accepted and merged.
 
 ## Behavior
 

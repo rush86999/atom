@@ -44,7 +44,7 @@ def _admit(env, identity, *, actor='member-1', agents=None, task='Private origin
 
 def _counts(env):
     with env.SessionLocal() as db:
-        return tuple(db.query(model).count() for model in (AuditLog, TaskOperationRecord, AgentJob, AgentExecution))
+        return tuple(db.query(model).count() for model in (AuditLog, TaskOperationRecord, AgentJob, AgentExecution, User, Tenant, Workspace, AgentRegistry))
 
 
 def test_shared_canvas_discovery_does_not_become_a_supervisor_all_users_list(real_env, monkeypatch):

@@ -4,11 +4,16 @@ import {Button} from '@/components/ui/button';
 import {Textarea} from '@/components/ui/textarea';
 import type {CanvasAgent} from '@/lib/canvas-api';
 import AgentJobWaitPanel from '@/components/Agents/AgentJobWaitPanel';
+import {CanvasCoordinationDiscovery} from './CanvasCoordinationDiscovery';
 import {beginCoordination,readCoordinationIntent,submitCoordination,recoverCoordination,
  continueCoordination,finishCoordination,releaseRefusedCoordination,type CoordinationIntent,type CoordinationReport} from '@/lib/canvas-coordination-intent';
 
 type View={identity:string;task:string;intent:CoordinationIntent|null;report:CoordinationReport|null;busy:boolean;error:string};
-export function CanvasCoordinationPanel({actorId,canvasId,agents}:{actorId:string|null;canvasId:string;agents:CanvasAgent[]}) {
+type Props={actorId:string|null;canvasId:string;agents:CanvasAgent[]};
+export function CanvasCoordinationPanel(props:Props) {
+ return <CanvasCoordinationDiscovery actorId={props.actorId} canvasId={props.canvasId}>{(onFinished,onStarted)=><CanvasCoordinationTask {...props} onFinished={onFinished} onStarted={onStarted}/>}</CanvasCoordinationDiscovery>;
+}
+function CanvasCoordinationTask({actorId,canvasId,agents,onFinished,onStarted}:Props&{onFinished:()=>void;onStarted:()=>void}) {
  const identity=JSON.stringify([actorId,canvasId]);
  const current=useRef(identity);current.current=identity;
  const epoch=useRef(0);
@@ -41,6 +46,7 @@ export function CanvasCoordinationPanel({actorId,canvasId,agents}:{actorId:strin
    if(kind==='start') {
     if(intent||!visible.task.trim()||!agents.length)return;
     intent=beginCoordination(actorId,canvasId,agents.map(a=>a.agent_id));
+    onStarted();
    }
    if(!intent)return;
    setView(v=>({...v,intent,report:null,busy:true,error:''}));
@@ -62,12 +68,12 @@ export function CanvasCoordinationPanel({actorId,canvasId,agents}:{actorId:strin
  }
  function newTask() {
   if(!visible?.intent||!visible.report||visible.busy)return;
-  try {finishCoordination(visible.intent,visible.report);setView({identity,task:'',intent:null,report:null,busy:false,error:''});}
+  try {finishCoordination(visible.intent,visible.report);setView({identity,task:'',intent:null,report:null,busy:false,error:''});onFinished();}
   catch {setView(v=>({...v,error:'The original task still needs attention.'}));}
  }
  const report=visible?.report;
  const canFinish=report&&['completed','partial','failed','cancelled'].includes(report.status)&&!report.do_not_repeat&&!report.requires_reconciliation;
- return <section className="mx-3 my-2 rounded border p-3" aria-label="Canvas team task">
+ return <div className="mx-3 my-2 rounded border p-3">
   <h2 className="font-medium">Give your agents a task</h2>
   <p className="text-sm text-muted-foreground">Uses the attached agents in sequence. Reviews or missing information can pause the original task.</p>
   {!visible?.intent?<><label className="sr-only" htmlFor="canvas-team-task">Task for attached agents</label>
@@ -84,5 +90,5 @@ export function CanvasCoordinationPanel({actorId,canvasId,agents}:{actorId:strin
    {canFinish&&<Button variant="outline" disabled={visible.busy} onClick={newTask}>Start a new task</Button>}
   </div>}
   {visible?.error&&<p role="alert">{visible.error}</p>}
- </section>;
+ </div>;
 }

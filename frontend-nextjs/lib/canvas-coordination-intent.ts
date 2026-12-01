@@ -16,6 +16,7 @@ export class CoordinationError extends Error {
 const refusedStarts=new WeakMap<CoordinationError,string>();
 const key=(actor:string,canvas:string)=>`atom.canvas.coordination.${encodeURIComponent(actor)}.${encodeURIComponent(canvas)}`;
 const prefix='agent:canvas-coordinate:';
+export const isCoordinationOperationId=(value:unknown):value is string=>typeof value==='string'&&value.startsWith(prefix)&&/^[A-Za-z0-9:_-]{1,180}$/.test(value);
 const fields=['version','actorId','canvasId','operationId','agentIds'];
 const states=['admitted','running','waiting','completed','partial','failed','cancelled','uncertain'];
 const terminal=['completed','partial','failed','cancelled'];
@@ -25,8 +26,7 @@ export function readCoordinationIntent(actorId:string,canvasId:string):Coordinat
   const raw=sessionStorage.getItem(key(actorId,canvasId)); if(raw===null) return null;
   const v=JSON.parse(raw);
   if(v?.version!==1 || v.actorId!==actorId || v.canvasId!==canvasId
-    || typeof v.operationId!=='string' || !v.operationId.startsWith(prefix)
-    || !/^[A-Za-z0-9:_-]{1,180}$/.test(v.operationId)
+    || !isCoordinationOperationId(v.operationId)
     || !Array.isArray(v.agentIds) || !v.agentIds.length
     || v.agentIds.some((x:unknown)=>typeof x!=='string'||!x)
     || new Set(v.agentIds).size!==v.agentIds.length
@@ -121,4 +121,19 @@ export function releaseRefusedCoordination(intent:CoordinationIntent,error:unkno
   if(sessionStorage.getItem(key(intent.actorId,intent.canvasId))!==null)
     throw new CoordinationError('The unstarted task identity could not be cleared.');
   refusedStarts.delete(error);
+}
+
+/** Adopt a verified original only after the owning UI has checked its identity. */
+export function retainRecoveredCoordination(intent:CoordinationIntent,report:CoordinationReport) {
+  verifyCoordinationReport(report,intent);
+  if(!isCoordinationOperationId(intent.operationId)||intent.version!==1
+    ||typeof intent.actorId!=='string'||!intent.actorId||typeof intent.canvasId!=='string'||!intent.canvasId
+    ||Object.keys(intent).some(k=>!fields.includes(k))||!Array.isArray(intent.agentIds)||!intent.agentIds.length
+    ||intent.agentIds.some(x=>typeof x!=='string'||!x)||new Set(intent.agentIds).size!==intent.agentIds.length)
+    throw new CoordinationError('The original task identity is unverified.');
+  if(readCoordinationIntent(intent.actorId,intent.canvasId)!==null)
+    throw new CoordinationError('Check the already saved original task first.');
+  sessionStorage.setItem(key(intent.actorId,intent.canvasId),JSON.stringify(intent));
+  if(!same(readCoordinationIntent(intent.actorId,intent.canvasId),intent))
+    throw new CoordinationError('Could not retain the original task identity.');
 }
