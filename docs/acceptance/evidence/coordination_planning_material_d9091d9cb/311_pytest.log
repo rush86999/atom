@@ -1,0 +1,31 @@
+
+backend/tests/test_coordination_planning_material.py::test_legacy_child_identity_material_is_unchanged PASSED [  5%]
+backend/tests/test_coordination_planning_material.py::test_dynamic_prefix_is_stable_distinct_and_preserves_original_work PASSED [ 10%]
+backend/tests/test_coordination_planning_material.py::test_single_agent_needs_no_topology_phase_and_opaque_ids_are_not_trimmed PASSED [ 15%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[None-roster0-False] PASSED [ 20%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[-roster1-False] PASSED [ 25%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster2-False] PASSED [ 30%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-agent-False] PASSED [ 35%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster4-False] PASSED [ 40%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster5-False] PASSED [ 45%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster6-False] PASSED [ 50%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster7-false] PASSED [ 55%]
+backend/tests/test_coordination_planning_material.py::test_malformed_phase_material_is_refused[agent:canvas-coordinate:phase-root-roster8-1] PASSED [ 60%]
+backend/tests/test_coordination_planning_material.py::test_descriptor_is_typed_data_with_outer_whitespace_normalization PASSED [ 65%]
+backend/tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[] PASSED [ 70%]
+backend/tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[  ] PASSED [ 75%]
+backend/tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx] PASSED [ 80%]
+backend/tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[1] PASSED [ 85%]
+backend/tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[True] PASSED [ 90%]
+backend/tests/test_coordination_planning_material.py::test_descriptor_refuses_empty_oversized_and_coerced_text[None] PASSED [ 95%]
+backend/tests/test_coordination_planning_material.py::test_model_output_cannot_supply_extra_authority_material PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:1474
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:1474: PytestConfigWarning: Unknown config option: asyncio_mode
+  
+    self._warn_or_fail_if_strict(f"Unknown config option: {key}\n")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-planning-material-pure-20261201/311_junit.xml -
+======================== 20 passed, 1 warning in 1.08s =========================

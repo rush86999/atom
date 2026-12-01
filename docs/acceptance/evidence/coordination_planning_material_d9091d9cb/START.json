@@ -1,0 +1,9 @@
+{
+  "source": "d9091d9cbc90bb9e5ea0d024bc26941acaa69902",
+  "hashes": {
+    "backend/core/coordination_planning.py": "ceef03d3deec64dd9a50a6ab3d4684d78e5c882f6d5f1c464971fd5da67f6bb7",
+    "backend/core/canvas_coordination_execution.py": "320194e17e19c7c8783b276ed37bf8f6137447f0ad00da114e92e86ec5ea5152",
+    "backend/tests/test_coordination_planning_material.py": "d0a9af6098a8f6355a455aba92276d4cec27186167ded315a0080b183d89a582"
+  },
+  "no_application_model_or_db": true
+}

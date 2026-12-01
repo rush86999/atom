@@ -1,0 +1,16 @@
+{
+  "source": "d9091d9cbc90bb9e5ea0d024bc26941acaa69902",
+  "scope": "20 pure controls per Python version: strict typed descriptor; legacy golden UUID material; stable dynamic precursor child identities; malformed input refusal",
+  "runtime_integration": "existing admission now uses legacy-preserving pure helper with dynamic=False; no bare model path enabled",
+  "not_qualified": "governed dynamic dispatch, semantic model/embedding quality, phase execution and whole-app acceptance remain open",
+  "cli_proposals": "isolated Go2 descriptor and Go3 identity code reviewed; root added strict bool validation",
+  "app_complete": false,
+  "artifacts": {
+    "311_pytest.log": "717c4a0e18761d10089d74fd3a279897b7c38816fff58f7d894e6dad172e457c",
+    "311_junit.xml": "704f311205183af8d666003f29264a9976200f09bfa43dca5c1bac2d24dfb8de",
+    "314_pytest.log": "1d1fbdf20a026677c032bf0da729bf006a16a6cb586c0a05fe05373fe8ebbead",
+    "START.json": "04888fa8f0749415af5612840d6b59d345f612eed4c427daff540bea714eb498",
+    "STATUS.json": "687704b87bfdb883e6f0cf416b29468e5b336ca72cacc2169aed70ece821aee3",
+    "314_junit.xml": "848fd73a663a0eca63242c1cbfc5c733683ec23d6433a178637f03f730673652"
+  }
+}
