@@ -1,0 +1,7 @@
+{
+  "delivery": "lost",
+  "posts": 1,
+  "outbound": [],
+  "reload": true,
+  "scope": "served page/real gateway/routes/SQL; synthetic identity; no model"
+}

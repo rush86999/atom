@@ -1,0 +1,39 @@
+{
+  "provenance": "Read-only scratch SQL after each completed run, not in-run capture",
+  "snapshots": {
+    "normal": {
+      "receipt": [
+        {
+          "id": "agent:canvas-attach:6b3e785d-b525-4a6c-8af3-cc1722ca7689",
+          "action": "canvas_agent_attached",
+          "user_id": "u-admin",
+          "tenant_id": "t-a"
+        }
+      ],
+      "context": {
+        "id": "own-context",
+        "agent_id": "browser-canvas-hire",
+        "user_id": "u-admin",
+        "canvas_id": "own-canvas"
+      },
+      "presence_count": 1
+    },
+    "lost": {
+      "receipt": [
+        {
+          "id": "agent:canvas-attach:77e757ca-a611-46d7-a61f-423ccc48ce29",
+          "action": "canvas_agent_attached",
+          "user_id": "u-admin",
+          "tenant_id": "t-a"
+        }
+      ],
+      "context": {
+        "id": "own-context",
+        "agent_id": "browser-canvas-hire",
+        "user_id": "u-admin",
+        "canvas_id": "own-canvas"
+      },
+      "presence_count": 1
+    }
+  }
+}
