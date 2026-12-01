@@ -1,0 +1,8 @@
+{
+  "revoked": true,
+  "status": 200,
+  "calls": [],
+  "results": [
+    "Governance Error: Current execution authority is unavailable"
+  ]
+}

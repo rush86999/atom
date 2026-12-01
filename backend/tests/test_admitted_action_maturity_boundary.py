@@ -177,14 +177,15 @@ def test_real_action_and_mcp_handler_obey_current_boundary(real_env, monkeypatch
         calls.append({'value': value, 'job_id': context.get('job_id'),
                       'execution_id': context.get('execution_id')})
         return {'success': True, 'output': 'Actual controlled plan result'}
-    monkeypatch.setitem(get_tool_registry()._tools, 'plan', ToolMetadata(
-        name='plan', function=handler, complexity=2, maturity_required='INTERN'))
+    # Use an existing served catalog entry; only its leaf is controlled.
+    monkeypatch.setitem(get_tool_registry()._tools, 'analyze_message', ToolMetadata(
+        name='analyze_message', function=handler, complexity=2, maturity_required='INTERN'))
     async def budget(self, *args, **kwargs): return {'allowed': True}
     async def reasoning(self, task_input, memory, history, context, **kwargs):
         if revoke:
             with real_env.SessionLocal() as peer:
                 peer.get(User, 'member-1').is_active = False; peer.commit()
-        result = await self._step_act('plan', {'value': 'opaque original work'}, context)
+        result = await self._step_act('analyze_message', {'value': 'opaque original work'}, context)
         captured.append(result)
         return ReActStep(thought='Controlled actual action', final_answer='Captured')
     monkeypatch.setattr(AgentGovernanceService, '_check_budget_async', budget)

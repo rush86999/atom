@@ -1,0 +1,3 @@
+Expanded actual boundary negatives at 1b9812f3a
+
+16 passed, 3 failed. Empty/default legacy workspace hires are reader-visible but refused by pre-run agent visibility (404 before runner); NULL shared and personal twins passed. The actual-handler test used a synthetic plan name absent from the served MCP catalog and therefore never reached the controlled leaf. That third failure is a test setup error, not proof of an action-governance defect; retain it and correct to an existing catalog name with only its handler controlled. Original SQL worlds and logs remain protected. No app provider/model calls.

@@ -49,7 +49,9 @@ from core.models import (
     User,
     UserRole,
 )
-from core.personal_scope import resolve_tenant_id, resolve_workspace_id
+from core.personal_scope import (
+    resolve_tenant_id, resolve_workspace_id, PERSONAL_TENANT_ID, PERSONAL_WORKSPACE_ID,
+)
 from core.security.rbac import role_level
 
 logger = logging.getLogger(__name__)
@@ -352,20 +354,21 @@ def _agent_visible(actor: Dict[str, Any], agent: AgentRegistry) -> bool:
     """Apply the bounded tenant/workspace target policy.
 
     - A real foreign tenant is never visible.
-    - Legacy tenant-less rows remain visible to a tenant-bound actor.
+    - Legacy tenant-less/empty/personal rows remain visible to a tenant-bound
+      actor, matching the existing shared agent reader surface.
     - A workspace-bound actor below ADMIN sees only the same workspace or a
       legacy workspace-less row; ADMIN+ may cross workspaces inside the tenant.
     - An unscoped/platform actor keeps the existing global-legacy policy.
     """
     if actor["raw_tenant_id"] is not None:
-        if agent.tenant_id is not None and str(agent.tenant_id) != str(
+        if agent.tenant_id not in (None, "", PERSONAL_TENANT_ID) and str(agent.tenant_id) != str(
                 actor["raw_tenant_id"]):
             return False
     if role_level(actor["role"]) < role_level(UserRole.ADMIN):
         actor_workspace = actor["raw_workspace_id"]
         if (
             actor_workspace is not None
-            and agent.workspace_id is not None
+            and agent.workspace_id not in (None, "", PERSONAL_WORKSPACE_ID)
             and str(agent.workspace_id) != str(actor_workspace)
         ):
             return False

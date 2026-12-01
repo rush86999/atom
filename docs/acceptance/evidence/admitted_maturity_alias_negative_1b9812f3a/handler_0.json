@@ -1,0 +1,10 @@
+{
+  "revoked": false,
+  "status": 200,
+  "calls": [],
+  "results": [
+    {
+      "error": "Tool 'plan' not found on any active server."
+    }
+  ]
+}
