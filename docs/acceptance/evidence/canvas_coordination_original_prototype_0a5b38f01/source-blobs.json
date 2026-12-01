@@ -1,0 +1,5 @@
+{
+  "backend/core/canvas_coordination_execution.py": "5226898efe245f72ed1220b91c399d1c77b6c865",
+  "backend/core/agent_decision_write_service.py": "e7ea104bc5e8da330aeaa9542c3cee535cea8e00",
+  "backend/core/canvas_run_resource.py": "c5c26e4c25d1b367750102b7c8e290f76093503c"
+}

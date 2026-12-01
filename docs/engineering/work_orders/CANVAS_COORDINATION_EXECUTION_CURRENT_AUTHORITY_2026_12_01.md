@@ -117,3 +117,16 @@ Last-boundary review retained2failed/1valid probes on8502bbad9 product bytes: Ca
 At5011bba28, existing ordinary run-admission/job-outcome full files pass17/17in26.24s3.11. Four selected real GenericAgent/HITL/job consumers additionally pass21.87s (same-job resume, duplicate answer, cancellation and second missing fact; _react_step reasoning controlled). [Packet](../../acceptance/evidence/canvas_run_resource_ordinary_5011bba28/README.md). No source drift. Current binding14cases3.11pass,3.14pending; public coordination remains unwired and original3failure baseline remains open.
 
 Current intermediate binding14controls pass both interpreters:3.11atf17product29.19s;3.14ate95529.70s, every recorded source byte matchesf17. Existing ordinary17and selected realGenericAgentwait4pass3.11 separately. This is NOT completed coordination; the public route remains unwired, original3-failure baseline open. Next integrate original task/roster admission and actual canonical specialist outcomes, with scoped strategies, recovery and wait continuation; keep guard-only status explicit. Exact-source integrity, affected comparisons and hostedCI still required.
+
+## Original task admission intermediate
+
+Dependency integration0a5b38f01 preserves handoff/resource guards and output
+recovery553/5ac. New internal canvas_coordination_execution admission stages one
+existing TaskOperationRecord with original task/explicit requested vocabulary/
+resolved roster/basis/deterministic child operation identities, plus a sealed
+receipt in one transaction. No child or model dispatch occurs in this helper.
+Twelve prototype SQL controls pass; the personal valid fixture correction is
+separately measured. [Prototype evidence](../../acceptance/evidence/canvas_coordination_original_prototype_0a5b38f01/README.md).
+Full corrected15,3.14, actual canonical worker outputs and durable wait continuation
+are still required. Public coordinate is not wired and its original three
+negatives remain open. This intermediate is not a substitute for actual work.
