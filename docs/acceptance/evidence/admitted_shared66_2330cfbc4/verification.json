@@ -17,15 +17,36 @@
         "tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[configuration]",
         "tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[True]"
       ]
+    },
+    {
+      "label": "batch1_314",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 30,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-shared66-batch1_314-20261201",
+      "selected": [
+        "tests/test_canvas_run_resource_binding.py::test_canvas_change_during_readback_is_not_certified",
+        "tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[configuration]",
+        "tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[True]"
+      ]
     }
   ],
   "full_family": "unqualified",
   "app_complete": false,
   "artifacts": {
+    "batch1_314_pytest.log": "db1f3490e05008915eb782fceb6fd55724e481de02ff115f404e9e3ef67a9c94",
     "batch1_311_junit.xml": "80d9888466b295cdb2d982efce9d2488bce680ebf93645f8437230fcfaf36bf5",
     "batch1_311_pytest.log": "f55af79e2d33d6d38e4cf1a056cabc2b2d181fa3eceeeb8bea68ab1fc24660f5",
     "README.md": "064ba657190490c075214e5033c91b652d7b9aba39808846448295e1983ccf31",
+    "batch1_314_junit.xml": "0f344454d08b6c33543c29dc9ad71cd989f9a4ab4e3eec963c7bbabc9fa227bb",
     "batch1_311_STATUS.json": "91e52571b3f0ad2b4889dea5465d82dbb9fab8b7cf0c2734228baffb32b41fe3",
-    "batch1_311_START.json": "f39c0708d72e3693c5835345f7953aded85efaebd320cf81c613d903688e95a7"
+    "batch1_314_START.json": "d649eb4bc62028688edb3ab5d4adb066dbd1d6ce408718340c499168d6c8df31",
+    "batch1_311_START.json": "f39c0708d72e3693c5835345f7953aded85efaebd320cf81c613d903688e95a7",
+    "batch1_314_STATUS.json": "80c655c5ff978d355a5c01590374572d5bd952981784864d49a0caa6bd7faf54"
   }
 }
