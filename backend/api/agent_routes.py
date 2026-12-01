@@ -1536,14 +1536,21 @@ async def execute_agent_task(
                     await _broadcast_agent_step(
                         agent_id, step_record, namespace)
 
+                preflight_refused = False
                 if admitted:
                     from core.governance_tier import admitted_action_boundary
                     verifier = _admitted_action_verifier(db.get_bind(), trusted, agent_id)
-                    with admitted_action_boundary(agent_id=agent_id,
-                            workspace_id=namespace.get('workspace_id'),
-                            tenant_id=namespace.get('tenant_id'), verify=verifier):
-                        result_obj = await runner.execute(task_input, context=scoped_params,
-                            step_callback=streaming_callback)
+                    if verifier(db) is None:
+                        preflight_refused = True
+                        result_obj = {'status': 'blocked',
+                            'terminal_authority_denial': True,
+                            'reason': 'admitted_authority_changed'}
+                    else:
+                        with admitted_action_boundary(agent_id=agent_id,
+                                workspace_id=namespace.get('workspace_id'),
+                                tenant_id=namespace.get('tenant_id'), verify=verifier):
+                            result_obj = await runner.execute(task_input, context=scoped_params,
+                                step_callback=streaming_callback)
                 else:
                     result_obj = await runner.execute(task_input, context=scoped_params, step_callback=streaming_callback)
 
@@ -1563,7 +1570,7 @@ async def execute_agent_task(
                     scoped_params.get("recipient_id")
                     or scoped_params.get("channel_id"))
 
-                if source_platform and recipient_id:
+                if source_platform and recipient_id and not preflight_refused:
                     try:
                         from core.agent_integration_gateway import (
                             ActionType,
@@ -2526,9 +2533,20 @@ def _admitted_execution_scope(agent, actor, job, receipt):
         from core.agent_decision_write_service import _run_result_digest
         if actor is None or agent is None:
             return None
-        scope = admitted_agent_scope(actor_workspace_id=actor.workspace_id,
-            actor_tenant_id=actor.tenant_id, agent=agent)
-        if (payload.get('execution_scope') != scope or extra.get('execution_scope') != scope
+        from types import SimpleNamespace
+        frozen = payload.get('execution_scope')
+        if (not isinstance(frozen, dict)
+                or actor.workspace_id != frozen.get('actor_workspace_id')
+                or actor.tenant_id != frozen.get('actor_tenant_id')):
+            return None
+        # A historical receipt keeps its original namespace when its agent moves.
+        # Current dispatch authority is checked separately before reasoning/actions.
+        scope = admitted_agent_scope(
+            actor_workspace_id=frozen.get('actor_workspace_id'),
+            actor_tenant_id=frozen.get('actor_tenant_id'),
+            agent=SimpleNamespace(workspace_id=frozen.get('agent_workspace_id'),
+                tenant_id=frozen.get('agent_tenant_id')))
+        if (frozen != scope or extra.get('execution_scope') != scope
                 or job.tenant_id != scope['tenant_id']
                 or receipt.get('result_digest') != _run_result_digest(agent_id=agent.id,
                     job_id=job.id, prior_digest=receipt.get('prior_digest'), payload=payload,
@@ -2781,6 +2799,11 @@ def _admitted_action_verifier(bind, trusted, agent_id):
                 return None
             agent = scoped_agent_for_scope(proof, _reader_scope(actor), agent_id)
             if agent is None or not agent.enabled:
+                return None
+            scope = claim.get('execution_scope')
+            if isinstance(scope, dict) and (
+                    agent.workspace_id != scope.get('agent_workspace_id')
+                    or agent.tenant_id != scope.get('agent_tenant_id')):
                 return None
             execution = proof.get(AgentExecution, str(expected['execution_id']))
             if execution is not None and (
