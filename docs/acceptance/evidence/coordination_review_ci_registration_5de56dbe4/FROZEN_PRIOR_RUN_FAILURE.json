@@ -1,0 +1,16 @@
+{
+  "run": 46665049354,
+  "head": "e38ca612fb4c7f4d372ca555e52fcf563177f19f",
+  "job": 142704601961,
+  "job_name": "backend-oracle",
+  "step": "Run shared ORACLE registry verification controls",
+  "counts": {
+    "passed": 846,
+    "failed": 1
+  },
+  "failed_test": "tests/test_lead_personal_information_answer.py::test_public_information_answer_uses_effective_personal_workspace[True]",
+  "observed": "Initial run HTTP409 execution_waiting_unbacked instead of expected202; personal answer not reached",
+  "classification": "unclassified pending isolated reproduction and base comparison; not waived or labelled transient",
+  "private_raw_log_retained": true,
+  "app_complete": false
+}

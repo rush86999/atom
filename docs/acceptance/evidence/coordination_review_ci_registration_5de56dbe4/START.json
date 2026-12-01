@@ -1,0 +1,11 @@
+{
+  "source": "5de56dbe453222665f8d974eb53a6584d3698bf1",
+  "hashes": {
+    ".github/workflows/ci.yml": "a1053ea84a954b23c843dfdb59ff0f4ba65ecc2c456ed361d7f51c62684a3be1",
+    "backend/tests/fixtures/ci_backend_additions.json": "9a75dd94759895363dbd46a28c8c900017e3f3787f483e65387641e39bb0d7da",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "e10cf44986124b600ebebc447da9d18bbbfc208f6b24194c548f84958f7f31bf",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "8bb338baf4ae4e5cf7a88b97203fb062c7310ea18d7544e93c54a38f985b20a9",
+    "backend/tests/test_ci_backend_lane_contract.py": "aac9d04c641d629693ee209bc87a9cd98813d3935e11549342a8939b24ccb05e"
+  },
+  "no_application_models_or_db": true
+}

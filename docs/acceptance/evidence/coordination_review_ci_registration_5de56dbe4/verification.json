@@ -1,0 +1,14 @@
+{
+  "source": "5de56dbe4",
+  "preservation_controls": 692,
+  "controlled_gate_modules": 22,
+  "scope": "CI lane preservation only, no application/model/DB qualification",
+  "app_complete": false,
+  "artifacts": {
+    "pytest.log": "4c98e0045d2f60c52c8c33e5cc201ea7db600bd90817513b64f407d923455b56",
+    "START.json": "fc1e3af7b8429f881c9b72b55e16b0e8700c560754324bfecab60ba35f894dd2",
+    "FROZEN_PRIOR_RUN_FAILURE.json": "af93e6aade16d9b862008223ac4d07c492c3eaa71010af80fed40eb5132e1cb2",
+    "STATUS.json": "7aac546155be1a8ef99a53362684ed761a6b2b428f6322beaeb4061c6cb689fd",
+    "junit.xml": "0df3bbb5f61f733c3eeeccd0360a8ee46400b543916ac5688e438460a27e5084"
+  }
+}
