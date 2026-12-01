@@ -1,0 +1,12 @@
+{
+  "backend/tests/test_agent_job_readback.py": "8beeaa1225e4020b1de896038fb383bd66a864eb",
+  "backend/tests/test_agent_job_outcome_projection.py": "b7cb816f985e38f542896c8c29c494a93d34e179",
+  "backend/tests/test_agent_generic_information_wait.py": "3fecf343f4bf3f09630b875daba47f0a8fceff44",
+  "backend/tests/test_agent_complete_output_readback.py": "0c3416284aa8373537e8fdbc4c89ece291915541",
+  "backend/core/generic_agent.py": "8d8712464ea22267f87e93af9d445e0a0f22ea72",
+  "backend/api/agent_routes.py": "d0d2f878f2676a6066d33cafb37ab1c40e28bf55",
+  "backend/core/agent_decision_write_service.py": "34734133f12ec75854b172bb58e42cc3e39aee00",
+  "backend/core/models.py": "fb17d71da8d7bdaee14721cc7dc4ac964ec807c5",
+  "backend/tests/conftest.py": "66344a00be23fbc7e61f5297c0ed2202e7435f2e",
+  "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bcee877986aae7dc84a4d1a5b87f5eb"
+}

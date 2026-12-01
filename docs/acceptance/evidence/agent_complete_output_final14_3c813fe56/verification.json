@@ -1,0 +1,58 @@
+{
+  "source": "3c813fe56",
+  "runs": {
+    "311": {
+      "status": {
+        "phase": "complete",
+        "source": "506a2709b775950035c871965037a7362967cc30",
+        "exit_code": 0,
+        "counts": {
+          "passed": 14,
+          "failed": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "source_changes": [],
+        "at": "2026-12-01T04:24:34.203698+00:00"
+      },
+      "source_blobs": {
+        "backend/tests/test_agent_complete_output_readback.py": "b52231aab4d56933ecc7137d80c3499755737a23",
+        "backend/core/generic_agent.py": "834d91c4799ba33a41b5f4c02801d01c1789f2ce",
+        "backend/api/agent_routes.py": "68969d7ade05a10216ac893d6c191d2beba1a821",
+        "backend/core/agent_decision_write_service.py": "1d6779ec3e42ca15a5981c421c954456c6dd597f",
+        "backend/core/models.py": "fb17d71da8d7bdaee14721cc7dc4ac964ec807c5",
+        "backend/tests/conftest.py": "66344a00be23fbc7e61f5297c0ed2202e7435f2e",
+        "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bcee877986aae7dc84a4d1a5b87f5eb"
+      },
+      "executed_working_bytes_match_committed_source": true,
+      "private_original_directory": "/private/tmp/agent-full-output-main14-fixed-311-20261201"
+    },
+    "314": {
+      "status": {
+        "phase": "complete",
+        "source": "506a2709b775950035c871965037a7362967cc30",
+        "exit_code": 0,
+        "counts": {
+          "passed": 14,
+          "failed": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "source_changes": [],
+        "at": "2026-12-01T04:29:13.890615+00:00"
+      },
+      "source_blobs": {
+        "backend/tests/test_agent_complete_output_readback.py": "b52231aab4d56933ecc7137d80c3499755737a23",
+        "backend/core/generic_agent.py": "834d91c4799ba33a41b5f4c02801d01c1789f2ce",
+        "backend/api/agent_routes.py": "68969d7ade05a10216ac893d6c191d2beba1a821",
+        "backend/core/agent_decision_write_service.py": "1d6779ec3e42ca15a5981c421c954456c6dd597f",
+        "backend/core/models.py": "fb17d71da8d7bdaee14721cc7dc4ac964ec807c5",
+        "backend/tests/conftest.py": "66344a00be23fbc7e61f5297c0ed2202e7435f2e",
+        "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bcee877986aae7dc84a4d1a5b87f5eb"
+      },
+      "executed_working_bytes_match_committed_source": true,
+      "private_original_directory": "/private/tmp/agent-full-output-main14-fixed-314-20261201"
+    }
+  },
+  "scope": "controlled real public API, GenericAgent and SQL; no model quality or restart claim"
+}

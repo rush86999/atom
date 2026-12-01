@@ -4188,6 +4188,31 @@ What is your next step?"""
                         or uuid.uuid4())
                     _existing = db.query(AgentExecution).filter(
                         AgentExecution.id == _execution_id).first()
+                    if _existing is not None:
+                        from sqlalchemy import update
+
+                        # Claim this runner's exact scope before changing any
+                        # existing execution. A caller-supplied execution id
+                        # never grants ownership of another agent's row.
+                        _scope = {
+                            "agent_id": self.id,
+                            "workspace_id": getattr(self, "workspace_id", "default"),
+                            "tenant_id": ((context or {}).get("tenant_id")
+                                if "tenant_id" in (context or {})
+                                else getattr(self, "tenant_id", None)),
+                        }
+                        with db.no_autoflush:
+                            _claimed = db.execute(update(AgentExecution).where(
+                                AgentExecution.id == _execution_id,
+                                *(getattr(AgentExecution, key) == value
+                                  for key, value in _scope.items()),
+                            ).values(id=_execution_id).execution_options(
+                                synchronize_session=False)).rowcount
+                        if _claimed != 1:
+                            raise ValueError("Execution scope changed")
+                        # The guarded UPDATE holds the row until commit; read
+                        # the winner's current metadata rather than stale cache.
+                        db.refresh(_existing)
                     _was_waiting = bool(
                         _existing is not None
                         and str(_existing.status or "") == "waiting")
@@ -4205,6 +4230,18 @@ What is your next step?"""
                     else:
                         _metadata.pop("resume_state", None)
                         _metadata.pop("wait_receipt", None)
+                    # output_summary is a display excerpt, not a recoverable
+                    # deliverable. Preserve exactly the same public text as the
+                    # response in this existing execution transaction. Never
+                    # retain a previous success across a wait/failure update.
+                    _public_output = result.get("output")
+                    if success and isinstance(_public_output, str) and _public_output.strip():
+                        _metadata["public_output"] = {
+                            "schema": 1, "execution_id": _execution_id,
+                            "status": result["status"], "output": _public_output,
+                        }
+                    else:
+                        _metadata.pop("public_output", None)
                     # Durable truth for the sandbox ceiling this run actually
                     # used. A legacy/unverified maturity is explicit, not
                     # silently promoted or hidden.

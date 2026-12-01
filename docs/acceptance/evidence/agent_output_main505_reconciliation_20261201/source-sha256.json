@@ -1,0 +1,8 @@
+{
+  ".github/workflows/ci.yml": "56982a0286292abe31f15269f56ca68c34a1394b8577878ccc90683f011da227",
+  "backend/tests/fixtures/ci_backend_additions.json": "cb7ff07750e713a215edd82ff0ce433d3ac46ed269a240a28ce15e26bd97523e",
+  "backend/tests/test_ci_backend_lane_contract.py": "aac9d04c641d629693ee209bc87a9cd98813d3935e11549342a8939b24ccb05e",
+  "backend/core/generic_agent.py": "27a5f3d15ee5751601ca7dbdc78b546b4b1f8d7c5556340d73f487886dad27e3",
+  "backend/api/agent_routes.py": "df14e96a25463ccc0e1b73e486aaea5bd387aeb5ddcbd7bb1e7306345e0279c0",
+  "backend/tests/test_agent_complete_output_readback.py": "5409bfe8a06ae9d90a0ee98c6ceb1c3bcc4c962a47e6a0f1a253bfb7c8b0edc7"
+}
