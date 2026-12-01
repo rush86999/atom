@@ -16,7 +16,7 @@ from tests.test_canvas_coordination_canonical_work import _prepare
 ORIGINAL_STEP = GenericAgent._react_step
 
 
-def test_original_planning_children_join_real_work_and_replay(real_env, monkeypatch, tmp_path):
+def prepare_planning_world(real_env, monkeypatch, *, mature=True, audit=False):
     from core.llm_service import LLMService
     from core.agent_governance_service import AgentGovernanceService
     task, work_calls, inputs, _ = _prepare(real_env, monkeypatch, admit=False)
@@ -28,7 +28,9 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
     monkeypatch.setattr(GenericAgent, '_react_step', phase_or_work)
     with real_env.SessionLocal() as db:
         for agent in db.query(AgentRegistry).filter(AgentRegistry.id.in_(['a1', 'coord-own2'])):
-            agent.status = 'intern'
+            agent.status = 'intern' if mature else 'student'
+            if audit:
+                agent.configuration = {**(agent.configuration or {}), 'audit_mode': True}
         db.commit()
     async def controlled_budget(*args, **kwargs):
         return {'allowed': True}
@@ -40,6 +42,19 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
         outcome_calls.append(agent_id)
         return await original_outcome(self, agent_id, *args, **kwargs)
     monkeypatch.setattr(AgentGovernanceService, 'record_outcome', record_outcome)
+    transport_entries = []
+    audit_calls = []
+    if audit:
+        from core.agent_auditor import auditor
+        async def audit_trace(*args, **kwargs):
+            audit_calls.append(True)
+            return {'score': 1.0}
+        monkeypatch.setattr(auditor, 'audit_trace', audit_trace)
+    def transport_entry(kind):
+        with real_env.SessionLocal() as db:
+            transport_entries.append({'kind': kind, 'plans': db.query(TaskOperationRecord).filter_by(
+                operation_type='canvas:coordination').count(), 'jobs': db.query(AgentJob).count(),
+                'executions': db.query(AgentExecution).count()})
     planning_calls = []
     planning_snapshots = []
     uncertainty_categories = []
@@ -49,6 +64,7 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
         return original_uncertain(self, context, tool, operation, evidence)
     monkeypatch.setattr(GenericAgent, '_record_uncertain_operation', capture_uncertain)
     async def structured(self, prompt, response_model, **kwargs):
+        transport_entry("descriptor")
         with real_env.SessionLocal() as db:
             planning_snapshots.append({'plans': db.query(TaskOperationRecord).filter_by(
                 operation_type='canvas:coordination').count(), 'jobs': db.query(AgentJob).count(),
@@ -58,12 +74,21 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
         planning_calls.append(('descriptor', kwargs['agent_id']))
         return response_model(query_need='needs source evidence', key_offer='offers source evidence')
     async def embeddings(self, texts, **kwargs):
+        transport_entry("embedding")
         with real_env.SessionLocal() as db:
             assert db.query(AgentJob).count() == db.query(AgentExecution).count() == 3
         planning_calls.append(('embedding', kwargs['agent_id']))
         return [[1.0, 0.0] for text in texts]
     monkeypatch.setattr(LLMService, 'generate_structured_response', structured)
     monkeypatch.setattr(LLMService, 'generate_embeddings_batch', embeddings)
+    return (task, work_calls, inputs, planning_calls, planning_snapshots,
+            uncertainty_categories, outcome_calls, transport_entries, audit_calls)
+
+
+def test_original_planning_children_join_real_work_and_replay(real_env, monkeypatch, tmp_path):
+    from core.episode_service import EpisodeService
+    (task, work_calls, inputs, planning_calls, planning_snapshots,
+     uncertainty_categories, outcome_calls, transport_entries, audit_calls) = prepare_planning_world(real_env, monkeypatch)
     with real_env.db_session() as db:
         admitted = admit_coordination_plan(db, user_id='member-1', canvas_id='work-canvas',
             task=task, requested_targets=['a1', 'coord-own2'], agent_ids=['a1', 'coord-own2'],
