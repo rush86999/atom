@@ -1,0 +1,13 @@
+{
+  "source": "d46f63cc5e7eef96026866e0116fbcfc9a76060a",
+  "scope": "three existing ordinary task-review continuation controls on Python 3.11; remaining affected controls and 3.14 open",
+  "source_snapshot_limit": "continuation module checked during execution and after; other sources before/after",
+  "app_complete": false,
+  "artifacts": {
+    "pytest.log": "fa8f4286717fbebc54d53c5ab7d28504c94b0cda2530d53753fa2775d7cb7631",
+    "START.json": "46985763fabb82819f07e324818bcf1a9deec510fd40747d6418d338313e37e9",
+    "CONTINUATION_SOURCE_CHECK.json": "358265709427fcad16b1a1532aec0b263dec499782084134f20d138edf5eae08",
+    "STATUS.json": "097298428b4423e05c02b79f80e93ca7191fa9c95b11629b6619467c33828703",
+    "junit.xml": "ba9082528b64b50d1190dde1c38f80721a008aff1fa600e28dfd02dec75ff088"
+  }
+}
