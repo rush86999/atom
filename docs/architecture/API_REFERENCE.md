@@ -235,3 +235,25 @@ Branch `codex/canvas-coordination-current-authority-20261201`, runtime `026914ca
 | `POST /api/agent-coordination/canvas/{canvas_id}/coordination/operations/{operation_id}/continue` | Explicit trusted continuation of original work; cannot change task/roster/actor or repeat completed/started uncertain work. Admission-before-initial-claim recovery remains unfinished. |
 
 Direct `MultiAgentCanvasService.coordinate_agents` callers must now pass explicit `user_id`; tenant-only invocation refuses before plan/model/presence effects. `tenant_id` remains a compatibility hint, not authority. Existing diverse and enabled dynamic execution/contribution integration remain open; do not infer their completion from sequential controls. Public refusals reuse the existing typed decision/error envelope. No schema, extra runner, live model/provider, PostgreSQL/soak or multi-worker claim.
+
+
+### Unmerged coordination successor — source 7037b3476
+
+The same public route now also executes `coordinated_strategy`: the body list
+contains specialty names. All requested specialties must resolve inside the
+current Canvas scope before any strategy or presence effect. Existing strategy,
+presence, original intent and audit commit atomically. Canonical jobs produce
+actual attributed outputs; terminal contributions and strategy state are joined
+to the original sealed result. Reports include `strategy_id` and
+`recruited_partners`. Join notifications follow verified commit and do not repeat
+on replay. A missing fact waits durably and its authorized answer resumes the
+same execution and original group.
+
+Fifteen controlled strategy tests pass on both Python versions, including a
+simulated three-day wait and contribution/status changes during final readback.
+Changed linked state returns the original committed/unverified response and
+preserves the peer. These tests double reasoning transport; they do not certify
+live model quality, physical day-scale soak, process restart, enabled dynamic
+planning or full-family acceptance. The candidate is unmerged. Earlier source
+978e25945 passed 162 general controls per version; that result is not a substitute
+for successor qualification.

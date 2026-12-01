@@ -191,3 +191,26 @@ Planned-ID collision control:2 genuine peer-SQL negatives at86 reproduce overwri
 Clean700327b84 follow-through:42 canonical/ordinary-wait controls PASS3.14 (same42 PASS3.11);65 unchanged direct/public run-slot consumer controls PASS3.11. [Evidence](../../acceptance/evidence/canvas_coordination_execution_current42_700327b84/README.md). Broad3.14, shared-alias actual execution, owned-source transitions and full public strategy/approval/restart/affected/hosted qualification remain open.
 
 Broader consumer follow-through:65 unchanged initial-claim/outcome/tier/resource controls also PASS3.14 at cleand74, no drift. Normalmerge2aec integrates accepted main1b533188a (PR1096 exact17green a7 tree); all17 captured runtime/test paths unchanged. Raw proof appended to current42 evidence packet. Public strategy/same principal, approval root trigger, never-started recovery, actual shared aliases/owned-source transitions, restart/affected/hosted remain open.
+
+
+## December 1 successor checkpoint and next work
+
+Source `7037b3476` adds the final linked-strategy readback fence. Its 15 strategy
+controls pass on both Python versions; original negative SQL worlds, exact
+contribution/status race captures and fixture corrections remain retained.
+Source `978e25945` separately completed the model-free 162-control general batch
+on each interpreter. Do not relabel those historical results as new-source gates.
+No full-family acceptance or app-goal closure is granted.
+
+Next: qualify dynamic requests with the flag off and on through canonical
+current-authority/budgeted work; preserve actual topology semantics and truthful
+fallback attribution. The current private dynamic implementation still has an
+initiated-only fallback and bare planner path. Then complete action-approval
+triggers, never-started recovery and the remaining restart/affected/CI gates.
+
+Run prepared decisive runtime probes before expensive broad regression. Once a
+bounded model-free worker starts, freeze its tested source and branch index until
+it is terminal. It may publish source-verified evidence and reclaim only proven
+inactive passing scratch copies. It must stop on failure, source drift or low
+space; it never merges, deploys, calls models or grants acceptance. Preserve all
+original negative worlds. Reuse existing engines, roles and single-tenant scope.

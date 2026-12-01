@@ -17,7 +17,33 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
-## December1 coordination execution candidate (in progress)
+## December 1 coordination execution candidate (in progress)
+
+Current repaired source: `7037b3476`. Public sequential coordination and scoped
+specialty coordination now return real canonical worker outputs under current
+actor/Canvas/roster authority. Strategy/presence/original intent/audit admission
+is atomic; actual contributions and strategy state join the original terminal
+receipt. A missing fact pauses the same execution and an authorized answer
+advances the original group, including a controlled three-day clock-advance case.
+This proves day-scale eligibility, not a physical three-day soak.
+
+The current 15-control strategy gate passes on Python 3.11 and 3.14. It includes
+both actual contribution/status races discovered during final readback; the
+repair rechecks linked strategy state at the final fence and preserves the peer.
+[Final read-fence evidence](../acceptance/evidence/canvas_strategy_read_fence_7037b3476/README.md).
+The preceding source `978e25945` also passed 162 general controls per interpreter
+and its separate 13 strategy controls. Those general results remain source-bound
+historical evidence and are not silently inherited onto the changed successor.
+[General regression evidence](../acceptance/evidence/canvas_coordination_strategy_regression_978e25945/README.md).
+
+Still open: canonical enabled dynamic planning and flag-off execution,
+action-approval completion, admitted-but-never-started recovery, owned-source
+transitions, process restart, complete affected/CI/hosted/independent review.
+There is no coordination PR or whole-family acceptance yet. All 143 original
+claim identities, 18 goals and `app_complete: false` remain unchanged.
+
+### Historical internal checkpoints through source 700327b84
+
 
 The [coordination work order](work_orders/CANVAS_COORDINATION_EXECUTION_CURRENT_AUTHORITY_2026_12_01.md)
 requires actual shared worker outputs, current authority, original-only recovery
@@ -41,10 +67,11 @@ refused rather than overwritten or regenerated. The expanded42-control gate
 passes both interpreters;65 unchanged direct/public claim consumers also pass
 on both. Main reconciliation2aecf7b0e preserves all17 captured runtime/test files.
 [Execution identity evidence](../acceptance/evidence/canvas_coordination_execution_current42_700327b84/README.md).
-Reasoning is doubled: this is not model-quality proof or mounted public
-coordination. Original public coordinate3 negatives, strategy admission, actual
-action-approval continuation, never-started crash recovery, actual shared-alias execution and owned-source
-transitions, restart/affected/hosted gates and whole-family acceptance remain open.
+At that historical checkpoint, reasoning was doubled and public coordination
+was not mounted. The public probes, strategy admission and shared-alias execution
+were still open; the later controlled repairs are recorded above. Model quality,
+action-approval continuation, never-started recovery, owned-source transitions,
+restart/affected/hosted and whole-family acceptance remain unqualified.
 
 The [separate output recovery PR1096](https://github.com/rush86999/atom/pull/1096)
 retains complete admitted-agent output in the existing execution transaction.
