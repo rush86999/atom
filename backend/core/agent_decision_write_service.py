@@ -1817,8 +1817,19 @@ def _run_target_check(db: Session):
         job = _load_job(db, extra.get("job_id") or "")
         if job is None:
             return False
-        return _job_operation_id(job) == str(
-            expected.get("operation_id") or "")
+        if _job_operation_id(job) != str(expected.get("operation_id") or ""):
+            return False
+        payload = json.loads(job.result_summary or '{}')
+        binding = payload.get('resource_binding')
+        commitment = extra.get('resource_binding_digest')
+        if binding is not None or commitment is not None:
+            if binding is None or _state_digest(binding) != commitment:
+                return False
+            from core.canvas_run_resource import admitted_canvas_matches
+            with _fresh_session(db) as fresh:
+                return admitted_canvas_matches(fresh, binding,
+                    agent_id=job.agent_id, job_payload=payload)
+        return True
     return check
 
 
@@ -1842,6 +1853,7 @@ def admit_agent_run(
     parameters: Optional[Dict[str, Any]] = None,
     operation_id: Optional[str] = None,
     deadline: Any = None,
+    resource_guard: Optional[Callable[[Session, Dict[str, Any], AgentRegistry], Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Admit one agent run before dispatch.
 
@@ -1957,6 +1969,24 @@ def admit_agent_run(
 
     prior_digest = _state_digest(_state_material(agent))
 
+    # Trusted internal resource adapters compose with this same job/receipt
+    # transaction. HTTP callers cannot provide executable guards or bindings.
+    resource_binding = None
+    if resource_guard is not None:
+        from core.canvas_authority import CanvasAuthorityError
+        try:
+            resource_binding = json.loads(_canonical(resource_guard(db, authority, agent)))
+            if not isinstance(resource_binding, dict) or resource_binding.get('kind') != 'canvas':
+                raise ValueError('Unregistered admission resource')
+        except CanvasAuthorityError as exc:
+            if exc.code != 'CALLER_TRANSACTION_OWNED':
+                db.rollback()
+            return _refused(str(exc), http_status=exc.status_code, error_code=exc.code)
+        except Exception as exc:
+            db.rollback()
+            logger.warning('Run resource admission refused: error_class=%s', type(exc).__name__)
+            return _not_applied('The bound resource could not be admitted')
+
     if not _claim_actor(db, authority):
         db.rollback()
         return _conflict(
@@ -2011,6 +2041,8 @@ def admit_agent_run(
         # Owner-set absolute deadline. Additive key in the existing JSON; all
         # later summary writers are read-modify-write and preserve it.
         job_material["deadline"] = canonical
+    if resource_binding is not None:
+        job_material['resource_binding'] = resource_binding
     job = AgentJob(
         id=job_id,
         tenant_id=(
@@ -2043,6 +2075,8 @@ def admit_agent_run(
             "governance_tier_source": governance_tier_source,
             "prior_status": prior_status,
             **({"deadline": canonical} if canonical is not None else {}),
+            **({'resource_binding_digest': _state_digest(resource_binding)}
+               if resource_binding is not None else {}),
         })
     audit_row = _audit_row(expected=expected, actor=authority)
     return _commit_and_verify(

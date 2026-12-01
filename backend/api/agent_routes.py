@@ -2598,6 +2598,20 @@ def _trusted_execution_context(
                 "job=%s actor=%s", authority_reason, job_id, actor_id)
             return None
 
+    binding = payload.get('resource_binding')
+    resource_commitment = (receipt.get('extra') or {}).get('resource_binding_digest')
+    if binding is not None or resource_commitment is not None:
+        from core.agent_decision_write_service import _state_digest
+        from core.canvas_run_resource import admitted_canvas_matches
+        if binding is None or _state_digest(binding) != resource_commitment:
+            return None
+        # Apply the same current-resource check on dispatch and existing wait
+        # continuation; a frozen namespace does not preserve Canvas authority.
+        with Session(bind=bind) as resource_db:
+            if not admitted_canvas_matches(resource_db, binding,
+                    agent_id=agent_id, job_payload=payload):
+                return None
+
     namespace["operation_id"] = operation_id or None
     namespace["trigger"] = "agent_run_route"
     return namespace

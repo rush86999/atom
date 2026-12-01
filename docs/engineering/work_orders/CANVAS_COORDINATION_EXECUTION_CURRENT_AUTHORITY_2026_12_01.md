@@ -105,3 +105,9 @@ PostgreSQL/multi-worker/soak and whole-app acceptance remain unqualified. No
 commercial-provider call, credential action, spend, send, deployment or authority
 broadening is included. The user-facing end state remains real useful coordinated
 work, with governance and original recovery, not a smaller safety-only substitute.
+
+## Intermediate resource-binding prototype (not coordination completion)
+
+The existing admit_agent_run now accepts an internal-only resource guard. The Canvas adapter reuses current Canvas authority and claims exact physical roster program/scope material in the same transaction as the existing AgentJob and receipt. Job metadata stores keyed commitments; the receipt binds their digest. Existing receipt readback and _trusted_execution_context validate the current resource on dispatch/resume. Ordinary runs supply no guard and retain their existing contract. No second worker or permission policy is added.
+
+Eleven real SQL/admission/trusted-context controls pass26.62s onPython3.11, including foreign Canvas/Agent, role/source/program changes, dirty/already-flushed caller preservation, peer program winner and tampered binding. This is a working-tree prototype, not dual-version/final qualification. Public coordinate route remains unchanged, the retained3-failure baseline is NOT closed, and actual canonical worker outcomes/strategy/wait integration remain required. Next: review last dispatch boundary, validate ordinary run/job callers, then wire original coordination admission and canonical work.
