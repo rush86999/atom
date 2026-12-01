@@ -71,3 +71,19 @@ test('missing session sends no empty bearer credential',async()=>{
  await waitFor(()=>expect(fetchMock).toHaveBeenCalled());
  expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has('Authorization')).toBe(false);
 });
+
+test('switching jobs during source credential lookup restores the new source picker',async()=>{
+ const view=render(<AgentJobWaitPanel agentId="a1" jobId="original-job"/>);
+ await screen.findByTestId('agent-job-answer-input');
+ let resolve!: (value:any)=>void;
+ (getSession as jest.Mock).mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));
+ fireEvent.click(screen.getByText('Attach an authorized source'));
+ await waitFor(()=>expect(getSession).toHaveBeenCalledTimes(2));
+ view.rerender(<AgentJobWaitPanel agentId="a1" jobId="next-job"/>);
+ await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>String(url).includes('/jobs/next-job'))).toBe(true));
+ await act(async()=>{resolve(session);});
+ const button=screen.getByText('Attach an authorized source').closest('button');
+ expect(button).not.toBeDisabled();
+ fireEvent.click(button!);
+ await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>String(url).includes('/assignments/sources'))).toBe(true));
+});

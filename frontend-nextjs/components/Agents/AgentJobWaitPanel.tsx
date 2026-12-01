@@ -235,6 +235,11 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
     setAnswer("");
     setError(null);
     setNotice(null);
+    setSources([]);
+    setSourceKey("");
+    setSourceLoading(false);
+    setSourceError(null);
+    setSourcePickerOpen(false);
     setSubmitting(false);
     submittingRef.current = false;
     setLoading(Boolean(agentId && jobId));
