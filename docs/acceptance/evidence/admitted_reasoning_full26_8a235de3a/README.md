@@ -1,0 +1,3 @@
+Source-bound admitted action maturity qualification
+
+Bounded model-free worker:26 explicit public/consumer controls on Python3.11 and3.14 in batches of at most3 to protect low disk space. The exact source is8a235de3a. It preserves all negative worlds, stops on any failure/source drift/low space, publishes source-verified logs/captures per terminal batch, and only then reclaims verified inactive positive SQL/startup copies. The legacy-named BPE after-real-review cases actually have0 HITL rows and qualify actor revocation before tool admission, not human-review consumption. No model calls, merges, approval or acceptance. Broader shared decision/admission/coordination gates and enabled dynamic planning remain open.

@@ -1,0 +1,70 @@
+{
+  "tier": "autonomous",
+  "http_status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "agent_id": "a1",
+      "job_id": "a21b9d8b-7854-45b8-9789-f2bdd821bac5",
+      "execution_id": "c96a7690-7613-4fca-b2f7-b9197c32abc3",
+      "job_status": "success",
+      "outcome": "success",
+      "reason": "execution_succeeded",
+      "next_action": "none",
+      "requires_reconciliation": false,
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "audit_id": "agent:run:maturity-boundary-autonomous"
+      },
+      "result": {
+        "output": "Captured",
+        "status": "success",
+        "requires_reconciliation": false,
+        "timestamp": "2026-12-01T13:46:18.843906+00:00",
+        "steps": [
+          {
+            "step": 1,
+            "thought": "Controlled boundary capture",
+            "action": null,
+            "output": null,
+            "timestamp": "2026-12-01T13:46:19.049711+00:00",
+            "final_answer": "Captured"
+          }
+        ]
+      }
+    },
+    "timestamp": "2026-12-01T13:46:19.100585+00:00",
+    "message": "Agent execution completed"
+  },
+  "captured": [
+    {
+      "stored_status": "running",
+      "effective_tier": "autonomous",
+      "verdict": {
+        "allowed": true,
+        "reason": "Maturity check passed.",
+        "agent_status": "autonomous",
+        "action_complexity": 2,
+        "required_status": "intern",
+        "requires_human_approval": false,
+        "confidence": 0.35,
+        "never_autonomous": {
+          "applicable": false,
+          "matched": false,
+          "potential": false,
+          "outcome": "unaffected",
+          "rule_ids": [],
+          "rule_names": [],
+          "rule_bindings": [],
+          "reason": null,
+          "profile": null,
+          "metadata_state": "not_required",
+          "action_complexity": 2,
+          "owner_user_id": "member-1",
+          "error": null
+        }
+      }
+    }
+  ]
+}
