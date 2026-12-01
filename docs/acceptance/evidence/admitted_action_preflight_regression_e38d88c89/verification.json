@@ -1,0 +1,33 @@
+{
+  "source": "e38d88c89",
+  "records": [
+    {
+      "label": "batch1_311",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 27,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-preflight-batch1_311-20261201",
+      "selected": [
+        "tests/test_admitted_action_maturity_boundary.py::test_admitted_run_preserves_action_maturity[autonomous-True]",
+        "tests/test_admitted_action_maturity_boundary.py::test_admitted_run_preserves_action_maturity[student-False]",
+        "tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[demote]"
+      ]
+    }
+  ],
+  "full_family": "unqualified",
+  "app_complete": false,
+  "artifacts": {
+    "batch1_311_junit.xml": "cabc27abc7c49b791a17da616c608b4b63223bc670cb1e202ecf5ec7b63e1b82",
+    "batch1_311_pytest.log": "681bc6e52579b26eda0041a2afa0cdc7e68986225ce4a9d0786b14c7f1816c85",
+    "README.md": "fe5c5ae28aa52d4dd9c7e62ea5b113f9aefae8454344c34c5b4bd539e030756f",
+    "batch1_311_STATUS.json": "4bead3979d8c642a46d1c4e5333fdb035a613ade22f7e3b2a4aaecf4140dbe86",
+    "batch1_311_boundary0.json": "cbecaccd586be656e7d4fa435bf2846e0c632a1370a0ae3e7ecff12144107656",
+    "batch1_311_START.json": "468dcad5a6eddda44d21b67e3aaa57de49400c9c02bdc393d66f1c4f984c5b69",
+    "batch1_311_boundary1.json": "e35c6572a5cb8dbb3d5e359b14dbc9764d51894f9b0aff850d025e9a6413bdc4"
+  }
+}
