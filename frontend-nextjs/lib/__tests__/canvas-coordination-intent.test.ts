@@ -34,3 +34,11 @@ test.each(['get','continue','do_not_repeat','other_operation','unknown','reconci
  expect(failure).toBeDefined();expect(()=>releaseRefusedCoordination(i,failure)).toThrow();expect(readCoordinationIntent('actor','canvas')).toEqual(i);
 });
 test('a locally constructed error cannot certify a fresh refusal',()=>{const i=beginCoordination('actor','canvas',['a']);expect(()=>releaseRefusedCoordination(i,new CoordinationError('The task was not started'))).toThrow();expect(readCoordinationIntent('actor','canvas')).toEqual(i);});
+
+
+test.each(['failed','waiting','not_started'])('completed business rows cannot hide %s planning',status=>{
+ const i=beginCoordination('actor','canvas',['a']);const v:any=result(i);v.execution_mode='governed_dynamic';
+ v.planning_results=[{agent_id:'a',phase:'descriptor',status,job_id:'plan-original'},{agent_id:'a',phase:'topology',status:'success',job_id:'topology-original'}];
+ expect(()=>verifyCoordinationReport(v,i)).toThrow();
+ expect(readCoordinationIntent('actor','canvas')).toEqual(i);
+});

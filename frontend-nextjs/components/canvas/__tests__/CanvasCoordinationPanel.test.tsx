@@ -87,3 +87,16 @@ test('starting beside completed history keeps the active component and hides old
  expect(fetchMock.mock.calls.map(x=>x[1].method)).toEqual(['POST']);
  expect(readCoordinationIntent('actor','canvas')?.operationId).toBe(original.operationId);
 });
+
+
+test('planning failure is visible without claiming specialist work or exposing planner output',async()=>{
+ const i=beginCoordination('actor','canvas',['a']);
+ fetchMock.mockResolvedValue({ok:true,json:async()=>({data:{operation_id:i.operationId,canvas_id:i.canvasId,status:'failed',success:false,execution_mode:'governed_dynamic',
+  agent_results:[{agent_id:'a',status:'not_started'}],planning_results:[{agent_id:'a',phase:'descriptor',status:'failed',job_id:'original-plan'},{agent_id:'a',phase:'topology',status:'not_started'}],
+  verification:{status:'verified',effect:'committed'}}})});
+ render(<CanvasCoordinationPanel actorId="actor" canvasId="canvas" agents={agents}/>);
+ await screen.findByText('Task failed');
+ expect(screen.getByText('Planning: failed')).toBeInTheDocument();
+ expect(screen.queryByText('Actual specialist work')).not.toBeInTheDocument();
+ expect(fetchMock.mock.calls.map(x=>x[1].method)).toEqual(['GET']);
+});
