@@ -32,6 +32,22 @@
         "errors": 0,
         "skipped": 0
       }
+    },
+    {
+      "batch": "batch3",
+      "run": "/private/tmp/canvas-review-existing-remaining311-batch3-20261201",
+      "selected": [
+        "tests/test_agent_job_task_approval_continuation.py::test_decided_review_cannot_resume_changed_authority_or_material[reviewer_role]",
+        "tests/test_agent_job_task_approval_continuation.py::test_peer_change_between_preflight_and_transaction_claim_refuses[actor]",
+        "tests/test_agent_job_task_approval_continuation.py::test_peer_change_between_preflight_and_transaction_claim_refuses[agent]"
+      ],
+      "passed": true,
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      }
     }
   ],
   "app_complete": false,
@@ -40,10 +56,14 @@
     "batch2_START.json": "7f0f98110230078f06b76e830dfd852d7298f03452ccf66c579eae06c9bb7c17",
     "batch1_junit.xml": "8ed65b0d22711d8e8ba6b59442825e011bf48c6708aa05c288afdc7cc6f57a86",
     "batch1_STATUS.json": "7a1c012524f7e0c0f5e20df5d4cc71e5606fa29946faa93cc81e81ba44d98780",
+    "batch3_pytest.log": "94eab95028451b55129ebe59e953333f697049b8695eee2a40add8273e168c80",
     "batch2_STATUS.json": "58b9f7e47411cf37d6219fc01c05ed1d61f7f6c4554418043c27e7518c3ec274",
     "batch1_pytest.log": "696215f812efc98175a5241ca70bc3639892dfc343b8f9f3e4760ceb751aa64a",
+    "batch3_junit.xml": "e56d0a67821ed3ddf399e80677fcce90249416edd469ab51ffe651348fdd296d",
     "batch2_pytest.log": "8d7b6b9ab426e5bcb3283653b4c3eb3515b4f067231cab031038244b1c094078",
+    "batch3_START.json": "01327e18e903c8f41b72b03f028ee957ae055590a896991c9b83dbedaa616e4a",
     "batch2_junit.xml": "9120af6f24f0bb34f38a4eaf909216adcc6ea043d144c6ef49854da141815d1a",
+    "batch3_STATUS.json": "000fda708843c3689588b03539fc45912716462c5aba23741d2006a0914e13d8",
     "batch1_START.json": "fbd3dc4ed7ab1e02c41ff24c785f9f679c091aa3502ea66c092777ef34147a8e"
   }
 }
