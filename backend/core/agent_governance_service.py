@@ -1042,10 +1042,21 @@ class AgentGovernanceService:
         task (context dict or raw value); it can only clear the never policy,
         never the maturity/budget/recursion guards below.
         """
+        from core.governance_tier import admitted_action_tier
+        bound, admitted_tier = admitted_action_tier(self.db, agent_id=agent_id,
+            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+        if bound and admitted_tier is None:
+            return {'allowed': False, 'reason': 'Current execution authority is unavailable',
+                'requires_human_approval': False, 'status_code': 'EXECUTION_AUTHORITY_CHANGED'}
         agent = self.db.query(AgentRegistry).filter(
             AgentRegistry.id == agent_id,
             self._agent_scope_condition(include_global_agent_id)
-        ).first()
+        ).populate_existing().first()
+        if agent is None and bound:
+            # The server verifier already re-resolved this exact shared or
+            # personal hire through the ordinary reader scope, not a global
+            # registry bypass. Other/unbound lookups retain their old rule.
+            agent = self.db.get(AgentRegistry, agent_id, populate_existing=True)
         
         if not agent:
             return {"allowed": False, "reason": "Agent not found", "requires_human_approval": True}
@@ -1054,7 +1065,8 @@ class AgentGovernanceService:
         # non-lowercase form (e.g. "AUTONOMOUS"), which would otherwise break
         # the paused/stopped deny-check, the maturity tier lookup, and the
         # SUPERVISED approval rule below (case-sensitive comparisons).
-        stored_status = agent.status.lower() if isinstance(agent.status, str) else agent.status
+        stored_status = (admitted_tier if bound else
+            (agent.status.lower() if isinstance(agent.status, str) else agent.status))
 
         if stored_status in [AgentStatus.PAUSED.value, AgentStatus.STOPPED.value]:
             return {"allowed": False, "reason": f"Agent is {agent.status}", "requires_human_approval": True}
@@ -1209,7 +1221,7 @@ class AgentGovernanceService:
         result = {
             "allowed": allowed,
             "reason": reason,
-            "agent_status": agent.status,
+            "agent_status": stored_status,
             "action_complexity": complexity,
             "required_status": required_status.value,
             "requires_human_approval": approval_needed,
@@ -1240,10 +1252,17 @@ class AgentGovernanceService:
                 "confidence_score": 0.5,
             }
 
+        from core.governance_tier import admitted_action_tier
+        bound, admitted_tier = admitted_action_tier(self.db, agent_id=agent_id,
+            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+        if bound and admitted_tier is None:
+            return None
         agent = self.db.query(AgentRegistry).filter(
             AgentRegistry.id == agent_id,
             self._workspace_scope_condition(),
-        ).first()
+        ).populate_existing().first()
+        if agent is None and bound:
+            agent = self.db.get(AgentRegistry, agent_id, populate_existing=True)
 
         if not agent:
             return None
@@ -1252,7 +1271,7 @@ class AgentGovernanceService:
         # lowercase, but the stored status may be written by API clients in
         # non-lowercase form (e.g. "AUTONOMOUS") — returning it verbatim
         # breaks case-sensitive callers (SkillRegistryService maturity gates).
-        maturity = (
+        maturity = admitted_tier if bound else (
             agent.status.lower()
             if isinstance(agent.status, str)
             else agent.status

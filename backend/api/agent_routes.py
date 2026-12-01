@@ -1536,7 +1536,16 @@ async def execute_agent_task(
                     await _broadcast_agent_step(
                         agent_id, step_record, namespace)
 
-                result_obj = await runner.execute(task_input, context=scoped_params, step_callback=streaming_callback)
+                if admitted:
+                    from core.governance_tier import admitted_action_boundary
+                    verifier = _admitted_action_verifier(db.get_bind(), trusted, agent_id)
+                    with admitted_action_boundary(agent_id=agent_id,
+                            workspace_id=namespace.get('workspace_id'),
+                            tenant_id=namespace.get('tenant_id'), verify=verifier):
+                        result_obj = await runner.execute(task_input, context=scoped_params,
+                            step_callback=streaming_callback)
+                else:
+                    result_obj = await runner.execute(task_input, context=scoped_params, step_callback=streaming_callback)
 
                 # 5. Process Result
                 result = result_obj
@@ -2663,6 +2672,73 @@ def _trusted_execution_context(
     namespace["operation_id"] = operation_id or None
     namespace["trigger"] = "agent_run_route"
     return namespace
+
+
+def _admitted_action_verifier(bind, trusted, agent_id):
+    """Reconcile this runner's original claim for nested governance consumers.
+
+    This is the same receipt/current actor/resource verifier used by dispatch,
+    plus the exact active job/execution claim. A fresh session prevents a caller's
+    identity map from certifying authority that another transaction revoked.
+    """
+    from core.agent_access import scoped_agent_for_scope
+    from core.governance_tier import effective_governance_tier
+
+    expected = {key: trusted.get(key) for key in (
+        'job_id', 'execution_id', 'actor_id', 'workspace_id', 'tenant_id')}
+    from core.execution_ownership import current_owner
+    local_owner = current_owner()
+    with Session(bind=bind) as proof:
+        original = proof.get(AgentJob, str(expected['job_id']))
+        try:
+            original_payload = json.loads(original.result_summary or '{}') if original else {}
+            claim = {key: copy.deepcopy(original_payload.get(key)) for key in (
+                'dispatch_execution_id', 'dispatch_owner', 'resume_claim')}
+            active_owner = ((claim.get('resume_claim') or {}).get('claim_owner')
+                if claim.get('resume_claim') else claim.get('dispatch_owner'))
+            if (not isinstance(active_owner, dict) or any(
+                    active_owner.get(key) != local_owner.get(key)
+                    for key in ('pid', 'token', 'host'))):
+                claim = None
+        except (TypeError, ValueError, AttributeError):
+            claim = None
+
+    def verify(db):
+        if db.get_bind() is not bind or not claim:
+            return None
+        with Session(bind=bind) as proof:
+            job = proof.get(AgentJob, str(expected['job_id']))
+            if (job is None or job.agent_id != agent_id
+                    or str(job.status) != AgentJobStatus.RUNNING.value):
+                return None
+            payload = json.loads(job.result_summary or '{}')
+            if (not isinstance(payload, dict) or not payload.get('operation_id')
+                    or str(payload.get('dispatch_execution_id') or '') != str(expected['execution_id'])
+                    or any(payload.get(key) != value for key, value in claim.items())):
+                return None
+            current = _trusted_execution_context(bind, agent_id=agent_id,
+                job_id=str(expected['job_id']), actor_id=expected['actor_id'],
+                execution_id=str(expected['execution_id']), db=proof)
+            if (not current or current.get('_governance_tier_error')
+                    or any(current.get(key) != value for key, value in expected.items())):
+                return None
+            actor = proof.get(User, expected['actor_id']) if expected['actor_id'] else None
+            if actor is None:
+                return None
+            agent = scoped_agent_for_scope(proof, _reader_scope(actor), agent_id)
+            if agent is None or not agent.enabled:
+                return None
+            execution = proof.get(AgentExecution, str(expected['execution_id']))
+            if execution is not None and (
+                    execution.agent_id != agent_id
+                    or execution.workspace_id != expected['workspace_id']
+                    or execution.tenant_id != expected['tenant_id']
+                    or str(execution.status) not in ('running', 'pending', 'waiting')):
+                return None
+            tier, source = effective_governance_tier(current.get('_trusted_governance_tier'),
+                agent.status, current_enabled=agent.enabled)
+            return tier if source not in ('revoked', 'current_unverified') else None
+    return verify
 
 
 def _job_outcome_projection(job_id: str, bind) -> Optional[Dict[str, Any]]:

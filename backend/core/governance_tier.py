@@ -22,6 +22,61 @@ source code.
 from __future__ import annotations
 
 from typing import Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Callable, Any
+
+
+@dataclass
+class _AdmittedActionBoundary:
+    agent_id: str
+    workspace_id: Optional[str]
+    tenant_id: Optional[str]
+    verify: Callable[[Any], Optional[str]]
+    active: bool = True
+
+
+_ACTION_BOUNDARY: ContextVar[Optional[_AdmittedActionBoundary]] = ContextVar(
+    'admitted_action_governance', default=None)
+
+
+@contextmanager
+def admitted_action_boundary(*, agent_id, workspace_id, tenant_id, verify):
+    """Bind server-owned admission proof for this runner, never request data.
+
+    The durable verifier is called for EACH action/capability read. Token reset
+    isolates concurrent runs; active=False also invalidates copied contexts after
+    this runner exits. This follows Python's ContextVar set/try/finally/reset
+    pattern (https://docs.python.org/3/library/contextvars.html).
+    """
+    boundary = _AdmittedActionBoundary(str(agent_id), workspace_id, tenant_id, verify)
+    token = _ACTION_BOUNDARY.set(boundary)
+    try:
+        yield
+    finally:
+        boundary.active = False
+        _ACTION_BOUNDARY.reset(token)
+
+
+def admitted_action_tier(db, *, agent_id, workspace_id, tenant_id):
+    """Return (bound, verified tier); bound/None is a current-authority refusal.
+
+    Other agents keep their ordinary governance lookup. A matching agent may
+    never borrow this run's tier under another scope or after proof expires.
+    No serialized tier, job id, or caller-supplied context can create a boundary.
+    """
+    boundary = _ACTION_BOUNDARY.get()
+    if boundary is None or boundary.agent_id != str(agent_id):
+        return False, None
+    if (not boundary.active or boundary.workspace_id != workspace_id
+            or boundary.tenant_id != tenant_id):
+        return True, None
+    try:
+        return True, canonical_governance_tier(boundary.verify(db))
+    except Exception:
+        # Unavailable proof cannot become a legacy/current-row promotion.
+        return True, None
 
 CANONICAL_GOVERNANCE_TIERS: Tuple[str, ...] = (
     "student",
