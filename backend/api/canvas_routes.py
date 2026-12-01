@@ -347,7 +347,7 @@ async def attach_canvas_agent(
     result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
         canvas_id=canvas_id,agent_id=request.agent_id,role=request.role,operation_id=request.operation_id,
         expected_actor_id=request.expected_actor_id)
-    return _canvas_attachment_response(result,request.operation_id)
+    return _canvas_attachment_response(result,request.operation_id,db=db,actor_id=str(current_user.id))
 
 
 @router.get("/{canvas_id}/agents/operations/{operation_id}")
@@ -357,10 +357,10 @@ async def recover_canvas_attachment(canvas_id: str,operation_id: str,
     from services.canvas_context_service import write_canvas_attachment_decision
     result = await write_canvas_attachment_decision(db,user_id=str(current_user.id),
         canvas_id=canvas_id,operation_id=operation_id,read_only=True,expected_actor_id=expected_actor_id,expected_role=expected_role)
-    return _canvas_attachment_response(result,operation_id)
+    return _canvas_attachment_response(result,operation_id,db=db,actor_id=str(current_user.id))
 
 
-def _canvas_attachment_response(result,original_operation=None,operation_kind="canvas-attach"):
+def _canvas_attachment_response(result,original_operation=None,operation_kind="canvas-attach",*,db=None,actor_id=None):
     if result.get("status") in ("verified","already_applied"):
         return {"success":True,**result["data"]}
     operation=result.get("operation_id")
@@ -370,6 +370,23 @@ def _canvas_attachment_response(result,original_operation=None,operation_kind="c
         from core.agent_decision_write_service import _operation_id
         try:operation=_operation_id(operation_kind,original_operation)
         except ValueError:pass
+    if (operation and db is not None and actor_id
+            and result.get("verification",{}).get("effect")=="none"
+            and result.get("verification",{}).get("replay")!="do_not_repeat"):
+        # A refused repeat is not proof that its original never committed.
+        # Inspect only this authenticated caller's receipt identity, never
+        # another actor's metadata or an out-of-scope target's material.
+        from core.agent_decision_write_service import _fresh_session
+        from core.models import AuditLog
+        try:
+            with _fresh_session(db) as fresh:
+                bound=fresh.query(AuditLog.id).filter(AuditLog.id==str(operation),
+                    AuditLog.user_id==str(actor_id)).first() is not None
+        except Exception:
+            bound=None
+        if bound is not False:
+            result={**result,"verification":{**result.get("verification",{}),
+                "status":"unavailable","effect":"unknown","replay":"do_not_repeat"}}
     raise HTTPException(int(result.get("http_status") or 503),detail={
         "error":result.get("error_code"),"operation_id":operation,"verification":result.get("verification")})
 
@@ -394,7 +411,7 @@ async def detach_canvas_agent(canvas_id: str, agent_id: str,
     from services.canvas_context_service import write_canvas_attachment_decision
     result=await write_canvas_attachment_decision(db,user_id=str(current_user.id),canvas_id=canvas_id,
         agent_id=agent_id,operation_id=operation_id,expected_actor_id=expected_actor_id,detach=True)
-    return _canvas_attachment_response(result,operation_id,"canvas-detach")
+    return _canvas_attachment_response(result,operation_id,"canvas-detach",db=db,actor_id=str(current_user.id))
 
 
 @router.get("/{canvas_id}/agents/detach-operations/{operation_id}")
@@ -404,7 +421,7 @@ async def recover_canvas_detachment(canvas_id: str, operation_id: str,
     from services.canvas_context_service import write_canvas_attachment_decision
     result=await write_canvas_attachment_decision(db,user_id=str(current_user.id),canvas_id=canvas_id,
         operation_id=operation_id,expected_actor_id=expected_actor_id,read_only=True,detach=True)
-    return _canvas_attachment_response(result,operation_id,"canvas-detach")
+    return _canvas_attachment_response(result,operation_id,"canvas-detach",db=db,actor_id=str(current_user.id))
 
 
 # ============================================================================

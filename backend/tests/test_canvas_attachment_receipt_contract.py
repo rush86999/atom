@@ -381,3 +381,66 @@ def test_recovery_proves_requested_role_without_repeating_attachment(attach_worl
     assert recovered.json()['requested_role']=='collaborator'
     with Session(engine) as fresh:assert fresh.query(AuditLog).count()==1
     assert len(events)==1
+
+
+@pytest.mark.parametrize('change',[{'is_active':False},{'status':'suspended'}])
+def test_original_receipt_survives_later_actor_refusal(attach_world,change):
+    client,engine,user_id,events=attach_world
+    first=request(client);assert first.status_code==200,first.text
+    with Session(engine) as peer:
+        actor=peer.get(User,user_id)
+        for name,value in change.items():setattr(actor,name,value)
+        peer.commit()
+    replay=request(client);assert replay.status_code==403,replay.text
+    detail=replay.json()['detail']
+    assert detail['operation_id']==first.json()['operation_id']
+    assert detail['verification']['effect']=='unknown'
+    assert detail['verification']['replay']=='do_not_repeat'
+    with Session(engine) as fresh:assert fresh.query(AuditLog).count()==1
+    assert len(events)==1
+    with Session(engine) as peer:
+        actor=peer.get(User,user_id);actor.is_active=True;actor.status='active';peer.commit()
+    recovered=client.get('/api/canvas/own-canvas/agents/operations/'+first.json()['operation_id'],
+        params={'expected_actor_id':user_id,'expected_role':'collaborator'})
+    assert recovered.status_code==200,recovered.text
+    with Session(engine) as fresh:assert fresh.query(AuditLog).count()==1
+    assert len(events)==1
+
+
+def test_initial_actor_refusal_without_receipt_remains_no_effect(attach_world):
+    client,engine,user_id,events=attach_world
+    with Session(engine) as peer:
+        peer.get(User,user_id).is_active=False;peer.commit()
+    response=request(client);assert response.status_code==403,response.text
+    assert response.json()['detail']['verification']['effect']=='none'
+    with Session(engine) as fresh:assert fresh.query(AuditLog).count()==0
+    assert events==[]
+
+
+def test_authority_refusal_does_not_inspect_another_actors_receipt(attach_world):
+    from core.auth import get_current_user
+    client,engine,user_id,events=attach_world
+    first=request(client);assert first.status_code==200,first.text
+    with Session(engine) as peer:
+        other=peer.query(User).filter(User.id!=user_id).first()
+        other_id=str(other.id);other.is_active=False;peer.commit()
+    client.app.dependency_overrides[get_current_user]=lambda:SimpleNamespace(id=other_id)
+    response=request(client);assert response.status_code==403,response.text
+    assert response.json()['detail']['verification']['effect']=='none'
+    assert response.json()['detail']['verification'].get('replay')!='do_not_repeat'
+    with Session(engine) as fresh:assert fresh.query(AuditLog).count()==1
+    assert len(events)==1
+
+
+def test_unavailable_original_receipt_lookup_is_not_a_no_effect_proof(attach_world,monkeypatch):
+    import core.agent_decision_write_service as decisions
+    client,engine,_,events=attach_world
+    first=request(client);assert first.status_code==200,first.text
+    def unavailable(*args,**kwargs):raise RuntimeError('private receipt read marker')
+    monkeypatch.setattr(decisions,'_fresh_session',unavailable)
+    response=request(client);assert response.status_code==503,response.text
+    assert response.json()['detail']['verification']['effect']=='unknown'
+    assert response.json()['detail']['verification']['replay']=='do_not_repeat'
+    assert 'private receipt read marker' not in response.text
+    with Session(engine) as fresh:assert fresh.query(AuditLog).count()==1
+    assert len(events)==1

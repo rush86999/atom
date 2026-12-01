@@ -1,0 +1,28 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+___ test_original_receipt_is_not_cleared_by_later_authority_refusal[change0] ___
+<retained-negative-world>/test_replay_authority.py:17: in test_original_receipt_is_not_cleared_by_later_authority_refusal
+    assert not (detail.get('operation_id')==first.json()['operation_id'] and proof.get('effect')=='none' and proof.get('replay')!='do_not_repeat'),replay.text
+E   AssertionError: {"detail":{"error":"ACCOUNT_INACTIVE","operation_id":"agent:canvas-attach:attach-original","verification":{"status":"not_attempted","effect":"none"}}}
+E   assert not ('agent:canvas...tach-original' == 'agent:canvas...tach-original'
+E
+E       agent:canvas-attach:attach-original and 'none' == 'none'
+E
+E       none and None != 'do_not_repeat')
+E    +  where None = <built-in method get of dict object at 0x13dfeecc0>('replay')
+E    +    where <built-in method get of dict object at 0x13dfeecc0> = {'effect': 'none', 'status': 'not_attempted'}.get
+___ test_original_receipt_is_not_cleared_by_later_authority_refusal[change1] ___
+<retained-negative-world>/test_replay_authority.py:17: in test_original_receipt_is_not_cleared_by_later_authority_refusal
+    assert not (detail.get('operation_id')==first.json()['operation_id'] and proof.get('effect')=='none' and proof.get('replay')!='do_not_repeat'),replay.text
+E   AssertionError: {"detail":{"error":"ACCOUNT_INACTIVE","operation_id":"agent:canvas-attach:attach-original","verification":{"status":"not_attempted","effect":"none"}}}
+E   assert not ('agent:canvas...tach-original' == 'agent:canvas...tach-original'
+E
+E       agent:canvas-attach:attach-original and 'none' == 'none'
+E
+E       none and None != 'do_not_repeat')
+E    +  where None = <built-in method get of dict object at 0x143d80180>('replay')
+E    +    where <built-in method get of dict object at 0x143d80180> = {'effect': 'none', 'status': 'not_attempted'}.get
+=========================== short test summary info ============================
+FAILED ../../../../../../..<retained-negative-world>/test_replay_authority.py::test_original_receipt_is_not_cleared_by_later_authority_refusal[change0]
+FAILED ../../../../../../..<retained-negative-world>/test_replay_authority.py::test_original_receipt_is_not_cleared_by_later_authority_refusal[change1]
+2 failed in 3.92s
