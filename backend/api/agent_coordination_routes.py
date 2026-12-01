@@ -258,12 +258,34 @@ def _coordination_response(db, user_id, operation_id, result):
     return router.success_response(data=coordination_data(result), message="Original coordination state")
 
 
+@router.get("/canvas/{canvas_id}/coordination/operations")
+async def discover_coordination_operations(canvas_id: str,
+    user: User = Depends(require_permission(Permission.AGENT_VIEW)),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    expected_actor_id: Optional[str] = None, limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0, le=10000)):
+    """Navigation only: never admit, finalize, dispatch or answer a task."""
+    from core.canvas_coordination_discovery import list_original_coordinations
+    _same_coordination_subject(user, current_user)
+    if expected_actor_id is not None and expected_actor_id != str(current_user.id):
+        raise HTTPException(status_code=403, detail="Authenticated user changed")
+    result = list_original_coordinations(db, user_id=str(current_user.id),
+        canvas_id=canvas_id, limit=limit, offset=offset)
+    if result.get('status') != 'verified':
+        raise HTTPException(status_code=int(result.get('http_status') or 503),
+            detail={'error': result.get('error_code'), 'verification': result.get('verification')})
+    return router.success_response(data=result['data'], message="Original canvas tasks")
+
+
 @router.get("/canvas/{canvas_id}/coordination/operations/{operation_id}")
 async def read_coordination_operation(canvas_id: str, operation_id: str,
     user: User = Depends(require_permission(Permission.AGENT_VIEW)),
-    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    expected_actor_id: Optional[str] = None):
     """Read the original durable group; never admit, finalize or dispatch."""
     _same_coordination_subject(user, current_user)
+    if expected_actor_id is not None and expected_actor_id != str(current_user.id):
+        raise HTTPException(status_code=403, detail="Authenticated user changed")
     result = _original_coordination_for_canvas(db, user_id=str(current_user.id),
         canvas_id=canvas_id, operation_id=operation_id)
     return _coordination_response(db, str(current_user.id), operation_id, result)
