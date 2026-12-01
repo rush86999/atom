@@ -1491,11 +1491,10 @@ async def execute_agent_task(
                     workspace_id=workspace_id,
                     managed_overrides=managed_overrides,
                 )
-                # GenericAgent persists the execution row with
-                # getattr(self, "tenant_id") or "default". Carry the real
-                # tenant instead of silently landing the run in "default".
-                if namespace.get("tenant_id"):
-                    runner.tenant_id = namespace["tenant_id"]
+                # The server namespace includes an authoritative null for
+                # personal admissions. Preserve it through runtime attribution
+                # instead of retaining the registry row's fallback tenant.
+                runner.tenant_id = namespace["tenant_id"]
 
                 # 3. Determine Input
                 # ReAct loop needs a natural language instruction.
@@ -2124,9 +2123,8 @@ def _execution_namespace(
     agent_tenant = (
         None if agent is None else getattr(agent, "tenant_id", None))
     workspace = trusted.get("workspace_id") or agent_workspace or "default"
-    tenant = trusted.get("tenant_id")
-    if tenant is None:
-        tenant = agent_tenant
+    # Explicit null is frozen admission material, not a missing hint.
+    tenant = trusted["tenant_id"] if "tenant_id" in trusted else agent_tenant
     namespace = dict(trusted)
     namespace["workspace_id"] = str(workspace)
     namespace["tenant_id"] = None if tenant is None else str(tenant)
