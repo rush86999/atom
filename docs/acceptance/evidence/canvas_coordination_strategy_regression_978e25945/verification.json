@@ -91,6 +91,19 @@
       "source_hashes_verified": 21,
       "passed": true,
       "run": "/private/tmp/canvas-coordination-strategy-reg-strategy23-311-20261201"
+    },
+    {
+      "label": "strategy23_314",
+      "expected_passed": 23,
+      "counts": {
+        "passed": 23,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_hashes_verified": 21,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-strategy-reg-strategy23-314-20261201"
     }
   ],
   "full_family": "unqualified",
@@ -103,6 +116,9 @@
     "canonical46_314_pytest.log": "ae3d9674d1f6209a35fde63ab39b52260b9dd735f90c1da6ab2a78eedc3767c7",
     "public12_314_pytest.log": "43711c11798969e58e955a58cdba2e273d0b67a81d5726552dfd573bd66a0820",
     "canonical46_311_junit.xml": "d22e06b5a59ab14e9cd599f5ad74767d7681848ad99808d34d0835c4fe2cb617",
+    "strategy23_314_STATUS.json": "8c3c3a3d4558a39843c83b60293e9c0912293d6abcfc993c26301d3575117062",
+    "strategy23_314_START.json": "c715e865af457d5c918fd1aacf7e175e5d9b1c6cf49668409a60312e17ab3b73",
+    "strategy23_314_junit.xml": "722506608e29e5238cdac4a9e106e1cf8ced0196d51750305f36a2a310d31ebb",
     "original16_311_STATUS.json": "abd7479bd2501000f6f96e7967c9cddcf6437f4e439846cf1838ffe664b4ced6",
     "public12_311_junit.xml": "84be9e59e30181dec31c3197ef70e6bf7ecfd17e053ced138ff151606d130f28",
     "original16_314_pytest.log": "9c4af941afa53e43eba7cb8e033984b2b3ec63309b95a99697cf0674d14793c4",
@@ -122,6 +138,7 @@
     "public12_314_junit.xml": "00f30e05ee7b58637d17415589876d66a9482f40a1776e0582c7231dde739f85",
     "original16_314_START.json": "8358c0d3e16922d2628249c729c2381e88c1824f83fcd679e05bcf3bed38bfcb",
     "canonical46_311_STATUS.json": "2cc2773685bfedf4002be23e98c0faff468204ac0f4d3be6ddea401f976da6fd",
+    "strategy23_314_pytest.log": "81d661b58d5ef395234a91d37252c97f9606db97f8eb9b3c299d531006d5c775",
     "canonical46_314_STATUS.json": "63b64b80bbcd35f7d88cb6184f900d0309056f784e1a897aec948664542078d5",
     "strategy23_311_pytest.log": "e253a3174bf0be7d951fb3e37740139a1ef115a33114c77a6524614e5e6b73ca",
     "original16_311_START.json": "89ad766e4280f1791b334e642fdef4833dc6807f94e86b12c2f87b4fd2c24751",
