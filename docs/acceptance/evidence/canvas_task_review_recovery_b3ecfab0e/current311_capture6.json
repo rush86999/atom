@@ -1,0 +1,77 @@
+{
+  "decision": "rejected",
+  "response": {
+    "success": true,
+    "data": {
+      "decision": "rejected",
+      "action_id": "d757344f-0683-443e-8da6-ea6568335a9c",
+      "resume": {
+        "handled": true,
+        "resumed": false,
+        "status": "rejected",
+        "job_id": "4f061cec-1706-4d87-aa12-a75036d46e08",
+        "execution_id": "3a7e6880-de1a-5485-b6d8-691f748ea0b5",
+        "job_status": "failed",
+        "outcome": {
+          "job_status": "failed",
+          "outcome": "failed",
+          "reason": "task_admission_rejected",
+          "next_action": "review_failure",
+          "requires_reconciliation": false
+        },
+        "do_not_repeat": true
+      }
+    },
+    "timestamp": "2026-12-01T14:01:42.498342+00:00",
+    "message": "Action d757344f-0683-443e-8da6-ea6568335a9c rejected successfully"
+  },
+  "current": {
+    "status": "verified",
+    "operation_id": "agent:canvas-coordinate:task-review-root-rejected",
+    "canvas_id": "work-canvas",
+    "data": {
+      "coordination_type": "sequential",
+      "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+      "status": "pending_finalization",
+      "success": false,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "4f061cec-1706-4d87-aa12-a75036d46e08",
+          "execution_id": "3a7e6880-de1a-5485-b6d8-691f748ea0b5",
+          "status": "failed"
+        },
+        {
+          "agent_id": "coord-own2",
+          "status": "not_started"
+        }
+      ],
+      "incomplete_agents": [
+        "a1",
+        "coord-own2"
+      ],
+      "requires_reconciliation": true,
+      "do_not_repeat": true
+    },
+    "verification": {
+      "status": "verified",
+      "effect": "committed",
+      "replay": "read_only"
+    }
+  },
+  "jobs": [
+    {
+      "id": "4f061cec-1706-4d87-aa12-a75036d46e08",
+      "agent_id": "a1",
+      "status": "failed"
+    }
+  ],
+  "actions": [
+    {
+      "id": "d757344f-0683-443e-8da6-ea6568335a9c",
+      "status": "rejected"
+    }
+  ],
+  "calls": [],
+  "original_job_id": "4f061cec-1706-4d87-aa12-a75036d46e08"
+}

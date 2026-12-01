@@ -1,0 +1,303 @@
+
+tests/test_canvas_coordination_task_review.py::test_public_task_review_continues_original_coordination[approved] 
+-------------------------------- live log setup --------------------------------
+2026-12-01 09:01:36 [    INFO] EscalationManager initialized
+2026-12-01 09:01:36 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:36 [    INFO] EscalationManager initialized
+2026-12-01 09:01:36 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:36 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:36 [    INFO] AgentTaskRegistry initialized
+2026-12-01 09:01:38 [    INFO] MCP Service initialized
+2026-12-01 09:01:38 [ WARNING] Failed to initialize SES client: An HTTP Client raised an unhandled exception: Network transport is prohibited in controlled output tests
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:01:39 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:39 [    INFO] EscalationManager initialized
+2026-12-01 09:01:39 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:39 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:39 [    INFO] EscalationManager initialized
+2026-12-01 09:01:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:39 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:39 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:39 [    INFO] Registered task task-admission:1ce7da28-2c90-4c81-97bc-a7dd59174288 for agent a1, run de8607a2-dbe0-5374-9f64-ad6824de83f7
+2026-12-01 09:01:39 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:39 [    INFO] EscalationManager initialized
+2026-12-01 09:01:39 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:39 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:39 [    INFO] EscalationManager initialized
+2026-12-01 09:01:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:39 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:39 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:39 [    INFO] never-autonomous task admission reused durable HITL 442fa24b-dac0-4b52-910f-ef74656df66b for execution de8607a2-dbe0-5374-9f64-ad6824de83f7
+2026-12-01 09:01:39 [    INFO] Starting agent task: agent=a1 input_characters=286
+2026-12-01 09:01:39 [    INFO] EscalationManager initialized
+2026-12-01 09:01:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:39 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:39 [    INFO] LanceDBHandler initialized. ID: 5550015184. LANCEDB_AVAILABLE: True
+2026-12-01 09:01:39 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 09:01:39 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-task-review-continuation-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 09:01:39 [    INFO] LanceDB connected successfully
+2026-12-01 09:01:40 [    INFO] Recorded outcome for a1: success
+2026-12-01 09:01:40 [    INFO] EscalationManager initialized
+2026-12-01 09:01:40 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:40 [    INFO] Starting agent Second worker (ID: coord-own2)...
+2026-12-01 09:01:40 [    INFO] EscalationManager initialized
+2026-12-01 09:01:40 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:40 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:40 [    INFO] EscalationManager initialized
+2026-12-01 09:01:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:40 [    INFO] Executing ReAct loop: agent=coord-own2 input_characters=346
+2026-12-01 09:01:40 [    INFO] Unregistered task task-admission:1ce7da28-2c90-4c81-97bc-a7dd59174288
+2026-12-01 09:01:40 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/442fa24b-dac0-4b52-910f-ef74656df66b "HTTP/1.1 200 OK"
+2026-12-01 09:01:40 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 09:01:40 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 1}
+2026-12-01 09:01:40 [ WARNING] HITL 442fa24b-dac0-4b52-910f-ef74656df66b decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'already_claimed_or_settled', 'job_id': '3d678a73-9121-4ee9-a5f8-350e8a05cf32', 'execution_id': 'de8607a2-dbe0-5374-9f64-ad6824de83f7', 'job_status': 'success', 'do_not_repeat': True, 'coordination': {'status': 'verified', 'operation_id': 'agent:canvas-coordinate:task-review-root-approved', 'canvas_id': 'work-canvas', 'data': {'coordination_type': 'sequential', 'task': 'Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team', 'status': 'waiting', 'success': False, 'agent_results': [{'agent_id': 'a1', 'job_id': '3d678a73-9121-4ee9-a5f8-350e8a05cf32', 'execution_id': 'de8607a2-dbe0-5374-9f64-ad6824de83f7', 'status': 'success', 'output': 'Actual controlled output: a1', 'model_provenance': {'source': 'unknown'}}, {'agent_id': 'coord-own2', 'job_id': '48d62608-e67e-4c23-9157-f05fb00c0972', 'execution_id': '4c32ef8c-e919-567a-8b88-23646f9321fa', 'status': 'waiting'}], 'incomplete_agents': ['coord-own2'], 'requires_reconciliation': False, 'do_not_repeat': False, 'final_output': '[a1]\nActual controlled output: a1'}, 'verification': {'status': 'verified', 'effect': 'committed', 'replay': 'read_only'}}}
+2026-12-01 09:01:40 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/442fa24b-dac0-4b52-910f-ef74656df66b "HTTP/1.1 200 OK"
+2026-12-01 09:01:40 [    INFO] Registered task task-admission:8b2a6eae-3390-4aa0-a902-8ef83f3a68c0 for agent coord-own2, run 4c32ef8c-e919-567a-8b88-23646f9321fa
+2026-12-01 09:01:40 [    INFO] Starting agent Second worker (ID: coord-own2)...
+2026-12-01 09:01:40 [    INFO] EscalationManager initialized
+2026-12-01 09:01:40 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:40 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:40 [    INFO] EscalationManager initialized
+2026-12-01 09:01:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:40 [    INFO] Executing ReAct loop: agent=coord-own2 input_characters=346
+2026-12-01 09:01:40 [    INFO] never-autonomous task admission reused durable HITL 624f5a18-4f06-4132-ae53-7bada389b491 for execution 4c32ef8c-e919-567a-8b88-23646f9321fa
+2026-12-01 09:01:40 [    INFO] Starting agent task: agent=coord-own2 input_characters=346
+2026-12-01 09:01:40 [    INFO] EscalationManager initialized
+2026-12-01 09:01:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:40 [    INFO] LanceDBHandler initialized. ID: 5554001808. LANCEDB_AVAILABLE: True
+2026-12-01 09:01:40 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 09:01:40 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-task-review-continuation-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 09:01:40 [    INFO] LanceDB connected successfully
+2026-12-01 09:01:40 [    INFO] Recorded outcome for coord-own2: success
+2026-12-01 09:01:40 [    INFO] Unregistered task task-admission:8b2a6eae-3390-4aa0-a902-8ef83f3a68c0
+2026-12-01 09:01:40 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/624f5a18-4f06-4132-ae53-7bada389b491 "HTTP/1.1 200 OK"
+2026-12-01 09:01:40 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 09:01:40 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 2}
+2026-12-01 09:01:41 [ WARNING] HITL 624f5a18-4f06-4132-ae53-7bada389b491 decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'already_claimed_or_settled', 'job_id': '48d62608-e67e-4c23-9157-f05fb00c0972', 'execution_id': '4c32ef8c-e919-567a-8b88-23646f9321fa', 'job_status': 'success', 'do_not_repeat': True, 'coordination': {'status': 'verified', 'operation_id': 'agent:canvas-coordinate:task-review-root-approved', 'canvas_id': 'work-canvas', 'data': {'coordination_type': 'sequential', 'task': 'Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team', 'status': 'completed', 'success': True, 'agent_results': [{'agent_id': 'a1', 'job_id': '3d678a73-9121-4ee9-a5f8-350e8a05cf32', 'execution_id': 'de8607a2-dbe0-5374-9f64-ad6824de83f7', 'status': 'success', 'output': 'Actual controlled output: a1', 'model_provenance': {'source': 'unknown'}}, {'agent_id': 'coord-own2', 'job_id': '48d62608-e67e-4c23-9157-f05fb00c0972', 'execution_id': '4c32ef8c-e919-567a-8b88-23646f9321fa', 'status': 'success', 'output': 'Actual controlled output: coord-own2', 'model_provenance': {'source': 'unknown'}}], 'incomplete_agents': [], 'requires_reconciliation': False, 'do_not_repeat': False, 'final_output': '[a1]\nActual controlled output: a1\n\n[coord-own2]\nActual controlled output: coord-own2'}, 'verification': {'status': 'verified', 'effect': 'committed', 'replay': 'read_only', 'completion_audit_id': 'agent:canvas-coordinate-final:71e49e54-418e-5ba7-9611-d6bfd0ef7ea0'}}}
+2026-12-01 09:01:41 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/624f5a18-4f06-4132-ae53-7bada389b491 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 16%]
+tests/test_canvas_coordination_task_review.py::test_public_task_review_continues_original_coordination[rejected] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:01:42 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:42 [    INFO] EscalationManager initialized
+2026-12-01 09:01:42 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:42 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:42 [    INFO] EscalationManager initialized
+2026-12-01 09:01:42 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:42 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:42 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:42 [ WARNING] HITL d757344f-0683-443e-8da6-ea6568335a9c decided (rejected) but work did not resume: {'handled': True, 'resumed': False, 'status': 'rejected', 'job_id': '4f061cec-1706-4d87-aa12-a75036d46e08', 'execution_id': '3a7e6880-de1a-5485-b6d8-691f748ea0b5', 'job_status': 'failed', 'outcome': {'job_status': 'failed', 'outcome': 'failed', 'reason': 'task_admission_rejected', 'next_action': 'review_failure', 'requires_reconciliation': False}, 'do_not_repeat': True}
+2026-12-01 09:01:42 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/d757344f-0683-443e-8da6-ea6568335a9c "HTTP/1.1 200 OK"
+PASSED                                                                   [ 33%]
+tests/test_canvas_coordination_task_review.py::test_public_task_review_continues_original_coordination[lost_wake] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:01:43 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:43 [    INFO] EscalationManager initialized
+2026-12-01 09:01:43 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:43 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:43 [    INFO] EscalationManager initialized
+2026-12-01 09:01:43 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:43 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:43 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:44 [    INFO] Registered task task-admission:33edcc7f-198c-453b-97a4-98070695b981 for agent a1, run 2b9ea880-7b9c-574c-b85b-8c2e95b1880c
+2026-12-01 09:01:44 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:44 [    INFO] EscalationManager initialized
+2026-12-01 09:01:44 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:44 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:44 [    INFO] EscalationManager initialized
+2026-12-01 09:01:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:44 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:44 [    INFO] never-autonomous task admission reused durable HITL c9908df3-ded8-461e-b8cc-d7f3fc6878c4 for execution 2b9ea880-7b9c-574c-b85b-8c2e95b1880c
+2026-12-01 09:01:44 [    INFO] Starting agent task: agent=a1 input_characters=286
+2026-12-01 09:01:44 [    INFO] EscalationManager initialized
+2026-12-01 09:01:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:44 [    INFO] LanceDBHandler initialized. ID: 5487290384. LANCEDB_AVAILABLE: True
+2026-12-01 09:01:44 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 09:01:44 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-task-review-continuation-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 09:01:44 [    INFO] LanceDB connected successfully
+2026-12-01 09:01:44 [    INFO] Recorded outcome for a1: success
+2026-12-01 09:01:44 [    INFO] Unregistered task task-admission:33edcc7f-198c-453b-97a4-98070695b981
+2026-12-01 09:01:44 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/c9908df3-ded8-461e-b8cc-d7f3fc6878c4 "HTTP/1.1 200 OK"
+2026-12-01 09:01:44 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 09:01:44 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 3}
+2026-12-01 09:01:44 [    INFO] Starting agent Second worker (ID: coord-own2)...
+2026-12-01 09:01:44 [    INFO] EscalationManager initialized
+2026-12-01 09:01:44 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:44 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:44 [    INFO] EscalationManager initialized
+2026-12-01 09:01:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:44 [    INFO] Executing ReAct loop: agent=coord-own2 input_characters=346
+2026-12-01 09:01:44 [ WARNING] HITL c9908df3-ded8-461e-b8cc-d7f3fc6878c4 decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'already_claimed_or_settled', 'job_id': '2885c641-6f58-4054-ba45-f6b0cb57c9ac', 'execution_id': '2b9ea880-7b9c-574c-b85b-8c2e95b1880c', 'job_status': 'success', 'do_not_repeat': True, 'coordination': {'status': 'verified', 'operation_id': 'agent:canvas-coordinate:task-review-root-lost_wake', 'canvas_id': 'work-canvas', 'data': {'coordination_type': 'sequential', 'task': 'Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team', 'status': 'waiting', 'success': False, 'agent_results': [{'agent_id': 'a1', 'job_id': '2885c641-6f58-4054-ba45-f6b0cb57c9ac', 'execution_id': '2b9ea880-7b9c-574c-b85b-8c2e95b1880c', 'status': 'success', 'output': 'Actual controlled output: a1', 'model_provenance': {'source': 'unknown'}}, {'agent_id': 'coord-own2', 'job_id': '69dddb57-fba8-4d2b-af18-d76a06f7dd73', 'execution_id': 'e031a5cf-7351-56d0-8b0e-0238c4cc4c42', 'status': 'waiting'}], 'incomplete_agents': ['coord-own2'], 'requires_reconciliation': False, 'do_not_repeat': False, 'final_output': '[a1]\nActual controlled output: a1'}, 'verification': {'status': 'verified', 'effect': 'committed', 'replay': 'read_only'}}}
+2026-12-01 09:01:44 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/c9908df3-ded8-461e-b8cc-d7f3fc6878c4 "HTTP/1.1 200 OK"
+2026-12-01 09:01:44 [ WARNING] HITL c9908df3-ded8-461e-b8cc-d7f3fc6878c4 decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'already_claimed_or_settled', 'job_id': '2885c641-6f58-4054-ba45-f6b0cb57c9ac', 'execution_id': '2b9ea880-7b9c-574c-b85b-8c2e95b1880c', 'job_status': 'success', 'do_not_repeat': True, 'coordination': {'status': 'verified', 'operation_id': 'agent:canvas-coordinate:task-review-root-lost_wake', 'canvas_id': 'work-canvas', 'data': {'coordination_type': 'sequential', 'task': 'Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team', 'status': 'waiting', 'success': False, 'agent_results': [{'agent_id': 'a1', 'job_id': '2885c641-6f58-4054-ba45-f6b0cb57c9ac', 'execution_id': '2b9ea880-7b9c-574c-b85b-8c2e95b1880c', 'status': 'success', 'output': 'Actual controlled output: a1', 'model_provenance': {'source': 'unknown'}}, {'agent_id': 'coord-own2', 'job_id': '69dddb57-fba8-4d2b-af18-d76a06f7dd73', 'execution_id': 'e031a5cf-7351-56d0-8b0e-0238c4cc4c42', 'status': 'waiting'}], 'incomplete_agents': ['coord-own2'], 'requires_reconciliation': False, 'do_not_repeat': False, 'final_output': '[a1]\nActual controlled output: a1'}, 'verification': {'status': 'verified', 'effect': 'committed', 'replay': 'read_only'}}}
+2026-12-01 09:01:44 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/c9908df3-ded8-461e-b8cc-d7f3fc6878c4 "HTTP/1.1 200 OK"
+2026-12-01 09:01:44 [    INFO] Registered task task-admission:74ff0eeb-8b7f-487b-8041-70e1fee3e2ff for agent coord-own2, run e031a5cf-7351-56d0-8b0e-0238c4cc4c42
+2026-12-01 09:01:44 [    INFO] Starting agent Second worker (ID: coord-own2)...
+2026-12-01 09:01:44 [    INFO] EscalationManager initialized
+2026-12-01 09:01:44 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:44 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:44 [    INFO] EscalationManager initialized
+2026-12-01 09:01:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:44 [    INFO] Executing ReAct loop: agent=coord-own2 input_characters=346
+2026-12-01 09:01:44 [    INFO] never-autonomous task admission reused durable HITL c94fabad-361c-4e39-9b3c-17bf4a26f12a for execution e031a5cf-7351-56d0-8b0e-0238c4cc4c42
+2026-12-01 09:01:44 [    INFO] Starting agent task: agent=coord-own2 input_characters=346
+2026-12-01 09:01:44 [    INFO] EscalationManager initialized
+2026-12-01 09:01:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:44 [    INFO] LanceDBHandler initialized. ID: 5487255824. LANCEDB_AVAILABLE: True
+2026-12-01 09:01:44 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 09:01:44 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-task-review-continuation-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 09:01:44 [    INFO] LanceDB connected successfully
+2026-12-01 09:01:44 [    INFO] Recorded outcome for coord-own2: success
+2026-12-01 09:01:45 [    INFO] Unregistered task task-admission:74ff0eeb-8b7f-487b-8041-70e1fee3e2ff
+2026-12-01 09:01:45 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/c94fabad-361c-4e39-9b3c-17bf4a26f12a "HTTP/1.1 200 OK"
+2026-12-01 09:01:45 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 09:01:45 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 4}
+2026-12-01 09:01:45 [ WARNING] HITL c94fabad-361c-4e39-9b3c-17bf4a26f12a decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'already_claimed_or_settled', 'job_id': '69dddb57-fba8-4d2b-af18-d76a06f7dd73', 'execution_id': 'e031a5cf-7351-56d0-8b0e-0238c4cc4c42', 'job_status': 'success', 'do_not_repeat': True, 'coordination': {'status': 'verified', 'operation_id': 'agent:canvas-coordinate:task-review-root-lost_wake', 'canvas_id': 'work-canvas', 'data': {'coordination_type': 'sequential', 'task': 'Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team', 'status': 'completed', 'success': True, 'agent_results': [{'agent_id': 'a1', 'job_id': '2885c641-6f58-4054-ba45-f6b0cb57c9ac', 'execution_id': '2b9ea880-7b9c-574c-b85b-8c2e95b1880c', 'status': 'success', 'output': 'Actual controlled output: a1', 'model_provenance': {'source': 'unknown'}}, {'agent_id': 'coord-own2', 'job_id': '69dddb57-fba8-4d2b-af18-d76a06f7dd73', 'execution_id': 'e031a5cf-7351-56d0-8b0e-0238c4cc4c42', 'status': 'success', 'output': 'Actual controlled output: coord-own2', 'model_provenance': {'source': 'unknown'}}], 'incomplete_agents': [], 'requires_reconciliation': False, 'do_not_repeat': False, 'final_output': '[a1]\nActual controlled output: a1\n\n[coord-own2]\nActual controlled output: coord-own2'}, 'verification': {'status': 'verified', 'effect': 'committed', 'replay': 'read_only', 'completion_audit_id': 'agent:canvas-coordinate-final:e419e782-686f-505b-841c-beb24ba67344'}}}
+2026-12-01 09:01:45 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/c94fabad-361c-4e39-9b3c-17bf4a26f12a "HTTP/1.1 200 OK"
+PASSED                                                                   [ 50%]
+tests/test_canvas_coordination_task_review.py::test_lost_wake_replay_cannot_borrow_changed_authority_or_source[actor] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:01:46 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:46 [    INFO] EscalationManager initialized
+2026-12-01 09:01:46 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:46 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:46 [    INFO] EscalationManager initialized
+2026-12-01 09:01:46 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:46 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:46 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:46 [    INFO] Registered task task-admission:77183e70-15b0-4bba-aceb-b3ed57398724 for agent a1, run 9040ba3c-2671-5a3a-9ab5-21a1095ac894
+2026-12-01 09:01:46 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:46 [    INFO] EscalationManager initialized
+2026-12-01 09:01:46 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:46 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:46 [    INFO] EscalationManager initialized
+2026-12-01 09:01:46 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:46 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:46 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:46 [    INFO] never-autonomous task admission reused durable HITL 02a4c5de-852d-4bab-aaca-98901a9a2cd3 for execution 9040ba3c-2671-5a3a-9ab5-21a1095ac894
+2026-12-01 09:01:46 [    INFO] Starting agent task: agent=a1 input_characters=286
+2026-12-01 09:01:46 [    INFO] EscalationManager initialized
+2026-12-01 09:01:46 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:46 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:46 [    INFO] LanceDBHandler initialized. ID: 5487784400. LANCEDB_AVAILABLE: True
+2026-12-01 09:01:46 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 09:01:46 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-task-review-continuation-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 09:01:46 [    INFO] LanceDB connected successfully
+2026-12-01 09:01:46 [    INFO] Recorded outcome for a1: success
+2026-12-01 09:01:46 [    INFO] Unregistered task task-admission:77183e70-15b0-4bba-aceb-b3ed57398724
+2026-12-01 09:01:46 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/02a4c5de-852d-4bab-aaca-98901a9a2cd3 "HTTP/1.1 200 OK"
+2026-12-01 09:01:46 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 09:01:46 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 5}
+2026-12-01 09:01:46 [ WARNING] turn_fact circuit breaker OPENED after 5 consecutive failures (cooldown=120s) — extraction skipped
+2026-12-01 09:01:46 [ WARNING] API Error: ACCOUNT_INACTIVE - This account is not active; refresh and sign in again
+2026-12-01 09:01:46 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/02a4c5de-852d-4bab-aaca-98901a9a2cd3 "HTTP/1.1 403 Forbidden"
+PASSED                                                                   [ 66%]
+tests/test_canvas_coordination_task_review.py::test_lost_wake_replay_cannot_borrow_changed_authority_or_source[canvas] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:01:48 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:48 [    INFO] EscalationManager initialized
+2026-12-01 09:01:48 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:48 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:48 [    INFO] EscalationManager initialized
+2026-12-01 09:01:48 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:48 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:48 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:48 [    INFO] Registered task task-admission:29f5542e-e533-4006-b7c1-862f6d878a26 for agent a1, run b700b3a0-54bc-5810-bbe0-80580ed5f2fa
+2026-12-01 09:01:48 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:48 [    INFO] EscalationManager initialized
+2026-12-01 09:01:48 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:48 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:48 [    INFO] EscalationManager initialized
+2026-12-01 09:01:48 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:48 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:48 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:48 [    INFO] never-autonomous task admission reused durable HITL 62c4b1a8-4c12-4760-ab9f-b43b14fa230d for execution b700b3a0-54bc-5810-bbe0-80580ed5f2fa
+2026-12-01 09:01:48 [    INFO] Starting agent task: agent=a1 input_characters=286
+2026-12-01 09:01:48 [    INFO] EscalationManager initialized
+2026-12-01 09:01:48 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:48 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:48 [    INFO] LanceDBHandler initialized. ID: 5558884752. LANCEDB_AVAILABLE: True
+2026-12-01 09:01:48 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 09:01:48 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-task-review-continuation-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 09:01:48 [    INFO] LanceDB connected successfully
+2026-12-01 09:01:48 [    INFO] Recorded outcome for a1: success
+2026-12-01 09:01:48 [    INFO] Unregistered task task-admission:29f5542e-e533-4006-b7c1-862f6d878a26
+2026-12-01 09:01:48 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/62c4b1a8-4c12-4760-ab9f-b43b14fa230d "HTTP/1.1 200 OK"
+2026-12-01 09:01:48 [ WARNING] HITL 62c4b1a8-4c12-4760-ab9f-b43b14fa230d decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'refused', 'reason': 'execution_authority_unavailable'}
+2026-12-01 09:01:48 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/62c4b1a8-4c12-4760-ab9f-b43b14fa230d "HTTP/1.1 200 OK"
+PASSED                                                                   [ 83%]
+tests/test_canvas_coordination_task_review.py::test_lost_wake_replay_cannot_borrow_changed_authority_or_source[cancelled_child] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:01:49 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:49 [    INFO] EscalationManager initialized
+2026-12-01 09:01:49 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:49 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:49 [    INFO] EscalationManager initialized
+2026-12-01 09:01:49 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:49 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:49 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:49 [    INFO] Registered task task-admission:3f9bd676-c2f3-4477-b74c-3e1013d9c7cb for agent a1, run c3544e23-c59c-588c-abda-af08b69c87c4
+2026-12-01 09:01:49 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:01:49 [    INFO] EscalationManager initialized
+2026-12-01 09:01:49 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:01:49 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:01:49 [    INFO] EscalationManager initialized
+2026-12-01 09:01:49 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:49 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:49 [    INFO] Executing ReAct loop: agent=a1 input_characters=286
+2026-12-01 09:01:49 [    INFO] never-autonomous task admission reused durable HITL cdbdf20f-36a7-4d55-8610-9a83ccac4b0e for execution c3544e23-c59c-588c-abda-af08b69c87c4
+2026-12-01 09:01:49 [    INFO] Starting agent task: agent=a1 input_characters=286
+2026-12-01 09:01:49 [    INFO] EscalationManager initialized
+2026-12-01 09:01:49 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:01:49 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:01:49 [    INFO] LanceDBHandler initialized. ID: 5564477904. LANCEDB_AVAILABLE: True
+2026-12-01 09:01:49 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 09:01:49 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-task-review-continuation-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 09:01:49 [    INFO] LanceDB connected successfully
+2026-12-01 09:01:49 [    INFO] Recorded outcome for a1: success
+2026-12-01 09:01:49 [    INFO] Unregistered task task-admission:3f9bd676-c2f3-4477-b74c-3e1013d9c7cb
+2026-12-01 09:01:49 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/cdbdf20f-36a7-4d55-8610-9a83ccac4b0e "HTTP/1.1 200 OK"
+2026-12-01 09:01:49 [ WARNING] HITL cdbdf20f-36a7-4d55-8610-9a83ccac4b0e decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'already_claimed_or_settled', 'job_id': '23d21c94-8ffe-456d-93ff-025bc70e79cd', 'execution_id': 'c3544e23-c59c-588c-abda-af08b69c87c4', 'job_status': 'cancelled', 'do_not_repeat': True}
+2026-12-01 09:01:49 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/cdbdf20f-36a7-4d55-8610-9a83ccac4b0e "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_canvas_coordination_task_review.py::test_public_task_review_continues_original_coordination[approved]
+  /private/tmp/atom-canvas-task-review-continuation-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-task-review-current6-311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 6 passed, 6 warnings in 31.81s ========================

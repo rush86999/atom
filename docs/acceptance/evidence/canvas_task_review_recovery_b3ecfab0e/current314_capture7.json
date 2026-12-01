@@ -1,0 +1,90 @@
+{
+  "decision": "lost_wake",
+  "response": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "50401a31-533e-4510-966a-89e3a8f71c8e",
+      "resume": {
+        "handled": true,
+        "resumed": true,
+        "kind": "agent_job",
+        "notification_status": "sent",
+        "status": "resumed",
+        "job_id": "75ad4380-706b-4c47-abed-58e8e70ba8f7",
+        "execution_id": "2b9ea880-7b9c-574c-b85b-8c2e95b1880c",
+        "job_status": "success",
+        "do_not_repeat": true,
+        "outcome": {
+          "job_status": "success",
+          "outcome": "success",
+          "reason": "execution_succeeded",
+          "next_action": "none",
+          "requires_reconciliation": false
+        },
+        "coordination": {
+          "status": "unavailable",
+          "do_not_repeat": true,
+          "requires_reconciliation": true
+        }
+      }
+    },
+    "timestamp": "2026-12-01T14:04:27.810910+00:00",
+    "message": "Action 50401a31-533e-4510-966a-89e3a8f71c8e approved successfully"
+  },
+  "current": {
+    "status": "verified",
+    "operation_id": "agent:canvas-coordinate:task-review-root-lost_wake",
+    "canvas_id": "work-canvas",
+    "data": {
+      "coordination_type": "sequential",
+      "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+      "status": "admitted",
+      "success": false,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "75ad4380-706b-4c47-abed-58e8e70ba8f7",
+          "execution_id": "2b9ea880-7b9c-574c-b85b-8c2e95b1880c",
+          "status": "success",
+          "output": "Actual controlled output: a1",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "coord-own2",
+          "status": "not_started"
+        }
+      ],
+      "incomplete_agents": [
+        "coord-own2"
+      ],
+      "requires_reconciliation": false,
+      "do_not_repeat": false,
+      "final_output": "[a1]\nActual controlled output: a1"
+    },
+    "verification": {
+      "status": "verified",
+      "effect": "committed",
+      "replay": "read_only"
+    }
+  },
+  "jobs": [
+    {
+      "id": "75ad4380-706b-4c47-abed-58e8e70ba8f7",
+      "agent_id": "a1",
+      "status": "success"
+    }
+  ],
+  "actions": [
+    {
+      "id": "50401a31-533e-4510-966a-89e3a8f71c8e",
+      "status": "approved"
+    }
+  ],
+  "calls": [
+    "a1"
+  ],
+  "original_job_id": "75ad4380-706b-4c47-abed-58e8e70ba8f7"
+}
