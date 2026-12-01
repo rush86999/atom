@@ -677,6 +677,9 @@ def read_original_coordination(db, *, user_id, operation_id):
                     or decisions._state_digest(latest["data"]) != decisions._state_digest(current["data"])
                     or decisions._verify_audit(fresh, expected).get("status") != "verified"):
                 raise ValueError("Coordination result changed during verification")
+            if plan.get("strategy_record"):
+                if decisions._state_digest(strategy_state(fresh, plan)) != decisions._state_digest(material["strategy_state"]):
+                    raise ValueError("Original strategy changed during the final readback fence")
             return {**current, "verification": {**current["verification"],
                     "completion_audit_id": expected["operation_id"]}}
     except Exception:
