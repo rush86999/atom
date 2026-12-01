@@ -229,14 +229,21 @@ def test_terminal_child_without_execution_seals_original_outcome_once(real_env,m
  assert calls==expected_calls
 
 
-def test_public_information_answer_advances_original_coordination_without_manual_retry(real_env,monkeypatch):
+@pytest.mark.parametrize('change_after_resume',[None,'actor','canvas'])
+def test_public_information_answer_advances_original_coordination_without_manual_retry(real_env,monkeypatch,change_after_resume):
  from core.react_models import InformationWaitRequest
+ from core.models import User
  from tests.test_agent_run_outcome_join_contract import _client
  task,calls,inputs,first=_prepare(real_env,monkeypatch)
  async def reasoning(self,task_input,memory,history,context=None,utility_delta=None):
   calls.append(self.id);inputs[self.id]=json.loads(task_input)
   if self.id=='a1' and calls.count('a1')==1:
    return ReActStep(thought='Need a fact before continuing',information_wait=InformationWaitRequest(question='What is the missing value?',missing_fact='requested_value'))
+  if self.id=='a1' and change_after_resume:
+   with real_env.SessionLocal() as peer:
+    if change_after_resume=='actor':peer.get(User,'member-1').status='inactive'
+    else:peer.get(Canvas,'work-canvas').content={'peer_source':'changed while resumed'}
+    peer.commit()
   return ReActStep(thought='Use actual completed work',final_answer='Actual resumed output: '+self.id)
  monkeypatch.setattr('core.generic_agent.GenericAgent._react_step',reasoning)
  initial=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
@@ -250,6 +257,17 @@ def test_public_information_answer_advances_original_coordination_without_manual
  assert response.status_code in (200,202),response.text
  with real_env.db_session() as db:
   completed=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
+ if change_after_resume:
+  assert completed['status']!='verified',completed
+  assert completed['verification']['effect'] in ('committed','unknown'),completed
+  assert completed['verification']['replay']=='do_not_repeat'
+  assert calls==['a1','a1']
+  with real_env.SessionLocal() as db:
+   assert db.query(AgentJob).count()==db.query(AgentExecution).count()==1
+   if change_after_resume=='actor':assert db.get(User,'member-1').status=='inactive'
+   else:assert db.get(Canvas,'work-canvas').content=={'peer_source':'changed while resumed'}
+  assert response.json()['data']['coordination']['status']=='committed_unverified',response.text
+  return
  assert completed['status']=='verified' and completed['data']['status']=='completed',completed
  assert calls==['a1','a1','coord-own2']
  assert inputs['coord-own2']['prior_specialist_outputs']==[{'agent_id':'a1','output':'Actual resumed output: a1'}]

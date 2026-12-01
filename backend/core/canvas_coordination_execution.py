@@ -453,6 +453,45 @@ def _final_id(identity):
         uuid.uuid5(uuid.NAMESPACE_URL, "coordination-outcome:" + identity)))
 
 
+async def continue_after_information_wait(*, bind, actor_id, agent_id, job_id, execution_id):
+    """Join an existing resumer to its server-bound original coordination.
+
+    Ordinary jobs have no such binding and keep their existing response. No
+    request-supplied parent identity, replacement actor or new runner is used.
+    """
+    from sqlalchemy.orm import Session
+    from core.models import AgentJob
+    with Session(bind=bind) as db:
+        job = db.get(AgentJob, job_id, populate_existing=True)
+        if job is None:
+            return None
+        try:
+            payload = json.loads(job.result_summary or "{}")
+        except (TypeError, ValueError):
+            return None
+        binding = payload.get("resource_binding") if isinstance(payload, dict) else None
+        if not isinstance(binding, dict) or not binding.get("coordination_operation_id"):
+            return None
+        identity = binding["coordination_operation_id"]
+        try:
+            plan, actor = _load_original(db, user_id=actor_id, operation_id=identity)
+            child = next(x for x in plan["children"] if x["agent_id"] == str(agent_id))
+            original = _owned_child(db, plan, child, identity)
+            if (str(plan["actor_id"]) != str(actor_id) or original is None
+                    or str(original[0].id) != str(job_id)
+                    or str(original[1].get("execution_id") or "") != str(execution_id)
+                    or str(original[1].get("dispatch_execution_id") or "") != str(execution_id)):
+                raise ValueError("Resumed child is not the original coordination owner")
+        except Exception as exc:
+            logger.warning("Coordination continuation refused: error_class=%s", type(exc).__name__)
+            return decisions._committed_unverified(identity, {"status": "unavailable"}, target_id="")
+    # The canonical wait/answer owner already resumed the SAME execution. The
+    # controller now reads it, skips completed work and admits only its next
+    # original child under the existing authority/material transaction.
+    return await execute_original_sequential(user_id=actor_id, operation_id=identity,
+                                            db_factory=lambda: Session(bind=bind))
+
+
 def _final_material(db, record_id):
     row = db.get(TaskOperationRecord, record_id, populate_existing=True)
     if row is None or not isinstance(row.result_json, dict):

@@ -4180,7 +4180,10 @@ async def resume_information_wait_action(
         await _broadcast_agent_outcome(
             agent_id, effective,
             _execution_namespace(None, trusted), result)
-        return {
+        from core.canvas_coordination_execution import continue_after_information_wait
+        coordination = await continue_after_information_wait(bind=bind, actor_id=actor_id,
+            agent_id=agent_id, job_id=job_id, execution_id=execution_id)
+        response = {
             "handled": True,
             "resumed": True,
             "status": "resumed",
@@ -4190,6 +4193,9 @@ async def resume_information_wait_action(
             "outcome": effective,
             "result": result,
         }
+        if coordination is not None:
+            response["coordination"] = coordination
+        return response
     except Exception as exc:  # noqa: BLE001 — answer already durable
         logger.error(
             "Information wait resume failed: wait=%s error_class=%s",
@@ -5325,6 +5331,8 @@ async def answer_agent_job_information_wait(
             "requires_reconciliation", False),
         "resumed": True,
     }
+    if resume.get("coordination") is not None:
+        data["coordination"] = resume["coordination"]
     if current.get("wait_receipt") is not None:
         data["wait_receipt"] = current["wait_receipt"]
     if data["job_status"] in _JOB_WAITING_STATUSES:

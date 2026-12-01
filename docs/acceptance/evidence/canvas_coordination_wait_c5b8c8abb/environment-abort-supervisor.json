@@ -1,0 +1,8 @@
+{
+  "phase": "environment_aborted",
+  "runner_exit_code": 1,
+  "reason": "ENOSPC while writing pytest JUnit and runner STATUS; no qualified product result",
+  "raw_status_unreliable": true,
+  "original_world_retained": true,
+  "at": "2026-12-01T06:49:35.013916+00:00"
+}
