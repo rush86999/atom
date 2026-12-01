@@ -4205,6 +4205,18 @@ What is your next step?"""
                     else:
                         _metadata.pop("resume_state", None)
                         _metadata.pop("wait_receipt", None)
+                    # output_summary is a display excerpt, not a recoverable
+                    # deliverable. Preserve exactly the same public text as the
+                    # response in this existing execution transaction. Never
+                    # retain a previous success across a wait/failure update.
+                    _public_output = result.get("output")
+                    if success and isinstance(_public_output, str) and _public_output.strip():
+                        _metadata["public_output"] = {
+                            "schema": 1, "execution_id": _execution_id,
+                            "status": result["status"], "output": _public_output,
+                        }
+                    else:
+                        _metadata.pop("public_output", None)
                     # Durable truth for the sandbox ceiling this run actually
                     # used. A legacy/unverified maturity is explicit, not
                     # silently promoted or hidden.
