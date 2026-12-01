@@ -3408,7 +3408,8 @@ def _finish_job(
             .where(*conditions)
             .values(**values)
             .execution_options(synchronize_session=False))
-        if finished.rowcount == 1 and outcome.get("requires_reconciliation") and execution_id:
+        if (finished.rowcount == 1 and execution_id
+                and (outcome.get("requires_reconciliation") or expired_wait_action)):
             row = session.get(AgentExecution, str(execution_id))
             if row is not None:
                 admitted_agent_id = agent_id or job.agent_id
@@ -3425,7 +3426,7 @@ def _finish_job(
                         or row.tenant_id != namespace["tenant_id"]):
                     session.rollback()
                     return None
-                if row.status in ("waiting", "running"):
+                if outcome.get("requires_reconciliation") and row.status in ("waiting", "running"):
                     metadata = dict(row.metadata_json or {})
                     metadata["outcome_uncertainty"] = {
                         "job_id": str(job_id), "execution_id": str(execution_id),
@@ -3457,11 +3458,14 @@ def _finish_job(
                     )),
                 )
                 .values(status=HITLActionStatus.EXPIRED.value))
-            if execution_id:
+            if execution_id and row is not None:
                 session.execute(
                     update(AgentExecution)
                     .where(
                         AgentExecution.id == str(execution_id),
+                        AgentExecution.agent_id == (agent_id or job.agent_id),
+                        AgentExecution.workspace_id == namespace["workspace_id"],
+                        AgentExecution.tenant_id == namespace["tenant_id"],
                         AgentExecution.status == "waiting",
                     )
                     .values(
