@@ -195,6 +195,18 @@ Broader consumer follow-through:65 unchanged initial-claim/outcome/tier/resource
 
 ## December 1 successor checkpoint and next work
 
+Shared-governance dependency successor `4b38f0915` now passes three decisive
+Python 3.11 cases: original autonomous work, matching stored-tier corruption
+refusal, and actual served MCP handler invocation. The 20-control dual-version
+selection and shared visibility/admission/decision-callers gates must qualify
+before submission. Empty/default shared aliases reuse the existing reader rule;
+all decision callers of the central visibility helper require regression review.
+New effective/raw scope and tier authority are bound in the original keyed job/
+receipt result; running remains an execution latch, not a maturity downgrade.
+Keep all original negative worlds, including the unroutable synthetic tool
+fixture correction. Neither earlier 11/49 controls nor legacy 162 controls are
+silently inherited onto this changed candidate. Dynamic planning remains open.
+
 Source `7037b3476` adds the final linked-strategy readback fence. Its 15 strategy
 controls pass on both Python versions; original negative SQL worlds, exact
 contribution/status race captures and fixture corrections remain retained.

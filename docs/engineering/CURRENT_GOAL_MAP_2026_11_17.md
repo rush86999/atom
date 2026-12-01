@@ -19,6 +19,18 @@ layer over them.
 
 ## December 1 coordination execution candidate (in progress)
 
+Latest shared-governance candidate: `4b38f0915`. The actual autonomous-action,
+matching job/receipt tier-corruption refusal, and served MCP-handler twins pass
+on Python 3.11 (3 controls). New admissions bind effective execution scope, raw
+actor/agent scope and original tier/source/actor/operation in the existing keyed
+receipt/job material. An active task-local verifier refreshes original authority
+for every action/capability read and retains the original tier ceiling. No new
+table or replacement execution engine is introduced.
+[Current decisive evidence](../acceptance/evidence/admitted_maturity_proof_actual3_4b38f0915/README.md).
+Full 20-control dual-interpreter qualification, shared decision-callers regression,
+enabled dynamic planning and whole-family acceptance remain open. The earlier
+11-control and 49-control results below are source-bound, not inherited green.
+
 Current fallback product: `0e614e3ba`, expanded controls `52e58898c`, dual-interpreter
 evidence `a24604674`. Its combined 49 controls pass on Python 3.11 and 3.14.
 Flag-disabled dynamic requests execute the original durable canonical children;
@@ -26,11 +38,11 @@ replay after a flag change reconciles the original receipt without new planning.
 Foreign specialists are refused before planner construction. Enabled dynamic
 planning remains unqualified. [Fallback evidence](../acceptance/evidence/canvas_dynamic_fallback_0e614e3ba/README.md).
 
-A new actual public-run probe exposes a shared maturity-consumer dependency:
+The retained initial public-run probe exposed a shared maturity-consumer dependency:
 an admitted autonomous runner correctly retains its tier, but the action checker
 reads the transient `running` registry status and refuses `plan` as student.
-The student refusal twin passes. This is an open defect, not repaired authority
-or actual tool-dispatch qualification.
+The student refusal twin passed. Its successor is under qualification above;
+this original negative remains preserved.
 [Failure-first evidence](../acceptance/evidence/admitted_action_maturity_negative_a24604674/README.md).
 
 Preceding read-fence source: `7037b3476`. Public sequential coordination and scoped
