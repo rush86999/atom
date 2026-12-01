@@ -3,14 +3,17 @@
   "targeted_controls": 4,
   "targeted_python": "3.11",
   "source_files_verified": 14,
-  "broader_qualification": "pending",
+  "broader_qualification": "local focused46 and existing callers65 passed on3.11 and3.14; public integration pending",
   "public_route": "unqualified",
   "negative_execution_source_retained": true,
   "artifacts": {
+    "callers65_314_junit.xml": "7221ada0b56d448ea04482723c51eccaf0bce0ded3241ff79fbc97fc4ac46828",
     "personal_negative3_STATUS.json": "7969ef00057f3ed7a12cd7ba8427b252e0ca1fd303661886cefe5ba1e1a6350a",
     "personal_negative3_pytest.log": "170420abf8b7e084c50b9d464ec0c5845ad9ec812f5d0211ff0b149c74d25d10",
+    "callers65_314_STATUS.json": "70454b4127be8d6a47caf1b0ca9e251754481e8873dc85759e2d857e93fc3ce4",
     "current4_pytest.log": "e13d2660e27217387c67fa1b5602eb4453450d4dbdb78668ed8aa4cd7552cda9",
     "full46_311_pytest.log": "09529e0655fbc976cd6fde2ad29f29e6f1e93bc5c5e33c6af3f47d5c91c4d501",
+    "callers65_314_START.json": "d0f3d2c82825162ad7a27b617c3b8177357d555925ba2d2fa2a6fc56e71c77c4",
     "full46_314_pytest.log": "afe26d41888e615cce9c9b088ee8beb733d199f568c2e344cfe2ec97ad795ed7",
     "callers65_311_START.json": "30362db35771f5d4f75032080c7f2d23a3ab749bf77017ced240995f1a324aaf",
     "full46_311_junit.xml": "915f763db9142afd3d3af964d56c3f88e3c7b9b0715f6459d2f320ff418a211c",
@@ -18,7 +21,7 @@
     "callers65_311_STATUS.json": "3c4c700fe34a79a014fbd9ff5adcd0b641c603840ee1f4f9ad5793c08926006f",
     "active_sibling_negative1_STATUS.json": "2a8b531514ee0ce5cde0df3dcd71acfa93980d03f29c43a7f41e194e4c3c8c07",
     "active_sibling_negative1_pytest.log": "acd2ffed69796b521720389947d3882cd49c71788e55e5eb5ad22beef25730db",
-    "README.md": "64877252f65cac85f07b52e13afc8bf24b46a90c8b177a8b3228f4642ac359bc",
+    "README.md": "3eb7d4203bd50c30e3c1f2b77036e298b2ed7f7475a79b59696c9e14c9904f28",
     "full46_311_STATUS.json": "a3d30b3c9ae4196499e5852b9ebc074312983dc4f13469d3c30c9d90e755a337",
     "current4_STATUS.json": "8114dc1bacf63f9f52990968ebe6a38504250727961b3c003708216d068624ed",
     "full46_314_junit.xml": "a9d12d057c9428f5ed49f557a737725ba5b98461b2b31a539130392e7d66c283",
@@ -27,6 +30,7 @@
     "personal_negative3_START.json": "908b6c70726bd695d4363f2b92f77018130b64339de57f6d799a5441c3a71e45",
     "full46_314_STATUS.json": "6130951767b49b9402dda54b3a4d9c29d39ac9d51cf4bf12e788c506af60ac12",
     "full46_311_START.json": "2cbd213dd3a29bca6c7fdf69db9a59296c9d15df647e4bed226f844cf491569c",
+    "callers65_314_pytest.log": "0c6e73e4324f24dec39d9b02cc6d61d8eb02f26f484c288e5b5cc4a0f4afac37",
     "current4_START.json": "1e0b0607be143bfbdf8b8f1748f9a6b3133c4af12670691b1b21d78da1b38a40",
     "active_sibling_negative1_START.json": "8871d9c2ab572027c2aff91f06cbaf65d153e82139e4c62eda87e4008f7d6bca",
     "full46_314_START.json": "c2e8f50c32760cec7307d6b5d11cb6cedad521d9d8804c8969f5e73de865d35b",
@@ -38,5 +42,6 @@
   },
   "full_311_passed": 46,
   "full_314_passed": 46,
-  "callers65_311_passed": 65
+  "callers65_311_passed": 65,
+  "callers65_314_passed": 65
 }
