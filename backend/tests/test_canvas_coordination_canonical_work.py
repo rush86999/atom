@@ -244,9 +244,9 @@ def test_public_information_answer_advances_original_coordination_without_manual
  assert calls==['a1']
  job_id=initial['data']['agent_results'][0]['job_id']
  with real_env.SessionLocal() as db:
-  job=db.get(AgentJob,job_id);execution_id=json.loads(job.result_summary)['execution_id']
+  job=db.get(AgentJob,job_id);payload=json.loads(job.result_summary);execution_id=payload['execution_id'];correlation=payload['wait_receipt']['correlation_id']
   assert db.query(AgentJob).count()==db.query(AgentExecution).count()==1
- response=_client(real_env).post('/api/agents/a1/jobs/'+job_id+'/answer',json={'answer':'The requested value is 42'})
+ response=_client(real_env).post('/api/agents/a1/jobs/'+job_id+'/answer',json={'answer':'The requested value is 42','correlation_id':correlation})
  assert response.status_code in (200,202),response.text
  with real_env.db_session() as db:
   completed=read_original_coordination(db,user_id='member-1',operation_id=first['operation_id'])
@@ -256,6 +256,6 @@ def test_public_information_answer_advances_original_coordination_without_manual
  with real_env.SessionLocal() as db:
   assert db.query(AgentJob).count()==db.query(AgentExecution).count()==2
   assert json.loads(db.get(AgentJob,job_id).result_summary)['execution_id']==execution_id
- replay=_client(real_env).post('/api/agents/a1/jobs/'+job_id+'/answer',json={'answer':'The requested value is 42'})
+ replay=_client(real_env).post('/api/agents/a1/jobs/'+job_id+'/answer',json={'answer':'The requested value is 42','correlation_id':correlation})
  assert replay.status_code in (200,202),replay.text
  assert calls==['a1','a1','coord-own2']
