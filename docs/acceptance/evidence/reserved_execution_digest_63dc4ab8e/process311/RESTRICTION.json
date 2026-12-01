@@ -1,0 +1,8 @@
+{
+  "earlier_attempt": "/private/tmp/canvas-reserved-execution-process1-311-20261201",
+  "result": "Failed before local-server startup: socket.bind PermissionError. Original files retained; no product claim.",
+  "authorized_attempt_source": "727ccdcb4",
+  "passed": 1,
+  "failed": 0,
+  "scope": "Real subprocess crash before claim, missing original execution-row recovery, same identity, second process no re-fire; transport controlled."
+}

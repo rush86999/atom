@@ -1,0 +1,27 @@
+{
+  "source": "e547182a9",
+  "source_sha256": {
+    "backend/core/coordination_planning.py": "becc7f6952d7261d314cbde0523c3a245e07613cf735833cea13598f0a562839",
+    "backend/core/governance_tier.py": "dda8bea678ae14d09d0f63d0df08865361bf160e809079b689d2a18a9cd99ea9",
+    "backend/core/generic_agent.py": "7926f0d3dcf83e42257a17612abc07a7f27516194c3c6be469d2da3ec47af27b",
+    "backend/core/canvas_coordination_execution.py": "ad416e81da630e374b237496e92e4a3b9def6a49199da6eeda1237e5164f9aa0",
+    "backend/api/agent_routes.py": "98d72abf930e6f726b25537b9613f5c6965721c6fc484ab24c3297a70b76bf87",
+    "backend/tests/test_coordination_planning_runner.py": "7f2ef5b8f32b92982f2c01e5450f00aa8dc04a9b96878ce2a5357b671e60d23e",
+    "backend/tests/test_coordination_dependency_order.py": "a9ca2d5b8e14eee90d73a98a7783d10ff731fafb58ad27e3e2cc141727cfa5eb"
+  },
+  "python311": {
+    "passed": 27,
+    "failed": 0
+  },
+  "python314": {
+    "passed": 27,
+    "failed": 0
+  },
+  "scope": "Controlled consumer and ordering only. In-memory stores and doubled governance/transport; no composed controller acceptance, public activation, live model, full affected qualification or parallel execution claim.",
+  "open": [
+    "Composed original plan/jobs/executions/phase results/work integration",
+    "Public dynamic activation replacement of bare planner",
+    "Actual shared authority/policy/budget boundary matrix",
+    "Broader affected regressions and exact latest hosted CI"
+  ]
+}

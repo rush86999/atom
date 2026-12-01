@@ -1,0 +1,41 @@
+
+backend/tests/test_coordination_planning_runner.py::test_unbound_or_forged_context_keeps_ordinary_reasoning 
+-------------------------------- live log call ---------------------------------
+2026-12-01 11:29:46 [ WARNING] 🧪 pytest detected: honoring explicit non-dev test DB (sqlite:///:memory:)
+2026-12-01 11:29:46 [    INFO] Async database support enabled
+PASSED                                                                   [  3%]
+backend/tests/test_coordination_planning_runner.py::test_descriptor_preserves_full_input_and_named_transport_attribution PASSED [  7%]
+backend/tests/test_coordination_planning_runner.py::test_revocation_during_budget_await_prevents_transport PASSED [ 11%]
+backend/tests/test_coordination_planning_runner.py::test_unknown_generation_does_not_retry_or_fall_back PASSED [ 14%]
+backend/tests/test_coordination_planning_runner.py::test_topology_uses_two_named_batches_and_supplier_first_graph PASSED [ 18%]
+backend/tests/test_coordination_planning_runner.py::test_invalid_embedding_batch_never_certifies_or_attempts_second_batch[vectors0] PASSED [ 22%]
+backend/tests/test_coordination_planning_runner.py::test_invalid_embedding_batch_never_certifies_or_attempts_second_batch[vectors1] PASSED [ 25%]
+backend/tests/test_coordination_planning_runner.py::test_invalid_embedding_batch_never_certifies_or_attempts_second_batch[vectors2] PASSED [ 29%]
+backend/tests/test_coordination_planning_runner.py::test_invalid_embedding_batch_never_certifies_or_attempts_second_batch[vectors3] PASSED [ 33%]
+backend/tests/test_coordination_planning_runner.py::test_review_requirement_is_not_permission_for_planning PASSED [ 37%]
+backend/tests/test_coordination_planning_runner.py::test_current_proof_after_generation_required_before_certification PASSED [ 40%]
+backend/tests/test_coordination_planning_runner.py::test_demotion_to_valid_lower_tier_cannot_certify_completed_descriptor PASSED [ 44%]
+backend/tests/test_coordination_dependency_order.py::test_supplier_precedes_consumer_and_new_ready_ties_follow_roster PASSED [ 48%]
+backend/tests/test_coordination_dependency_order.py::test_opaque_identities_and_exact_degree_three_are_preserved PASSED [ 51%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster0-graph0] PASSED [ 55%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster1-graph1] PASSED [ 59%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster2-graph2] PASSED [ 62%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster3-graph3] PASSED [ 66%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster4-graph4] PASSED [ 70%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster5-graph5] PASSED [ 74%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster6-graph6] PASSED [ 77%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster7-graph7] PASSED [ 81%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster8-graph8] PASSED [ 85%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster9-graph9] PASSED [ 88%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster10-graph10] PASSED [ 92%]
+backend/tests/test_coordination_dependency_order.py::test_invalid_graph_is_refused[roster11-graph11] PASSED [ 96%]
+backend/tests/test_coordination_dependency_order.py::test_all_four_node_dags_choose_first_available_original_roster_node PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:1428
+  /usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:1428: PytestConfigWarning: Unknown config option: asyncio_mode
+  
+    self._warn_or_fail_if_strict(f"Unknown config option: {key}\n")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 27 passed, 1 warning in 4.46s =========================
