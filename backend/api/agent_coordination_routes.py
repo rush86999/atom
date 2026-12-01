@@ -9,7 +9,8 @@ Provides endpoints for:
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union, Literal
+from pydantic import BaseModel, ConfigDict, StrictStr
 from fastapi import Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 
@@ -172,12 +173,21 @@ async def get_canvas_handoffs(
         message=f'Retrieved {len(items)} handoffs')
 
 
+class CanvasCoordinationInput(BaseModel):
+    """Additive private JSON transport; identity still comes from authentication."""
+    model_config = ConfigDict(extra="forbid")
+    task: StrictStr
+    required_agents: List[StrictStr]
+    coordination_strategy: Literal["sequential", "coordinated_strategy", "dynamic"] = "sequential"
+    operation_id: Optional[StrictStr] = None
+
+
 @router.post("/canvas/{canvas_id}/coordinate")
 async def coordinate_agents(
     canvas_id: str,
-    task: str,
-    required_agents: List[str],
-    coordination_strategy: str = Query("sequential", description="Strategy: sequential, coordinated_strategy"),
+    required_agents: Union[List[str], CanvasCoordinationInput],
+    task: Optional[str] = None,
+    coordination_strategy: Optional[str] = Query(None, description="Strategy: sequential, coordinated_strategy, dynamic"),
     user: User = Depends(require_permission(Permission.AGENT_RUN)),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -191,6 +201,18 @@ async def coordinate_agents(
     from core import agent_decision_write_service as decisions
     from api.canvas_routes import _canvas_attachment_response
     _same_coordination_subject(user, current_user)
+    if isinstance(required_agents, CanvasCoordinationInput):
+        body = required_agents
+        if any(query is not None and query != value for query, value in (
+                (task, body.task), (coordination_strategy, body.coordination_strategy),
+                (operation_id, body.operation_id))):
+            raise HTTPException(status_code=422, detail="Conflicting coordination input")
+        task, coordination_strategy, operation_id = (
+            body.task, body.coordination_strategy, body.operation_id)
+        required_agents = body.required_agents
+    if task is None:
+        raise HTTPException(status_code=422, detail="Task is required")
+    coordination_strategy = coordination_strategy or "sequential"
     try:
         result = await MultiAgentCanvasService(db).coordinate_agents(
             canvas_id=canvas_id, tenant_id=user.tenant_id, task=task,
