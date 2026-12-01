@@ -3,6 +3,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Textarea} from '@/components/ui/textarea';
 import type {CanvasAgent} from '@/lib/canvas-api';
+import AgentJobWaitPanel from '@/components/Agents/AgentJobWaitPanel';
 import {beginCoordination,readCoordinationIntent,submitCoordination,recoverCoordination,
  continueCoordination,finishCoordination,type CoordinationIntent,type CoordinationReport} from '@/lib/canvas-coordination-intent';
 
@@ -68,9 +69,9 @@ export function CanvasCoordinationPanel({actorId,canvasId,agents}:{actorId:strin
    <p role="status">{visible.busy?'Checking the original task…':report?`Task ${report.status}`:'Original task needs confirmation'}</p>
    <Button variant="outline" disabled={visible.busy} onClick={()=>void act('check')}>Check original status</Button>
    {report?.status==='admitted'&&!report.do_not_repeat&&!report.requires_reconciliation&&<Button disabled={visible.busy} onClick={()=>void act('continue')}>Continue original task</Button>}
-   {report?.status==='waiting'&&<p>Respond to the original review or information request in the agent’s task details, then check its status here.</p>}
+   {report?.status==='waiting'&&<p>Respond to the original request below, then check this task’s status.</p>}
    {report?.requires_reconciliation&&<p>Reconcile this original task before repeating any work.</p>}
-   {report?.agent_results.map(row=><div key={row.agent_id} className="mt-2"><h3>{agents.find(a=>a.agent_id===row.agent_id)?.name||'Agent'}: {row.status}</h3>{row.output&&<pre className="whitespace-pre-wrap text-sm">{row.output}</pre>}</div>)}
+   {report?.agent_results.map(row=><div key={row.agent_id} className="mt-2"><h3>{agents.find(a=>a.agent_id===row.agent_id)?.name||'Agent'}: {row.status}</h3>{row.output&&<pre className="whitespace-pre-wrap text-sm">{row.output}</pre>}{row.job_id&&['waiting','awaiting_information','awaiting_input','awaiting_approval','paused'].includes(row.status)&&<AgentJobWaitPanel key={`${row.agent_id}:${row.job_id}`} agentId={row.agent_id} jobId={row.job_id}/>}</div>)}
    {canFinish&&<Button variant="outline" disabled={visible.busy} onClick={newTask}>Start a new task</Button>}
   </div>}
   {visible?.error&&<p role="alert">{visible.error}</p>}

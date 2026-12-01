@@ -6,7 +6,7 @@ export interface CoordinationIntent {
 }
 export interface CoordinationReport {
   operation_id: string; canvas_id: string; status: string; success: boolean;
-  agent_results: { agent_id: string; status: string; output?: string }[];
+  agent_results: { agent_id: string; status: string; job_id?: string; output?: string }[];
   final_output?: string; requires_reconciliation?: boolean; do_not_repeat?: boolean;
   verification: { status: string; effect: string; completion_audit_id?: string };
 }
@@ -55,7 +55,10 @@ export function verifyCoordinationReport(value:any,intent:CoordinationIntent):Co
     || !Array.isArray(rows) || rows.length!==intent.agentIds.length
     || new Set(rows.map((x:any)=>x?.agent_id)).size!==rows.length
     || rows.some((x:any)=>!intent.agentIds.includes(x?.agent_id)||typeof x.status!=='string'
-      || (x.output!==undefined && typeof x.output!=='string'))
+      || (x.output!==undefined && typeof x.output!=='string')
+      || (x.job_id!==undefined && (typeof x.job_id!=='string'||!x.job_id))
+      || (['waiting','awaiting_information','awaiting_input','awaiting_approval','paused'].includes(x.status)
+        && (typeof x.job_id!=='string'||!x.job_id)))
     || (value.final_output!==undefined && typeof value.final_output!=='string')
     || (value.status==='completed' && (typeof proof.completion_audit_id!=='string'||!proof.completion_audit_id
       || value.do_not_repeat===true || value.requires_reconciliation===true

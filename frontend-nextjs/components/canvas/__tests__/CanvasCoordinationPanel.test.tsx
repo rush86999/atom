@@ -4,9 +4,10 @@ import {apiClient} from '@/lib/api';
 import {CanvasCoordinationPanel} from '@/components/canvas/CanvasCoordinationPanel';
 import {beginCoordination,readCoordinationIntent,type CoordinationIntent} from '@/lib/canvas-coordination-intent';
 jest.mock('@/lib/api',()=>({apiClient:{fetch:jest.fn()}}));
+jest.mock('@/components/Agents/AgentJobWaitPanel',()=>({__esModule:true,default:({agentId,jobId}:any)=><div data-testid="original-wait">{agentId}:{jobId}</div>}));
 const fetchMock=apiClient.fetch as jest.Mock;
 const agents=[{agent_id:'a',canvas_id:'canvas',name:'Analyst'}];
-const response=(i:CoordinationIntent,status='completed')=>({ok:true,json:async()=>({data:{operation_id:i.operationId,canvas_id:i.canvasId,status,success:status==='completed',agent_results:[{agent_id:'a',status:status==='completed'?'success':status==='admitted'?'not_started':'waiting',...(status==='completed'?{output:'Actual specialist work'}:{})}],verification:{status:'verified',effect:'committed',completion_audit_id:'original-completion'}}})}) as Response;
+const response=(i:CoordinationIntent,status='completed')=>({ok:true,json:async()=>({data:{operation_id:i.operationId,canvas_id:i.canvasId,status,success:status==='completed',agent_results:[{agent_id:'a',job_id:'original-job',status:status==='completed'?'success':status==='admitted'?'not_started':'waiting',...(status==='completed'?{output:'Actual specialist work'}:{})}],verification:{status:'verified',effect:'committed',completion_audit_id:'original-completion'}}})}) as Response;
 beforeEach(()=>{sessionStorage.clear();jest.resetAllMocks();});
 test('starts only on user action and guards duplicate clicks',async()=>{
  fetchMock.mockImplementation(async()=>response(readCoordinationIntent('actor','canvas')!));
@@ -35,7 +36,7 @@ test('account switch discards late original response',async()=>{
 });
 test('wait does not continue automatically; admitted continuation is explicit',async()=>{
  const i=beginCoordination('actor','canvas',['a']);fetchMock.mockResolvedValueOnce(response(i,'waiting'));
- render(<CanvasCoordinationPanel actorId="actor" canvasId="canvas" agents={agents}/>);await screen.findByText('Task waiting');
+ render(<CanvasCoordinationPanel actorId="actor" canvasId="canvas" agents={agents}/>);await screen.findByText('Task waiting');expect(screen.getByTestId('original-wait')).toHaveTextContent('a:original-job');
  expect(screen.queryByRole('button',{name:'Continue original task'})).not.toBeInTheDocument();expect(fetchMock).toHaveBeenCalledTimes(1);
  fetchMock.mockResolvedValueOnce(response(i,'admitted'));fireEvent.click(screen.getByRole('button',{name:'Check original status'}));
  await screen.findByRole('button',{name:'Continue original task'});expect(fetchMock.mock.calls.map(x=>x[1].method)).toEqual(['GET','GET']);
