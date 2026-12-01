@@ -17,3 +17,7 @@ The browser must use a fresh authoritative GET on an explicit selection, validat
 ## Verification required
 
 Current actor and exact tenant/workspace/canvas scope, same-scope foreign owner refusal, personal/null scope, missing receipt/record and changed material, stale current authority, bounded page order, no writes/model calls, and dirty caller edit preservation. UI must discover/open the original waiting task in a fresh context with no POST/new job; cached-original, uncertain response, account switch and existing216 shared frontend controls remain preserved. Keep both pre-boundary setup failures and the actual recovery negative intact. No full-goal closure, real-time multi-day soak, live-provider quality, PostgreSQL/multiworker or deployment claim. Full143claims/18goals remain active.
+
+## Delivered controlled checkpoint
+
+Source `b7c6b33ccdfc`: backend 42 passed on Python 3.11 /39 on 3.14; frontend 240 passed and typecheck exit0. Fresh authenticated browser without an intent discovers and explicitly opens the original question, reloads while waiting, answers it, and reloads the completed two-agent result. One group/two jobs/two executions; first worker resumes, second runs once; zero browser coordinate POST. Packet: `docs/acceptance/evidence/canvas_coordination_discovery_b7c6b33cc/`. Previous socket setup refusal and partial reload timeout remain retained and disclosed. This completes only the controlled sequential recovery boundary, not the full app goal.
