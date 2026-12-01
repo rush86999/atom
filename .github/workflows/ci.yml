@@ -947,6 +947,14 @@ jobs:
         run: |
           python -m pytest tests/test_email_legacy_draft_precedence.py tests/test_email_draft_shared_writer.py tests/test_email_eml_import.py tests/test_email_canvas_attachments.py tests/test_email_attachment_tool.py -q --tb=short --timeout=300 --timeout-method=thread
 
+      - name: Run controlled dynamic topology DAG contracts
+        env:
+          TESTING: "1"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/dytopo-cycle.db"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m pytest tests/unit/test_dytopo_router.py tests/unit/test_dytopo_cycle_contract.py tests/test_covpush_w66a_analyzers.py::TestDyTopoRouter -q
+
   backend-core-extra-isolated:
     runs-on: ubuntu-latest
     defaults:
@@ -1590,13 +1598,6 @@ jobs:
   # The Docker-leaf replay (tests/test_reviewed_executable_skill_docker.py)
   # also writes ATOM_ACCEPTANCE_OUTPUT, so it is deliberately NOT run in this
   # step: two writers would race over the single record path.
-      - name: Run controlled dynamic topology DAG contracts
-        env:
-          TESTING: "1"
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: |
-          python -m pytest tests/unit/test_dytopo_router.py tests/unit/test_dytopo_cycle_contract.py tests/test_covpush_w66a_analyzers.py::TestDyTopoRouter -q
-
   backend-docker:
     runs-on: ubuntu-latest
     defaults:
