@@ -406,16 +406,11 @@ class MultiAgentCanvasService:
                 if (original.get("error_code") != "NOT_FOUND"
                         or original.get("verification", {}).get("effect") != "none"):
                     raise CoordinationDecisionError(original)
-                from core.agent_access import scoped_agent_for_scope
-                specialists = [scoped_agent_for_scope(self.db, authority["agent_scope"], identity)
-                               for identity in required_agents]
-                if any(agent is None for agent in specialists):
-                    raise CanvasAuthorityError("Agent not found", status_code=404, code="NOT_FOUND")
-                # Enabled planning is still an explicit unqualified path;
-                # scope validation does not certify budgeted canonical work.
-                return await self._coordinate_dynamic(canvas_id, tenant_id, task, required_agents,
-                    specialists=specialists, actor=actor)
-            execution_mode = "sequential_fallback"
+                # The original plan owns descriptor, topology and work children.
+                # No manager-side bare model/embedding call precedes admission.
+                execution_mode = "governed_dynamic"
+            else:
+                execution_mode = "sequential_fallback"
         if coordination_strategy in ("sequential", "coordinated_strategy", "dynamic"):
             decision = admit_coordination_plan(self.db, user_id=actor["id"],
                 canvas_id=canvas_id, task=task, requested_targets=required_agents,

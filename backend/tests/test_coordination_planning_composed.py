@@ -45,11 +45,16 @@ def prepare_planning_world(real_env, monkeypatch, *, mature=True, audit=False):
     transport_entries = []
     audit_calls = []
     if audit:
-        from core.agent_auditor import auditor
+        # Optional auditor is not installed in this release profile. Supply
+        # its existing consumer interface as an explicit controlled double.
+        import sys
+        from types import ModuleType, SimpleNamespace
         async def audit_trace(*args, **kwargs):
             audit_calls.append(True)
             return {'score': 1.0}
-        monkeypatch.setattr(auditor, 'audit_trace', audit_trace)
+        audit_module = ModuleType('core.agent_auditor')
+        audit_module.auditor = SimpleNamespace(audit_trace=audit_trace)
+        monkeypatch.setitem(sys.modules, 'core.agent_auditor', audit_module)
     def transport_entry(kind):
         with real_env.SessionLocal() as db:
             transport_entries.append({'kind': kind, 'plans': db.query(TaskOperationRecord).filter_by(

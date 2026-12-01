@@ -124,6 +124,46 @@ def dynamic_dependency_order(agent_ids, adjacency):
     return order
 
 
+def _planning_policy_current(agent, context, db, phase):
+    from core.governance_tier import admitted_coordination_phase
+    from core.agent_governance_service import AgentGovernanceService
+    from core.task_classification import current_task_profile
+    bound, original, tier = admitted_coordination_phase(db, agent_id=agent.id,
+        workspace_id=agent.workspace_id, tenant_id=agent.tenant_id)
+    if not bound or original != phase or phase is None or tier is None:
+        return False
+    decision = AgentGovernanceService(db, workspace_id=agent.workspace_id,
+        tenant_id=agent.tenant_id).can_perform_action(agent.id, 'plan', _skip_budget=True,
+            task_profile=current_task_profile(), never_clearance=context)
+    return bool(decision.get('allowed')) and not decision.get('requires_human_approval')
+
+
+async def authorize_planning_call(agent, context):
+    """Common current proof/policy/budget gate before memory or a planning call."""
+    from sqlalchemy.orm import Session
+    from core.governance_tier import admitted_coordination_declaration
+    from core.agent_governance_service import AgentGovernanceService
+    from core.task_classification import current_task_profile
+    phase = admitted_coordination_declaration(agent_id=agent.id)
+    bind = getattr(agent, '_coordination_bind', None)
+    if phase is None or bind is None:
+        return False
+    try:
+        with Session(bind=bind) as db:
+            if not _planning_policy_current(agent, context, db, phase):
+                return False
+            decision = await AgentGovernanceService(db, workspace_id=agent.workspace_id,
+                tenant_id=agent.tenant_id).can_perform_action_async(agent.id, 'plan',
+                    task_profile=current_task_profile(), never_clearance=context)
+        if not decision.get('allowed') or decision.get('requires_human_approval'):
+            return False
+        # The budget await is a scheduling boundary: use a fresh session.
+        with Session(bind=bind) as db:
+            return _planning_policy_current(agent, context, db, phase)
+    except Exception:
+        return False
+
+
 async def execute_planning_phase(agent, task_input, memory, history, context):
     """Use the existing runner and ledgers for a privately admitted planning child.
 
@@ -149,35 +189,8 @@ async def execute_planning_phase(agent, task_input, memory, history, context):
             dict(denial_kind='planning_unavailable', denial_scope='admitted_execution', code=code))
         return ReActStep(thought='Planning unavailable', final_answer='Planning unavailable')
 
-    def fresh(db):
-        bound, original, tier = admitted_coordination_phase(db, agent_id=agent.id,
-            workspace_id=agent.workspace_id, tenant_id=agent.tenant_id)
-        return bound and original == phase and tier is not None
-
-    def current_policy(db):
-        if not fresh(db):
-            return False
-        decision = AgentGovernanceService(db, workspace_id=agent.workspace_id,
-            tenant_id=agent.tenant_id).can_perform_action(agent.id, 'plan', _skip_budget=True,
-                task_profile=current_task_profile(), never_clearance=context)
-        return bool(decision.get('allowed')) and not decision.get('requires_human_approval')
-
     async def authorize():
-        bind = getattr(agent, '_coordination_bind', None)
-        if bind is None:
-            return False
-        scope = dict(workspace_id=agent.workspace_id, tenant_id=agent.tenant_id)
-        kwargs = dict(task_profile=current_task_profile(), never_clearance=context)
-        with Session(bind=bind) as db:
-            if not fresh(db):
-                return False
-            decision = await AgentGovernanceService(db, **scope).can_perform_action_async(
-                agent.id, 'plan', **kwargs)
-        if not decision.get('allowed') or decision.get('requires_human_approval'):
-            return False
-        # A budget await is a scheduling boundary: re-read authority and policy.
-        with Session(bind=bind) as db:
-            return current_policy(db)
+        return await authorize_planning_call(agent, context)
 
     try:
         scope = dict(workspace_id=agent.workspace_id, tenant_id=agent.tenant_id,
@@ -238,7 +251,7 @@ async def execute_planning_phase(agent, task_input, memory, history, context):
             return denied('COORDINATION_PLANNING_MATERIAL_INVALID')
         # No stale generation may certify a successful planning child.
         with Session(bind=agent._coordination_bind) as db:
-            if not current_policy(db):
+            if not _planning_policy_current(agent, context, db, phase):
                 return denied('COORDINATION_PLANNING_REFUSED')
         return ReActStep(thought='Planning complete',
                         final_answer=json.dumps(value, ensure_ascii=False, allow_nan=False))

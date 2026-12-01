@@ -519,6 +519,20 @@ class GenericAgent:
                 "output": "Execution start could not be verified",
                 "reason": "execution_start_unverified", "requires_reconciliation": True}, context)
 
+        from core.governance_tier import admitted_coordination_declaration
+        _planning_phase = admitted_coordination_declaration(agent_id=self.id)
+        if _planning_phase is not None:
+            from core.coordination_planning import authorize_planning_call
+            if not await authorize_planning_call(self, context):
+                self._record_terminal_authority_denial(context, 'coordination:' + _planning_phase,
+                    dict(denial_kind='planning_unavailable', denial_scope='admitted_execution',
+                         code='COORDINATION_PLANNING_REFUSED'))
+                refused = {'status': 'blocked', 'output': 'Planning permission is unavailable',
+                    'terminal_authority_denial': True,
+                    'authority_denials': list(context.get('_terminal_authority_denials') or [])}
+                await self._persist_execution_record(task_input, refused, context, force=True)
+                return self._carry_unresolved_effects(refused, context)
+
         # Governance maturity is NOT the same as the transient execution-state
         # row (``running`` while this admitted job executes). Use only the
         # server-owned tier frozen by admission/dispatch, then let a current
@@ -749,7 +763,7 @@ class GenericAgent:
                 # the loop behaves exactly as before (kill-switch parity).
                 from core.agent_objective import objective_from_context, objective_loop_enabled
                 _objective = objective_from_context(context or {})
-                _objective_loop = objective_loop_enabled()
+                _objective_loop = objective_loop_enabled() and _planning_phase is None
 
                 # W5 (P5b/P5c): utility threading + maturity for custom-action
                 # discovery. The run's governance tier was resolved above from
@@ -1353,7 +1367,7 @@ class GenericAgent:
             self._dispatch_tool_allowed = None
 
         # 2.5: Generate Reflection/Critique on failure (Phase 215)
-        if status in ["failed", "timeout", "max_steps_exceeded", "budget_exceeded", "stuck"]:
+        if _planning_phase is None and status in ["failed", "timeout", "max_steps_exceeded", "budget_exceeded", "stuck"]:
             try:
                 await self.reflection_service.add_critique(
                     agent_id=self.id,
@@ -1398,7 +1412,7 @@ class GenericAgent:
 
         # 4. LLM-as-a-Judge Audit (Phase 6.6)
         audit_report = None
-        if self.config.get("audit_mode"):
+        if self.config.get("audit_mode") and _planning_phase is None:
             try:
                 from core.agent_auditor import auditor
                 audit_report = await auditor.audit_trace(task_input, {
