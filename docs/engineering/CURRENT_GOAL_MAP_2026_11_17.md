@@ -17,32 +17,55 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December1 coordination execution candidate (in progress)
+
+The [coordination work order](work_orders/CANVAS_COORDINATION_EXECUTION_CURRENT_AUTHORITY_2026_12_01.md)
+requires actual shared worker outputs, current authority, original-only recovery
+and durable approval/missing-information continuation. Internal source6e passed
+17 SQL/actual-GenericAgent controls on3.11: frozen Canvas/task input reaches both
+workers, and the first complete output reaches the second reasoning boundary.
+This is controlled transport, not model-quality proof or a mounted public route.
+Further probes retain3 failures/1validsealcontrol. Source2f81 repairs unknown child
+progression and relocated output scope (3targeted passes); same-scope changed
+completed output still needs final parent outcome binding. Public coordinate's
+original3negative cases, wait triggers, restart/strategy semantics, current dual-
+version/affected/hosted gates and whole-family acceptance remain open.
+
+The [separate output recovery PR1096](https://github.com/rush86999/atom/pull/1096)
+retains complete admitted-agent output in the existing execution transaction.
+Its runtime55369b53a has37 controls passing on each interpreter, including ordinary
+readback/waits and repaired exact nullable execution scope; final evidence5ac21f69d
+has fresh hosted qualification in progress. No earlier head's green is inherited.
+All143 claim identities,18 goal states and `app_complete:false` remain unchanged.
+
 ## December1 Canvas handoff successor (draft)
 
-The [separate handoff family](work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
+[PR1095](https://github.com/rush86999/atom/pull/1095), the [separate handoff family](work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
 repairs measured cross-scope/current-role mutation gaps using the existing Canvas
 policy and sealed SQL decision frame. It includes pending/accepted/terminal
 transitions, exact nullable material, original-only recovery, scoped reads and
 best-effort notifications. Root review additionally reproduced and repaired
 accept/reject receipt recovery. Current34controls pass on both interpreters;
 complete4file legacy comparisons each match main300/20 and CI preservation692pass.
-Final hosted qualification/review remain open; this is not accepted specialist execution, learning,
+Its main reconciliationa2cab462b is tree-identical to tested792b; fresh hosted
+qualification/review remain open. This is not accepted specialist execution, learning,
 graduation or a closed app goal. Original143 claims/18 goals and mobile-last scope
 remain unchanged.
 
-## November30 Canvas authority and original recovery (draft)
+## November30 Canvas authority and original recovery (merged December1)
 
-Draft [PR1093](https://github.com/rush86999/atom/pull/1093) binds Canvas context,
+[PR1093](https://github.com/rush86999/atom/pull/1093) merged asde1a7514e with a tree
+identical to reviewedc5c501fb9, after17 exact-head checks passed. It binds Canvas context,
 manual correction learning, hire attachment/detachment, scoped reads and recall
 to current authority and original receipts. The [work order](work_orders/CANVAS_CONTEXT_WRITE_CURRENT_AUTHORITY_2026_11_30.md)
 keeps source-bound controlled gates, original negative worlds and actual served
 full-profile normal/lost-response/reload observations separate. The final affected
 21-file selection at15702100e matches pinned main on both Python versions:
 367 passing and the same55 failing identities. The focused53 contracts also pass
-on both interpreters. Final-head hosted CI and review remain pending; no green
-is inherited.
+on both interpreters. Post-merge main CI is observed independently; PR checks
+do not certify that separate run.
 
-This is a draft delivery, not closure of Canvas teaching, live learning transfer,
+This is a bounded merged delivery, not closure of Canvas teaching, live learning transfer,
 graduation, PostgreSQL/multi-worker or an entire goal. All143 original claims,
 18 goals and `app_complete:false` remain unchanged. Historical pending rows below
 retain their dated scope.
