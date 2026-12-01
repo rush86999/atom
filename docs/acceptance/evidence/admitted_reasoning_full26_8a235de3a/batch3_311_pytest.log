@@ -1,0 +1,102 @@
+
+tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[move_agent] 
+-------------------------------- live log setup --------------------------------
+2026-12-01 08:48:48 [    INFO] EscalationManager initialized
+2026-12-01 08:48:48 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:48:48 [    INFO] EscalationManager initialized
+2026-12-01 08:48:48 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:48:48 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 08:48:48 [    INFO] AgentTaskRegistry initialized
+2026-12-01 08:48:50 [    INFO] MCP Service initialized
+-------------------------------- live log call ---------------------------------
+2026-12-01 08:48:51 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 08:48:51 [    INFO] EscalationManager initialized
+2026-12-01 08:48:51 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 08:48:51 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 08:48:51 [    INFO] EscalationManager initialized
+2026-12-01 08:48:51 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:48:51 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 08:48:51 [    INFO] Executing ReAct loop: agent=a1 input_characters=26
+2026-12-01 08:48:51 [    INFO] Starting agent task: agent=a1 input_characters=26
+2026-12-01 08:48:51 [    INFO] EscalationManager initialized
+2026-12-01 08:48:51 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:48:51 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 08:48:51 [    INFO] LanceDBHandler initialized. ID: 5572536080. LANCEDB_AVAILABLE: True
+2026-12-01 08:48:51 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 08:48:51 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 08:48:51 [    INFO] LanceDB connected successfully
+2026-12-01 08:48:51 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=maturity-recheck-move_agent "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 33%]
+tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[delete_receipt] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 08:48:52 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 08:48:52 [    INFO] EscalationManager initialized
+2026-12-01 08:48:52 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 08:48:52 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 08:48:52 [    INFO] EscalationManager initialized
+2026-12-01 08:48:52 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:48:52 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 08:48:52 [    INFO] Executing ReAct loop: agent=a1 input_characters=26
+2026-12-01 08:48:52 [    INFO] Starting agent task: agent=a1 input_characters=26
+2026-12-01 08:48:52 [    INFO] EscalationManager initialized
+2026-12-01 08:48:52 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:48:52 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 08:48:52 [    INFO] LanceDBHandler initialized. ID: 5578011792. LANCEDB_AVAILABLE: True
+2026-12-01 08:48:52 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 08:48:52 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 08:48:52 [    INFO] LanceDB connected successfully
+2026-12-01 08:48:52 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=maturity-recheck-delete_receipt "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 66%]
+tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[change_claim] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 08:48:53 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 08:48:53 [    INFO] EscalationManager initialized
+2026-12-01 08:48:53 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 08:48:53 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 08:48:53 [    INFO] EscalationManager initialized
+2026-12-01 08:48:53 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:48:53 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 08:48:53 [    INFO] Executing ReAct loop: agent=a1 input_characters=26
+2026-12-01 08:48:53 [    INFO] Starting agent task: agent=a1 input_characters=26
+2026-12-01 08:48:53 [    INFO] EscalationManager initialized
+2026-12-01 08:48:53 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 08:48:53 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 08:48:53 [    INFO] LanceDBHandler initialized. ID: 5589415056. LANCEDB_AVAILABLE: True
+2026-12-01 08:48:53 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 08:48:53 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 08:48:53 [    INFO] LanceDB connected successfully
+2026-12-01 08:48:53 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=maturity-recheck-change_claim "HTTP/1.1 409 Conflict"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_admitted_action_maturity_boundary.py::test_action_rechecks_current_admission_authority[move_agent]
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-reasoning-full26-batch3_311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 3 passed, 6 warnings in 23.51s ========================
