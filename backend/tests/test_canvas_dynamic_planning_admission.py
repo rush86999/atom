@@ -60,3 +60,34 @@ def test_student_planning_refusal_precedes_memory_and_transport(real_env, monkey
     report = response.json()['data']
     assert report['success'] is False and report['status'] == 'failed', report
     assert all(x['status'] == 'not_started' for x in report['agent_results'])
+
+
+def test_cancellation_during_descriptor_preserves_peer_and_stops_descendants(real_env, monkeypatch):
+    import copy
+    import core.dytopo_router as topology
+    from core.llm_service import LLMService
+    monkeypatch.setattr(topology, 'DYTOPO_ROUTING_ENABLED', True)
+    task, work, _, planning, _, _, outcomes, entries, _ = prepare_planning_world(real_env, monkeypatch)
+    original=LLMService.generate_structured_response
+    peers={}
+    async def cancel_during_generation(self,*args,**kwargs):
+        result=await original(self,*args,**kwargs)
+        with real_env.SessionLocal() as db:
+            job=db.query(AgentJob).one(); job.status='cancelled'
+            execution=db.query(AgentExecution).one(); execution.status='cancelled'
+            execution.metadata_json={**(execution.metadata_json or {}),'peer_cancel':'preserve'}
+            db.commit(); peers['id']=execution.id; peers['metadata']=copy.deepcopy(execution.metadata_json)
+        return result
+    monkeypatch.setattr(LLMService,'generate_structured_response',cancel_during_generation)
+    client=_public_client(real_env)
+    params={'task':task,'coordination_strategy':'dynamic','operation_id':'public-cancel-descriptor'}
+    response=client.post('/api/agent-coordination/canvas/work-canvas/coordinate',params=params,json=['a1','coord-own2'])
+    assert len(entries)==1 and len(planning)==1, response.text
+    assert not work and not outcomes
+    with real_env.SessionLocal() as db:
+        execution=db.get(AgentExecution,peers['id'])
+        assert execution.status=='cancelled'
+        assert execution.metadata_json==peers['metadata']
+        assert db.query(AgentJob).count()==db.query(AgentExecution).count()==1
+    replay=client.post('/api/agent-coordination/canvas/work-canvas/coordinate',params=params,json=['a1','coord-own2'])
+    assert len(entries)==1 and not work, replay.text

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="4.315" timestamp="2026-12-01T13:05:35.199040-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_canvas_dynamic_planning_admission" name="test_cancellation_during_descriptor_preserves_peer_and_stops_descendants" time="2.339"><failure message="AssertionError: assert 'blocked' == 'cancelled'&#10;  &#10;  - cancelled&#10;  + blocked">tests/test_canvas_dynamic_planning_admission.py:89: in test_cancellation_during_descriptor_preserves_peer_and_stops_descendants
+    assert execution.status=='cancelled'
+E   AssertionError: assert 'blocked' == 'cancelled'
+E     
+E     - cancelled
+E     + blocked</failure></testcase></testsuite></testsuites>

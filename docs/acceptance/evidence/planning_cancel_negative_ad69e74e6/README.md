@@ -1,0 +1,1 @@
+Failure-first public descriptor cancellation: actual peer cancels original job/execution during controlled generation. Zero descendants, but final writer changes cancelled execution to blocked. One failure atad69e74e6 Python3.11. Original negative retained, no live transport.
