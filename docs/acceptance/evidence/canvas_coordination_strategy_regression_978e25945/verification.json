@@ -117,6 +117,19 @@
       "source_hashes_verified": 24,
       "passed": true,
       "run": "/private/tmp/canvas-coordination-strategy-reg-callers65-311-20261201"
+    },
+    {
+      "label": "callers65_314",
+      "expected_passed": 65,
+      "counts": {
+        "passed": 65,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_hashes_verified": 24,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-strategy-reg-callers65-314-20261201"
     }
   ],
   "full_family": "unqualified",
@@ -124,16 +137,19 @@
   "artifacts": {
     "canonical46_311_pytest.log": "c0bc4fc959a8b2e87ebaacb181a841b3a634b6cfaf72b8ab7e82a95c23e0c758",
     "public12_311_pytest.log": "3950682180d0219e52eba6673aa1c4676ae89976f8680a7c673b84b1bdda70a8",
+    "callers65_314_junit.xml": "b518184d3f38c78802d6f491463da70371ac0eda5f2f8cf52a850a9b92896c86",
     "original16_311_junit.xml": "55675dd771d69b5e64ac09876eee3226e20523d38cf77f25edfb5e54eeee4128",
     "transport_guard.py": "7c39635fda9bcab36648c026fa54335622cb1904e587920b7ac2f7aebc0dbc3f",
     "canonical46_314_pytest.log": "ae3d9674d1f6209a35fde63ab39b52260b9dd735f90c1da6ab2a78eedc3767c7",
     "public12_314_pytest.log": "43711c11798969e58e955a58cdba2e273d0b67a81d5726552dfd573bd66a0820",
+    "callers65_314_STATUS.json": "b70a8add332864c923a20077b4a31f94bff594226f655d4a155c9f18496ac3df",
     "canonical46_311_junit.xml": "d22e06b5a59ab14e9cd599f5ad74767d7681848ad99808d34d0835c4fe2cb617",
     "strategy23_314_STATUS.json": "8c3c3a3d4558a39843c83b60293e9c0912293d6abcfc993c26301d3575117062",
     "strategy23_314_START.json": "c715e865af457d5c918fd1aacf7e175e5d9b1c6cf49668409a60312e17ab3b73",
     "strategy23_314_junit.xml": "722506608e29e5238cdac4a9e106e1cf8ced0196d51750305f36a2a310d31ebb",
     "original16_311_STATUS.json": "abd7479bd2501000f6f96e7967c9cddcf6437f4e439846cf1838ffe664b4ced6",
     "public12_311_junit.xml": "84be9e59e30181dec31c3197ef70e6bf7ecfd17e053ced138ff151606d130f28",
+    "callers65_314_START.json": "a624ca077fc507dbcf441fe0734caa8d919dc75de27cd92db87d2b4bf0ad8229",
     "original16_314_pytest.log": "9c4af941afa53e43eba7cb8e033984b2b3ec63309b95a99697cf0674d14793c4",
     "original16_314_STATUS.json": "9d90e7007ae66d81d5d2f00e37d7952afc64fd3e0cd746fa3f86e64a2428aad8",
     "callers65_311_START.json": "17c3e48be91ce0d36db81427646d79c130174defa42d09854392047b5f2bdbab",
@@ -151,6 +167,7 @@
     "public12_314_START.json": "d80cacae8f328bf13a4edd84a294da0077705767d7faab9996cb8a242272578d",
     "strategy23_311_junit.xml": "c699fd1cd4fe025b9479331d12067c65d894a80a2a31ab6c39c61e4777daed5c",
     "public12_314_junit.xml": "00f30e05ee7b58637d17415589876d66a9482f40a1776e0582c7231dde739f85",
+    "callers65_314_pytest.log": "fc8f94160a2a663908292c380fdfca2040041c42783ca66f9b9900fd41bdda32",
     "original16_314_START.json": "8358c0d3e16922d2628249c729c2381e88c1824f83fcd679e05bcf3bed38bfcb",
     "canonical46_311_STATUS.json": "2cc2773685bfedf4002be23e98c0faff468204ac0f4d3be6ddea401f976da6fd",
     "strategy23_314_pytest.log": "81d661b58d5ef395234a91d37252c97f9606db97f8eb9b3c299d531006d5c775",
