@@ -1,0 +1,1 @@
+6 passed Python 3.11: runtime86ab8e318 with test hashes frozen in START and committed36456f710. Controlled elapsed-deadline predicate, actual durable finalizer. No source changes during run. Controlled transports, no live provider, PostgreSQL or whole-app qualification.
