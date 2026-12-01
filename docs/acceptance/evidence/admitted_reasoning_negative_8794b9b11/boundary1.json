@@ -1,0 +1,47 @@
+{
+  "revoke": true,
+  "http": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "agent_id": "a1",
+      "job_id": "86e474ad-2c66-4ea7-a245-f860f1fff4ce",
+      "execution_id": "274dfaea-8d6b-43ca-8edf-43037b939e74",
+      "job_status": "success",
+      "outcome": "success",
+      "reason": "execution_succeeded",
+      "next_action": "none",
+      "requires_reconciliation": false,
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "audit_id": "agent:run:inflight-final-True"
+      },
+      "result": {
+        "output": "Controlled answer",
+        "status": "success",
+        "requires_reconciliation": false,
+        "timestamp": "2026-12-01T13:30:18.891819+00:00",
+        "steps": [
+          {
+            "step": 1,
+            "thought": "Controlled in-flight answer",
+            "action": null,
+            "output": null,
+            "timestamp": "2026-12-01T13:30:18.903578+00:00",
+            "final_answer": "Controlled answer"
+          }
+        ]
+      }
+    },
+    "timestamp": "2026-12-01T13:30:18.941661+00:00",
+    "message": "Agent execution completed"
+  },
+  "calls": [
+    "a1"
+  ],
+  "jobs": [
+    "success"
+  ],
+  "actor_active": false
+}

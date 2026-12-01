@@ -1,0 +1,12 @@
+{
+  "artifacts": {
+    "pytest.log": "b15132a9c34abbc9a8359419ce47ed40b69a79bae773a71da31a28dd00b00382",
+    "README.md": "a1eaea19d3b6d004442528020929c285c863532917a858f36a165998e55f28c1",
+    "START.json": "76098e854ccf97e5fc887ed232e2f21ef3e780a378baecabb624e98d1b08aa58",
+    "boundary1.json": "038236d29df13385c0431c768620f27ccba06d5fbb4b20ace8b3c1cec077d27f",
+    "STATUS.json": "1e78d047e4ab94df6a01b1deb32cb64c61e4b77fbda539a324ebf39486e8e29e",
+    "junit.xml": "7506f0e10a1a3c4f3cda4c55a496a6300e0620707cb070678a0a1195cf60fb70",
+    "boundary0.json": "86661f42d57268a6061d99c8f6f9628c63e0742f306bd468bb12f878301ca915"
+  },
+  "app_complete": false
+}
