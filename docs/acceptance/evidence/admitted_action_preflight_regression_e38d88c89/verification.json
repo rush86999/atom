@@ -253,6 +253,21 @@
       "selected": [
         "tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[True]"
       ]
+    },
+    {
+      "label": "batch8_314",
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 27,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-admitted-preflight-batch8_314-20261201",
+      "selected": [
+        "tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[True]"
+      ]
     }
   ],
   "full_family": "unqualified",
@@ -262,6 +277,7 @@
     "batch4_314_STATUS.json": "d52dbf48c4b3f4c663e3ef99aef24941f5115e7bbd7c9c8a2aa34cd2b096fa7f",
     "batch3_311_pytest.log": "762f5eb08a9864ed82ac9b530740176d5ecc170c248786907021f15657c8f33d",
     "batch3_311_STATUS.json": "2614920d6282c505e4999c78ed9cc4581890292cff1235d8b6e38196c3f31bbe",
+    "batch8_314_boundary0.json": "1517cb714a3a4ae247c6e4a795efa782f6ffc2cfa703ce42ec5756b47b3d16af",
     "batch5_314_pytest.log": "a34806a34370a57b86b549b83b832714d823b2a82add21957c088778ffed1655",
     "batch4_311_pytest.log": "b4c190b782463271fc7897652caae32ded6619be201950e63a9c571b2ad33138",
     "batch5_311_pytest.log": "7927e590db41fe66e3aac0de7d8e4262df39c70e417decb0593c1b027f1d084c",
@@ -287,6 +303,7 @@
     "batch6_311_pytest.log": "bccc68bc85675a53675d5af2e1623d43213db4f621d535a45ca973a3dc0dc502",
     "batch5_311_junit.xml": "aa56f6aad615a15b5849a00c9f3b7a0e5febb124338c560e6a7ee1e86c09a0da",
     "batch8_311_boundary0.json": "a91d19b5dbf76aad4b3573d607c957fae6cc500cb9dedfe744353e383da3fea9",
+    "batch8_314_pytest.log": "7f9e3a76b891d1880916c1ba9a6fd6f19c07ed41d7a7db2ea0018390e1e6f5f2",
     "batch1_311_junit.xml": "cabc27abc7c49b791a17da616c608b4b63223bc670cb1e202ecf5ec7b63e1b82",
     "batch1_311_pytest.log": "681bc6e52579b26eda0041a2afa0cdc7e68986225ce4a9d0786b14c7f1816c85",
     "batch4_314_junit.xml": "1e04e559b256f38be21592cf51b8f9edecb8b2875ee91c5bac5cfda5c366d763",
@@ -309,6 +326,7 @@
     "batch7_311_junit.xml": "d570c69ef0ef8758c998ebd6a640fa0e2f7d56520230153b8d8a5ade06bf427f",
     "batch7_314_STATUS.json": "34a488e8b7b781b6e71c7241323d8459e5bdc90a7ca286decaa6e2eeb4e5ad2c",
     "batch3_314_START.json": "d8f10d63a261de15fac0d5ebd2120541e87a18dbec5207ce331087700ad1fef1",
+    "batch8_314_STATUS.json": "ebebc7eb11ca420a1d2ba6ff8c590125bc9c3cdfa38272787fa4a3d26353ce5f",
     "batch5_311_START.json": "a982f2e0f21b9be4a42d297633e857618c1b8d5afeb70d1559d5d23c5bd46705",
     "batch1_314_boundary0.json": "e3e578f72e3dd1e8c4adecd0e450b3739b3553b55f65eed92e0d011f6178b0ab",
     "batch4_314_START.json": "47e06def1d9da10ee85483cb7b8535995ec5f888ba224a0849e024d9ce769962",
@@ -317,11 +335,13 @@
     "batch1_311_STATUS.json": "4bead3979d8c642a46d1c4e5333fdb035a613ade22f7e3b2a4aaecf4140dbe86",
     "batch6_314_START.json": "054c01deb1631ad80dfbebaab41e88cc3301748edaf63ec3d442d9d1ecbb77d9",
     "batch6_314_STATUS.json": "b4430a46a939f441f08dd5051580fcfe79a9aa2d20a0dab56f88ca6cad586678",
+    "batch8_314_junit.xml": "8c3348e385b3f305bf366e4f4629b16627ce38383e86aeed5c7875b46dc32d4a",
     "batch1_311_boundary0.json": "cbecaccd586be656e7d4fa435bf2846e0c632a1370a0ae3e7ecff12144107656",
     "batch8_311_START.json": "d27c7b7bb060f0e0d8ab8b0be26f7d57c909c14c33ae2b436c333eb6f5c93b87",
     "batch1_314_START.json": "bb3cc6242722a10a37b91ee4c888adbcba346a2ef88725c891571f410ea78636",
     "batch1_311_START.json": "468dcad5a6eddda44d21b67e3aaa57de49400c9c02bdc393d66f1c4f984c5b69",
     "batch1_311_boundary1.json": "e35c6572a5cb8dbb3d5e359b14dbc9764d51894f9b0aff850d025e9a6413bdc4",
+    "batch8_314_START.json": "3136d92ab3807063475300100f889f0ee421d888501cb711589a9604849cb8dc",
     "batch1_314_STATUS.json": "7453bbaf4cd1470250d543e16f8139278e1e8df27806c6f6b8558cf160110208",
     "batch7_314_START.json": "fb3d36b2f7a98a3f621b8ce6e0e9c44d6398f364cfc396cedc947d06148c69ed",
     "batch6_311_STATUS.json": "b98e4e2ba1c977843fa7279f2101d2da2642f8dd43e44f47aaed19dd8c61601a",
