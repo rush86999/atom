@@ -1,0 +1,6 @@
+{
+  "path": "backend/core/agent_task_admission_resume.py",
+  "sha256": "535f9d19b5e03dc08bbc0fa4f7d6685c9ae4495b5d064ebaf4ec4077a48b0c3b",
+  "git_equal": true,
+  "timing": "checked during test execution; supplemental to START snapshot"
+}

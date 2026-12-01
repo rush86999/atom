@@ -1,0 +1,33 @@
+{
+  "change": "cancelled_child",
+  "http": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "60cdd7bb-0d5d-4901-85c1-eb077b2854d2",
+      "already_resolved": true,
+      "resume": {
+        "handled": true,
+        "resumed": false,
+        "status": "already_claimed_or_settled",
+        "job_id": "9ce37746-b516-4274-b300-e6ea538ddd8b",
+        "execution_id": "c3544e23-c59c-588c-abda-af08b69c87c4",
+        "job_status": "cancelled",
+        "do_not_repeat": true
+      }
+    },
+    "timestamp": "2026-12-01T14:04:34.975909+00:00",
+    "message": "Action 60cdd7bb-0d5d-4901-85c1-eb077b2854d2 already resolved as approved"
+  },
+  "jobs": [
+    {
+      "id": "9ce37746-b516-4274-b300-e6ea538ddd8b",
+      "agent_id": "a1",
+      "status": "cancelled"
+    }
+  ],
+  "calls": [
+    "a1"
+  ]
+}

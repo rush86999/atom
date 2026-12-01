@@ -1,0 +1,69 @@
+{
+  "change": "reconciliation",
+  "http": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "54a57ef8-f1d1-4094-813f-7126dd01a54e",
+      "already_resolved": true,
+      "resume": {
+        "handled": true,
+        "resumed": false,
+        "status": "already_claimed_or_settled",
+        "job_id": "b4c3f1b9-3e41-4f78-8866-2c7fce81cacb",
+        "execution_id": "3bf1236b-14ae-5dc3-ad76-6e64a55a2590",
+        "job_status": "success",
+        "do_not_repeat": true,
+        "coordination": {
+          "status": "verified",
+          "operation_id": "agent:canvas-coordinate:reserved-peer-reconciliation",
+          "canvas_id": "work-canvas",
+          "data": {
+            "coordination_type": "sequential",
+            "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+            "status": "uncertain",
+            "success": false,
+            "agent_results": [
+              {
+                "agent_id": "a1",
+                "job_id": "b4c3f1b9-3e41-4f78-8866-2c7fce81cacb",
+                "execution_id": "3bf1236b-14ae-5dc3-ad76-6e64a55a2590",
+                "status": "success",
+                "output": "Actual controlled output: a1",
+                "model_provenance": {
+                  "source": "unknown"
+                }
+              },
+              {
+                "agent_id": "coord-own2",
+                "job_id": "57c4ce96-e644-47fb-a8c1-ae47e97c14e2",
+                "execution_id": null,
+                "status": "uncertain",
+                "requires_reconciliation": true
+              }
+            ],
+            "incomplete_agents": [
+              "coord-own2"
+            ],
+            "requires_reconciliation": true,
+            "do_not_repeat": true,
+            "final_output": "[a1]\nActual controlled output: a1"
+          },
+          "verification": {
+            "status": "verified",
+            "effect": "committed",
+            "replay": "read_only"
+          }
+        }
+      }
+    },
+    "timestamp": "2026-12-01T14:39:07.537387+00:00",
+    "message": "Action 54a57ef8-f1d1-4094-813f-7126dd01a54e already resolved as approved"
+  },
+  "calls": [
+    "a1"
+  ],
+  "job_id": "57c4ce96-e644-47fb-a8c1-ae47e97c14e2",
+  "original_execution_id": "7488121f-72de-5e73-93b0-4659f1bc4a2c"
+}

@@ -1,0 +1,25 @@
+{
+  "change": "canvas",
+  "http": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "e58cf1bd-5fb3-44f4-97c1-86a88576601d",
+      "already_resolved": true,
+      "resume": {
+        "handled": true,
+        "resumed": false,
+        "status": "refused",
+        "reason": "execution_authority_unavailable"
+      }
+    },
+    "timestamp": "2026-12-01T14:39:10.939012+00:00",
+    "message": "Action e58cf1bd-5fb3-44f4-97c1-86a88576601d already resolved as approved"
+  },
+  "calls": [
+    "a1"
+  ],
+  "job_id": "eb501a2f-39a4-45f6-8a53-a63146c6c5f3",
+  "original_execution_id": "11377513-d92b-5b56-b0b5-0bbcec8163b0"
+}

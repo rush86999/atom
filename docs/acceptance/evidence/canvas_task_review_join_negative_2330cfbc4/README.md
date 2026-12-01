@@ -1,0 +1,3 @@
+# Task-review wake does not advance original coordination
+
+Public approval consumer probe on runtime equivalent to2330cfbc4: approved child completes once, but the original second specialist job is never admitted. The original root remains unfinished until manually continued. Result1failed/1passed: approval continuation fails, rejection correctly runs zero reasoning and creates no descendant. Real canonical jobs/GenericAgent/admission policy/HITL decision/resumer are used; only reasoning, interactive elapsed waiter, episodic memory and budget preflight are controlled. Original SQL world remains at the retained scratch root named in START. No live model/provider calls. This is an open defect, not acceptance.

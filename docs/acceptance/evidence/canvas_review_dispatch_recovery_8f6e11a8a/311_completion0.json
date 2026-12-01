@@ -1,0 +1,111 @@
+{
+  "completed": {
+    "status": "verified",
+    "operation_id": "agent:canvas-coordinate:task-review-root-lost_dispatch",
+    "canvas_id": "work-canvas",
+    "data": {
+      "coordination_type": "sequential",
+      "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+      "status": "completed",
+      "success": true,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "737fe568-5398-4f07-a539-54c2918d8310",
+          "execution_id": "bac618fe-d912-5a19-8a63-7a55ea7dc35e",
+          "status": "success",
+          "output": "Actual controlled output: a1",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "coord-own2",
+          "job_id": "60e3d8a7-41ce-473f-9485-5c0d86aeb696",
+          "execution_id": "0a6828d8-a036-56c8-b5b7-f1afb77ec533",
+          "status": "success",
+          "output": "Actual controlled output: coord-own2",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        }
+      ],
+      "incomplete_agents": [],
+      "requires_reconciliation": false,
+      "do_not_repeat": false,
+      "final_output": "[a1]\nActual controlled output: a1\n\n[coord-own2]\nActual controlled output: coord-own2"
+    },
+    "verification": {
+      "status": "verified",
+      "effect": "committed",
+      "replay": "read_only",
+      "completion_audit_id": "agent:canvas-coordinate-final:ed81ded3-062c-5ca2-8ebc-9b4d0417444c"
+    }
+  },
+  "calls": [
+    "a1",
+    "coord-own2"
+  ],
+  "replay": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "14febe0d-ed25-47a3-ace5-d2590108f90b",
+      "already_resolved": true,
+      "resume": {
+        "handled": true,
+        "resumed": false,
+        "status": "already_claimed_or_settled",
+        "job_id": "60e3d8a7-41ce-473f-9485-5c0d86aeb696",
+        "execution_id": "0a6828d8-a036-56c8-b5b7-f1afb77ec533",
+        "job_status": "success",
+        "do_not_repeat": true,
+        "coordination": {
+          "status": "verified",
+          "operation_id": "agent:canvas-coordinate:task-review-root-lost_dispatch",
+          "canvas_id": "work-canvas",
+          "data": {
+            "coordination_type": "sequential",
+            "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+            "status": "completed",
+            "success": true,
+            "agent_results": [
+              {
+                "agent_id": "a1",
+                "job_id": "737fe568-5398-4f07-a539-54c2918d8310",
+                "execution_id": "bac618fe-d912-5a19-8a63-7a55ea7dc35e",
+                "status": "success",
+                "output": "Actual controlled output: a1",
+                "model_provenance": {
+                  "source": "unknown"
+                }
+              },
+              {
+                "agent_id": "coord-own2",
+                "job_id": "60e3d8a7-41ce-473f-9485-5c0d86aeb696",
+                "execution_id": "0a6828d8-a036-56c8-b5b7-f1afb77ec533",
+                "status": "success",
+                "output": "Actual controlled output: coord-own2",
+                "model_provenance": {
+                  "source": "unknown"
+                }
+              }
+            ],
+            "incomplete_agents": [],
+            "requires_reconciliation": false,
+            "do_not_repeat": false,
+            "final_output": "[a1]\nActual controlled output: a1\n\n[coord-own2]\nActual controlled output: coord-own2"
+          },
+          "verification": {
+            "status": "verified",
+            "effect": "committed",
+            "replay": "read_only",
+            "completion_audit_id": "agent:canvas-coordinate-final:ed81ded3-062c-5ca2-8ebc-9b4d0417444c"
+          }
+        }
+      }
+    },
+    "timestamp": "2026-12-01T14:35:36.285970+00:00",
+    "message": "Action 14febe0d-ed25-47a3-ace5-d2590108f90b already resolved as approved"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "artifacts": {
+    "capture0.json": "000d5e876082f27c1ee7c0f3e05b45c39779b4c8a34204b289a6ccae8b625251",
+    "pytest.log": "44801e5730da290650f58bf09276f6f5fc74ca1b4fb7025cbcc88634a7385248",
+    "README.md": "f7e4f7d7d7f231c6f26211c22bfd0bd4dc11a5aa9ae68bfaf4430b7795992e34",
+    "START.json": "106fd0b50cc91b8c4219f06f0c9e66746aee2402b86eb2228bceb701aa7c74cf",
+    "STATUS.json": "75edc7519a905adcbffb76566a77a4ac03567d88c2cfa40e3ed360fcbefd7f52",
+    "junit.xml": "6b3eb3d4eb44ccba97d334adf642f0cd4c9ba199b921f3cd1dbfc0fb49f6818b"
+  }
+}

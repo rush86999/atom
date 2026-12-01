@@ -1,0 +1,31 @@
+F.                                                                       [100%]
+=================================== FAILURES ===================================
+______ test_public_task_review_continues_original_coordination[approved] _______
+../../canvas-approval-join-negative-20261201/test_approval_join.py:38: in test_public_task_review_continues_original_coordination
+    assert len(jobs)==2,evidence
+E   AssertionError: {'actions': [{'id': '40b9a752-3bcc-4915-830e-e38ebc8cfb25', 'status': 'approved'}], 'calls': ['a1'], 'current': {'canv...tion_id': 'agent:canvas-coordinate:task-review-root-approved', 'status': 'verified', ...}, 'decision': 'approved', ...}
+E   assert 1 == 2
+E    +  where 1 = len([{'agent_id': 'a1', 'id': '08582ba8-ea54-48f2-b3e4-dc2e352190d2', 'status': 'success'}])
+------------------------------ Captured log setup ------------------------------
+WARNING  core.communication.adapters.email:email.py:45 Failed to initialize SES client: An HTTP Client raised an unhandled exception: Network transport is prohibited in controlled output tests
+------------------------------ Captured log call -------------------------------
+WARNING  core.lancedb_service:lancedb_service.py:39 LanceDBService initialized in stub mode (no-op)
+WARNING  core.lancedb_service:lancedb_service.py:39 LanceDBService initialized in stub mode (no-op)
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:1025 get_active_facts_for_prompt failed: (sqlite3.OperationalError) no such table: turn_facts
+[SQL: SELECT turn_facts.id AS turn_facts_id, turn_facts.tenant_id AS turn_facts_tenant_id, turn_facts.workspace_id AS turn_facts_workspace_id, turn_facts.user_id AS turn_facts_user_id, turn_facts.execution_id AS turn_facts_execution_id, turn_facts.reasoning_step_id AS turn_facts_reasoning_step_id, turn_facts.episode_id AS turn_facts_episode_id, turn_facts.session_id AS turn_facts_session_id, turn_facts.extraction_source AS turn_facts_extraction_source, turn_facts.fact_text AS turn_facts_fact_text, turn_facts.category AS turn_facts_category, turn_facts.domain AS turn_facts_domain, turn_facts.tags AS turn_facts_tags, turn_facts.confidence AS turn_facts_confidence, turn_facts.epistemic_type AS turn_facts_epistemic_type, turn_facts.sensitivity AS turn_facts_sensitivity, turn_facts.content_hash AS turn_facts_content_hash, turn_facts.status AS turn_facts_status, turn_facts.superseded_at AS turn_facts_superseded_at, turn_facts.created_at AS turn_facts_created_at, turn_facts.parent_id AS turn_facts_parent_id, turn_facts.commit_message AS turn_facts_commit_message, turn_facts.author_type AS turn_facts_author_type, turn_facts.branch_name AS turn_facts_branch_name, turn_facts.diff_summary AS turn_facts_diff_summary, turn_facts.vector_id AS turn_facts_vector_id 
+FROM turn_facts 
+WHERE turn_facts.workspace_id = ? AND turn_facts.status = ?]
+[parameters: ('ws1', 'active')]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:475 turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+WARNING  core.turn_fact_extractor:turn_fact_extractor.py:814 turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 1}
+=============================== warnings summary ===============================
+canvas-approval-join-negative-20261201/test_approval_join.py::test_public_task_review_continues_original_coordination[approved]
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-approval-join-negative-20261201/junit.xml -
+=========================== short test summary info ============================
+FAILED ../../canvas-approval-join-negative-20261201/test_approval_join.py::test_public_task_review_continues_original_coordination[approved]
+1 failed, 1 passed, 1 warning in 7.33s

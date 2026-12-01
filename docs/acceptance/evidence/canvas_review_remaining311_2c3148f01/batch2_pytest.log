@@ -1,0 +1,85 @@
+
+tests/test_agent_job_task_approval_continuation.py::test_decided_review_cannot_resume_changed_authority_or_material[parameters] 
+-------------------------------- live log setup --------------------------------
+2026-12-01 09:26:19 [    INFO] EscalationManager initialized
+2026-12-01 09:26:19 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:19 [    INFO] EscalationManager initialized
+2026-12-01 09:26:19 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:19 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:26:19 [    INFO] AgentTaskRegistry initialized
+2026-12-01 09:26:20 [    INFO] MCP Service initialized
+2026-12-01 09:26:20 [ WARNING] Failed to initialize SES client: An HTTP Client raised an unhandled exception: External transport prohibited in Canvas comparison
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:26:20 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:26:20 [    INFO] EscalationManager initialized
+2026-12-01 09:26:20 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:26:20 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:26:20 [    INFO] EscalationManager initialized
+2026-12-01 09:26:20 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:20 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:26:20 [    INFO] Executing ReAct loop: agent=a1 input_characters=123
+2026-12-01 09:26:20 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=late-task-review "HTTP/1.1 202 Accepted"
+2026-12-01 09:26:20 [ WARNING] HITL c61ca5ad-dfbe-4c0d-85d7-b223f60343d2 decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'refused', 'reason': 'task_material_changed'}
+2026-12-01 09:26:20 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/c61ca5ad-dfbe-4c0d-85d7-b223f60343d2 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 33%]
+tests/test_agent_job_task_approval_continuation.py::test_decided_review_cannot_resume_changed_authority_or_material[cancelled] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:26:21 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:26:21 [    INFO] EscalationManager initialized
+2026-12-01 09:26:21 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:26:21 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:26:21 [    INFO] EscalationManager initialized
+2026-12-01 09:26:21 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:21 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:26:21 [    INFO] Executing ReAct loop: agent=a1 input_characters=123
+2026-12-01 09:26:21 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=late-task-review "HTTP/1.1 202 Accepted"
+2026-12-01 09:26:21 [ WARNING] HITL df47485f-dc80-461a-9957-79375de57156 decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'already_claimed_or_settled', 'job_id': '2fb90a28-96ad-4d3d-b8d8-48450b6ea43e', 'execution_id': '60dd0fdb-2824-4781-8d0c-e5d101eb8291', 'job_status': 'cancelled', 'do_not_repeat': True}
+2026-12-01 09:26:21 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/df47485f-dc80-461a-9957-79375de57156 "HTTP/1.1 200 OK"
+PASSED                                                                   [ 66%]
+tests/test_agent_job_task_approval_continuation.py::test_decided_review_cannot_resume_changed_authority_or_material[deadline] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 09:26:22 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 09:26:22 [    INFO] EscalationManager initialized
+2026-12-01 09:26:22 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 09:26:22 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 09:26:22 [    INFO] EscalationManager initialized
+2026-12-01 09:26:22 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 09:26:22 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 09:26:22 [    INFO] Executing ReAct loop: agent=a1 input_characters=123
+2026-12-01 09:26:22 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=late-task-review "HTTP/1.1 202 Accepted"
+2026-12-01 09:26:22 [ WARNING] HITL f2f37282-7e28-4d5b-a8fc-bb6625e11b89 decided (approved) but work did not resume: {'handled': True, 'resumed': False, 'status': 'expired', 'expired': True, 'job_id': '17a0e898-ca85-49e0-b8e3-5751fb5487a6', 'action_id': 'f2f37282-7e28-4d5b-a8fc-bb6625e11b89', 'execution_id': '3470a754-d688-4b81-a727-f545aa90d998', 'deadline': '2026-12-01T14:26:21.875669+00:00', 'expired_at': '2026-12-01T14:26:22.879660+00:00'}
+2026-12-01 09:26:22 [    INFO] HTTP Request: POST http://testserver/api/agents/approvals/f2f37282-7e28-4d5b-a8fc-bb6625e11b89 "HTTP/1.1 200 OK"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_agent_job_task_approval_continuation.py::test_decided_review_cannot_resume_changed_authority_or_material[parameters]
+  /private/tmp/atom-canvas-task-review-continuation-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-review-existing-remaining311-batch2-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 3 passed, 6 warnings in 23.34s ========================

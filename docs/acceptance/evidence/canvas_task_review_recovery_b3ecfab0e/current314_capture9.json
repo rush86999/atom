@@ -1,0 +1,86 @@
+{
+  "response": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "50401a31-533e-4510-966a-89e3a8f71c8e",
+      "already_resolved": true,
+      "resume": {
+        "handled": true,
+        "resumed": false,
+        "status": "already_claimed_or_settled",
+        "job_id": "75ad4380-706b-4c47-abed-58e8e70ba8f7",
+        "execution_id": "2b9ea880-7b9c-574c-b85b-8c2e95b1880c",
+        "job_status": "success",
+        "do_not_repeat": true,
+        "coordination": {
+          "status": "verified",
+          "operation_id": "agent:canvas-coordinate:task-review-root-lost_wake",
+          "canvas_id": "work-canvas",
+          "data": {
+            "coordination_type": "sequential",
+            "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+            "status": "waiting",
+            "success": false,
+            "agent_results": [
+              {
+                "agent_id": "a1",
+                "job_id": "75ad4380-706b-4c47-abed-58e8e70ba8f7",
+                "execution_id": "2b9ea880-7b9c-574c-b85b-8c2e95b1880c",
+                "status": "success",
+                "output": "Actual controlled output: a1",
+                "model_provenance": {
+                  "source": "unknown"
+                }
+              },
+              {
+                "agent_id": "coord-own2",
+                "job_id": "b4abcf0d-e3fb-411a-9482-f0f06c457bfd",
+                "execution_id": "e031a5cf-7351-56d0-8b0e-0238c4cc4c42",
+                "status": "waiting"
+              }
+            ],
+            "incomplete_agents": [
+              "coord-own2"
+            ],
+            "requires_reconciliation": false,
+            "do_not_repeat": false,
+            "final_output": "[a1]\nActual controlled output: a1"
+          },
+          "verification": {
+            "status": "verified",
+            "effect": "committed",
+            "replay": "read_only"
+          }
+        }
+      }
+    },
+    "timestamp": "2026-12-01T14:04:28.281687+00:00",
+    "message": "Action 50401a31-533e-4510-966a-89e3a8f71c8e already resolved as approved"
+  },
+  "jobs": [
+    {
+      "id": "75ad4380-706b-4c47-abed-58e8e70ba8f7",
+      "agent_id": "a1",
+      "status": "success"
+    },
+    {
+      "id": "b4abcf0d-e3fb-411a-9482-f0f06c457bfd",
+      "agent_id": "coord-own2",
+      "status": "waiting"
+    }
+  ],
+  "actions": [
+    {
+      "id": "50401a31-533e-4510-966a-89e3a8f71c8e",
+      "status": "approved"
+    },
+    {
+      "id": "22d0b1cf-06eb-4617-ba1e-c96a816b79ff",
+      "status": "pending"
+    }
+  ],
+  "calls": [
+    "a1"
+  ]
+}

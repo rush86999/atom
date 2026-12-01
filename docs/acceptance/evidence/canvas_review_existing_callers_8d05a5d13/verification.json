@@ -1,0 +1,11 @@
+{
+  "source": "8d05a5d13851a4453cad7f953b026f30a260c114",
+  "scope": "three additional existing ordinary task-review controls on Python 3.11; six total distinct ordinary controls across retained batches; remaining selection and Python3.14 unqualified",
+  "app_complete": false,
+  "artifacts": {
+    "pytest.log": "cfb22ee85565ff24b022c94a12264a7e848ea41c38893d3758f195c58ef22fd2",
+    "START.json": "1ffc8cf668c1607362e0a952436b2e376cfb4921ad5bc689986ef2d5e6ab29f9",
+    "STATUS.json": "227d44b9d132245835f2a38953ce3370f3e877c166da44fccee4c5c6b05a4552",
+    "junit.xml": "39dd40df165bec5219852f03da85bd7fd3e4461635518ce52f427d640652d867"
+  }
+}

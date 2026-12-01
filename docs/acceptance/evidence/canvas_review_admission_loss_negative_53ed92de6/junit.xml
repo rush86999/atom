@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="5.776" timestamp="2026-12-01T09:33:46.457857-05:00" hostname="MacBook-Pro.local"><testcase classname="tests.test_canvas_coordination_task_review" name="test_public_task_review_continues_original_coordination[lost_dispatch]" time="3.837"><failure message="AssertionError: {'actions': [{'id': '4549459b-9565-4c90-9270-8068dc7cc1de', 'status': 'approved'}], 'calls': ['a1'], 'current': {'canvas_id': 'work-canvas', 'data': {'agent_results': [{'agent_id': 'a1', 'execution_id': 'bac618fe-d912-5a19-8a63-7a55ea7dc35e', 'job_id': '8d23ec2d-a178-4e26-92a5-ea6d8846f4fb', 'model_provenance': {'source': 'unknown'}, ...}, {'agent_id': 'coord-own2', 'execution_id': None, 'job_id': '66c43563-70be-4b42-bad3-68d728ff4f1f', 'status': 'running'}], 'coordination_type': 'sequential', 'do_not_repeat': False, 'final_output': '[a1]&#10;  Actual controlled output: a1', ...}, 'operation_id': 'agent:canvas-coordinate:task-review-root-lost_dispatch', 'status': 'verified', ...}, 'decision': 'lost_dispatch', ...}&#10;assert {'a1': 'succe...2': 'running'} == {'a1': 'succe...2': 'waiting'}&#10;  &#10;  Omitting 1 identical items, use -vv to show&#10;  Differing items:&#10;  {'coord-own2': 'running'} != {'coord-own2': 'waiting'}&#10;  &#10;  Full diff:&#10;    {...&#10;  &#10;  ...Full output truncated (6 lines hidden), use '-vv' to show">tests/test_canvas_coordination_task_review.py:70: in test_public_task_review_continues_original_coordination
+    assert {j['agent_id']:j['status'] for j in jobs}=={'a1':'success','coord-own2':'waiting'},evidence
+E   AssertionError: {'actions': [{'id': '4549459b-9565-4c90-9270-8068dc7cc1de', 'status': 'approved'}], 'calls': ['a1'], 'current': {'canvas_id': 'work-canvas', 'data': {'agent_results': [{'agent_id': 'a1', 'execution_id': 'bac618fe-d912-5a19-8a63-7a55ea7dc35e', 'job_id': '8d23ec2d-a178-4e26-92a5-ea6d8846f4fb', 'model_provenance': {'source': 'unknown'}, ...}, {'agent_id': 'coord-own2', 'execution_id': None, 'job_id': '66c43563-70be-4b42-bad3-68d728ff4f1f', 'status': 'running'}], 'coordination_type': 'sequential', 'do_not_repeat': False, 'final_output': '[a1]
+E     Actual controlled output: a1', ...}, 'operation_id': 'agent:canvas-coordinate:task-review-root-lost_dispatch', 'status': 'verified', ...}, 'decision': 'lost_dispatch', ...}
+E   assert {'a1': 'succe...2': 'running'} == {'a1': 'succe...2': 'waiting'}
+E     
+E     Omitting 1 identical items, use -vv to show
+E     Differing items:
+E     {'coord-own2': 'running'} != {'coord-own2': 'waiting'}
+E     
+E     Full diff:
+E       {...
+E     
+E     ...Full output truncated (6 lines hidden), use '-vv' to show</failure></testcase></testsuite></testsuites>

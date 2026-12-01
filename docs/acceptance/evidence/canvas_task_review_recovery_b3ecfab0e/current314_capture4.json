@@ -1,0 +1,136 @@
+{
+  "decision": "approved",
+  "response": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "570e936b-6533-46d1-b953-fc4a1cbb2d7a",
+      "resume": {
+        "handled": true,
+        "resumed": true,
+        "kind": "agent_job",
+        "notification_status": "sent",
+        "status": "resumed",
+        "job_id": "ab5f28cf-72a0-4ed9-af49-ccce90cea862",
+        "execution_id": "de8607a2-dbe0-5374-9f64-ad6824de83f7",
+        "job_status": "success",
+        "do_not_repeat": true,
+        "outcome": {
+          "job_status": "success",
+          "outcome": "success",
+          "reason": "execution_succeeded",
+          "next_action": "none",
+          "requires_reconciliation": false
+        },
+        "coordination": {
+          "status": "verified",
+          "operation_id": "agent:canvas-coordinate:task-review-root-approved",
+          "canvas_id": "work-canvas",
+          "data": {
+            "coordination_type": "sequential",
+            "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+            "status": "waiting",
+            "success": false,
+            "agent_results": [
+              {
+                "agent_id": "a1",
+                "job_id": "ab5f28cf-72a0-4ed9-af49-ccce90cea862",
+                "execution_id": "de8607a2-dbe0-5374-9f64-ad6824de83f7",
+                "status": "success",
+                "output": "Actual controlled output: a1",
+                "model_provenance": {
+                  "source": "unknown"
+                }
+              },
+              {
+                "agent_id": "coord-own2",
+                "job_id": "0c86202d-82fc-4422-9386-3871772cf364",
+                "execution_id": "4c32ef8c-e919-567a-8b88-23646f9321fa",
+                "status": "waiting"
+              }
+            ],
+            "incomplete_agents": [
+              "coord-own2"
+            ],
+            "requires_reconciliation": false,
+            "do_not_repeat": false,
+            "final_output": "[a1]\nActual controlled output: a1"
+          },
+          "verification": {
+            "status": "verified",
+            "effect": "committed",
+            "replay": "read_only"
+          }
+        }
+      }
+    },
+    "timestamp": "2026-12-01T14:04:23.660589+00:00",
+    "message": "Action 570e936b-6533-46d1-b953-fc4a1cbb2d7a approved successfully"
+  },
+  "current": {
+    "status": "verified",
+    "operation_id": "agent:canvas-coordinate:task-review-root-approved",
+    "canvas_id": "work-canvas",
+    "data": {
+      "coordination_type": "sequential",
+      "task": "Analyse the January finance invoice expense and accounting records and summarize the reconciled totals for the finance team",
+      "status": "waiting",
+      "success": false,
+      "agent_results": [
+        {
+          "agent_id": "a1",
+          "job_id": "ab5f28cf-72a0-4ed9-af49-ccce90cea862",
+          "execution_id": "de8607a2-dbe0-5374-9f64-ad6824de83f7",
+          "status": "success",
+          "output": "Actual controlled output: a1",
+          "model_provenance": {
+            "source": "unknown"
+          }
+        },
+        {
+          "agent_id": "coord-own2",
+          "job_id": "0c86202d-82fc-4422-9386-3871772cf364",
+          "execution_id": "4c32ef8c-e919-567a-8b88-23646f9321fa",
+          "status": "waiting"
+        }
+      ],
+      "incomplete_agents": [
+        "coord-own2"
+      ],
+      "requires_reconciliation": false,
+      "do_not_repeat": false,
+      "final_output": "[a1]\nActual controlled output: a1"
+    },
+    "verification": {
+      "status": "verified",
+      "effect": "committed",
+      "replay": "read_only"
+    }
+  },
+  "jobs": [
+    {
+      "id": "ab5f28cf-72a0-4ed9-af49-ccce90cea862",
+      "agent_id": "a1",
+      "status": "success"
+    },
+    {
+      "id": "0c86202d-82fc-4422-9386-3871772cf364",
+      "agent_id": "coord-own2",
+      "status": "waiting"
+    }
+  ],
+  "actions": [
+    {
+      "id": "570e936b-6533-46d1-b953-fc4a1cbb2d7a",
+      "status": "approved"
+    },
+    {
+      "id": "1f96c877-98c3-49d6-bda1-83756df8d612",
+      "status": "pending"
+    }
+  ],
+  "calls": [
+    "a1"
+  ],
+  "original_job_id": "ab5f28cf-72a0-4ed9-af49-ccce90cea862"
+}
