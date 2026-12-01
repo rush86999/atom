@@ -4481,6 +4481,18 @@ What is your next step?"""
             # original admission, never caller-controlled context tags.
             await self._persist_execution_record(input_text, result, context, force=True)
             return
+        from core.governance_tier import admitted_action_tier
+        _bound_training, _ = admitted_action_tier(None, agent_id=self.id,
+            workspace_id=self.workspace_id, tenant_id=self.tenant_id)
+        if _bound_training:
+            # Only a privately admitted run uses this ordering. A failed final
+            # write cannot become employee experience or a maturity success.
+            if not await self._persist_execution_record(
+                    input_text, result, context, force=True):
+                result.update(status="uncertain", requires_reconciliation=True,
+                    reason="execution_persistence_unverified",
+                    output="Execution result could not be durably verified")
+                return
         # 1. Save to World Model
         success = result["status"] in _SUCCESS_STATUSES
         persisted_status = (
@@ -4528,7 +4540,8 @@ What is your next step?"""
         )
         await self.world_model.record_experience(experience)
 
-        await self._persist_execution_record(input_text, result, context)
+        if not _bound_training:
+            await self._persist_execution_record(input_text, result, context)
 
         # A durable pause has no evaluated business outcome yet. Keep its
         # experience/execution above, but award neither maturity success nor
