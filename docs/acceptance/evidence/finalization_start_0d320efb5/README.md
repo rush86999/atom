@@ -1,0 +1,1 @@
+Python3.14: 12 passed, no source changes at0d320efb5. Actual public worker/execution persistence and finalizer; controlled reasoning and elapsed-deadline predicate. Covers peer start, deleted owned execution, original/foreign namespace uncertain and expiry paths, admission receipt tampering. No live transport, PostgreSQL or multiworker claim.

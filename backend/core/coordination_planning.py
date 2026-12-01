@@ -1,7 +1,8 @@
-"""Pure planning material; existing canonical execution owns all authority/effects.
+"""Planning material and private phase consumer for canonical coordination.
 
-This module neither dispatches a model nor grants execution permission. The
-caller must freeze phase material in the original durable coordination plan.
+Pure helpers validate frozen child identities and dependency graphs. The phase
+consumer uses existing LLM APIs only under the current private admission proof,
+common policy and budget gates; canonical execution owns durable effects.
 """
 from __future__ import annotations
 
