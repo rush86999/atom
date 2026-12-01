@@ -1,0 +1,64 @@
+
+tests/test_agent_run_outcome_join_contract.py::test_stale_dispatcher_cannot_finish_the_winning_run_slot 
+-------------------------------- live log setup --------------------------------
+2026-12-01 07:22:30 [    INFO] EscalationManager initialized
+2026-12-01 07:22:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 07:22:30 [    INFO] EscalationManager initialized
+2026-12-01 07:22:30 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 07:22:30 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 07:22:30 [    INFO] AgentTaskRegistry initialized
+PASSED                                                                   [ 33%]
+tests/test_agent_run_outcome_join_contract.py::test_changed_parameters_after_admission_are_refused 
+-------------------------------- live log call ---------------------------------
+2026-12-01 07:22:32 [ WARNING] Admitted agent run not dispatched (admitted parameters changed): agent=a1 job=digest-job
+PASSED                                                                   [ 66%]
+tests/test_agent_run_outcome_join_contract.py::test_receipt_freezes_original_actor_and_workspace 
+-------------------------------- live log call ---------------------------------
+2026-12-01 07:22:33 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 07:22:33 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 07:22:33 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=receipt-op "HTTP/1.1 200 OK"
+FAILED                                                                   [100%]
+
+=================================== FAILURES ===================================
+______________ test_receipt_freezes_original_actor_and_workspace _______________
+tests/test_agent_run_outcome_join_contract.py:996: in test_receipt_freezes_original_actor_and_workspace
+    assert frozen is not None
+E   assert None is not None
+------------------------------ Captured log call -------------------------------
+INFO     api.agent_routes:agent_routes.py:1436 Starting agent Agent One (ID: a1)...
+INFO     api.agent_routes:agent_routes.py:1532 Executing ReAct loop: agent=a1 input_characters=4
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=receipt-op "HTTP/1.1 200 OK"
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_agent_run_outcome_join_contract.py::test_stale_dispatcher_cannot_finish_the_winning_run_slot
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-admitted-callers-batch9_311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== short test summary info ============================
+FAILED tests/test_agent_run_outcome_join_contract.py::test_receipt_freezes_original_actor_and_workspace
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=================== 1 failed, 2 passed, 6 warnings in 20.13s ===================
