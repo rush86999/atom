@@ -1,0 +1,61 @@
+{
+  "frontend": {
+    "phase": "complete",
+    "source": "0a0fc503fa2d6397f91e4772991f3c63654b88a6",
+    "exit_codes": {
+      "jest": 0,
+      "tsc": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T21:19:51.062979+00:00"
+  },
+  "public_api": {
+    "phase": "complete",
+    "source": "0a0fc503fa2d6397f91e4772991f3c63654b88a6",
+    "exit_code": 0,
+    "counts": {
+      "passed": 3,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T21:19:48.399501+00:00"
+  },
+  "served": {
+    "phase": "complete",
+    "source": "0a0fc503fa2d6397f91e4772991f3c63654b88a6",
+    "exit_code": 0,
+    "counts": {
+      "passed": 1,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T21:23:29.379572+00:00"
+  },
+  "actual_public_client": {
+    "source": "0a0fc503fa2d6397f91e4772991f3c63654b88a6",
+    "results": [
+      {
+        "file": "test_student_planning_refusal_0/public-student.json",
+        "status": "failed",
+        "planning_rows": 3,
+        "accepted": true
+      },
+      {
+        "file": "test_enabled_embedding_plannin0/public-dynamic.json",
+        "status": "completed",
+        "planning_rows": 3,
+        "accepted": true
+      }
+    ]
+  },
+  "negative": {
+    "source": "93362d9ff",
+    "passed": 32,
+    "failed": 4,
+    "retained_log": "/private/tmp/atom-agent-cli/canvas-planning-status-negative-20261201/jest.log"
+  }
+}

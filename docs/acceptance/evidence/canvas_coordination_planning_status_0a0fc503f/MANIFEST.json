@@ -1,0 +1,18 @@
+{
+  "source": "0a0fc503fa2d",
+  "sources": {
+    "frontend-nextjs/lib/canvas-coordination-intent.ts": "80913b03fd79",
+    "frontend-nextjs/components/canvas/CanvasCoordinationPanel.tsx": "66e3f427fd26",
+    "frontend-nextjs/lib/__tests__/canvas-coordination-intent.test.ts": "19ec9fb80d46",
+    "frontend-nextjs/components/canvas/__tests__/CanvasCoordinationPanel.test.tsx": "99b0a22599b0",
+    "backend/core/canvas_coordination_execution.py": "33b68f911b54",
+    "backend/tests/test_canvas_dynamic_planning_admission.py": "fa3b4f38db29"
+  },
+  "artifacts": {
+    "browser-checkpoint.json": "5b8bd9be9359",
+    "planning-refusal.png": "912852ad3eef",
+    "README.md": "3452781416c4",
+    "durable-result.json": "b0c7f8fd093c",
+    "verification.json": "74da72dbcea9"
+  }
+}

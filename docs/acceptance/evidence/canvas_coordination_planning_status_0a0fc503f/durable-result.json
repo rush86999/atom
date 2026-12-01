@@ -1,0 +1,10 @@
+{
+  "jobs": 1,
+  "executions": 1,
+  "groups": 1,
+  "operation_id": "agent:canvas-coordinate:fresh-tab-existing",
+  "group_status": "failed",
+  "child_job_status": "failed",
+  "reasoning_stages": [],
+  "actual_outputs": []
+}
