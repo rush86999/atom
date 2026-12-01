@@ -187,13 +187,10 @@ def _admit(db, *, user_id, canvas_id, task, requested_targets, agent_ids,
         if not decisions._claim_actor(db, actor):
             raise CanvasAuthorityError("Current authority changed", status_code=409,
                                        code="AUTHORITY_CHANGED")
+        from core.coordination_planning import coordination_children
         plan = {"schema": 1, "actor_id": actor["id"], "canvas_id": canvas_id,
                 **request, "agent_ids": list(agent_ids), "binding": binding, "canvas_context": canvas_context,
-                "children": [{"agent_id": identity, "operation_id": str(uuid.uuid5(
-                    uuid.NAMESPACE_URL, operation_id + ":" + str(index) + ":" + identity)),
-                    "execution_id": str(uuid.uuid5(uuid.NAMESPACE_URL,
-                        operation_id + ":execution:" + str(index) + ":" + identity))}
-                    for index, identity in enumerate(agent_ids)]}
+                "children": coordination_children(operation_id, agent_ids)}
         if execution_mode is not None:
             plan["execution_mode"] = execution_mode
         if selection is not None:
