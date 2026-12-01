@@ -1,0 +1,18 @@
+{
+  "source": "d784ba583",
+  "run": 46550163752,
+  "job": 142311115211,
+  "step": "Run Canvas current-authority and original-receipt contracts",
+  "results": {
+    "passed": 254,
+    "failed": 1
+  },
+  "failure": "test_permission_and_authenticated_subject_cannot_diverge: StopIteration while searching app.routes, before HTTP request",
+  "ci_fastapi": "0.165.0",
+  "local_fastapi": {
+    "3.11": "0.128.8",
+    "3.14": "0.124.0"
+  },
+  "waived": false,
+  "raw_job_log": "retained privately at /private/tmp/canvas-pr1093-ci-d784ba583/backend-core.raw.log"
+}
