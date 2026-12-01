@@ -1,4 +1,5 @@
 """Public JSON input keeps private task content out of the request target."""
+import pytest
 from core.models import AgentJob, TaskOperationRecord
 from tests.test_agent_run_outcome_join_contract import real_env
 from tests.test_agent_complete_output_readback import no_network_transport
@@ -33,3 +34,21 @@ def test_conflicting_json_and_query_task_refuses_without_work(real_env, monkeypa
     with real_env.SessionLocal() as db:
         assert db.query(AgentJob).count()==0
         assert db.query(TaskOperationRecord).filter_by(operation_type='canvas:coordination').count()==0
+
+
+def test_empty_legacy_strategy_is_not_defaulted_to_work(real_env, monkeypatch):
+    task,calls,_,_=_prepare(real_env,monkeypatch,admit=False)
+    response=_public_client(real_env).post('/api/agent-coordination/canvas/work-canvas/coordinate',
+        params={'task':task,'coordination_strategy':''},json=['a1','coord-own2'])
+    assert response.status_code==422,response.text
+    assert calls==[]
+
+
+@pytest.mark.parametrize('field,value',[('actor_id','foreign'),('tenant_id','foreign'),('task',123)])
+def test_json_input_cannot_add_authority_or_coerce_task(real_env, monkeypatch, field, value):
+    task,calls,_,_=_prepare(real_env,monkeypatch,admit=False)
+    body={'task':task,'required_agents':['a1','coord-own2'],'operation_id':'json-invalid'}
+    body[field]=value
+    response=_public_client(real_env).post('/api/agent-coordination/canvas/work-canvas/coordinate',json=body)
+    assert response.status_code==422,response.text
+    assert calls==[]

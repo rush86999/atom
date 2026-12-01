@@ -212,7 +212,8 @@ async def coordinate_agents(
         required_agents = body.required_agents
     if task is None:
         raise HTTPException(status_code=422, detail="Task is required")
-    coordination_strategy = coordination_strategy or "sequential"
+    if coordination_strategy is None:
+        coordination_strategy = "sequential"
     try:
         result = await MultiAgentCanvasService(db).coordinate_agents(
             canvas_id=canvas_id, tenant_id=user.tenant_id, task=task,
