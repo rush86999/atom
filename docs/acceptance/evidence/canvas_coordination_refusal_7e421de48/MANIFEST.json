@@ -1,0 +1,12 @@
+{
+  "README.md": "ad1ceee5c2d0d03f4dec2be3c13c2f3409483122122d7f88f2d4eab97d8cd976",
+  "fresh_refusal_wire.json": "d9016a8a8a0d4181a3e7bcbc32f036cde691fad2e711532fdda21f8bee81a68c",
+  "frontend/jest.log": "9ec60f95c05636210e33645843bfbfc744f7dbc368ff0ae71d3b119a921d4233",
+  "frontend/START.json": "ea6f0c71380dec08d43d7e14f5d1325e6638c6deb67280b3636afddeffa07eff",
+  "frontend/tsc.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "frontend/STATUS.json": "ad87b8774d57d26274a8d1f008a9a86222d0491bb8fe22415489083eda97ec15",
+  "wire/pytest.log": "0f113c026888b4088b5d5e5aa7d7dc73b403e1e2eddf119f40c84d50e14ecb2f",
+  "wire/START.json": "438fd44d2d4ec805ae62b69e4dccf02a2f8af68e0d3301fc0d1971016fa429ad",
+  "wire/STATUS.json": "8c5476c5e35fc6e4a068bbc8bc98764b7b51b2bca41b3dd3b6fdd6c6e7067569",
+  "wire/junit.xml": "ca62e67c8ea747fe90cbf43c9beb2961a31b1f3e016569ffa5439d83ce8f87de"
+}

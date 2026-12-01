@@ -1,0 +1,11 @@
+{
+  "http_status": 422,
+  "detail": {
+    "error": "VALIDATION_ERROR",
+    "operation_id": "agent:canvas-coordinate:json-known-refusal",
+    "verification": {
+      "status": "not_attempted",
+      "effect": "none"
+    }
+  }
+}
