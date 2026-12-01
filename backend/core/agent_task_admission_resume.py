@@ -401,21 +401,25 @@ async def resume_task_admission(action_id, *, approved, reviewer_id=None, bind=N
     return await asyncio.shield(child)
 
 
-async def _continue_original_coordination(prepared, bind, status):
+async def _continue_original_coordination(prepared, bind, status, *, viewer_id=None):
     """Wake only a server-bound original parent after known child settlement."""
     payload = (prepared.get('binding') or {}).get('payload') or {}
     resource = payload.get('resource_binding') if isinstance(payload, dict) else None
     if status is None or not isinstance(resource, dict) or not resource.get('coordination_operation_id'):
         return None
     try:
-        from core.canvas_coordination_execution import continue_after_information_wait
-        return await continue_after_information_wait(bind=bind,
+        from core.canvas_coordination_execution import (
+            continue_after_information_wait, coordination_result_for_viewer)
+        result = await continue_after_information_wait(bind=bind,
             actor_id=prepared['actor_id'], agent_id=prepared['agent_id'],
             job_id=prepared['job_id'], execution_id=prepared['execution_id'])
+        return coordination_result_for_viewer(
+            result, actor_id=prepared['actor_id'], viewer_id=viewer_id)
     except Exception:
         # This downstream wake cannot relabel or repeat the settled child.
-        return dict(status='unavailable', do_not_repeat=True,
+        return (dict(status='unavailable', do_not_repeat=True,
             requires_reconciliation=True)
+            if viewer_id and str(viewer_id)==str(prepared['actor_id']) else None)
 
 
 async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bind=None,
@@ -485,7 +489,7 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             if (current.get('job_status') in routes._RESULT_SUCCESS_STATUSES
                     and not current.get('requires_reconciliation')):
                 coordination = await _continue_original_coordination(
-                    prepared, bind, current['job_status'])
+                    prepared, bind, current['job_status'], viewer_id=reviewer_id)
                 if coordination is not None:
                     response['coordination'] = coordination
             return response
@@ -519,7 +523,8 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             # Announcement is downstream of durable settlement. Failure is
             # observable without rewriting a persisted completion as unknown.
             notification_status='unavailable'
-        coordination = await _continue_original_coordination(prepared, bind, status)
+        coordination = await _continue_original_coordination(
+            prepared, bind, status, viewer_id=reviewer_id)
         response = dict(handled=True,resumed=status is not None,kind='agent_job',
             notification_status=notification_status,
             status='resumed' if status is not None else 'resume_unverified',

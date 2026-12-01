@@ -4397,9 +4397,12 @@ async def resume_information_wait_action(
         await _broadcast_agent_outcome(
             agent_id, effective,
             _execution_namespace(None, trusted), result)
-        from core.canvas_coordination_execution import continue_after_information_wait
+        from core.canvas_coordination_execution import (
+            continue_after_information_wait, coordination_result_for_viewer)
         coordination = await continue_after_information_wait(bind=bind, actor_id=actor_id,
             agent_id=agent_id, job_id=job_id, execution_id=execution_id)
+        coordination = coordination_result_for_viewer(
+            coordination, actor_id=actor_id, viewer_id=reviewer_id)
         response = {
             "handled": True,
             "resumed": True,
@@ -5524,6 +5527,7 @@ async def answer_agent_job_information_wait(
             }
             resource = payload.get("resource_binding")
             if isinstance(resource, dict) and resource.get("coordination_operation_id"):
+                from core.canvas_coordination_execution import coordination_result_for_viewer
                 # The child may have settled before its parent join was lost.
                 # Exact accepted-answer replay reconciles only that original
                 # group, never the settled child or caller-supplied work.
@@ -5541,7 +5545,10 @@ async def answer_agent_job_information_wait(
                     except Exception as exc:
                         logger.warning("Original coordination replay unavailable: error_class=%s",
                                        type(exc).__name__)
-                replay_data["coordination"] = coordination
+                public_coordination = coordination_result_for_viewer(
+                    coordination, actor_id=wait_actor, viewer_id=current_user.id)
+                if public_coordination is not None:
+                    replay_data["coordination"] = public_coordination
             return router.success_response(
                 data=replay_data,
                 message="This information wait was already resumed",

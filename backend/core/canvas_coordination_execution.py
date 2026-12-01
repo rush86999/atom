@@ -40,6 +40,16 @@ def coordination_data(decision):
             "verification": decision.get("verification")}
 
 
+def coordination_result_for_viewer(result, *, actor_id, viewer_id):
+    """A proxy decision is not permission to read the owner's whole team.
+
+    Execution still uses the original actor's verified authority. Returning
+    the private parent report follows the same owner identity as its GET.
+    Internal recovery without an authenticated viewer needs no public report.
+    """
+    return result if viewer_id and str(viewer_id) == str(actor_id) else None
+
+
 def _material(db, record_id):
     row = db.get(TaskOperationRecord, record_id, populate_existing=True)
     if row is None or not isinstance(row.result_json, dict):
