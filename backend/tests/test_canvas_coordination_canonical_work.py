@@ -397,3 +397,27 @@ def test_legacy_unstarted_plan_stays_readable_but_cannot_receive_new_execution_i
   assert db.query(AgentJob).count()==db.query(AgentExecution).count()==0
   assert db.query(AuditLog).count()==1
   assert all('execution_id' not in child for child in db.query(TaskOperationRecord).one().result_json['plan']['children'])
+
+@pytest.mark.parametrize('when',['before_child_admission','before_initial_claim'])
+def test_existing_planned_execution_is_never_overwritten_or_regenerated(real_env,monkeypatch,when):
+ import api.agent_routes as routes
+ task,calls,inputs,first=_prepare(real_env,monkeypatch)
+ with real_env.SessionLocal() as db:
+  planned=db.query(TaskOperationRecord).one().result_json['plan']['children'][0]['execution_id']
+ def seed_peer():
+  with real_env.SessionLocal() as peer:
+   peer.add(AgentExecution(id=planned,agent_id='a1',workspace_id='ws1',tenant_id='t1',status='completed',input_summary='Previously committed peer task',output_summary='Existing peer result',metadata_json={'public_output':{'schema':1,'status':'completed','execution_id':planned,'output':'Existing peer result'}}));peer.commit()
+ if when=='before_child_admission':seed_peer()
+ else:
+  dispatch=routes._dispatch_admitted_run
+  async def seed_before_claim(agent_id,parameters,job_id,*args,**kwargs):
+   assert agent_id=='a1';seed_peer();return await dispatch(agent_id,parameters,job_id,*args,**kwargs)
+  monkeypatch.setattr(routes,'_dispatch_admitted_run',seed_before_claim)
+ result=asyncio.run(execute_original_sequential(user_id='member-1',operation_id=first['operation_id'],db_factory=real_env.db_session))
+ assert calls==[],result
+ assert result['status']=='committed_unverified' and result['verification']['replay']=='do_not_repeat',result
+ with real_env.SessionLocal() as db:
+  peer=db.get(AgentExecution,planned)
+  assert peer.output_summary==peer.metadata_json['public_output']['output']=='Existing peer result'
+  assert db.query(AgentExecution).count()==1
+  assert db.query(AgentJob).count()==(0 if when=='before_child_admission' else 1)
