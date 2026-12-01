@@ -1,0 +1,29 @@
+{
+  "source": "2c3148f015eae2847624a79f0086da47134c8577",
+  "records": [
+    {
+      "batch": "batch1",
+      "run": "/private/tmp/canvas-review-existing-remaining311-batch1-20261201",
+      "selected": [
+        "tests/test_agent_job_task_approval_continuation.py::test_decided_review_cannot_resume_changed_authority_or_material[agent]",
+        "tests/test_agent_job_task_approval_continuation.py::test_decided_review_cannot_resume_changed_authority_or_material[policy]",
+        "tests/test_agent_job_task_approval_continuation.py::test_decided_review_cannot_resume_changed_authority_or_material[task]"
+      ],
+      "passed": true,
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    }
+  ],
+  "app_complete": false,
+  "scope": "existing task-review callers, Python3.11 small batches; Python3.14 and full-order integration still open",
+  "artifacts": {
+    "batch1_junit.xml": "8ed65b0d22711d8e8ba6b59442825e011bf48c6708aa05c288afdc7cc6f57a86",
+    "batch1_STATUS.json": "7a1c012524f7e0c0f5e20df5d4cc71e5606fa29946faa93cc81e81ba44d98780",
+    "batch1_pytest.log": "696215f812efc98175a5241ca70bc3639892dfc343b8f9f3e4760ceb751aa64a",
+    "batch1_START.json": "fbd3dc4ed7ab1e02c41ff24c785f9f679c091aa3502ea66c092777ef34147a8e"
+  }
+}
