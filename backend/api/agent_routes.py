@@ -5515,14 +5515,35 @@ async def answer_agent_job_information_wait(
             current is not None
             and current["job_status"] == AgentJobStatus.SUCCESS.value
         ):
+            replay_data = {
+                "agent_id": agent_id,
+                "job_id": job_id,
+                "execution_id": current.get("execution_id"),
+                "job_status": current["job_status"],
+                "already_resumed": True,
+            }
+            resource = payload.get("resource_binding")
+            if isinstance(resource, dict) and resource.get("coordination_operation_id"):
+                # The child may have settled before its parent join was lost.
+                # Exact accepted-answer replay reconciles only that original
+                # group, never the settled child or caller-supplied work.
+                coordination = {"status": "unavailable", "do_not_repeat": True,
+                                "requires_reconciliation": True}
+                if resume.get("reason") == "job_not_waiting_for_this_answer":
+                    try:
+                        from core.canvas_coordination_execution import continue_after_information_wait
+                        joined = await continue_after_information_wait(
+                            bind=db.get_bind(), actor_id=wait_actor,
+                            agent_id=agent_id, job_id=job_id,
+                            execution_id=current.get("execution_id"))
+                        if joined is not None:
+                            coordination = joined
+                    except Exception as exc:
+                        logger.warning("Original coordination replay unavailable: error_class=%s",
+                                       type(exc).__name__)
+                replay_data["coordination"] = coordination
             return router.success_response(
-                data={
-                    "agent_id": agent_id,
-                    "job_id": job_id,
-                    "execution_id": current.get("execution_id"),
-                    "job_status": current["job_status"],
-                    "already_resumed": True,
-                },
+                data=replay_data,
                 message="This information wait was already resumed",
             )
         raise HTTPException(

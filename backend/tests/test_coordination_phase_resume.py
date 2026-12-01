@@ -12,9 +12,7 @@ from tests.test_coordination_planning_composed import prepare_planning_world
 from tests.test_canvas_coordination_public_work import _public_client
 
 
-@pytest.mark.parametrize('waiting_agent',['coord-own2','a1'])
-@pytest.mark.parametrize('mismatch',[None,'wrong_execution','planning_execution','planning_job','foreign_agent'])
-def test_public_dynamic_answer_joins_exact_business_execution(real_env,monkeypatch,tmp_path,waiting_agent,mismatch):
+def _public_dynamic_wait(real_env,monkeypatch,waiting_agent):
  import core.dytopo_router as topology
  monkeypatch.setattr(topology,'DYTOPO_ROUTING_ENABLED',True)
  task,work,inputs,planning,snapshots,uncertain,outcomes,entries,audits=prepare_planning_world(real_env,monkeypatch)
@@ -38,6 +36,13 @@ def test_public_dynamic_answer_joins_exact_business_execution(real_env,monkeypat
  with real_env.SessionLocal() as db:
   job=db.get(AgentJob,row['job_id']);payload=json.loads(job.result_summary);execution=payload['execution_id'];receipt=payload['wait_receipt']
   assert db.query(AgentJob).filter_by(agent_id=waiting_agent).count()>=2
+ return report,row,execution,receipt,work,inputs,planning,outcomes,waits
+
+
+@pytest.mark.parametrize('waiting_agent',['coord-own2','a1'])
+@pytest.mark.parametrize('mismatch',[None,'wrong_execution','planning_execution','planning_job','foreign_agent'])
+def test_public_dynamic_answer_joins_exact_business_execution(real_env,monkeypatch,tmp_path,waiting_agent,mismatch):
+ report,row,execution,receipt,work,inputs,planning,outcomes,waits=_public_dynamic_wait(real_env,monkeypatch,waiting_agent)
  if mismatch:
   import asyncio
   from core.canvas_coordination_execution import continue_after_information_wait
