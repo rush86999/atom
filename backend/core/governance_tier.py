@@ -35,6 +35,7 @@ class _AdmittedActionBoundary:
     tenant_id: Optional[str]
     verify: Callable[[Any], Optional[str]]
     active: bool = True
+    coordination_phase: Optional[str] = None
 
 
 _ACTION_BOUNDARY: ContextVar[Optional[_AdmittedActionBoundary]] = ContextVar(
@@ -42,7 +43,7 @@ _ACTION_BOUNDARY: ContextVar[Optional[_AdmittedActionBoundary]] = ContextVar(
 
 
 @contextmanager
-def admitted_action_boundary(*, agent_id, workspace_id, tenant_id, verify):
+def admitted_action_boundary(*, agent_id, workspace_id, tenant_id, verify, coordination_phase=None):
     """Bind server-owned admission proof for this runner, never request data.
 
     The durable verifier is called for EACH action/capability read. Token reset
@@ -50,7 +51,10 @@ def admitted_action_boundary(*, agent_id, workspace_id, tenant_id, verify):
     this runner exits. This follows Python's ContextVar set/try/finally/reset
     pattern (https://docs.python.org/3/library/contextvars.html).
     """
-    boundary = _AdmittedActionBoundary(str(agent_id), workspace_id, tenant_id, verify)
+    if coordination_phase not in (None, "descriptor", "topology"):
+        raise ValueError("Unknown server-owned coordination phase")
+    boundary = _AdmittedActionBoundary(str(agent_id), workspace_id, tenant_id, verify,
+        coordination_phase=coordination_phase)
     token = _ACTION_BOUNDARY.set(boundary)
     try:
         yield
@@ -79,6 +83,21 @@ def admitted_action_tier(db, *, agent_id, workspace_id, tenant_id):
     except Exception:
         # Unavailable proof cannot become a legacy/current-row promotion.
         return True, None
+
+def admitted_coordination_phase(db, *, agent_id, workspace_id, tenant_id):
+    """Return (bound, original phase, freshly verified tier), never a grant.
+
+    A copied/expired context retains its declaration but no valid tier. Callers
+    must refuse that phase rather than falling back to another model path;
+    maturity, task policy and budget remain independent existing checks.
+    """
+    boundary = _ACTION_BOUNDARY.get()
+    if boundary is None or boundary.agent_id != str(agent_id):
+        return False, None, None
+    bound, tier = admitted_action_tier(db, agent_id=agent_id,
+        workspace_id=workspace_id, tenant_id=tenant_id)
+    return bound, boundary.coordination_phase, tier
+
 
 CANONICAL_GOVERNANCE_TIERS: Tuple[str, ...] = (
     "student",

@@ -1547,7 +1547,8 @@ async def execute_agent_task(
                     else:
                         with admitted_action_boundary(agent_id=agent_id,
                                 workspace_id=namespace.get('workspace_id'),
-                                tenant_id=namespace.get('tenant_id'), verify=verifier):
+                                tenant_id=namespace.get('tenant_id'), verify=verifier,
+                                coordination_phase=namespace.get('_trusted_coordination_phase')):
                             result_obj = await runner.execute(task_input, context=scoped_params,
                                 step_callback=streaming_callback)
                 else:
