@@ -1,0 +1,43 @@
+{
+  "http": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "coordination_type": "dynamic",
+      "task": "Opaque original task \n with query?",
+      "status": "initiated",
+      "topology": {
+        "adjacency": {
+          "a1": [
+            "coord-own2"
+          ],
+          "coord-own2": []
+        },
+        "round": 1,
+        "embeddings_cached": true,
+        "enabled": true
+      },
+      "required_agents": [
+        "a1",
+        "coord-own2"
+      ]
+    },
+    "timestamp": "2026-12-01T14:59:58.153087+00:00",
+    "message": "Coordination state"
+  },
+  "observations": [
+    {
+      "batch_size": 2,
+      "jobs": 0,
+      "executions": 0,
+      "plans": 0
+    },
+    {
+      "batch_size": 2,
+      "jobs": 0,
+      "executions": 0,
+      "plans": 0
+    }
+  ],
+  "specialist_calls": []
+}

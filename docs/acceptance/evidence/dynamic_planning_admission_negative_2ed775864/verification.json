@@ -1,0 +1,16 @@
+{
+  "source": "2ed775864",
+  "result": "one failing public enabled-dynamic control: embedding batches attempted with no original durable plan/job/execution",
+  "limits": "embedding method transport is controlled; real LLMService required structured signature retained; constant vectors are synthetic data, not a semantic quality or algorithm qualification",
+  "open_contract": "canonical governed model planning, actual descriptor/schema, durable typed planning outputs/replay, budget and never-policy/maturity, real batch embedding lineage, actual specialist work",
+  "embedding_signature_trace": "both LLMService.generate_embeddings_batch and BYOKHandler.generate_embeddings_batch lack agent_id; _admit_embedding_attempt supports optional agent_id but batch wrapper currently omits it",
+  "original_negative_world_preserved": true,
+  "app_complete": false,
+  "artifacts": {
+    "capture0.json": "fec4baaf6707d9d24015feecc6563117dd7242e911a873c131b2d741ffcf1797",
+    "pytest.log": "b98d1fb7db8a66253ec6fbdd90eaf6b24c1a72f233819c337719ceab9272140b",
+    "START.json": "8105a0b61be12bfc9166b3f5b5cd7cb7b86b7b6df491d1edab1ca55c70ddbe69",
+    "STATUS.json": "e2cb8463dcc88ac858984ed1aa54f2a3f107ed51f30cb4f2a5aec42392e9bac9",
+    "junit.xml": "0a2aa1d347c430d2ff9f6130954fffe20e604dc92dffcd3064983bd858bc1035"
+  }
+}
