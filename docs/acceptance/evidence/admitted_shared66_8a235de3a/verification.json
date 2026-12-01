@@ -34,16 +34,37 @@
         "tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[configuration]",
         "tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[True]"
       ]
+    },
+    {
+      "label": "batch2_311",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 31,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-shared66-current-batch2_311-20261201",
+      "selected": [
+        "tests/test_canvas_run_resource_binding.py::test_tampered_private_binding_is_not_dispatch_authority",
+        "tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[canvas]",
+        "tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[False]"
+      ]
     }
   ],
   "full_family": "unqualified",
   "app_complete": false,
   "artifacts": {
+    "batch2_311_pytest.log": "69530cdd4efb319a78c25777d695e06f576940e2cbf7b5d35463f442384bb1b6",
     "batch1_314_pytest.log": "387c694f24cb9f2310fb41a10daaf6366230ebcd4d77a40cda1e2e1c1bed6626",
+    "batch2_311_junit.xml": "27f9b5860dcfa80c61aea0638f60b98f2897b672e12067438bac8fe89077fee5",
+    "batch2_311_STATUS.json": "dc7526b3c6aaea76459d61287b8ffcfc33f8f3ea21b70f6b95c73630bdabf015",
     "batch1_311_junit.xml": "9883b911340554ed790129349ea3fb467e094a5fa40b1d7832805015ac0df3a6",
     "batch1_311_pytest.log": "e30d6cbc33b006991e23a0049b592df9076b08138eef2118e13027d3606bbc76",
     "README.md": "231cf97567f09c52edf02a31dc5e5ecf86d79bf677210a555e2968c48919c1dd",
     "batch1_314_junit.xml": "f66e08b25d1c02c07b17cc274eb869b5aff19c9dad7df4da41bc80061d7c7e68",
+    "batch2_311_START.json": "879b717ac2f76153c617e7e59d7c2fe54fcb0efca59f82e7e72f0624e73ccdba",
     "batch1_311_STATUS.json": "0888733464b698c2a37379f1f2aed73c4ccaf13e3ab9f40b35501c90aefdbdbe",
     "batch1_314_START.json": "5d87767d5112917c5814f3f78f787b11a8e0d57d5ea1514c8dd0e9a22e11d60f",
     "batch1_311_START.json": "ef57ff8950ec8c70f6f42aac87a1a61b09f6eafa6772e074257af0427506c47d",
