@@ -39,7 +39,17 @@ ANSWER = os.environ["GENERIC_WAIT_ANSWER"]
 COORDINATION_MODE = os.environ.get("GENERIC_WAIT_COORDINATION") == "1"
 if COORDINATION_MODE:
     # Child interpreters do not inherit parent pytest socket patches.
-    import tests.controlled_network_guard  # noqa: F401
+    import socket
+    import tests.controlled_network_guard as transport_guard
+    assert DB_URL == f"sqlite:///{SCRATCH / 'probe.db'}", "Coordination worker must use its scratch DB"
+    assert socket.socket.connect is transport_guard._connect
+    with socket.socket() as blocked:
+        try:
+            blocked.connect(("192.0.2.1", 9))
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("Child external transport guard is ineffective")
 
 TASK_ADMISSION_MODE = os.environ.get("GENERIC_WAIT_TASK_ADMISSION") == "1"
 SOURCE_MODE = str(os.environ.get("GENERIC_WAIT_SOURCE_MODE") or "").strip()
@@ -368,16 +378,16 @@ app.include_router(document_ingestion_router)
 if COORDINATION_MODE:
     from api.agent_coordination_routes import router as coordination_router
     app.include_router(coordination_router)
-    # Controlled wait-age projection, not a claim of a real multi-day soak.
+    # Control ONLY the displayed age, not expiry or accepted-answer timestamps.
     days = int(os.environ.get("GENERIC_WAIT_COORDINATION_CLOCK_DAYS", "0"))
     if days:
         from datetime import datetime, timedelta, timezone
-        import core.information_wait as waits
-        class ElapsedWaitClock(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return datetime.now(tz or timezone.utc) + timedelta(days=days)
-        waits.datetime = ElapsedWaitClock
+        import api.agent_routes as routes
+        original_age = routes._waiting_age_seconds
+        def elapsed_wait_age(payload, *, now=None):
+            return original_age(payload, now=now or (
+                datetime.now(timezone.utc) + timedelta(days=days)))
+        routes._waiting_age_seconds = elapsed_wait_age
 
 
 

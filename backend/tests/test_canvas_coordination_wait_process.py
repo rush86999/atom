@@ -5,6 +5,7 @@ is controlled; recovery/controller/registry/tool/oracle paths run normally on
 scratch SQL. Three days is a controlled wait-age clock, not a real-time soak.
 """
 import json
+import signal
 from urllib.parse import quote
 
 from tests.test_agent_generic_information_wait_process import (
@@ -22,6 +23,7 @@ def _group(scratch):
 def test_canvas_wait_survives_process_loss_and_answer_finishes_original_group(tmp_path):
     _require_python()
     scratch = tmp_path / 'canvas-wait-world'
+    assert scratch.resolve().is_relative_to(tmp_path.resolve())
     mode = {'GENERIC_WAIT_COORDINATION': '1'}
     identity = 'agent:canvas-coordinate:canvas-process-wait-original'
     path = '/api/agent-coordination/canvas/process-canvas/coordination/operations/' + quote(identity, safe='')
@@ -49,7 +51,8 @@ def test_canvas_wait_survives_process_loss_and_answer_finishes_original_group(tm
         assert json.loads((scratch/'phase.json').read_text())['step'] == 1
         first_pid = first.pid
     finally:
-        _stop(first, log, kill=True)
+        assert _stop(first, log, kill=True) == -signal.SIGKILL
+        assert first.poll() == -signal.SIGKILL
 
     second, port, log, _ = _start(scratch, 'second-process.log', {
         **mode, 'GENERIC_WAIT_COORDINATION_CLOCK_DAYS': '3',
@@ -58,6 +61,11 @@ def test_canvas_wait_survives_process_loss_and_answer_finishes_original_group(tm
         assert second.pid != first_pid
         recovery = json.loads((scratch/f'recovery-{second.pid}.json').read_text())
         assert recovery['ran'] is True and recovery['result']['agent_recovered'] == 0, recovery
+        pending = _state(scratch)
+        assert len(pending['jobs']) == len(pending['executions']) == len(pending['waits']) == 1
+        assert pending['jobs'][0]['id'] == job_id and pending['jobs'][0]['status'] == 'waiting'
+        assert pending['executions'][0]['id'] == execution_id and pending['executions'][0]['status'] == 'waiting'
+        assert pending['waits'][0]['status'] == 'pending' and pending['tasks'] == []
         status, waiting = _call(port, path)
         assert status == 200 and waiting['data']['status'] == 'waiting', waiting
         assert _group(scratch)['result_json']['plan'] == frozen_plan
@@ -72,6 +80,9 @@ def test_canvas_wait_survives_process_loss_and_answer_finishes_original_group(tm
             'answer': ANSWER, 'correlation_id': receipt['correlation_id'],
         })
         assert status == 200, (status, answer)
+        task_steps = [step for step in answer['data']['result'].get('steps', [])
+                      if (step.get('action') or {}).get('tool') == 'tasks.create']
+        assert len(task_steps) == 1 and task_steps[0]['output'].get('oracle_verified') is True, answer
         status, completed = _call(port, path)
         assert status == 200 and completed['data']['status'] == 'completed', completed
         report = completed['data']
@@ -107,6 +118,8 @@ def test_canvas_wait_survives_process_loss_and_answer_finishes_original_group(tm
             'original_job_id': job_id, 'original_execution_id': execution_id,
             'controlled_wait_age_seconds': aged['data']['waiting_age_seconds'],
             'final_report': report, 'real_tool_effect_count': len(after['tasks']),
+            'oracle_verified': task_steps[0]['output']['oracle_verified'],
+            'first_process_exit': first.returncode,
             'model_transport_steps': phase['step'], 'replay_status': replay_status,
             'late_answer_status': late_status, 'restart_recovery': recovery,
         }, indent=2)+'\n')
