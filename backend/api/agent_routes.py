@@ -1789,6 +1789,7 @@ _TRUSTED_CONTEXT_KEYS = (
     # override it.
     "_trusted_job_deadline",
     "_task_admission_input",
+    "_trusted_coordination_phase",
 )
 
 
@@ -2145,6 +2146,7 @@ def _scoped_agent_context(
     context = dict(params or {})
     if not trusted:
         context.pop("_trusted_job_deadline", None)
+        context.pop("_trusted_coordination_phase", None)
         return context
     namespace = _execution_namespace(agent, trusted)
     for key in _TRUSTED_CONTEXT_KEYS:
@@ -2713,6 +2715,7 @@ def _trusted_execution_context(
                 "job=%s actor=%s", authority_reason, job_id, actor_id)
             return None
 
+    namespace["_trusted_coordination_phase"] = None
     binding = payload.get('resource_binding')
     resource_commitment = (receipt.get('extra') or {}).get('resource_binding_digest')
     if binding is not None or resource_commitment is not None:
@@ -2734,6 +2737,7 @@ def _trusted_execution_context(
                 if not coordination_binding_matches(resource_db, binding,
                         agent_id=agent_id, job_id=job_id, actor_id=actor_id):
                     return None
+                namespace["_trusted_coordination_phase"] = binding.get("coordination_phase")
             elif not admitted_canvas_matches(resource_db, binding,
                     agent_id=agent_id, job_payload=payload):
                 return None

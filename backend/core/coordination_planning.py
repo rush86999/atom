@@ -59,3 +59,15 @@ def coordination_children(operation_id, agent_ids, *, dynamic=False) -> list[dic
         children.append(entry(agent_ids[0], 0, "topology"))
     children.extend(entry(i_, n) for n, i_ in enumerate(agent_ids))
     return children
+
+
+def coordination_phase_for_child(child, binding):
+    """Authenticate typed phase material against the frozen original child."""
+    expected = child.get("phase")
+    if expected is None:
+        if "coordination_phase" in binding:
+            raise ValueError("Ordinary child cannot acquire a planning phase")
+        return None
+    if expected not in ("descriptor", "topology") or binding.get("coordination_phase") != expected:
+        raise ValueError("Original coordination phase changed")
+    return expected

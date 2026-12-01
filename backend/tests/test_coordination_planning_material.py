@@ -40,3 +40,16 @@ def test_descriptor_refuses_empty_oversized_and_coerced_text(bad):
 
 def test_model_output_cannot_supply_extra_authority_material():
  with pytest.raises(ValidationError):DynamicDescriptor(query_need='source',key_offer='evidence',actor_id='forged')
+
+@pytest.mark.parametrize('phase',['descriptor','topology'])
+def test_phase_is_bound_to_the_original_child(phase):
+ from core.coordination_planning import coordination_phase_for_child
+ assert coordination_phase_for_child({'phase':phase},{'coordination_phase':phase})==phase
+ with pytest.raises(ValueError):coordination_phase_for_child({'phase':phase},{'coordination_phase':'forged'})
+ with pytest.raises(ValueError):coordination_phase_for_child({'phase':phase},{})
+
+@pytest.mark.parametrize('binding',[{'coordination_phase':'topology'},{'coordination_phase':None}])
+def test_ordinary_child_cannot_be_relabelled_as_planning(binding):
+ from core.coordination_planning import coordination_phase_for_child
+ assert coordination_phase_for_child({}, {}) is None
+ with pytest.raises(ValueError):coordination_phase_for_child({},binding)

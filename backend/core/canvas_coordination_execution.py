@@ -261,6 +261,9 @@ def _owned_child(db, plan, child, parent_operation):
         raise ValueError("Original child scope changed")
     payload = json.loads(job.result_summary or "{}")
     binding = dict(payload.get("resource_binding") or {})
+    from core.coordination_planning import coordination_phase_for_child
+    coordination_phase_for_child(child, binding)
+    binding.pop("coordination_phase", None)
     parent = binding.pop("coordination_operation_id", None)
     plan_digest = binding.pop("coordination_plan_digest", None)
     bound_execution = binding.pop("coordination_execution_id", None)
@@ -330,13 +333,19 @@ def _current_plan(db, plan, operation_id):
                     or state["strategy"]["approved_at"] is not None or state["contributions"]):
                 return False
     running = []
-    for entry, child in zip(plan["binding"]["agents"], plan["children"]):
+    for entry in plan["binding"]["agents"]:
         agent = db.get(AgentRegistry, entry["id"], populate_existing=True)
         if agent is not None and agent.status == "running":
-            original = _owned_child(db, plan, child, operation_id)
-            if original is None or original[0].status not in ("pending", "running"):
+            active = []
+            for child in plan["children"]:
+                if child["agent_id"] != entry["id"]:
+                    continue
+                original = _owned_child(db, plan, child, operation_id)
+                if original is not None and original[0].status in ("pending", "running"):
+                    active.append(original)
+            if len(active) != 1:
                 return False
-            running.append((entry["id"], original[1]))
+            running.append((entry["id"], active[0][1]))
     if len(running) > 1:
         return False
     identity, payload = running[0] if running else (plan["agent_ids"][0], {})
@@ -576,9 +585,14 @@ async def execute_original_sequential(*, user_id, operation_id, db_factory):
                         raise ValueError("Prerequisite output changed")
                 for model, key, snapshot in snapshots:
                     _exact_claim(session, model, key, snapshot)
-                return {**binding, "coordination_operation_id": identity,
-                        "coordination_plan_digest": decisions._state_digest(plan),
-                        "coordination_execution_id": child["execution_id"]}
+                bound = {**binding, "coordination_operation_id": identity,
+                         "coordination_plan_digest": decisions._state_digest(plan),
+                         "coordination_execution_id": child["execution_id"]}
+                if child.get("phase") is not None:
+                    from core.coordination_planning import coordination_phase_for_child
+                    bound["coordination_phase"] = child["phase"]
+                    coordination_phase_for_child(child, bound)
+                return bound
             bind = db.get_bind()
             if reserved is not None:
                 if not _admitted_parameters_match(bind, job_id=reserved["job_id"], parameters=parameters):
