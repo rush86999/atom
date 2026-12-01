@@ -1,0 +1,13 @@
+{
+  "retained_root": "/private/tmp/admitted-preflight-negative3-311-20261201",
+  "files": {
+    "pytest.log": "f6b7ae923dae6ccbcaa1dde0f40433526901e7dceaa653ca45702227e8c24d9b",
+    "run.py": "0be904c832f2725340f155a2ea21e6e3e9d92932d2901b648758f6e1343f6223",
+    "START.json": "4130471ac775bfcd84e5fe906de7249f6647c6b86b57e05450c93956ee668b89",
+    "STATUS.json": "08d2470f76b537ab780a196386bcdf893c791b5a86e16bdfb9bd5d21cf1dea38",
+    "junit.xml": "c6e1e3697b77f1f2facbf56c4b1f98e39b3f85c2ae159827e074288c52afc2a4",
+    "worlds/test_scope_change_before_runne1/preflight-boundary.json": "86a9d035503e58b8410c8ee13ef62d86c2dc949d1b44c1c14713cf1fffe2227e",
+    "worlds/test_scope_change_before_runne0/preflight-boundary.json": "7f19923e611efcdde8758aa44a4fafbd13480fe33155ed16c46a52d6d67232a2"
+  },
+  "database_worlds_preserved": true
+}
