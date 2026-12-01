@@ -204,14 +204,20 @@ flowchart LR
   W --> A[Existing authorized answer and same-execution resume]
   A --> V[Revalidate original root and child identity]
   V --> N[Next original canonical child]
-  N --> F[Original sealed final outcome]
+  N --> J
+  J -->|Terminal roster outcome| F[Original sealed final outcome]
+  J -->|Completed child with remaining work| V
   R[Read original result] --> C[Verify stored outcome only]
 ```
 
-The controlled canonical/ordinary-wait neighborhood passes36 controls on each
+The controlled canonical/ordinary-wait neighborhood passes42 controls on each
 interpreter. It covers attributed complete outputs, original outcome sealing,
 partial/failure/cancel, answer continuation, authority/source loss and foreign
-failed-execution scope. Reasoning is doubled. Same-agent/same-scope original
-dispatch identity before finalization, actual action-approval continuation,
+failed-execution scope, frozen original execution identity, occupied-ID refusal
+and competing-dispatch ownership. New coordinated children use an execution UUID
+from their original sealed plan and sealed child resource binding; ordinary runs
+retain random UUIDs. Unstarted legacy plans without that frozen identity remain
+readable but cannot receive new execution IDs or dispatch. Reasoning is doubled.
+Broader cross-version claim consumers, actual action-approval continuation,
 never-started crash recovery, restart/affected/hosted and whole-family acceptance
 remain unqualified. No live model-quality, physical-stop or whole-app claim.

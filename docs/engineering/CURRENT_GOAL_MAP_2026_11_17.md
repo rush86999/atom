@@ -34,10 +34,16 @@ Three additional retained peer-SQL probes expose foreign failed-execution joins;
 the repair checks execution scope for every outcome. The expanded36-control
 canonical/ordinary-wait gate passes both interpreters,3.14 at cleanf45d3eeb7.
 [Scope extension evidence](../acceptance/evidence/canvas_coordination_failed_scope36_f45d3eeb7/README.md).
+Same-scope execution substitution was then reproduced and repaired by freezing
+each child execution UUID in the original sealed plan and child resource binding.
+Initial claims remain first-writer-only even with a stable UUID; occupied IDs are
+refused rather than overwritten or regenerated. The expanded42-control gate
+passes both interpreters;65 existing direct/public claim consumers pass3.11.
+[Execution identity evidence](../acceptance/evidence/canvas_coordination_execution_current42_700327b84/README.md).
 Reasoning is doubled: this is not model-quality proof or mounted public
 coordination. Original public coordinate3 negatives, strategy admission, actual
-action-approval continuation, never-started crash recovery, same-agent/same-scope original execution-pointer
-binding before finalization, restart/affected/hosted gates and whole-family acceptance remain open.
+action-approval continuation, never-started crash recovery, actual shared-alias execution and owned-source
+transitions, restart/affected/hosted gates and whole-family acceptance remain open.
 
 The [separate output recovery PR1096](https://github.com/rush86999/atom/pull/1096)
 retains complete admitted-agent output in the existing execution transaction.

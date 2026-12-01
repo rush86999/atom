@@ -1,0 +1,43 @@
+{
+  "controlled314": {
+    "source": "700327b842038f3d3802a7a56a6be9d488c304b6",
+    "blobs": {
+      "backend/tests/test_agent_generic_information_wait.py": "3fecf343f4bf3f09630b875daba47f0a8fceff44",
+      "backend/core/llm/model_provenance.py": "88f21220d6c83d561ff66141559661c29a0d9441",
+      "backend/tests/test_canvas_coordination_canonical_work.py": "d6a3190e7e3d703ed9c3ea9a6b32a684195e3766",
+      "backend/tests/test_canvas_coordination_original_admission.py": "9f72b6faab2260fa08ccf8b1454a4ce48f811283",
+      "backend/core/canvas_coordination_execution.py": "c97888c96a35efcb6a9b58eca7a8becbb7d50f62",
+      "backend/core/canvas_run_resource.py": "c5c26e4c25d1b367750102b7c8e290f76093503c",
+      "backend/tests/test_canvas_handoff_write_contract.py": "0a66d9ce4479e411222b21694ec04f93e4e97a95",
+      "backend/tests/test_agent_complete_output_readback.py": "0c3416284aa8373537e8fdbc4c89ece291915541",
+      "backend/core/generic_agent.py": "8d8712464ea22267f87e93af9d445e0a0f22ea72",
+      "backend/api/agent_routes.py": "dba5d80c1bd0f4c7e5714eba96e593b551ff623b",
+      "backend/core/agent_decision_write_service.py": "166074275d5c8f29690792f3cfd8b41ca9025114",
+      "backend/core/models.py": "fb17d71da8d7bdaee14721cc7dc4ac964ec807c5",
+      "backend/tests/conftest.py": "66344a00be23fbc7e61f5297c0ed2202e7435f2e",
+      "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bcee877986aae7dc84a4d1a5b87f5eb"
+    }
+  },
+  "initial-claim-callers311": {
+    "source": "700327b842038f3d3802a7a56a6be9d488c304b6",
+    "blobs": {
+      "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bcee877986aae7dc84a4d1a5b87f5eb",
+      "backend/tests/test_agent_job_claim_interleaving.py": "eefdbc2ee5c3f5b62692ae5af735ae35016383b8",
+      "backend/tests/test_bpe_governance_tier_issuance.py": "c4f4cf40fbe5d3b4f7611b6b757693dae22fea7c",
+      "backend/tests/test_canvas_run_resource_binding.py": "2c28c8ebd6d5163e6e02be0161da99d451fb081b",
+      "backend/tests/test_agent_generic_information_wait.py": "3fecf343f4bf3f09630b875daba47f0a8fceff44",
+      "backend/core/llm/model_provenance.py": "88f21220d6c83d561ff66141559661c29a0d9441",
+      "backend/tests/test_canvas_coordination_canonical_work.py": "d6a3190e7e3d703ed9c3ea9a6b32a684195e3766",
+      "backend/tests/test_canvas_coordination_original_admission.py": "9f72b6faab2260fa08ccf8b1454a4ce48f811283",
+      "backend/core/canvas_coordination_execution.py": "c97888c96a35efcb6a9b58eca7a8becbb7d50f62",
+      "backend/core/canvas_run_resource.py": "c5c26e4c25d1b367750102b7c8e290f76093503c",
+      "backend/tests/test_canvas_handoff_write_contract.py": "0a66d9ce4479e411222b21694ec04f93e4e97a95",
+      "backend/tests/test_agent_complete_output_readback.py": "0c3416284aa8373537e8fdbc4c89ece291915541",
+      "backend/core/generic_agent.py": "8d8712464ea22267f87e93af9d445e0a0f22ea72",
+      "backend/api/agent_routes.py": "dba5d80c1bd0f4c7e5714eba96e593b551ff623b",
+      "backend/core/agent_decision_write_service.py": "166074275d5c8f29690792f3cfd8b41ca9025114",
+      "backend/core/models.py": "fb17d71da8d7bdaee14721cc7dc4ac964ec807c5",
+      "backend/tests/conftest.py": "66344a00be23fbc7e61f5297c0ed2202e7435f2e"
+    }
+  }
+}

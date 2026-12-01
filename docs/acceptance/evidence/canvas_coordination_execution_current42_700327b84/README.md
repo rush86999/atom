@@ -1,0 +1,7 @@
+Original execution identity and initial-claim qualification
+
+Clean700327b84:42 canonical coordination/ordinary-information-wait controls pass3.14 in65.617s (JUnit duration), no source drift. The same42 pass3.11 at the exact source blobs retained in the collision packet. Scope covers original frozen execution UUID, namespace and same-scope pointer substitution, occupied-ID refusal before child admission/initial claim, live competing-dispatch, private identity versus business input, signed legacy unstarted intent, actual answer continuation, partial/cancel and result recovery.
+
+Four complete existing direct/public run-slot consumer files pass65 controls3.11 at clean700327b84 in68.06s: Agent run outcome join, claim interleaving, governance tier issuance and ordinary Canvas run-resource binding. No fixture/test/guard in those files changed. New3.14 broader-consumer qualification remains required. All raw logs/JUnit/SQL and failure-first collision/substitution worlds retained (source-bound passing SQL may be reclaimed separately with restore manifests).
+
+This is an internal controlled candidate; public coordinate3 negatives and strategy semantics, approval-completion root trigger, never-started recovery, actual shared-alias execution, owned Canvas source transitions, restart/affected/hosted and whole-app scope remain open. Reasoning/transport doubled; no live application provider/model or physical-stop claim.
