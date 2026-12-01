@@ -1,0 +1,37 @@
+{
+  "response": {
+    "success": true,
+    "data": {
+      "decision": "approved",
+      "action_id": "4953dfbc-8aca-4a45-a10c-19dc0785d59c",
+      "already_resolved": true,
+      "resume": {
+        "handled": true,
+        "resumed": false,
+        "status": "already_claimed_or_settled",
+        "job_id": "ce686c95-1b7b-479a-8872-1860d9b5a04f",
+        "execution_id": "2b9ea880-7b9c-574c-b85b-8c2e95b1880c",
+        "job_status": "success",
+        "do_not_repeat": true
+      }
+    },
+    "timestamp": "2026-12-01T13:55:15.764399+00:00",
+    "message": "Action 4953dfbc-8aca-4a45-a10c-19dc0785d59c already resolved as approved"
+  },
+  "jobs": [
+    {
+      "id": "ce686c95-1b7b-479a-8872-1860d9b5a04f",
+      "agent_id": "a1",
+      "status": "success"
+    }
+  ],
+  "actions": [
+    {
+      "id": "4953dfbc-8aca-4a45-a10c-19dc0785d59c",
+      "status": "approved"
+    }
+  ],
+  "calls": [
+    "a1"
+  ]
+}
