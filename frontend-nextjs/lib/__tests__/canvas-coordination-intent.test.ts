@@ -1,5 +1,5 @@
 import {apiClient} from '@/lib/api';
-import {beginCoordination,readCoordinationIntent,submitCoordination,recoverCoordination,continueCoordination,finishCoordination,verifyCoordinationReport,type CoordinationIntent} from '@/lib/canvas-coordination-intent';
+import {beginCoordination,readCoordinationIntent,submitCoordination,recoverCoordination,continueCoordination,finishCoordination,verifyCoordinationReport,releaseRefusedCoordination,CoordinationError,type CoordinationIntent} from '@/lib/canvas-coordination-intent';
 jest.mock('@/lib/api',()=>({apiClient:{fetch:jest.fn()}}));
 const fetchMock=apiClient.fetch as jest.Mock;
 const response=(data:any,status=200)=>({ok:status>=200&&status<300,json:async()=>({data})}) as Response;
@@ -23,3 +23,14 @@ test('changed retained target refuses before transport',async()=>{const i=beginC
 test('storage failure cannot dispatch',()=>{const spy=jest.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('unavailable');});expect(()=>beginCoordination('actor','canvas',['a'])).toThrow();expect(fetchMock).not.toHaveBeenCalled();spy.mockRestore();});
 
 test('a paused result without its original job cannot be confirmed',()=>{const i=beginCoordination('actor','canvas',['a']);const v:any=result(i);v.status='waiting';v.success=false;v.agent_results[0]={agent_id:'a',status:'waiting'};expect(()=>verifyCoordinationReport(v,i)).toThrow();v.agent_results[0].job_id='original-job';expect(verifyCoordinationReport(v,i).status).toBe('waiting');});
+
+
+test.each(['get','continue','do_not_repeat','other_operation','unknown','reconciliation','contradictory_status'])('cannot release retained intent after %s refusal',async kind=>{
+ const i=beginCoordination('actor','canvas',['a']);const proof:any={effect:'none',status:'refused'};
+ if(kind==='do_not_repeat')proof.replay='do_not_repeat';if(kind==='unknown')proof.effect='unknown';
+ if(kind==='reconciliation')proof.requires_reconciliation=true;if(kind==='contradictory_status')proof.status='verified';
+ fetchMock.mockResolvedValue({ok:false,json:async()=>({detail:{operation_id:kind==='other_operation'?'other':i.operationId,verification:proof}})});
+ let failure:unknown;try{await(kind==='get'?recoverCoordination(i):kind==='continue'?continueCoordination(i):submitCoordination(i,'task'));}catch(e){failure=e;}
+ expect(failure).toBeDefined();expect(()=>releaseRefusedCoordination(i,failure)).toThrow();expect(readCoordinationIntent('actor','canvas')).toEqual(i);
+});
+test('a locally constructed error cannot certify a fresh refusal',()=>{const i=beginCoordination('actor','canvas',['a']);expect(()=>releaseRefusedCoordination(i,new CoordinationError('The task was not started'))).toThrow();expect(readCoordinationIntent('actor','canvas')).toEqual(i);});

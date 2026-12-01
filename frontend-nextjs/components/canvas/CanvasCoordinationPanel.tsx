@@ -5,7 +5,7 @@ import {Textarea} from '@/components/ui/textarea';
 import type {CanvasAgent} from '@/lib/canvas-api';
 import AgentJobWaitPanel from '@/components/Agents/AgentJobWaitPanel';
 import {beginCoordination,readCoordinationIntent,submitCoordination,recoverCoordination,
- continueCoordination,finishCoordination,type CoordinationIntent,type CoordinationReport} from '@/lib/canvas-coordination-intent';
+ continueCoordination,finishCoordination,releaseRefusedCoordination,type CoordinationIntent,type CoordinationReport} from '@/lib/canvas-coordination-intent';
 
 type View={identity:string;task:string;intent:CoordinationIntent|null;report:CoordinationReport|null;busy:boolean;error:string};
 export function CanvasCoordinationPanel({actorId,canvasId,agents}:{actorId:string|null;canvasId:string;agents:CanvasAgent[]}) {
@@ -47,8 +47,17 @@ export function CanvasCoordinationPanel({actorId,canvasId,agents}:{actorId:strin
    const report=await (kind==='start'?submitCoordination(intent,visible.task)
     :kind==='continue'?continueCoordination(intent):recoverCoordination(intent));
    if(current.current===identity&&epoch.current===ticket)setView(v=>({...v,report,busy:false}));
-  } catch {
-   if(current.current===identity&&epoch.current===ticket)setView(v=>({...v,intent,busy:false,error:'The task is not confirmed. Check the original task; do not submit another copy.'}));
+  } catch(error) {
+   if(current.current===identity&&epoch.current===ticket) {
+    if(kind==='start'&&intent) {
+     try {
+      releaseRefusedCoordination(intent,error);
+      setView(v=>({...v,intent:null,report:null,busy:false,error:'The task was not started. Refresh your access or agent selection before trying again.'}));
+      return;
+     } catch { /* Unverified responses retain the original identity. */ }
+    }
+    setView(v=>({...v,intent,busy:false,error:'The task is not confirmed. Check the original task; do not submit another copy.'}));
+   }
   } finally {if(flight.current===token)flight.current=null;}
  }
  function newTask() {

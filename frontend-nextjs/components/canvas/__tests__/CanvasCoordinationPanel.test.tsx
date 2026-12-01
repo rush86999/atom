@@ -52,3 +52,9 @@ test('failed fresh read hides earlier success and cannot clear original intent',
  expect(screen.queryByRole('button',{name:'Start a new task'})).not.toBeInTheDocument();
  expect(readCoordinationIntent('actor','canvas')).toEqual(i);
 });
+test('confirmed fresh no-effect refusal releases only that unstarted intent',async()=>{
+ fetchMock.mockImplementation(async()=>{const i=readCoordinationIntent('actor','canvas')!;return {ok:false,json:async()=>({detail:{operation_id:i.operationId,verification:{status:'not_attempted',effect:'none'}}})};});
+ render(<CanvasCoordinationPanel actorId="actor" canvasId="canvas" agents={agents}/>);
+ fireEvent.change(screen.getByLabelText('Task for attached agents'),{target:{value:'Unstarted task'}});fireEvent.click(screen.getByRole('button',{name:'Start task'}));
+ await screen.findByRole('alert');expect(readCoordinationIntent('actor','canvas')).toBeNull();expect(screen.getByLabelText('Task for attached agents')).toHaveValue('Unstarted task');expect(fetchMock).toHaveBeenCalledTimes(1);
+});

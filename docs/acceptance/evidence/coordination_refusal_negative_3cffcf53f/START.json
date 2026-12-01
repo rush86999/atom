@@ -1,0 +1,9 @@
+{
+  "source": "3cffcf53f762d190fea6b5cd564ae73c7b9bcfba",
+  "hashes": {
+    "frontend-nextjs/components/canvas/CanvasCoordinationPanel.tsx": "f5865187dd1be29ed006ee4d2f832a2f46d14d776ed8a5310e09e49bfade9fe6",
+    "frontend-nextjs/components/canvas/__tests__/CanvasCoordinationPanel.test.tsx": "436a7266d2ee2bf2f051bf5aa9835a8a5b97c17a924f96cc2e6c5dda0d636dd0",
+    "frontend-nextjs/lib/canvas-coordination-intent.ts": "e91709034dff9fa5ead3911bfc3e41b1a060202a15414bf20d9a6114950729c6"
+  },
+  "new_test_uncommitted": true
+}

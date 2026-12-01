@@ -1,0 +1,1 @@
+One controlled UI failure: a fresh exact-operation refused/effect=none response leaves unstarted browser intent locked. Source3cffcf53f plus new test hashes in START, unchanged during run. Original error retained. Repair must not release unknown, GET, continuation, mismatched or do_not_repeat results.

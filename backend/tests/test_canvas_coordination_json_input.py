@@ -63,3 +63,22 @@ def test_json_expected_actor_change_refuses_before_admission(real_env, monkeypat
     assert calls==[]
     with real_env.SessionLocal() as db:
         assert db.query(AgentJob).count()==0
+
+
+def test_fresh_typed_refusal_carries_exact_operation_and_no_effect(real_env, monkeypatch, tmp_path):
+    task,calls,_,_=_prepare(real_env,monkeypatch,admit=False)
+    operation='agent:canvas-coordinate:json-known-refusal'
+    response=_public_client(real_env).post('/api/agent-coordination/canvas/work-canvas/coordinate',
+        params={'task':task,'coordination_strategy':'unsupported','operation_id':operation},json=['a1'])
+    assert response.status_code==422,response.text
+    detail=response.json()['detail']
+    assert detail['operation_id']==operation
+    assert detail['verification']['effect']=='none'
+    assert detail['verification']['status']=='not_attempted'
+    assert detail['verification'].get('replay')!='do_not_repeat'
+    import json
+    (tmp_path/'fresh_refusal_wire.json').write_text(json.dumps({'http_status':response.status_code,'detail':detail},indent=2)+'\n')
+    assert calls==[]
+    with real_env.SessionLocal() as db:
+        assert db.query(AgentJob).count()==0
+        assert db.query(TaskOperationRecord).filter_by(operation_type='canvas:coordination').count()==0

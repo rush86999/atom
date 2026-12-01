@@ -11,8 +11,9 @@ export interface CoordinationReport {
   verification: { status: string; effect: string; completion_audit_id?: string };
 }
 export class CoordinationError extends Error {
-  constructor(message: string) { super(message); this.name='CoordinationError'; }
+  constructor(message: string) { super(message); this.name='CoordinationError'; Object.setPrototypeOf(this,new.target.prototype); }
 }
+const refusedStarts=new WeakMap<CoordinationError,string>();
 const key=(actor:string,canvas:string)=>`atom.canvas.coordination.${encodeURIComponent(actor)}.${encodeURIComponent(canvas)}`;
 const prefix='agent:canvas-coordinate:';
 const fields=['version','actorId','canvasId','operationId','agentIds'];
@@ -74,8 +75,18 @@ async function request(intent:CoordinationIntent,method:'GET'|'POST',suffix:stri
     const response=await apiClient.fetch(`/api/agent-coordination/canvas/${encodeURIComponent(intent.canvasId)}${suffix}`,{
       method, retry:false, headers:{'Content-Type':'application/json'}, ...(body?{body:JSON.stringify(body)}:{})});
     const payload=await response.json();
-    if(!response.ok) throw new CoordinationError('The task is not confirmed. Check the original task before taking another action.');
     retained(intent);
+    if(!response.ok) {
+      const detail=payload?.detail, proof=detail?.verification;
+      if(method==='POST' && suffix==='/coordinate' && detail?.operation_id===intent.operationId
+        && proof?.effect==='none' && ['refused','not_applied','not_attempted','conflict','refuted'].includes(proof.status)
+        && proof.replay!=='do_not_repeat' && proof.do_not_repeat!==true
+        && proof.requires_reconciliation!==true && detail.do_not_repeat!==true && detail.requires_reconciliation!==true) {
+        const error=new CoordinationError('The task was not started. Refresh your access and selection before trying again.');
+        refusedStarts.set(error,JSON.stringify(intent));throw error;
+      }
+      throw new CoordinationError('The task is not confirmed. Check the original task before taking another action.');
+    }
     return verifyCoordinationReport(payload?.data,intent);
   } catch(error) {
     if(error instanceof CoordinationError) throw error;
@@ -99,4 +110,15 @@ export function finishCoordination(intent:CoordinationIntent,report:Coordination
   sessionStorage.removeItem(key(intent.actorId,intent.canvasId));
   if(sessionStorage.getItem(key(intent.actorId,intent.canvasId))!==null)
     throw new CoordinationError('The result is verified but its saved identity could not be cleared.');
+}
+
+/** Only the exact fresh response observed above may release an unstarted intent. */
+export function releaseRefusedCoordination(intent:CoordinationIntent,error:unknown) {
+  if(!(error instanceof CoordinationError)||refusedStarts.get(error)!==JSON.stringify(intent))
+    throw new CoordinationError('The original task remains unverified.');
+  retained(intent);
+  sessionStorage.removeItem(key(intent.actorId,intent.canvasId));
+  if(sessionStorage.getItem(key(intent.actorId,intent.canvasId))!==null)
+    throw new CoordinationError('The unstarted task identity could not be cleared.');
+  refusedStarts.delete(error);
 }

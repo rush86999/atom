@@ -1,0 +1,23 @@
+FAIL components/canvas/__tests__/CanvasCoordinationPanel.test.tsx
+  ● confirmed fresh no-effect refusal releases only that unstarted intent
+
+    expect(received).toBeNull()
+
+    Received: {"actorId": "actor", "agentIds": ["a"], "canvasId": "canvas", "operationId": "agent:canvas-coordinate:1c8d44f6-7bb3-4886-9a19-e5b77a66e487", "version": 1}
+
+      57 |  render(<CanvasCoordinationPanel actorId="actor" canvasId="canvas" agents={agents}/>);
+      58 |  fireEvent.change(screen.getByLabelText('Task for attached agents'),{target:{value:'Unstarted task'}});fireEvent.click(screen.getByRole('button',{name:'Start task'}));
+    > 59 |  await screen.findByRole('alert');expect(readCoordinationIntent('actor','canvas')).toBeNull();expect(screen.getByLabelText('Task for attached agents')).toHaveValue('Unstarted task');expect(fetchMock).toHaveBeenCalledTimes(1);
+         |                                                                                    ^
+      60 | });
+      61 |
+
+      at components/canvas/__tests__/CanvasCoordinationPanel.test.tsx:59:84
+      at step (components/canvas/__tests__/CanvasCoordinationPanel.test.tsx:44:23)
+      at Object.next (components/canvas/__tests__/CanvasCoordinationPanel.test.tsx:25:53)
+      at fulfilled (components/canvas/__tests__/CanvasCoordinationPanel.test.tsx:16:58)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 6 skipped, 7 total
+Snapshots:   0 total
+Time:        2.093 s
