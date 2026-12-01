@@ -43,7 +43,7 @@ def _claim_admission_audit(db, audit):
 def _legacy_admission_audit(db, action, job, payload, snapshot):
     """Prove the original reservation before restoring its missing row."""
     from api import agent_routes as routes
-    from core.agent_decision_write_service import _verify_audit, _fingerprint, REVIEW_SCHEMA
+    from core.agent_decision_write_service import _verify_audit, _run_result_digest, REVIEW_SCHEMA
     from core.goal_run_decision_service import canonical_scope_id
     operation_id = str(payload.get('operation_id') or '')
     metadata = routes._admission_receipt_metadata(db.get_bind(), job_id=job.id,
@@ -54,8 +54,10 @@ def _legacy_admission_audit(db, action, job, payload, snapshot):
     extra = metadata.get('extra') or {}
     if not digest or extra.get('parameters_digest') != digest:
         _refuse('legacy_material_unavailable')
-    if metadata.get('result_digest') != _fingerprint(
-            'agent-run', job.agent_id, metadata.get('prior_digest'), job.id, digest):
+    if metadata.get('result_digest') != _run_result_digest(
+            agent_id=job.agent_id, job_id=job.id,
+            prior_digest=metadata.get('prior_digest'), payload=payload,
+            actor_id=action.user_id, operation_id=operation_id):
         _refuse('legacy_admission_refuted')
     for key in ('workspace_id', 'tenant_id'):
         if canonical_scope_id(metadata.get('target_' + key)) != canonical_scope_id(snapshot.get(key)):
