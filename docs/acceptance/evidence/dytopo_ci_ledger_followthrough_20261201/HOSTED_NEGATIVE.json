@@ -1,0 +1,13 @@
+{
+  "head": "c96bfdc069b910ee41f662ba882d306a026dd271",
+  "run": 46653556859,
+  "job": 142663846445,
+  "step": "Run backend lane preservation contract",
+  "failed": [
+    "test_every_existing_backend_command_environment_and_setup_is_preserved",
+    "test_layout_negative_controls_reject_coverage_or_ownership_changes"
+  ],
+  "summary": "2 failed,704 passed",
+  "reason": "Appending to byte-frozen backend-oracle is not registered in immutable lane contract; runtime tests not implicated",
+  "private_original_log_retained": "/private/tmp/atom-agent-cli/dytopo-cycle-ci-20261201/backend-core-failure.private.log"
+}
