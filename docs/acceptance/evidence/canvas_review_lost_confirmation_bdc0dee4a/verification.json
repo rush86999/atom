@@ -1,0 +1,18 @@
+{
+  "source": "bdc0dee4a",
+  "scope": "lost confirmation after successful parent wake, original approval replay, two real task reviews, exactly two jobs/executions and no repeated specialist work; one case on each Python3.11/3.14",
+  "ordinary_affected": "19 controls passed Python3.11 at recorded earlier sources; Python3.14 remains open",
+  "app_complete": false,
+  "artifacts": {
+    "311_pytest.log": "f86efdc72095e3ce81fc4f328fd6a23212d01df7a397091f80788e8821989bb2",
+    "311_junit.xml": "3da2e2aed034859beb4c4cba84980892ffe2c2ce6df52f3feff7b8862f876c40",
+    "311_completion0.json": "4a0565adc18b6e89696845b3a2bf57f1b2d3904c9b82f75366c9a094f3ef0e01",
+    "314_pytest.log": "c37462c38109e7c8cfc33a12334cc7469e730432e552610c0b4f88fab113c507",
+    "314_completion0.json": "bc649f9e003ad405586150bcc9dc7b84d02d72c44c9c04713beba1482a28ef83",
+    "314_STATUS.json": "58348ffa74a5aee45328ae6b393e00cc5bc52d8489f280d06b76b72cec6567b8",
+    "311_START.json": "dd5c74340237045c973d3fb5d9d7dd007fc337e2b8ba7c2f30cb50692ac174a4",
+    "314_START.json": "eed8b69f0dd8b06b697c0ac99b84e1e7439166e3196655524d7386603625066b",
+    "311_STATUS.json": "503d30cb52b4b5299c64f391cd555de6e5e2f63231ef37038bea627609466bf7",
+    "314_junit.xml": "1fa279696bb8aab55372ae944007e0969a6adde809c2b34e9a412f64dec8f837"
+  }
+}
