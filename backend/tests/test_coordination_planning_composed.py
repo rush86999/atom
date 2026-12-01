@@ -33,6 +33,13 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
     async def controlled_budget(*args, **kwargs):
         return {'allowed': True}
     monkeypatch.setattr(AgentGovernanceService, '_check_budget_async', controlled_budget)
+    from core.episode_service import EpisodeService
+    outcome_calls = []
+    original_outcome = AgentGovernanceService.record_outcome
+    async def record_outcome(self, agent_id, *args, **kwargs):
+        outcome_calls.append(agent_id)
+        return await original_outcome(self, agent_id, *args, **kwargs)
+    monkeypatch.setattr(AgentGovernanceService, 'record_outcome', record_outcome)
     planning_calls = []
     planning_snapshots = []
     uncertainty_categories = []
@@ -67,13 +74,18 @@ def test_original_planning_children_join_real_work_and_replay(real_env, monkeypa
     (tmp_path / 'composed-capture.json').write_text(json.dumps({'result': result,
         'planning_calls': planning_calls, 'work_calls': work_calls,
         'planning_snapshots': planning_snapshots,
-        'uncertainty_categories': uncertainty_categories}, indent=2)+'\n')
+        'uncertainty_categories': uncertainty_categories, 'business_outcome_calls': outcome_calls,
+        'episode_execution_ids': [x.kwargs['execution_id'] for x in EpisodeService.create_episode_from_execution.call_args_list]}, indent=2)+'\n')
     assert result['status'] == 'verified', result
     report = result['data']
     assert report['status'] == 'completed', result
     assert len(report['planning_results']) == 3 and len(report['agent_results']) == 2
     assert report['parallel_execution'] is False
     assert work_calls == ['coord-own2', 'a1']
+    assert outcome_calls == work_calls, outcome_calls
+    assert {x.kwargs['execution_id'] for x in EpisodeService.create_episode_from_execution.call_args_list} == {
+        x['execution_id'] for x in report['agent_results']}
+    assert EpisodeService.create_episode_from_execution.call_count == 2
     assert planning_calls == [('descriptor', 'a1'), ('descriptor', 'coord-own2'),
                                ('embedding', 'a1'), ('embedding', 'a1')]
     assert inputs['coord-own2']['prior_specialist_outputs'] == []
