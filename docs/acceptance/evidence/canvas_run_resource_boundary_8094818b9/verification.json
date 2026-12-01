@@ -1,0 +1,53 @@
+{
+  "source": "f17aa0309",
+  "sources": {
+    "backend/tests/test_canvas_run_resource_binding.py": "2c28c8ebd6d5",
+    "backend/core/canvas_handoff_write_service.py": "5ef17542eb06",
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/core/agent_decision_write_service.py": "9cb218fe3273",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/api/canvas_routes.py": "5fa947142934",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "82b8cf097d74",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "a0afefe76d44",
+    "backend/tests/conftest.py": "66344a00be23",
+    "backend/core/canvas_run_resource.py": "c5c26e4c25d1",
+    "backend/api/agent_routes.py": "3c4482f83db8"
+  },
+  "baseline_source": "8094818b9",
+  "baseline_sources": {
+    "backend/tests/test_canvas_run_resource_binding.py": "bf5a832ed11e",
+    "backend/core/canvas_handoff_write_service.py": "5ef17542eb06",
+    "backend/core/agent_coordination.py": "cb882addeebd",
+    "backend/core/agent_decision_write_service.py": "9cb218fe3273",
+    "backend/api/agent_coordination_routes.py": "a0597528b5c9",
+    "backend/api/canvas_routes.py": "5fa947142934",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/tests/test_canvas_context_write_authority_contract.py": "15f4d5dae3d9",
+    "backend/tests/test_skill_package_delete_truth.py": "20920ed73256",
+    "backend/tests/test_canvas_coordination_scope_contract.py": "82b8cf097d74",
+    "backend/tests/test_canvas_attachment_receipt_contract.py": "a0afefe76d44",
+    "backend/tests/conftest.py": "66344a00be23",
+    "backend/core/canvas_run_resource.py": "3325d8278195",
+    "backend/api/agent_routes.py": "5a6a3bbeadc6"
+  },
+  "artifacts": {
+    "current14-311.log": "45f9a2f98fa8",
+    "frozen-negative-readback.json": "31db3abd7139",
+    "negative-probe.py": "591c623a812f",
+    "exact-fixed311.log": "3d0873102f7e",
+    "README.md": "feee1dd50978",
+    "negative311.log": "bf5f5daab55e"
+  },
+  "before": {
+    "failed": 2,
+    "passed": 1
+  },
+  "after": {
+    "failed": 0,
+    "passed": 14
+  },
+  "app_complete": false
+}

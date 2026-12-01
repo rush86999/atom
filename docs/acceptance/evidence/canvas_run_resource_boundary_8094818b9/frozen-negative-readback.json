@@ -1,0 +1,34 @@
+[
+  {
+    "case": "test_canonical_worker_rechecks0",
+    "provenance": "retained failing/valid prototype world",
+    "capture": {
+      "withdrawn": false,
+      "transport_calls": 1,
+      "result": {
+        "status": "success",
+        "output": "Synthetic actual transport result"
+      }
+    }
+  },
+  {
+    "case": "test_canonical_worker_rechecks1",
+    "provenance": "retained failing/valid prototype world",
+    "capture": {
+      "withdrawn": true,
+      "transport_calls": 1,
+      "result": {
+        "status": "success",
+        "output": "Synthetic actual transport result"
+      }
+    }
+  },
+  {
+    "case": "test_canvas_change_during_read0",
+    "provenance": "retained failing/valid prototype world",
+    "capture": {
+      "canvas_status": "paused",
+      "context_certified": true
+    }
+  }
+]

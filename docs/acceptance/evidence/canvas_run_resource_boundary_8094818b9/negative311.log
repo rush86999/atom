@@ -1,0 +1,3 @@
+Derived terminal summary; full raw/JUnit and original negative SQL retained privately.
+2 failed, 1 passed, 1 warning in 5.16s
+No recorded source drift. Controlled GenericAgent transport, no actual model/provider call.
