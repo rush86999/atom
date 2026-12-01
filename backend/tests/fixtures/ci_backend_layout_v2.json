@@ -27,7 +27,8 @@
       "Run verifier-backed fleet contribution credit controls",
       "Run canonical web password-recovery controls",
       "Run editable canvas presentation join contract",
-      "Run legacy canvas update adapter contract"
+      "Run legacy canvas update adapter contract",
+      "Run Canvas current-authority and original-receipt contracts"
     ],
     "backend-core-isolated": [
       "Run typed LLM consumer contracts",
@@ -173,7 +174,8 @@
       "Run reviewed lesson correction conversation learning controls",
       "Run never-autonomous task boundary controls",
       "Run Meta approved-material consumption controls",
-      "Run explicit workflow event contract upgrade controls"
+      "Run explicit workflow event contract upgrade controls",
+      "Run Canvas current-authority and original-receipt contracts"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",

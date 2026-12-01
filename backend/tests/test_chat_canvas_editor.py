@@ -1226,7 +1226,7 @@ def test_bind_canvas_chat_session_persists_binding():
     from integrations.chat_routes import _bind_canvas_chat_session
 
     svc = MagicMock()
-    svc.update_state.return_value = True
+    svc.bind_context.return_value = True
     with patch("core.service_factory.ServiceFactory.get_canvas_context_service", return_value=svc), \
          patch("core.database.get_db_session") as dbs:
         dbs.return_value.__enter__ = MagicMock(return_value=MagicMock())
@@ -1237,11 +1237,10 @@ def test_bind_canvas_chat_session_persists_binding():
         )
 
     assert ok is True
-    svc.get_or_create_context.assert_called_once_with(
-        canvas_id="c-1", canvas_type="document", user_id="u-1", agent_id=None)
-    svc.update_state.assert_called_once_with(
-        canvas_id="c-1", user_id="u-1",
-        state_update={"chat_session_id": "s-1"})
+    svc.bind_context.assert_called_once_with(canvas_id="c-1", canvas_type="document",
+        user_id="u-1", agent_id=None, session_id="s-1", operation_id=None)
+    svc.get_or_create_context.assert_not_called()
+    svc.update_state.assert_not_called()
 
 
 def test_bind_canvas_chat_session_skips_placeholder_ids():
@@ -1263,6 +1262,24 @@ def test_bind_canvas_chat_session_never_raises():
 
 
 # ───────────── durability: fresh installs + restart survival ─────────────
+
+def _seed_owned_canvas_principal(db, canvas_id, user_id, session_ids=()):
+    """A fresh installation still needs a real owner, source and conversation."""
+    from core.models import User, Canvas, CanvasAudit, ChatSession
+    from datetime import datetime
+    if db.get(User, user_id) is None:
+        db.add(User(id=user_id, email=user_id+"@example.invalid", first_name="Canvas",
+            last_name="Owner", role="member", status="active", is_active=True,
+            tenant_id="default", workspace_id="default"))
+    db.add(Canvas(id=canvas_id, created_by=user_id, tenant_id="default", workspace_id="default",
+        name="Owned fixture", canvas_type="document", status="active"))
+    db.add(CanvasAudit(id="create-"+canvas_id, canvas_id=canvas_id, user_id=user_id,
+        tenant_id="default", canvas_type="document", action_type="create",
+        created_at=datetime(2026,8,30,11,0), details_json={"content":{}}))
+    for session_id in session_ids:
+        db.add(ChatSession(id=session_id, user_id=user_id))
+    db.commit()
+
 
 def _fresh_engine(tmp_path, name):
     """New-install simulation: brand-new sqlite file, schema created the way
@@ -1302,6 +1319,8 @@ def test_binding_works_on_fresh_install_and_survives_restart(tmp_path):
 
     # ── "new install": empty DB, tables created at startup ──
     eng1, Session1 = _fresh_engine(tmp_path, "install1")
+    with Session1() as setup:
+        _seed_owned_canvas_principal(setup, "c-new", "u-new", ["s-new"])
 
     @contextlib.contextmanager
     def db_session_1():
@@ -1352,6 +1371,8 @@ def test_binding_is_idempotent_and_latest_session_wins(tmp_path):
     from services.canvas_context_service import CanvasContextService
 
     eng, Sess = _fresh_engine(tmp_path, "install2")
+    with Sess() as setup:
+        _seed_owned_canvas_principal(setup, "c-x", "u-x", ["s-1", "s-2"])
 
     @contextlib.contextmanager
     def db_session():
@@ -1588,6 +1609,7 @@ def test_supervisor_correction_feeds_learning_loop(tmp_path):
 
     with patch("core.database.get_db_session", side_effect=lambda: db_session()):
         with Sess() as s:
+            _seed_owned_canvas_principal(s, "c-corr", "u-9")
             _seed_agent(s, "hire-9")
             s.add(CanvasContext(canvas_id="c-corr", tenant_id="default",
                                 canvas_type="document", user_id="u-9",
