@@ -104,6 +104,19 @@
       "source_hashes_verified": 21,
       "passed": true,
       "run": "/private/tmp/canvas-coordination-strategy-reg-strategy23-314-20261201"
+    },
+    {
+      "label": "callers65_311",
+      "expected_passed": 65,
+      "counts": {
+        "passed": 65,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_hashes_verified": 24,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-strategy-reg-callers65-311-20261201"
     }
   ],
   "full_family": "unqualified",
@@ -123,7 +136,9 @@
     "public12_311_junit.xml": "84be9e59e30181dec31c3197ef70e6bf7ecfd17e053ced138ff151606d130f28",
     "original16_314_pytest.log": "9c4af941afa53e43eba7cb8e033984b2b3ec63309b95a99697cf0674d14793c4",
     "original16_314_STATUS.json": "9d90e7007ae66d81d5d2f00e37d7952afc64fd3e0cd746fa3f86e64a2428aad8",
+    "callers65_311_START.json": "17c3e48be91ce0d36db81427646d79c130174defa42d09854392047b5f2bdbab",
     "original16_311_pytest.log": "d8938c4641f12506c20e1a1a1d2479cd30cdf469645ef53ab44e802f936fed96",
+    "callers65_311_STATUS.json": "2b9b1689684aadfbb202537a2eaf34c8898683c2ee29582199bafc347241885c",
     "strategy23_311_STATUS.json": "4c84b23f5677214e818ea4f257b37b62bb7f1d05510e4d6b0d2dff63c886eabc",
     "strategy23_311_START.json": "05fec8a2f3493e1367e346a5dfb0d4386c625c93066a9a0a8343acddfeceebce",
     "README.md": "969714332df51b6ecb35a290f89718d7db9ffb4cda1a2f5afd038c8c69fbcca3",
@@ -141,7 +156,9 @@
     "strategy23_314_pytest.log": "81d661b58d5ef395234a91d37252c97f9606db97f8eb9b3c299d531006d5c775",
     "canonical46_314_STATUS.json": "63b64b80bbcd35f7d88cb6184f900d0309056f784e1a897aec948664542078d5",
     "strategy23_311_pytest.log": "e253a3174bf0be7d951fb3e37740139a1ef115a33114c77a6524614e5e6b73ca",
+    "callers65_311_pytest.log": "1cda3604b1220ac5919f4d19c8580bef14793769f08c734e12558241e9dad9ef",
     "original16_311_START.json": "89ad766e4280f1791b334e642fdef4833dc6807f94e86b12c2f87b4fd2c24751",
-    "original16_314_junit.xml": "39ed209b270c08fbccdad11b7c53e08e8d70749c87d63995037d9e6629dff5ac"
+    "original16_314_junit.xml": "39ed209b270c08fbccdad11b7c53e08e8d70749c87d63995037d9e6629dff5ac",
+    "callers65_311_junit.xml": "7fd1fb725859bdd73e808d3ba4bf9a6899c003aa1823e2dfa6da0a6a1e0995f0"
   }
 }

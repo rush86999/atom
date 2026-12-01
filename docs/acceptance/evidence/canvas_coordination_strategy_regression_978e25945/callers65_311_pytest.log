@@ -1,0 +1,537 @@
+
+----------------------------- live log collection ------------------------------
+2026-12-01 04:51:08 [    INFO] MCP Service initialized
+2026-12-01 04:51:09 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:51:09 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:51:09 [    INFO] EscalationManager initialized
+2026-12-01 04:51:09 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:09 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:51:09 [   ERROR] provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:51:09 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:51:09 [    INFO] EscalationManager initialized
+2026-12-01 04:51:09 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:09 [ WARNING] Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+2026-12-01 04:51:09 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+
+tests/test_agent_run_outcome_join_contract.py::test_success_joins_truth_scope_and_durable_execution_identity 
+-------------------------------- live log setup --------------------------------
+2026-12-01 04:51:09 [    INFO] AgentTaskRegistry initialized
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:10 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:10 [    INFO] Executing ReAct loop: agent=a1 input_characters=11
+2026-12-01 04:51:10 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=success-op "HTTP/1.1 200 OK"
+PASSED                                                                   [  1%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result0-uncertain-AGENT_EXECUTION_UNCERTAIN-reconcile_operation-True] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:11 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:11 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:11 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [  3%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result1-failed-AGENT_EXECUTION_NOT_SUCCESSFUL-review_failure-False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:11 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:11 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:11 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [  4%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result2-blocked-AGENT_EXECUTION_NOT_SUCCESSFUL-resolve_blocker-False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:12 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:12 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:12 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [  6%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result3-cancelled-AGENT_EXECUTION_NOT_SUCCESSFUL-none-False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:13 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:13 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:13 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [  7%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result4-waiting-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:14 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:14 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:14 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [  9%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result5-unknown-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:14 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:14 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:14 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 10%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result6-unknown-AGENT_EXECUTION_NOT_SUCCESSFUL-review_execution-False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:15 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:15 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:15 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 12%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result7-contradictory-AGENT_EXECUTION_UNCERTAIN-reconcile_operation-True] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:16 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:16 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:16 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 13%]
+tests/test_agent_run_outcome_join_contract.py::test_non_success_matrix_never_completes_a_job[result8-success-AGENT_EXECUTION_UNCERTAIN-reconcile_operation-True] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:17 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:17 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:17 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=matrix-op "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 15%]
+tests/test_agent_run_outcome_join_contract.py::test_replay_and_cold_read_do_not_dispatch_again 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:17 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:17 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:17 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=replay-op "HTTP/1.1 200 OK"
+2026-12-01 04:51:17 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=replay-op "HTTP/1.1 200 OK"
+2026-12-01 04:51:17 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=replay-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 16%]
+tests/test_agent_run_outcome_join_contract.py::test_continued_read_preserves_running_state PASSED [ 18%]
+tests/test_agent_run_outcome_join_contract.py::test_unscoped_agent_uses_the_scoped_actor_workspace 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:19 [    INFO] Starting agent Global Agent (ID: a-global)...
+2026-12-01 04:51:19 [    INFO] Executing ReAct loop: agent=a-global input_characters=4
+2026-12-01 04:51:19 [    INFO] HTTP Request: POST http://testserver/api/agents/a-global/run?operation_id=global-agent-op "HTTP/1.1 200 OK"
+PASSED                                                                   [ 20%]
+tests/test_agent_run_outcome_join_contract.py::test_backed_wait_is_non_terminal_and_does_not_consume_the_slot 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:20 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:20 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:20 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=wait-op "HTTP/1.1 202 Accepted"
+2026-12-01 04:51:20 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=wait-op "HTTP/1.1 202 Accepted"
+2026-12-01 04:51:20 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:20 [    INFO] Executing ReAct loop: agent=a1 input_characters=10
+2026-12-01 04:51:20 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=after-wait-op "HTTP/1.1 200 OK"
+PASSED                                                                   [ 21%]
+tests/test_agent_run_outcome_join_contract.py::test_unbacked_wait_reference_is_not_durable[result0] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:21 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:21 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:21 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=unbacked-wait-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 23%]
+tests/test_agent_run_outcome_join_contract.py::test_unbacked_wait_reference_is_not_durable[result1] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:22 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:22 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:22 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=unbacked-wait-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 24%]
+tests/test_agent_run_outcome_join_contract.py::test_unbacked_wait_reference_is_not_durable[result2] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:22 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:23 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:23 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=unbacked-wait-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 26%]
+tests/test_agent_run_outcome_join_contract.py::test_foreign_or_settled_review_is_not_durable_authority 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:23 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:23 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:23 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=unbacked-foreign-review "HTTP/1.1 409 Conflict"
+2026-12-01 04:51:23 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:23 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:23 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=unbacked-settled-review "HTTP/1.1 409 Conflict"
+2026-12-01 04:51:24 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:24 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:24 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=unbacked-other-agent-review "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 27%]
+tests/test_agent_run_outcome_join_contract.py::test_legacy_unscoped_hitl_row_cannot_certify_a_scoped_task 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:24 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:24 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:24 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=legacy-wait-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 29%]
+tests/test_agent_run_outcome_join_contract.py::test_governance_producer_persists_admitted_scope_and_binding PASSED [ 30%]
+tests/test_agent_run_outcome_join_contract.py::test_foreign_scope_is_refused_before_any_dispatch 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:26 [    INFO] HTTP Request: POST http://testserver/api/agents/a2/run?operation_id=foreign-op "HTTP/1.1 404 Not Found"
+2026-12-01 04:51:26 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:26 [    INFO] Executing ReAct loop: agent=a1 input_characters=958
+2026-12-01 04:51:26 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=forged-scope-op "HTTP/1.1 200 OK"
+PASSED                                                                   [ 32%]
+tests/test_agent_run_outcome_join_contract.py::test_late_success_cannot_overwrite_peer_cancellation 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:27 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:27 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:27 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=cancel-race-op "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 33%]
+tests/test_agent_run_outcome_join_contract.py::test_duplicate_dispatch_claims_one_run_slot 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:28 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:28 [    INFO] Executing ReAct loop: agent=a1 input_characters=1
+2026-12-01 04:51:28 [ WARNING] Admitted agent run not dispatched (already claimed or terminal): agent=a1 job=race-job
+PASSED                                                                   [ 35%]
+tests/test_agent_run_outcome_join_contract.py::test_execution_exception_is_failed_without_public_leak 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:29 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:29 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:29 [   ERROR] Agent logic failed: agent=a1 error_class=RuntimeError
+2026-12-01 04:51:29 [   ERROR] Agent execution wrapper failed: agent=a1 error_class=RuntimeError
+2026-12-01 04:51:29 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=error-op "HTTP/1.1 503 Service Unavailable"
+PASSED                                                                   [ 36%]
+tests/test_agent_run_outcome_join_contract.py::test_stale_dispatcher_cannot_finish_the_winning_run_slot PASSED [ 38%]
+tests/test_agent_run_outcome_join_contract.py::test_changed_parameters_after_admission_are_refused 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:30 [ WARNING] Admitted agent run not dispatched (admitted parameters changed): agent=a1 job=digest-job
+PASSED                                                                   [ 40%]
+tests/test_agent_run_outcome_join_contract.py::test_receipt_freezes_original_actor_and_workspace 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:31 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:31 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:31 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=receipt-op "HTTP/1.1 200 OK"
+PASSED                                                                   [ 41%]
+tests/test_agent_run_outcome_join_contract.py::test_inactive_admission_actor_refuses_dispatch 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:32 [ WARNING] Admitted agent run not dispatched (admission receipt or authority unavailable): agent=a1 job=authority-job
+PASSED                                                                   [ 43%]
+tests/test_agent_run_outcome_join_contract.py::test_real_generic_agent_binds_execution_and_audit_identity 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:33 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:33 [    INFO] EscalationManager initialized
+2026-12-01 04:51:33 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:33 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:33 [    INFO] EscalationManager initialized
+2026-12-01 04:51:33 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:33 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:33 [    INFO] Executing ReAct loop: agent=a1 input_characters=9
+2026-12-01 04:51:33 [    INFO] Starting agent task: agent=a1 input_characters=9
+2026-12-01 04:51:33 [    INFO] EscalationManager initialized
+2026-12-01 04:51:33 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:33 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:33 [    INFO] LanceDBHandler initialized. ID: 5632008272. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:33 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:33 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:33 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:33 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:33 [    INFO] EscalationManager initialized
+2026-12-01 04:51:33 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:33 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=real-generic-op "HTTP/1.1 200 OK"
+PASSED                                                                   [ 44%]
+tests/test_agent_run_outcome_join_contract.py::test_background_run_uses_the_same_truthful_join 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:34 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:34 [    INFO] Executing ReAct loop: agent=a1 input_characters=4
+2026-12-01 04:51:34 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=background-op "HTTP/1.1 200 OK"
+PASSED                                                                   [ 46%]
+tests/test_agent_job_claim_interleaving.py::test_begin_job_guards_exact_agent_at_dml[False] PASSED [ 47%]
+tests/test_agent_job_claim_interleaving.py::test_begin_job_guards_exact_agent_at_dml[True] PASSED [ 49%]
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[student] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:35 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:35 [    INFO] EscalationManager initialized
+2026-12-01 04:51:35 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:35 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:35 [    INFO] EscalationManager initialized
+2026-12-01 04:51:35 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:35 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:35 [    INFO] Executing ReAct loop: agent=a1 input_characters=13
+2026-12-01 04:51:35 [    INFO] Starting agent task: agent=a1 input_characters=13
+2026-12-01 04:51:35 [    INFO] EscalationManager initialized
+2026-12-01 04:51:35 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:35 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:35 [    INFO] LanceDBHandler initialized. ID: 5659097680. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:35 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:35 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:35 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:35 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:35 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-canonical-student "HTTP/1.1 200 OK"
+PASSED                                                                   [ 50%]
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[intern] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:36 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:36 [    INFO] EscalationManager initialized
+2026-12-01 04:51:36 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:36 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:36 [    INFO] EscalationManager initialized
+2026-12-01 04:51:36 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:36 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:36 [    INFO] Executing ReAct loop: agent=a1 input_characters=13
+2026-12-01 04:51:36 [    INFO] Starting agent task: agent=a1 input_characters=13
+2026-12-01 04:51:36 [    INFO] EscalationManager initialized
+2026-12-01 04:51:36 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:36 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:36 [    INFO] LanceDBHandler initialized. ID: 5661060048. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:36 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:36 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:36 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:36 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:36 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-canonical-intern "HTTP/1.1 200 OK"
+PASSED                                                                   [ 52%]
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[supervised] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:37 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:37 [    INFO] EscalationManager initialized
+2026-12-01 04:51:37 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:37 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:37 [    INFO] EscalationManager initialized
+2026-12-01 04:51:37 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:37 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:37 [    INFO] Executing ReAct loop: agent=a1 input_characters=13
+2026-12-01 04:51:37 [    INFO] Starting agent task: agent=a1 input_characters=13
+2026-12-01 04:51:37 [    INFO] EscalationManager initialized
+2026-12-01 04:51:37 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:37 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:37 [    INFO] LanceDBHandler initialized. ID: 5661701968. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:37 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:37 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:37 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:38 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:38 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-canonical-supervised "HTTP/1.1 200 OK"
+PASSED                                                                   [ 53%]
+tests/test_bpe_governance_tier_issuance.py::test_admission_persists_and_dispatch_uses_the_canonical_tier[autonomous] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:39 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:39 [    INFO] EscalationManager initialized
+2026-12-01 04:51:39 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:39 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:39 [    INFO] EscalationManager initialized
+2026-12-01 04:51:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:39 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:39 [    INFO] Executing ReAct loop: agent=a1 input_characters=13
+2026-12-01 04:51:39 [    INFO] Starting agent task: agent=a1 input_characters=13
+2026-12-01 04:51:39 [    INFO] EscalationManager initialized
+2026-12-01 04:51:39 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:39 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:39 [    INFO] LanceDBHandler initialized. ID: 5658696144. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:39 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:39 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:39 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:39 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:39 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-canonical-autonomous "HTTP/1.1 200 OK"
+PASSED                                                                   [ 55%]
+tests/test_bpe_governance_tier_issuance.py::test_legacy_runtime_state_gets_a_restricted_student_ceiling[idle] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:40 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:40 [    INFO] EscalationManager initialized
+2026-12-01 04:51:40 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:40 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:40 [    INFO] EscalationManager initialized
+2026-12-01 04:51:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:40 [    INFO] Executing ReAct loop: agent=a1 input_characters=10
+2026-12-01 04:51:40 [    INFO] Starting agent task: agent=a1 input_characters=10
+2026-12-01 04:51:40 [    INFO] EscalationManager initialized
+2026-12-01 04:51:40 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:40 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:40 [    INFO] LanceDBHandler initialized. ID: 5658189392. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:40 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:40 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:40 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:40 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:40 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-runtime-idle "HTTP/1.1 200 OK"
+PASSED                                                                   [ 56%]
+tests/test_bpe_governance_tier_issuance.py::test_legacy_runtime_state_gets_a_restricted_student_ceiling[success] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:41 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:41 [    INFO] EscalationManager initialized
+2026-12-01 04:51:41 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:41 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:41 [    INFO] EscalationManager initialized
+2026-12-01 04:51:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:41 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:41 [    INFO] Executing ReAct loop: agent=a1 input_characters=10
+2026-12-01 04:51:41 [    INFO] Starting agent task: agent=a1 input_characters=10
+2026-12-01 04:51:41 [    INFO] EscalationManager initialized
+2026-12-01 04:51:41 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:41 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:41 [    INFO] LanceDBHandler initialized. ID: 5591897744. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:41 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:41 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:41 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:41 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:41 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-runtime-success "HTTP/1.1 200 OK"
+PASSED                                                                   [ 58%]
+tests/test_bpe_governance_tier_issuance.py::test_legacy_runtime_state_gets_a_restricted_student_ceiling[unknown] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:42 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:42 [    INFO] EscalationManager initialized
+2026-12-01 04:51:42 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:42 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:42 [    INFO] EscalationManager initialized
+2026-12-01 04:51:42 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:42 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:42 [    INFO] Executing ReAct loop: agent=a1 input_characters=10
+2026-12-01 04:51:42 [    INFO] Starting agent task: agent=a1 input_characters=10
+2026-12-01 04:51:42 [    INFO] EscalationManager initialized
+2026-12-01 04:51:42 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:42 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:42 [    INFO] LanceDBHandler initialized. ID: 5628431312. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:42 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:42 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:42 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:42 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:42 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-runtime-unknown "HTTP/1.1 200 OK"
+PASSED                                                                   [ 60%]
+tests/test_bpe_governance_tier_issuance.py::test_running_is_execution_state_and_never_a_frozen_tier 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:43 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-running-negative "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 61%]
+tests/test_bpe_governance_tier_issuance.py::test_forged_body_tier_and_provenance_are_rebuilt_from_admission 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:43 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:43 [    INFO] EscalationManager initialized
+2026-12-01 04:51:43 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:43 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:43 [    INFO] EscalationManager initialized
+2026-12-01 04:51:43 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:43 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:43 [    INFO] Executing ReAct loop: agent=a1 input_characters=31
+2026-12-01 04:51:43 [    INFO] Starting agent task: agent=a1 input_characters=31
+2026-12-01 04:51:43 [    INFO] EscalationManager initialized
+2026-12-01 04:51:43 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:43 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:43 [    INFO] LanceDBHandler initialized. ID: 5633630928. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:43 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:43 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:43 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:43 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:43 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 04:51:43 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 1}
+2026-12-01 04:51:43 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=tier-forged-body "HTTP/1.1 200 OK"
+PASSED                                                                   [ 63%]
+tests/test_bpe_governance_tier_issuance.py::test_initial_and_resumed_trusted_contexts_share_the_job_tier PASSED [ 64%]
+tests/test_bpe_governance_tier_issuance.py::test_effective_tier_only_narrows_and_never_promotes PASSED [ 66%]
+tests/test_bpe_governance_tier_issuance.py::test_stable_run_scope_key_prefers_durable_job_identity PASSED [ 67%]
+tests/test_bpe_governance_tier_issuance.py::test_terminal_denial_marker_is_typed_not_message_based PASSED [ 69%]
+tests/test_bpe_governance_tier_issuance.py::test_recoverable_invalid_argument_can_replan_to_success 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:44 [    INFO] Starting agent task: agent=agent-tf-1 input_characters=4
+2026-12-01 04:51:44 [   ERROR] provider policy invalid (db) — failing closed: policy must be an object
+2026-12-01 04:51:44 [   ERROR] provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: policy must be an object
+2026-12-01 04:51:44 [    INFO] EscalationManager initialized
+2026-12-01 04:51:44 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:44 [    INFO] LanceDBHandler initialized. ID: 5659693904. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:44 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:44 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:44 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:45 [   ERROR] AUDIT GAP for execution 67a2dddf-4eb7-4578-b142-2d143d77fe5e: {'complete': False, 'execution_id': '67a2dddf-4eb7-4578-b142-2d143d77fe5e', 'expected_events': 5, 'actual_events': 1, 'coverage_percentage': 20.0, 'checked_at': '2026-12-01T09:51:45.149639+00:00'}
+PASSED                                                                   [ 70%]
+tests/test_bpe_governance_tier_issuance.py::test_admitted_actor_is_verified_with_bounded_sessions PASSED [ 72%]
+tests/test_bpe_governance_tier_issuance.py::test_public_note_respects_actor_revocation_after_real_review[False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:46 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:46 [    INFO] EscalationManager initialized
+2026-12-01 04:51:46 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:46 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:46 [    INFO] EscalationManager initialized
+2026-12-01 04:51:46 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:46 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:46 [    INFO] Executing ReAct loop: agent=a1 input_characters=18
+2026-12-01 04:51:46 [    INFO] Starting agent task: agent=a1 input_characters=18
+2026-12-01 04:51:46 [    INFO] EscalationManager initialized
+2026-12-01 04:51:46 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:46 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:46 [    INFO] LanceDBHandler initialized. ID: 5669562192. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:46 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:46 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:46 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:46 [    INFO] Action workspace.note requires approval. Pausing agent...
+2026-12-01 04:51:47 [    INFO] Action workspace.note APPROVED. Proceeding...
+2026-12-01 04:51:47 [    INFO] Recorded outcome for a1: success
+2026-12-01 04:51:47 [ WARNING] turn_fact parse failure — raw output (truncated): LLM Client not initialized (No API Keys configured).
+2026-12-01 04:51:47 [ WARNING] turn_fact_extraction_failure total={'timeout': 0, 'llm_error': 0, 'parse_error': 2}
+2026-12-01 04:51:47 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=root-public-note-False "HTTP/1.1 200 OK"
+PASSED                                                                   [ 73%]
+tests/test_bpe_governance_tier_issuance.py::test_public_note_respects_actor_revocation_after_real_review[True] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:51:48 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 04:51:48 [    INFO] EscalationManager initialized
+2026-12-01 04:51:48 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 04:51:48 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 04:51:48 [    INFO] EscalationManager initialized
+2026-12-01 04:51:48 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:48 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:48 [    INFO] Executing ReAct loop: agent=a1 input_characters=18
+2026-12-01 04:51:48 [    INFO] Starting agent task: agent=a1 input_characters=18
+2026-12-01 04:51:48 [    INFO] EscalationManager initialized
+2026-12-01 04:51:48 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 04:51:48 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 04:51:48 [    INFO] LanceDBHandler initialized. ID: 5681856208. LANCEDB_AVAILABLE: True
+2026-12-01 04:51:48 [    INFO] Lazy loading LanceDB connection...
+2026-12-01 04:51:48 [    INFO] Connecting to LanceDB at /private/tmp/atom-canvas-handoff-authority-20261201/backend/data/atom_memory with storage_options=None
+2026-12-01 04:51:48 [    INFO] LanceDB connected successfully
+2026-12-01 04:51:48 [    INFO] Action workspace.note requires approval. Pausing agent...
+2026-12-01 04:51:48 [ WARNING] Agent a1 halted after a terminal authority denial on workspace.note
+2026-12-01 04:51:48 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=root-public-note-True "HTTP/1.1 409 Conflict"
+PASSED                                                                   [ 75%]
+tests/test_bpe_governance_tier_issuance.py::test_terminal_denial_does_not_hide_prior_uncertain_effect PASSED [ 76%]
+tests/test_bpe_governance_tier_issuance.py::test_authority_denial_message_does_not_erase_prior_results PASSED [ 78%]
+tests/test_canvas_run_resource_binding.py::test_owned_resource_admits_existing_job_and_current_context PASSED [ 80%]
+tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[canvas] PASSED [ 81%]
+tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[agent] PASSED [ 83%]
+tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[role] PASSED [ 84%]
+tests/test_canvas_run_resource_binding.py::test_changed_resource_cannot_certify_original_dispatch[configuration] PASSED [ 86%]
+tests/test_canvas_run_resource_binding.py::test_foreign_resource_refuses_before_job_and_receipt[canvas] PASSED [ 87%]
+tests/test_canvas_run_resource_binding.py::test_foreign_resource_refuses_before_job_and_receipt[agent] PASSED [ 89%]
+tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[False] PASSED [ 90%]
+tests/test_canvas_run_resource_binding.py::test_bound_admission_preserves_unrelated_caller_work[True] PASSED [ 92%]
+tests/test_canvas_run_resource_binding.py::test_peer_program_change_between_resolution_and_claim_wins PASSED [ 93%]
+tests/test_canvas_run_resource_binding.py::test_tampered_private_binding_is_not_dispatch_authority PASSED [ 95%]
+tests/test_canvas_run_resource_binding.py::test_canvas_change_during_readback_is_not_certified PASSED [ 96%]
+tests/test_canvas_run_resource_binding.py::test_canonical_worker_rechecks_bound_canvas_after_namespace_capture[False] 
+-------------------------------- live log call ---------------------------------
+2026-12-01 04:52:01 [    INFO] Starting agent Own hire (ID: attach-own)...
+2026-12-01 04:52:01 [    INFO] Executing ReAct loop: agent=attach-own input_characters=23
+PASSED                                                                   [ 98%]
+tests/test_canvas_run_resource_binding.py::test_canonical_worker_rechecks_bound_canvas_after_namespace_capture[True] PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+core/graphrag_engine.py:196
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-strategy-reg-callers65-311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 65 passed, 6 warnings in 72.89s (0:01:12) ===================
