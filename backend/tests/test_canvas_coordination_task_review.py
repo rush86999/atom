@@ -38,6 +38,21 @@ def test_public_task_review_continues_original_coordination(approval_world,monke
    assert len(jobs)==2,evidence
    assert {j['agent_id']:j['status'] for j in jobs}=={'a1':'success','coord-own2':'waiting'},evidence
    assert len(actions)==2,evidence
+   duplicate=client.post('/api/agents/approvals/'+action_id,json={'decision':'approved'})
+   assert duplicate.status_code==200 and calls==['a1'],duplicate.text
+   pending=[a for a in actions if a['status']=='pending']
+   assert len(pending)==1,evidence
+   second=client.post('/api/agents/approvals/'+pending[0]['id'],json={'decision':'approved'})
+   assert second.status_code==200,second.text
+   with state.db_session() as db:
+    completed=read_original_coordination(db,user_id='member-1',operation_id=admitted['operation_id'])
+    assert db.query(AgentJob).count()==db.query(AgentExecution).count()==2
+   assert completed['status']=='verified' and completed['data']['status']=='completed',completed
+   assert calls==['a1','coord-own2'],calls
+   assert inputs['coord-own2']['prior_specialist_outputs']==[{'agent_id':'a1','output':'Actual controlled output: a1'}]
+   replay=client.post('/api/agents/approvals/'+pending[0]['id'],json={'decision':'approved'})
+   assert replay.status_code==200 and calls==['a1','coord-own2'],replay.text
+   (tmp_path/'completed-review-join.json').write_text(json.dumps({'completed':completed,'calls':calls,'replay':replay.json()},indent=2)+'\n')
   else:
    assert calls==[],evidence
    assert len(jobs)==1 and jobs[0]['status']!='success',evidence
