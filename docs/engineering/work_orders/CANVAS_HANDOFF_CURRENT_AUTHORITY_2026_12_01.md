@@ -99,3 +99,5 @@ controls pass24.29s onPython3.11; full34 and legacy/current-parent qualification
 remain pending. Direct typed errors preserve ValueError compatibility, but
 committing protocol calls still require authenticated identity. This is not
 semantic/model verification and does not close a whole goal.
+
+Final current34-case matrix passes48.39s onPython3.14 at52cd0be8b,9source hashes unchanged. [Packet](../../acceptance/evidence/canvas_handoff_final34_52cd0be8b/README.md) distinguishes the split3.11 runs from the full3.14 gate and prior83 source. Legacy caller comparison, CI/client qualification and final review remain open; no handoff PR or acceptance yet.
