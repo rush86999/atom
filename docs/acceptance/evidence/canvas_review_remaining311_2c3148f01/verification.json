@@ -64,6 +64,20 @@
         "errors": 0,
         "skipped": 0
       }
+    },
+    {
+      "batch": "batch5",
+      "run": "/private/tmp/canvas-review-existing-remaining311-batch5-20261201",
+      "selected": [
+        "tests/test_agent_job_task_approval_continuation.py::test_settlement_and_notification_failures_do_not_repeat_work[finish_readback]"
+      ],
+      "passed": true,
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      }
     }
   ],
   "app_complete": false,
@@ -76,13 +90,17 @@
     "batch3_pytest.log": "94eab95028451b55129ebe59e953333f697049b8695eee2a40add8273e168c80",
     "batch4_pytest.log": "5893471c4178ac0ad9cec639e7b808fec7550ba14ee0857aafd36342b5832042",
     "batch2_STATUS.json": "58b9f7e47411cf37d6219fc01c05ed1d61f7f6c4554418043c27e7518c3ec274",
+    "batch5_START.json": "5c15146914d058d6503d00c15c8483435369a1a72bfb85570cb925512d63067c",
     "batch1_pytest.log": "696215f812efc98175a5241ca70bc3639892dfc343b8f9f3e4760ceb751aa64a",
     "batch3_junit.xml": "e56d0a67821ed3ddf399e80677fcce90249416edd469ab51ffe651348fdd296d",
     "batch2_pytest.log": "8d7b6b9ab426e5bcb3283653b4c3eb3515b4f067231cab031038244b1c094078",
+    "batch5_STATUS.json": "741cf2fbde1b11e5efaf61cb4b966210eaddb5296ae95ea44f595cca2ec6cf20",
     "batch3_START.json": "01327e18e903c8f41b72b03f028ee957ae055590a896991c9b83dbedaa616e4a",
+    "batch5_junit.xml": "695a9b5ce850bf24e1b815ff7c6770c93597910ebc8c4564c643bc271f55c65f",
     "batch2_junit.xml": "9120af6f24f0bb34f38a4eaf909216adcc6ea043d144c6ef49854da141815d1a",
     "batch3_STATUS.json": "000fda708843c3689588b03539fc45912716462c5aba23741d2006a0914e13d8",
     "batch4_START.json": "804d5f8603e43f9f1876d88a55b1c4c8251ab0a6fc282c54436fd9f1415fc721",
+    "batch5_pytest.log": "0d334c9a7861c4b76e3b537184362415157ab39bae476d72194ca34b557c014e",
     "batch1_START.json": "fbd3dc4ed7ab1e02c41ff24c785f9f679c091aa3502ea66c092777ef34147a8e",
     "batch4_junit.xml": "88e183ef967a5938c922c4d8b5ac3b70987f0391aeaa214ed63f6c76d16c09b7"
   }
