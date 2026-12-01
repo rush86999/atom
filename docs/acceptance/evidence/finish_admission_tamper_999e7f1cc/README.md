@@ -1,0 +1,1 @@
+Python3.11 3 passed: missing receipt, changed signed execution scope and removed operation identity each refuse uncertain finalization and preserve execution/job material. Runtime999e7f1cc plus new test hashes in START. No transport; no full-app qualification.
