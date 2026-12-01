@@ -95,10 +95,14 @@ def test_role_revoked_after_writer_resolution_loses_claim(coordination_world,mon
         assert db.query(AgentCanvasPresence).count()==db.query(AuditLog).count()==0
     assert events==[]
 
-def test_permission_and_authenticated_subject_cannot_diverge(coordination_world):
+def test_permission_and_authenticated_subject_cannot_diverge(coordination_world,monkeypatch):
     client,engine,_,events=coordination_world
-    route=next(r for r in client.app.routes if getattr(r,'path',None)=='/api/agent-coordination/canvas/{canvas_id}/agents/{agent_id}/join')
-    permission=next(d.call for d in route.dependant.dependencies if d.name=='user')
+    # FastAPI >=0.137 preserves included routers rather than flattening them.
+    # The boundary control must not depend on application route-list layout.
+    monkeypatch.setattr(type(client.app),'routes',property(lambda self: ()))
+    from inspect import signature
+    from api.agent_coordination_routes import add_agent_to_canvas
+    permission=signature(add_agent_to_canvas).parameters['user'].default.dependency
     client.app.dependency_overrides[permission]=lambda:SimpleNamespace(id='another-subject',role='admin',tenant_id='t-a')
     response=join(client);assert response.status_code==403,response.text
     with Session(engine) as db:assert db.query(AgentCanvasPresence).count()==db.query(AuditLog).count()==0

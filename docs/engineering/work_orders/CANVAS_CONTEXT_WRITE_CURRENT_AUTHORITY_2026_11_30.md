@@ -579,3 +579,20 @@ retained rather than hidden by the earlier53-scope count. Final53 on3.11 passes
 65.29s and3.14 passes74.92s; the two new parallel controls are included in both.
 
 Final source15702100e affected3.11 worker62820 completes367/55 in79.02s;3.14 worker15012 completes367/55 in74.50s. Both exactlymatch pinnedmain failureIDs with unchangedsource. Packet canvas_final_regression_15702100e publishes counts/IDs/sourceblobprefixes/workertransportguard and derived summaries; private rawlogs/JUnit/worlds retained. Final255-case hosted Canvas selection remains pending, not locally re-executed as an entire new dual-runtime gate.
+
+
+## Hosted255 fixture compatibility follow-up
+
+Exactheadd784ba583 hosted gate is254passed/1failed: subject-mismatch control
+raises StopIteration while inspecting root routes, before its HTTP request. CI
+FastAPI0.165 differs from local0.128.8/0.124.0; official [release notes](https://fastapi.tiangolo.com/release-notes/)
+describe preserved included routers since0.137. This is retained as a failed
+head, not waived or called transient. Product source is unchanged.
+
+The test uses the configured Depends callable from inspect.signature and hides
+root route metadata, preserving real HTTP403 plus zero effect/audit/notification
+assertions. The failure reproduces locally under opaque metadata; fixed single
+case and full12 coordination controls pass on both runtimes. [Packet](../../acceptance/evidence/canvas_ci_route_layout_d784ba583/README.md)
+retains source/artifact bindings and exact scope. New-head full255 hosted gate
+and final required checks remain pending. No dependency pins or authority rules
+changed, no tests skipped/deleted and no browser replay needed for this fixture.

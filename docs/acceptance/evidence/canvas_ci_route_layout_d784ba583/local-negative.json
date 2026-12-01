@@ -1,0 +1,8 @@
+{
+  "runtime_source": "d784ba583 unchanged",
+  "fixture": "original route-list lookup with opaque application route metadata",
+  "result": "1 failed in16.62s",
+  "failure": "StopIteration before HTTP request",
+  "original_log": "retained privately at /private/tmp/canvas-ci-route-layout-negative-20261201.log",
+  "original_SQL_world": "retained privately at /private/tmp/canvas-ci-route-layout-negative-20261201-worlds"
+}
