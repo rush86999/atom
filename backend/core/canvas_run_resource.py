@@ -95,7 +95,7 @@ def canvas_run_guard(canvas_id, agent_ids):
 def admitted_canvas_matches(db, binding, *, agent_id, job_payload):
     """Read-only revalidation used by receipt recovery and canonical dispatch."""
     from core.agent_access import scoped_agent_for_scope
-    from services.canvas_context_service import CanvasContextService
+    from services.canvas_context_service import CanvasContextService, _canvas_context_source_material
     try:
         if not isinstance(binding, dict) or binding.get('kind') != 'canvas':
             return False
@@ -127,6 +127,8 @@ def admitted_canvas_matches(db, binding, *, agent_id, job_payload):
         # Do not certify a snapshot across a role/scope change during readback.
         current = decisions._resolve_actor(db, SimpleNamespace(id=actor['id']),
             minimum_role=UserRole.MEMBER, authority_label='current Canvas run')
-        return bool(current.get('ok') and _actor_material(current) == frozen_actor)
+        return bool(current.get('ok') and _actor_material(current) == frozen_actor
+            and decisions._state_digest(_canvas_context_source_material(db, binding['canvas_id']))
+                == binding['source_commitment'])
     except Exception:
         return False

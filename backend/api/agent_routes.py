@@ -1408,6 +1408,31 @@ async def execute_agent_task(
                 logger.error(f"Agent {agent_id} not found in background task")
                 return
 
+            if admitted:
+                # A Canvas can change after the dispatcher captures its
+                # namespace. Re-check bound jobs at the worker boundary too,
+                # including direct/continued calls through this shared worker.
+                bound_job = db.get(AgentJob, str(trusted['job_id']), populate_existing=True)
+                try:
+                    bound_payload = json.loads(bound_job.result_summary or '{}') if bound_job else {}
+                except (TypeError, ValueError):
+                    bound_payload = {}
+                if not isinstance(bound_payload, dict):
+                    bound_payload = {}
+                bound_receipt = _admission_receipt_metadata(db.get_bind(),
+                    job_id=str(trusted['job_id']), agent_id=agent_id,
+                    actor_id=trusted.get('actor_id'),
+                    operation_id=str(bound_payload.get('operation_id') or ''), db=db)
+                has_resource = (bound_payload.get('resource_binding') is not None
+                    or ((bound_receipt or {}).get('extra') or {}).get('resource_binding_digest') is not None)
+                if has_resource:
+                    current = _trusted_execution_context(db.get_bind(), agent_id=agent_id,
+                        job_id=str(trusted['job_id']), actor_id=trusted.get('actor_id'),
+                        execution_id=str(trusted.get('execution_id') or ''), db=db)
+                    if current is None or current.get('_governance_tier_error'):
+                        return {'status': 'blocked', 'terminal_authority_denial': True,
+                            'reason': 'admitted_resource_changed'}
+
             logger.info(f"Starting agent {agent.name} (ID: {agent_id})...")
 
             namespace = _execution_namespace(agent, trusted)
