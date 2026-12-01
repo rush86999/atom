@@ -1,0 +1,97 @@
+
+tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[True] 
+-------------------------------- live log setup --------------------------------
+2026-12-01 07:55:05 [    INFO] EscalationManager initialized
+2026-12-01 07:55:05 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 07:55:05 [    INFO] EscalationManager initialized
+2026-12-01 07:55:05 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 07:55:05 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 07:55:05 [    INFO] AgentTaskRegistry initialized
+2026-12-01 07:55:06 [    INFO] MCP Service initialized
+-------------------------------- live log call ---------------------------------
+2026-12-01 07:55:06 [ WARNING] Discord integration services not available: No module named 'atom_ingestion_pipeline'
+2026-12-01 07:55:06 [    INFO] ATOM Discord Integration initialized
+2026-12-01 07:55:06 [    INFO] EscalationManager initialized
+2026-12-01 07:55:06 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 07:55:06 [    INFO] RealAIWorkflowService modernized with unified LLMService.
+2026-12-01 07:55:06 [    INFO] RealAIWorkflowService modernized with unified LLMService.
+2026-12-01 07:55:06 [    INFO] EscalationManager initialized
+2026-12-01 07:55:06 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 07:55:06 [    INFO] Webhook processor initialized and callback registered
+2026-12-01 07:55:06 [ WARNING] Enterprise services not available: No module named 'ai_enhanced_service'. Using stubs/None.
+2026-12-01 07:55:06 [    INFO] EscalationManager initialized
+2026-12-01 07:55:06 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 07:55:06 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 07:55:06 [    INFO] LanceDBHandler initialized. ID: 5562694928. LANCEDB_AVAILABLE: True
+2026-12-01 07:55:06 [    INFO] LanceDB handler initialized for Telegram integration
+2026-12-01 07:55:06 [    INFO] Telegram Integration initialized
+2026-12-01 07:55:06 [ WARNING] AI integration services not available: No module named 'atom_discord_integration'
+2026-12-01 07:55:06 [    INFO] ATOM AI Integration initialized
+2026-12-01 07:55:06 [ WARNING] Enterprise security services not available: No module named 'ai_enhanced_service'
+2026-12-01 07:55:06 [    INFO] Enterprise Security Service initialized
+2026-12-01 07:55:06 [ WARNING] Enterprise unified services not available: No module named 'ai_enhanced_service'
+2026-12-01 07:55:06 [    INFO] Enterprise Unified Service initialized
+2026-12-01 07:55:06 [ WARNING] Google Chat integration services not available: No module named 'atom_ingestion_pipeline'
+2026-12-01 07:55:06 [    INFO] Google Chat Enhanced Service initialized
+2026-12-01 07:55:06 [    INFO] ATOM Google Chat Integration initialized
+2026-12-01 07:55:06 [    INFO] Teams Enhanced Service initialized
+2026-12-01 07:55:06 [    INFO] ATOM Teams Integration initialized
+2026-12-01 07:55:06 [    INFO] Workflow Automation Service initialized
+2026-12-01 07:55:06 [    INFO] WhatsApp Integration initialized
+2026-12-01 07:55:06 [ WARNING] AI enhanced service not available for Document Logic Service
+2026-12-01 07:55:06 [ WARNING] Enterprise document_logic_service not available, using stub
+2026-12-01 07:55:06 [    INFO] Google Chat Enhanced Service initialized
+2026-12-01 07:55:06 [ WARNING] Marketing service not available
+2026-12-01 07:55:06 [ WARNING] Meta Business service not available
+2026-12-01 07:55:06 [ WARNING] OpenClaw service not available
+2026-12-01 07:55:06 [ WARNING] Initializing DEPRECATED TokenStorage. Please migrate to ConnectionService.
+2026-12-01 07:55:06 [    INFO] No token storage file found, starting empty
+2026-12-01 07:55:06 [    INFO] Slack Enhanced Service initialized
+2026-12-01 07:55:06 [    INFO] Teams Enhanced Service initialized
+2026-12-01 07:55:07 [    INFO] Starting agent Agent One (ID: a1)...
+2026-12-01 07:55:07 [    INFO] EscalationManager initialized
+2026-12-01 07:55:07 [    INFO] CognitiveTierService initialized for workspace: ws1
+2026-12-01 07:55:07 [ WARNING] LanceDBService initialized in stub mode (no-op)
+2026-12-01 07:55:07 [    INFO] EscalationManager initialized
+2026-12-01 07:55:07 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-01 07:55:07 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-01 07:55:07 [    INFO] Executing ReAct loop: agent=a1 input_characters=24
+2026-12-01 07:55:07 [    INFO] HTTP Request: POST http://testserver/api/agents/a1/run?operation_id=preflight-peer-True "HTTP/1.1 409 Conflict"
+PASSED                                                                   [100%]
+
+=============================== warnings summary ===============================
+../../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[True]
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[True]
+  /private/tmp/atom-canvas-handoff-authority-20261201/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/canvas-coordination-admitted-preflight-batch8_311-20261201/junit.xml -
+======================== WARNING: Low Assertion Density ========================
+  tests/test_provider_registry_api.py: 0.145 (target: 0.15)
+  tests/test_round70_llm_credential_subscription.py: 0.102 (target: 0.15)
+  tests/test_notion_service.py: 0.083 (target: 0.15)
+  tests/test_canvas_training_context.py: 0.125 (target: 0.15)
+  tests/test_assessment_rules_semantics.py: 0.098 (target: 0.15)
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 1 passed, 7 warnings in 18.87s ========================

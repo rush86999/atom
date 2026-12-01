@@ -1,0 +1,33 @@
+{
+  "moved": true,
+  "http_status": 409,
+  "body": {
+    "success": false,
+    "error": {
+      "code": "AGENT_EXECUTION_NOT_SUCCESSFUL",
+      "message": "The run stopped because the admitted actor or workspace authority is no longer valid. The refused operation applied no effect. Review earlier results and refresh authority before retrying."
+    },
+    "data": {
+      "agent_id": "a1",
+      "job_id": "7c39820f-3d0f-4777-b196-699105cbd187",
+      "execution_id": "762b5b48-4f42-4f27-b15b-7d912f11414e",
+      "job_status": "failed",
+      "outcome": "blocked",
+      "reason": "execution_authority_denied",
+      "next_action": "review_authority",
+      "requires_reconciliation": false,
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "audit_id": "agent:run:preflight-peer-True"
+      }
+    }
+  },
+  "reasoning_entered": [],
+  "deliveries": [],
+  "peer_workspace": "ws2",
+  "job_statuses": [
+    "failed"
+  ],
+  "execution_statuses": []
+}
