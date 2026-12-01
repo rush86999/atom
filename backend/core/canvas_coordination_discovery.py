@@ -104,10 +104,14 @@ def list_original_coordinations(db, *, user_id, canvas_id, limit=20, offset=0):
                     unresolved = True
                     continue
                 current = read_original_coordination(fresh, user_id=actor['id'], operation_id=identity)
-                state = (current.get('data') or {}).get('status') if current.get('status') == 'verified' else None
-                if state is None or current.get('canvas_id') != str(canvas_id):
+                report = current.get('data') or {}
+                state = report.get('status') if current.get('status') == 'verified' else None
+                known = {'admitted', 'running', 'waiting', 'completed', 'partial', 'failed', 'cancelled', 'uncertain'}
+                if (state not in known or current.get('canvas_id') != str(canvas_id)
+                        or report.get('success') is not (state == 'completed')):
                     state = 'unverified'
-                if state in ('unverified', 'uncertain'):
+                if (state in ('unverified', 'uncertain') or report.get('do_not_repeat') is True
+                        or report.get('requires_reconciliation') is True):
                     unresolved = True
                 created = candidate.created_at
                 if created is not None and created.tzinfo is None:
