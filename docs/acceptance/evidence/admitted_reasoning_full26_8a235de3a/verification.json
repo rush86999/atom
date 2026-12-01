@@ -221,6 +221,23 @@
         "tests/test_admitted_action_maturity_boundary.py::test_matching_job_and_receipt_edits_cannot_invent_a_higher_tier",
         "tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[False]"
       ]
+    },
+    {
+      "label": "batch7_314",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_files_verified": 29,
+      "passed": true,
+      "run": "/private/tmp/canvas-coordination-reasoning-full26-batch7_314-20261201",
+      "selected": [
+        "tests/test_admitted_action_maturity_boundary.py::test_copied_context_cannot_outlive_finished_runner",
+        "tests/test_admitted_action_maturity_boundary.py::test_matching_job_and_receipt_edits_cannot_invent_a_higher_tier",
+        "tests/test_admitted_maturity_preflight.py::test_scope_change_before_runner_never_enters_reasoning[False]"
+      ]
     }
   ],
   "full_family": "unqualified",
@@ -241,11 +258,13 @@
     "batch6_311_junit.xml": "50712561a7542ed1bcab4d9e3c0815b7e561d9d83a7171348f656c2684251a57",
     "batch3_314_junit.xml": "7668abad21168aff7a6b2fb5711131ca3b9c2e72abaff6230780a6e37347544c",
     "batch1_314_pytest.log": "4fc727ce07df53de2ba9dd57bd5b189078abbff144e072bd59278022fb4ba650",
+    "batch7_314_junit.xml": "bf7ee65565aa00ff554023c3989576d7425ce2ffe5c36bd0dff23212568d6486",
     "batch2_311_junit.xml": "e25a7e0c86732e0543ce13ea2bf075d308f11431da6e6a987281b42281adee69",
     "batch7_311_pytest.log": "5225c1140a18b32fc590e4b486a6cf5a7d63cf5f1d44dcc3814ec19193400736",
     "batch5_311_STATUS.json": "431e994b966e98a6e674d83dad156d75ff1fc8cdaea4a46da3d718822fc703ef",
     "batch6_314_pytest.log": "bbde1a75540cc9565ae7545553c97de3f07c372989ddafa2a1c51c1e6c70baac",
     "batch2_314_STATUS.json": "36bb7ed8fe0e47f8b5d00b7ed3284c965e3f019151fae6ca9aa56c1f5d3280b2",
+    "batch7_314_pytest.log": "28836d606b1357376e4d8254e10bc3af407aea3243ca13e5ea46c776e2daf587",
     "batch5_314_STATUS.json": "c178583574debc7170c198e767221c672561c1678025dd22e2bc6a9959652f20",
     "batch2_311_STATUS.json": "51e39178c06d7572b810fe75fd555eecd9d4950540970861766c616a8bea25ac",
     "batch6_311_pytest.log": "59871016a60a41f18ca0101169a6334652f3d9be0f542c1f900a758aff3fee2f",
@@ -269,10 +288,12 @@
     "batch7_311_boundary0.json": "0af47b390907c6db80b7643a41ee4a45d8ed897e8a277af05012e2abd976df4d",
     "batch2_314_junit.xml": "39641ec7ea4fb733e8f5a4d838ce8d7f75dbf3d78ab9fffc99a1aee2f0962b0b",
     "batch7_311_junit.xml": "d94ae2d532df448c775049cd12796d8caf0336de9fa02e187b825b25d287e316",
+    "batch7_314_STATUS.json": "10d54ed2828010add90b04829e4fd5349db8d50938dfb4a721c97c3c95ffe93e",
     "batch3_314_START.json": "9746841f9a6fd68b9bffc7de0a5d12bd25dbd27c6f95f6f674812fb7e5e361ef",
     "batch5_311_START.json": "826656fd683ed66e782abab764e94157c2e03002b401c738460f88f33ca35a19",
     "batch1_314_boundary0.json": "489fe022a6eac7fbde93132e135b6201d467154769372a34064370448d6bca83",
     "batch4_314_START.json": "e3bcb46b9b40c9d798966b769dad423e3cee903d0a528e8e556d69508da62ab2",
+    "batch7_314_boundary0.json": "9eecaab663cb8814824282c804db9ece3c117ef09487115379c15d01b6e1e50b",
     "batch7_311_START.json": "c8957c9d29ac1053ee3337d0ee49f5be8c1ed3d94db393f131a5fc1e051c2cb7",
     "batch1_311_STATUS.json": "fb1f4bb1cf35e9ab4d7e718dda3240c6dde6ad31c5bb66ac3431d448180deefc",
     "batch6_314_START.json": "3fcd8600304b1d18bda9380949dbb9ebb45d5f052cf01d125dedef65e45fb7e0",
@@ -282,6 +303,7 @@
     "batch1_311_START.json": "6021b835209315cf4ecd137e6850043ca4639988469f83661fdca3b756cba34e",
     "batch1_311_boundary1.json": "9f392d80644a82607fb7ae9d00f6e635ef242c7137eeb591fca02d2296056f79",
     "batch1_314_STATUS.json": "e56692979812c3a9649f3d13647bc9d17de32121773a160b0c3bdceb25485a8a",
+    "batch7_314_START.json": "a635a28aa0691f8b760fe60df5a9ae71d3ddb4b39821a54f1d5f8047c933c164",
     "batch6_311_STATUS.json": "13ad15d7dd43d000e32e5946edf8d62bd9daa7f2c50543ceb203cd3427b36f62",
     "batch6_311_START.json": "dcfd642ece93b284f06bcc077b6aaa52d79f22f370a7bad2aba3a2dd96fdfe28"
   }

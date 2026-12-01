@@ -1,0 +1,53 @@
+{
+  "moved": false,
+  "http_status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "agent_id": "a1",
+      "job_id": "a18d4853-d26e-4e8c-889b-454aa9793721",
+      "execution_id": "99ed40f6-3ffd-4b40-a367-89b9f25b7e70",
+      "job_status": "success",
+      "outcome": "success",
+      "reason": "execution_succeeded",
+      "next_action": "none",
+      "requires_reconciliation": false,
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "audit_id": "agent:run:preflight-peer-False"
+      },
+      "result": {
+        "output": "Safe controlled completion",
+        "status": "success",
+        "requires_reconciliation": false,
+        "timestamp": "2026-12-01T13:54:49.451402+00:00",
+        "steps": [
+          {
+            "step": 1,
+            "thought": "Controlled preflight boundary",
+            "action": null,
+            "output": null,
+            "timestamp": "2026-12-01T13:54:49.468837+00:00",
+            "final_answer": "Safe controlled completion"
+          }
+        ]
+      }
+    },
+    "timestamp": "2026-12-01T13:54:49.515539+00:00",
+    "message": "Agent execution completed"
+  },
+  "reasoning_entered": [
+    "a1"
+  ],
+  "deliveries": [
+    true
+  ],
+  "peer_workspace": "ws1",
+  "job_statuses": [
+    "success"
+  ],
+  "execution_statuses": [
+    "success"
+  ]
+}
