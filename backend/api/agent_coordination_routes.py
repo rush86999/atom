@@ -44,7 +44,7 @@ async def add_agent_to_canvas(canvas_id: str, agent_id: str,
     _same_coordination_subject(user,current_user)
     result=await write_canvas_attachment_decision(db,user_id=str(current_user.id),canvas_id=canvas_id,
         agent_id=agent_id,role=role,operation_id=operation_id,required_permission=Permission.AGENT_RUN)
-    payload=_canvas_attachment_response(result,operation_id)
+    payload=_canvas_attachment_response(result,operation_id,db=db,actor_id=str(current_user.id))
     return router.success_response(data={**payload,'status':payload['join_status'],'role':role},
         message='Agent added to canvas')
 
@@ -59,7 +59,7 @@ async def remove_agent_from_canvas(canvas_id: str, agent_id: str,
     _same_coordination_subject(user,current_user)
     result=await write_canvas_attachment_decision(db,user_id=str(current_user.id),canvas_id=canvas_id,
         agent_id=agent_id,operation_id=operation_id,detach=True,required_permission=Permission.AGENT_RUN)
-    payload=_canvas_attachment_response(result,operation_id,'canvas-detach')
+    payload=_canvas_attachment_response(result,operation_id,'canvas-detach',db=db,actor_id=str(current_user.id))
     return router.success_response(data={**payload,'status':payload['join_status']},
         message='Agent removed from canvas')
 

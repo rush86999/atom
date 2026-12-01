@@ -103,3 +103,34 @@ def test_permission_and_authenticated_subject_cannot_diverge(coordination_world)
     response=join(client);assert response.status_code==403,response.text
     with Session(engine) as db:assert db.query(AgentCanvasPresence).count()==db.query(AuditLog).count()==0
     assert events==[]
+
+
+@pytest.mark.parametrize('detach',[False,True])
+def test_parallel_original_receipt_survives_dependency_role_loss(coordination_world,monkeypatch,detach):
+    from core.rbac_service import RBACService,Permission
+    client,engine,actor_id,events=coordination_world
+    first=join(client);assert first.status_code==200,first.text
+    def repeat():
+        if detach:
+            return client.delete('/api/agent-coordination/canvas/own-canvas/agents/attach-own',
+                params={'operation_id':'coord-detach'})
+        return join(client)
+    if detach:
+        first=repeat();assert first.status_code==200,first.text
+    original=RBACService.check_permission;changed=[]
+    def grant_then_demote(user,permission):
+        allowed=original(user,permission)
+        if allowed and permission==Permission.AGENT_RUN and not changed:
+            with Session(engine) as peer:peer.get(User,actor_id).role='viewer';peer.commit()
+            changed.append(True)
+        return allowed
+    monkeypatch.setattr(RBACService,'check_permission',staticmethod(grant_then_demote))
+    response=repeat();assert response.status_code==403,response.text
+    detail=response.json()['detail']
+    assert detail['operation_id']==first.json()['data']['operation_id']
+    assert detail['verification']['effect']=='unknown'
+    assert detail['verification']['replay']=='do_not_repeat'
+    with Session(engine) as fresh:
+        assert fresh.get(User,actor_id).role=='viewer'
+        assert fresh.query(AuditLog).count()==(2 if detach else 1)
+    assert len(events)==(2 if detach else 1)

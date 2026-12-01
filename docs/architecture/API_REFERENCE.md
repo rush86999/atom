@@ -1,6 +1,6 @@
 # API reference
 
-This page documents the bounded Skill Builder contract below. It is not a
+This page documents bounded Skill Builder and Canvas contracts below. It is not a
 complete API inventory. The current running application's OpenAPI schema, when
 API documentation is enabled, describes its registered routes; source remains
 in [backend/api](../../backend/api). Other app goals and unqualified boundaries
@@ -63,3 +63,50 @@ Implementation: [routes](../../backend/api/admin/skill_routes.py),
 [lifecycle service](../../backend/core/skill_package_delete_service.py),
 [builder](../../backend/core/skill_builder_service.py), and
 [work order](../engineering/work_orders/SKILL_PACKAGE_CREATE_CURRENT_AUTHORITY_2026_11_30.md).
+
+
+## Canvas context and attached agents (draft PR1093)
+
+This section describes the candidate contract; final-source CI and review remain
+pending. It does not certify all Canvas routes or model quality. Current active
+User authority, the existing Canvas creator/co-editor policy and scoped Agent
+registry determine access. Request scope labels and `expected_actor_id` grant no
+authority. Personal/single-tenant compatibility is preserved.
+
+| Method and path | Bounded behavior |
+| --- | --- |
+| `POST /api/canvas/{canvas_id}/context` | Ensure an owned context, optional scoped agent and initial state under one original operation. |
+| `GET /api/canvas/{canvas_id}/context` | Read the current authorized context. |
+| `PUT /api/canvas/{canvas_id}/context/state` | Merge a nonempty `state_update` under exact-prior claims and a receipt. |
+| `GET /api/canvas/{canvas_id}/context/operations/{kind}/{operation_id}` | Inspect the original context operation without repeating its mutation. |
+| `POST /api/canvas/{canvas_id}/context/correction` | Record the manual correction and its primary SQL learning row atomically. |
+| `GET /api/canvas/{canvas_id}/context/corrections/operations/{operation_id}` | Inspect the original correction and separate follow-through status. |
+| `POST /api/canvas/{canvas_id}/context/corrections/operations/{operation_id}/continue` | Continue only the admitted original follow-through; a claimed model dispatch is never automatically repeated. |
+| `POST /api/canvas/{canvas_id}/agents` | Attach a scoped hire, presence, context binding, Canvas audit and sealed receipt in one SQL transaction. |
+| `DELETE /api/canvas/{canvas_id}/agents/{agent_id}` | Detach the exact prior presence and matching context binding with an original receipt. |
+| `GET /api/canvas/{canvas_id}/agents/operations/{operation_id}` | Inspect the original attachment. |
+| `GET /api/canvas/{canvas_id}/agents/detach-operations/{operation_id}` | Inspect the original detachment. |
+
+Writes accept an optional `operation_id`; recovery requires the retained original
+identity. The attachment body also accepts `agent_id`, `role` and optional
+`expected_actor_id`. Its recovery accepts the optional actor and requested-role
+checks. The coordination join/remove routes delegate to the same decision writer
+and additionally retain their existing `AGENT_RUN` permission boundary.
+
+Verified results include original identity and verification metadata; a repeated
+matching original is `already_applied`. Confirmed pre-effect refusal or rollback
+reports `effect=none`. Lost confirmation is unknown with `do_not_repeat`;
+committed but unverifiable readback remains committed-unverified. A later
+authority denial is still a denial: if an owned original receipt exists, or its
+lookup is unavailable, it cannot prove that the original had no effect. Retain
+the original and recover it after authority is restored rather than issuing a
+new operation. No foreign receipt metadata is returned.
+
+Primary correction SQL completion is not proof that a model learned. Follow-through
+uses the existing operation ledger and separate sealed child proof; its pending,
+unverified or completed outcome stays distinct. Manual lessons do not fabricate
+an audited agent execution or generic graduation credit. Notifications are best
+effort after verified commit. Controlled SQL and full-profile attachment/reload
+observations are recorded in the [work order](../engineering/work_orders/CANVAS_CONTEXT_WRITE_CURRENT_AUTHORITY_2026_11_30.md);
+live learning transfer, PostgreSQL/multi-worker behavior and whole-app acceptance
+remain open.

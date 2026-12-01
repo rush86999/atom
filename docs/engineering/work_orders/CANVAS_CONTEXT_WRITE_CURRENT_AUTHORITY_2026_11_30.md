@@ -1,8 +1,10 @@
 # Canvas context writes: current authority and truthful manual learning
 
-Status: intermediate runtime repair; no completed Canvas submission or acceptance
-is claimed. The branch has merged accepted main `748b3c09e` through `24cfaf40e`.
-PR1092 is merged; its separate post-merge CI is observed by a model-free worker.
+Status: draft PR1093 submitted; final-source qualification and review remain open.
+Accepted main is pinned `748b3c09e`; PR1092 post-merge CI passed. Historical
+intermediate checkpoints below retain their original scope and pending wording.
+Current runtime is the successor of `825319792`; successful served UI, controlled
+SQL contracts and baseline comparisons are distinct evidence scopes.
 
 Goal alignment: teaching, durable company context and Canvas ownership. These
 public routes initialize context, merge state and record manual corrections that
@@ -551,3 +553,5 @@ Root review reproduced two public-route counterexamples at a30c7d5f2: an attachm
 Five added controls cover both authority changes, initial refusal without receipt, another actor's receipt, and unavailable receipt lookup. The 3.11 attachment/detachment/coordination run passed 48 controls before the final three controls were added; those final three passed separately (19.28s). Final combined 3.14 qualification is in progress. Original two-failure SQL worlds/log remain protected at /private/tmp/canvas-attachment-replay-authority-negative-20261130. Successful served UI evidence remains bound to 7fca2f95b; this newer denied-response branch has not been browser-replayed or accepted as whole-family/app completion.
 
 Final refusal qualification: Python3.14 worker42613 terminal0, 51 passed71.30s. All5newcases included. Python3.11 split48+3 passed. Source-bound packet canvas_attachment_refusal_original_a30c7d5f2 retains baseline2negative/publicprobe +derived terminal summaries; rawlogs/worlds private protected. Affected a30both367/55 exactbaseline IDs packet canvas_affected_comparison_a30c7d5f2; newer refusalbranch not fullaffected-qualified yet.
+
+Parallel coordination follow-up: retained probe at825319792 fails1in3.35s after dependency-granted role loss; two omitted db/actor wrapper arguments repaired. Join/leave twins plus neighborhood53pass65.29s3.11. Packet canvas_coordination_refusal_825319792; final3.14/exactheadCI required. Prior825 final3.11affected367/55 exactlybaseline,79.16s,no sourcechanges. APIreference andgoalmap updatedwith draft scope.
