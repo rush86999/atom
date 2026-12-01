@@ -52,7 +52,8 @@
       "Run reviewed lesson correction conversation learning controls",
       "Run never-autonomous task boundary controls",
       "Run Meta approved-material consumption controls",
-      "Run explicit workflow event contract upgrade controls"
+      "Run explicit workflow event contract upgrade controls",
+      "Run complete admitted-agent output recovery controls"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
@@ -173,7 +174,8 @@
       "Run reviewed lesson correction conversation learning controls",
       "Run never-autonomous task boundary controls",
       "Run Meta approved-material consumption controls",
-      "Run explicit workflow event contract upgrade controls"
+      "Run explicit workflow event contract upgrade controls",
+      "Run complete admitted-agent output recovery controls"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",

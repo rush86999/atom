@@ -48,3 +48,7 @@ Fresh main-based baseline/repair,3.14, existing readback/wait selection, additiv
 CI registration, source/artifact integrity, final hosted gates and review. No
 browser/restart/soak, PostgreSQL/multi-worker or model-quality claim is made.
 All143 original claims/18 goals and mobile-last priorities remain intact.
+
+## Independent main-based readback
+
+Main4a4c9c22d itself reproduces1failed1valid5.33s3.11; original9ae prototype remains separatelyretained. Cherry-picked independent63e82b9c5 touches only GenericAgent public result producer, agent job result reader, new tests and this work order; no Canvas binding/coordination code. Initial13casespass28.56s3.11with unchanged source. [Packet](../../acceptance/evidence/agent_complete_output_main_baseline_4a4c9c22d/README.md). Subsequent explicit no-network fixture, strict integer schema and additive14-case CI step are separate final source and require final dual-version gates. Existing immutable CI baseline is unchanged.

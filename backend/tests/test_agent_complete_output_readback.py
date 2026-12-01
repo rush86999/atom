@@ -6,6 +6,16 @@ from core.models import AgentExecution
 from core.react_models import ReActStep
 from tests.test_agent_run_outcome_join_contract import real_env,_run,_client
 
+@pytest.fixture(autouse=True)
+def no_network_transport(monkeypatch):
+ import socket
+ def denied(*args,**kwargs):
+  raise AssertionError('Network transport is prohibited in controlled output tests')
+ monkeypatch.setattr(socket.socket,'connect',denied)
+ monkeypatch.setattr(socket.socket,'connect_ex',denied)
+ monkeypatch.setattr(socket,'getaddrinfo',denied)
+
+
 @pytest.mark.parametrize('long',[False,True])
 def test_real_worker_job_readback_keeps_complete_answer(real_env,monkeypatch,tmp_path,long):
  expected=('Synthetic section: useful result.\n'*80+'FINAL-DELIVERABLE-MARKER') if long else 'Short synthetic result.'
@@ -61,7 +71,7 @@ def test_historical_summary_is_explicitly_incomplete_without_regeneration(real_e
  assert result['requires_reconciliation'] is True
  assert len(calls)==1
 
-@pytest.mark.parametrize('field,value',[('schema',0),('execution_id','foreign-execution'),('status','failed'),('output',None)])
+@pytest.mark.parametrize('field,value',[('schema',0),('schema',True),('execution_id','foreign-execution'),('status','failed'),('output',None)])
 def test_malformed_public_record_never_falls_back_to_a_success_summary(real_env,monkeypatch,field,value):
  data,calls,_=_complete(real_env,monkeypatch)
  with real_env.SessionLocal() as db:

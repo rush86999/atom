@@ -1,0 +1,24 @@
+{
+  "source": "63e82b9c5",
+  "sources": {
+    "backend/tests/test_agent_complete_output_readback.py": "ca0d138f46a8",
+    "backend/core/generic_agent.py": "834d91c4799b",
+    "backend/api/agent_routes.py": "45739b5c65b9",
+    "backend/core/agent_decision_write_service.py": "1d6779ec3e42",
+    "backend/core/models.py": "fb17d71da8d7",
+    "backend/tests/conftest.py": "66344a00be23",
+    "backend/tests/test_agent_run_outcome_join_contract.py": "c51993913bce"
+  },
+  "baseline_source": "4a4c9c22d",
+  "artifacts": {
+    "negative-probe.py": "5567f7da6e05",
+    "README.md": "95b264068393",
+    "initial-main13-311.log": "25af90db77c3",
+    "main-negative311.log": "68e96ed29bf4",
+    "frozen-main-readback.json": "770ebff5dbf0"
+  },
+  "initial_repair": {
+    "passed": 13
+  },
+  "app_complete": false
+}

@@ -850,5 +850,15 @@
       "ENVIRONMENT": "development"
     },
     "run": "python -m pytest tests/test_skill_package_create_authority_contract.py tests/test_skill_package_delete_truth.py -q --tb=short --timeout=300 --timeout-method=thread\n"
+  },
+  {
+    "name": "Run complete admitted-agent output recovery controls",
+    "env": {
+      "TESTING": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/agent-output-${{ github.run_id }}.db",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "development"
+    },
+    "run": "python -m pytest tests/test_agent_complete_output_readback.py -q --tb=short --timeout=60 --timeout-method=thread\n"
   }
 ]

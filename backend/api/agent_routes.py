@@ -2983,7 +2983,8 @@ def _durable_public_result(
         metadata = {}
     if "public_output" in metadata:
         public = metadata["public_output"]
-        if (not isinstance(public, dict) or public.get("schema") != 1
+        if (not isinstance(public, dict) or type(public.get("schema")) is not int
+                or public.get("schema") != 1
                 or public.get("execution_id") != str(execution_id)
                 or public.get("status") not in _RESULT_SUCCESS_STATUSES
                 or not isinstance(public.get("output"), str)

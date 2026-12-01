@@ -1,0 +1,74 @@
+[
+  {
+    "case": "test_real_worker_job_readback_0",
+    "provenance": "retained main4a public/fresh SQL capture",
+    "capture": {
+      "long": false,
+      "post_status": 200,
+      "read_status": 200,
+      "expected_characters": 23,
+      "summary_characters": 23,
+      "metadata_keys": [
+        "governance_tier",
+        "governance_tier_source",
+        "owner"
+      ],
+      "returned": {
+        "success": true,
+        "data": {
+          "agent_id": "a1",
+          "job_id": "00f87786-cb6a-4eae-ab5d-8ef2550fb90e",
+          "execution_id": "3d1e23d0-92d5-45a1-8377-7b11cfbb198d",
+          "job_status": "success",
+          "outcome": "success",
+          "reason": "execution_succeeded",
+          "next_action": "none",
+          "requires_reconciliation": false,
+          "result": {
+            "status": "success",
+            "output": "Short synthetic result."
+          }
+        },
+        "timestamp": "2026-12-01T04:06:50.561660+00:00",
+        "message": "Agent job state retrieved"
+      },
+      "reasoning_calls": 1
+    }
+  },
+  {
+    "case": "test_real_worker_job_readback_1",
+    "provenance": "retained main4a public/fresh SQL capture",
+    "capture": {
+      "long": true,
+      "post_status": 200,
+      "read_status": 200,
+      "expected_characters": 2744,
+      "summary_characters": 500,
+      "metadata_keys": [
+        "governance_tier",
+        "governance_tier_source",
+        "owner"
+      ],
+      "returned": {
+        "success": true,
+        "data": {
+          "agent_id": "a1",
+          "job_id": "9999a751-cf21-497c-8ec1-eea8e5a4fe3f",
+          "execution_id": "8020e77e-7794-4b9c-b003-a62cc70a76e5",
+          "job_status": "success",
+          "outcome": "success",
+          "reason": "execution_succeeded",
+          "next_action": "none",
+          "requires_reconciliation": false,
+          "result": {
+            "status": "success",
+            "output": "Synthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: useful result.\nSynthetic section: usefu"
+          }
+        },
+        "timestamp": "2026-12-01T04:06:51.511467+00:00",
+        "message": "Agent job state retrieved"
+      },
+      "reasoning_calls": 1
+    }
+  }
+]
