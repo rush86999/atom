@@ -29,7 +29,7 @@ def test_public_dynamic_answer_joins_exact_business_execution(real_env,monkeypat
   return await original(self,*args,**kwargs)
  monkeypatch.setattr(GenericAgent,'_react_step',reasoning)
  client=_public_client(real_env)
- response=client.post('/api/agent-coordination/canvas/work-canvas/coordinate',json={'task':task,'required_agents':['a1','coord-own2'],'coordination_strategy':'dynamic','operation_id':'phase-resume-'+waiting_agent,'expected_actor_id':'member-1'})
+ response=client.post('/api/agent-coordination/canvas/work-canvas/coordinate',params={'task':task,'coordination_strategy':'dynamic','operation_id':'phase-resume-'+waiting_agent},json=['a1','coord-own2'])
  assert response.status_code==200,response.text
  report=response.json()['data'];assert report['status']=='waiting',report
  assert all(row['status']=='success' for row in report['planning_results'])
