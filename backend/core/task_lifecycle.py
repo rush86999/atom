@@ -1316,7 +1316,9 @@ class TaskLifecycle:
             decision_log=[{"ts": now, "kind": "task_created", "rationale": _bounded_text(objective_text, 500), "revision": 1},
                           {"ts": now, "kind": "assignment", "rationale": "assignment planned",
                            "assignment_id": plan["assignment_id"], "state": plan["status"],
-                           "plan_revision": plan.get("plan_revision")}],
+                           "plan_revision": plan.get("plan_revision")},
+                          {"ts": now, "kind": "original_assignment_launch",
+                           "operation_id": frame["operation_id"]}],
             material_revision=1,
         )
         db.add(goal)
@@ -1383,7 +1385,7 @@ class TaskLifecycle:
         revision = lifecycle.get("task_revision")
         if not revision:
             return None
-        return {
+        record = {
             "run_id": run_id,
             "task_revision": revision,
             "operations": list(lifecycle.get("operations") or []),
@@ -1393,6 +1395,11 @@ class TaskLifecycle:
             "run_status": run.get("status"),
             "task_version": lifecycle.get("task_version") or 1,
         }
+        if ("original_assignment_launch" in (run.get("parameters") or {})
+                or any(isinstance(item, dict) and item.get("kind") == "original_assignment_launch"
+                       for item in run.get("decision_log") or [])):
+            record["_original_launch_required"] = True
+        return record
 
     def find_active_task(self, conversation_id: str) -> Optional[Dict[str, Any]]:
         """Latest non-terminal run bound to a conversation, or None."""

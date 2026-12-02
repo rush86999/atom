@@ -5,6 +5,7 @@ work executor. A replay reads its original run and never dispatches again.
 """
 from __future__ import annotations
 
+import json
 import uuid
 from types import SimpleNamespace
 
@@ -34,10 +35,61 @@ def _material(db, run_id, actor):
     assignment = (parameters.get('task_lifecycle') or {}).get('assignment') or {}
     if (goal is None or not isinstance(frame, dict)
             or frame.get('goal_id') != row.goal_id
-            or frame.get('assignment_id') != assignment.get('assignment_id')):
+            or frame.get('assignment_id') != assignment.get('assignment_id')
+            or assignment.get('workspace_id') != actor['workspace_id']
+            or assignment.get('tenant_id') != actor['tenant_id']):
         return None
     return {'run_id': row.id, 'goal_id': row.goal_id, 'actor_id': row.created_by,
             'workspace_id': row.workspace_id, 'tenant_id': row.tenant_id, 'frame': frame}
+
+
+def original_launch_allows_execution(run_id, session_factory):
+    """Fresh admission proof for the ordinary executor and startup recovery.
+
+    Failure is a hold, never a repair, replacement task or automatic retry.
+    This verifies admission, not the outcome of any external work.
+    """
+    try:
+        with session_factory() as db:
+            run = db.get(GoalRun, run_id)
+            if run is None:
+                return False
+            frame = (run.parameters or {}).get('original_assignment_launch')
+            if not isinstance(frame, dict):
+                return False
+            operation_id = frame.get('operation_id')
+            if not isinstance(operation_id, str):
+                return False
+            row = db.get(AuditLog, operation_id)
+            if row is None:
+                return False
+            metadata = json.loads(row.metadata_json or '{}')
+            if not isinstance(metadata, dict):
+                return False
+            actor = decisions._resolve_actor(
+                db, SimpleNamespace(id=run.created_by), minimum_role=UserRole.GUEST,
+                authority_label='original assignment execution')
+            if not actor.get('ok'):
+                return False
+            expected = decisions._expected_from_metadata(metadata, operation_id=operation_id)
+            if (metadata.get('schema') != decisions.REVIEW_SCHEMA
+                    or metadata.get('action') != 'assignment_launch'
+                    or metadata.get('target_id') != run_id
+                    or metadata.get('actor_id') != actor['id']
+                    or metadata.get('target_workspace_id') != actor['workspace_id']
+                    or metadata.get('target_tenant_id') != actor['tenant_id']
+                    or metadata.get('tenant_id') != actor['tenant_id']
+                    or metadata.get('resource') != 'assignment:' + run_id
+                    or metadata.get('request_digest') != frame.get('request_digest')
+                    or not decisions._feedback_authority_matches(expected, actor)):
+                return False
+            state = _material(db, run_id, actor)
+            return (state is not None
+                    and decisions._state_digest({'state': state, 'decision': expected['extra']})
+                    == expected['result_digest']
+                    and decisions._verify_audit(db, expected).get('status') == 'verified')
+    except Exception:
+        return False
 
 
 async def admit_original_launch(db, *, actor_user, key, payload, prepare,
@@ -85,7 +137,9 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
             current = decisions._resolve_actor(
                 fresh, SimpleNamespace(id=actor['id']), minimum_role=UserRole.GUEST,
                 authority_label='original assignment reader')
-            if not current.get('ok') or not decisions._feedback_authority_matches(expected, current):
+            if (not current.get('ok') or not decisions._feedback_authority_matches(expected, current)
+                    or expected.get('target_workspace_id') != current['workspace_id']
+                    or expected.get('target_tenant_id') != current['tenant_id']):
                 return None
             state = _material(fresh, run_id, current)
             if state is None or decisions._state_digest(
@@ -118,6 +172,10 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
     try:
         principal = db.query(User).filter(User.id == actor['id']).populate_existing().one()
         plan, _employee_id = await prepare(principal)
+        if (plan.get('workspace_id') != actor['workspace_id']
+                or plan.get('tenant_id') != actor['tenant_id']):
+            db.rollback()
+            return finish(decisions._conflict('Assignment preparation scope changed', code='AUTHORITY_CHANGED'))
         if not decisions._claim_actor(db, actor):
             db.rollback()
             return finish(decisions._conflict('Assignment authority changed', code='AUTHORITY_CHANGED'))

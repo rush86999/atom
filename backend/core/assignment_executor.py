@@ -3339,6 +3339,14 @@ class AssignmentExecutor:
             record = self.lifecycle.get_task(run_id)
             if record is None:
                 raise AssignmentError(f"no task record on run {run_id}")
+            if record.get("_original_launch_required"):
+                from core.assignment_launch_write_service import original_launch_allows_execution
+
+                if not original_launch_allows_execution(run_id, self.lifecycle.runs._sessions()):
+                    view = self.status(run_id)
+                    view["launch_hold"] = {"code": "ASSIGNMENT_LAUNCH_UNVERIFIED",
+                                           "dispatch": "not_attempted"}
+                    return view
             assignment = record.get("assignment")
             if assignment is None:
                 raise AssignmentError(

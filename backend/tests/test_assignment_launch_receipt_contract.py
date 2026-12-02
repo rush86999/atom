@@ -169,3 +169,110 @@ def test_signing_key_change_does_not_allocate_a_new_launch(route_env, tmp_path, 
     response = route_env["client"].post("/api/assignments", json=body)
     assert response.status_code in (409, 503), response.text
     assert _counts(route_env) == (1, 1, 1)
+
+
+def _stage_without_dispatch(env, body, monkeypatch):
+    from core.assignment_executor import AssignmentExecutor
+    async def hold(executor, run_id, **kwargs):
+        return executor.status(run_id)
+    with monkeypatch.context() as patch:
+        patch.setattr(AssignmentExecutor, "execute", hold)
+        response = env["client"].post("/api/assignments", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["assignment"]["assignment"]["status"] == "planned"
+    return response.json()["run_id"]
+
+
+def _fresh_executor():
+    from api.assignment_routes import _executor
+    return _executor({"workspace_id": "ws-1", "tenant_id": "tenant-1"})
+
+
+@pytest.mark.parametrize("field", ["workspace_id", "tenant_id"])
+def test_preparation_cannot_attach_plan_in_another_scope(route_env, tmp_path, monkeypatch, field):
+    import api.assignment_routes as routes
+    prepare = routes._prepare_assignment
+    async def foreign(*args, **kwargs):
+        plan, employee = await prepare(*args, **kwargs)
+        plan[field] = "foreign-scope"
+        return plan, employee
+    monkeypatch.setattr(routes, "_prepare_assignment", foreign)
+    response = route_env["client"].post("/api/assignments", json=_request(tmp_path))
+    assert response.status_code == 409, response.text
+    assert _counts(route_env) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("change", ["missing_audit", "changed_audit", "missing_frame", "deactivated_actor"])
+def test_executor_and_recovery_hold_unverified_original(route_env, tmp_path, monkeypatch, change):
+    import asyncio, json
+    body = _request(tmp_path); run_id = _stage_without_dispatch(route_env, body, monkeypatch)
+    with route_env["factory"]() as peer:
+        run = peer.get(GoalRun, run_id)
+        if change == "missing_audit":
+            peer.query(AuditLog).delete()
+        elif change == "changed_audit":
+            audit = peer.query(AuditLog).one(); value = json.loads(audit.metadata_json)
+            value["request_digest"] = "changed-admission"; audit.metadata_json = json.dumps(value)
+        elif change == "missing_frame":
+            parameters = dict(run.parameters); parameters.pop("original_assignment_launch")
+            run.parameters = parameters
+        else:
+            peer.get(User, "lead-1").is_active = False
+        peer.commit()
+    result = asyncio.run(_fresh_executor().execute(run_id))
+    assert result["launch_hold"]["dispatch"] == "not_attempted", result
+    assert result["assignment"]["status"] == "planned"
+    assert not list(tmp_path.rglob("*.pptx"))
+    assert _count(route_env) == 1
+
+
+def test_cancelled_original_replay_does_not_dispatch_or_resurrect(route_env, tmp_path, monkeypatch):
+    body = _request(tmp_path); run_id = _stage_without_dispatch(route_env, body, monkeypatch)
+    _fresh_executor().cancel(run_id, reason="Owner cancelled", cancelled_by="lead-1")
+    from core.assignment_executor import AssignmentExecutor
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("Cancelled original replay must not execute")
+    monkeypatch.setattr(AssignmentExecutor, "execute", forbidden)
+    response = route_env["client"].post("/api/assignments", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["run_id"] == run_id
+    assert response.json()["assignment"]["assignment"]["status"] == "cancelled"
+    assert _counts(route_env) == (1, 1, 1)
+    assert not list(tmp_path.rglob("*.pptx"))
+
+
+def test_independent_session_duplicate_requests_create_one_original(route_env, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from core.auth import get_current_user
+    from core.database import get_db
+    from api.assignment_routes import router
+    from core.assignment_executor import AssignmentExecutor
+    app = FastAPI(); app.include_router(router)
+    def session():
+        with route_env["factory"]() as db:
+            yield db
+    app.dependency_overrides[get_db] = session
+    app.dependency_overrides[get_current_user] = lambda: route_env["users"]["lead"]
+    original_execute = AssignmentExecutor.execute; executions = []
+    async def observed(executor, run_id, **kwargs):
+        executions.append(run_id)
+        return await original_execute(executor, run_id, **kwargs)
+    monkeypatch.setattr(AssignmentExecutor, "execute", observed)
+    body = _request(tmp_path)
+    def call(_):
+        with TestClient(app) as client:
+            return client.post("/api/assignments", json=deepcopy(body))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        responses = list(pool.map(call, range(4)))
+    for response in responses:
+        assert response.status_code in (200, 409), response.text
+    successful = [x.json()["run_id"] for x in responses if x.status_code == 200]
+    assert successful and len(set(successful)) == 1
+    assert executions == [successful[0]], executions
+    assert _counts(route_env) == (1, 1, 1)
+    replay = route_env["client"].post("/api/assignments", json=body)
+    assert replay.status_code == 200 and replay.json()["run_id"] == successful[0]
+    assert executions == [successful[0]]
+    assert len(list(tmp_path.rglob("*.pptx"))) == 1
