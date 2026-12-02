@@ -1395,9 +1395,11 @@ class TaskLifecycle:
             "run_status": run.get("status"),
             "task_version": lifecycle.get("task_version") or 1,
         }
-        if ("original_assignment_launch" in (run.get("parameters") or {})
-                or any(isinstance(item, dict) and item.get("kind") == "original_assignment_launch"
-                       for item in run.get("decision_log") or [])):
+        log = run.get("decision_log")
+        has_launch_marker = isinstance(log, list) and any(
+            isinstance(item, dict) and item.get("kind") == "original_assignment_launch"
+            for item in log)
+        if "original_assignment_launch" in (run.get("parameters") or {}) or has_launch_marker:
             record["_original_launch_required"] = True
         return record
 

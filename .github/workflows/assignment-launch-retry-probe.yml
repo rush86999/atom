@@ -7,7 +7,7 @@ permissions:
 jobs:
   public-api-baseline:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,8 +37,17 @@ jobs:
           export LANCEDB_URI="$ATOM_LANCEDB_PATH"
           export ATOM_OFFICE_DIR="$RUNNER_TEMP/assignment-launch-office"
           mkdir -p "$RUNNER_TEMP/assignment-launch-results"
+          export ATOM_ASSIGNMENT_PROCESS_EVIDENCE_DIR="$RUNNER_TEMP/assignment-launch-results/process"
           git rev-parse HEAD > "$RUNNER_TEMP/assignment-launch-results/executed-source.txt"
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py -vv --tb=short --durations=10 --basetemp "$RUNNER_TEMP/assignment-launch-unit" --junitxml "$RUNNER_TEMP/assignment-launch-results/junit.xml" 2>&1 | tee "$RUNNER_TEMP/assignment-launch-results/pytest.log"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py -vv --tb=short --durations=10 --basetemp "$RUNNER_TEMP/assignment-launch-unit" --junitxml "$RUNNER_TEMP/assignment-launch-results/junit.xml" 2>&1 | tee "$RUNNER_TEMP/assignment-launch-results/pytest.log"
+      - name: Compare identical affected cohorts against current main
+        env:
+          TESTING: '1'
+          SECRET_KEY: 'ci-test-secret-key'
+          ENVIRONMENT: testing
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: python .github/scripts/assignment_launch_compare.py
       - name: Preserve failures and positive twins
         if: always()
         uses: actions/upload-artifact@v4
