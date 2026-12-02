@@ -278,7 +278,7 @@ REFLECTION_POOL_ENABLED=true
 - [Self-Evolution](../intelligence/self-evolution.md) — Reflection Pool
 - [Hermes Comparison](../architecture/HERMES_COMPARISON.md) — Design decisions
 - [Agent Graduation](../agents/graduation.md) — Promotion criteria
-- [Memory Tool](../tools/memory_tool.py) — Agent-facing API
+- [Memory Tool](../../backend/tools/memory_tool.py) — Agent-facing API
 
 ---
 

@@ -651,7 +651,7 @@ bus.create_workflow_trigger(
 
 ### 🆕 Enhanced Features
 - **[VALIDATION_METRICS.md](../../backend/docs/VALIDATION_METRICS.md)** - Performance validation
-- **[ATOM_ENHANCEMENT_PLAN.md](../../ATOM_ENHANCEMENT_PLAN.md)** - Research-based enhancements
+- **[Archived enhancement plan](../../archive/root_files/ATOM_ENHANCEMENT_PLAN.md)** - Historical research; not a current capability specification
 - **[Workflow Orchestration](../workflow_automation/README.md)** - Complete orchestration guide
 
 ### Implementation
