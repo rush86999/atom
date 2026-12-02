@@ -522,4 +522,38 @@ describe('TaskManagement', () => {
     expect(inspected).toEqual(original);expect(writes).toBe(1);expect(screen.getByText('4 tasks')).toBeInTheDocument();
   });
 
+  it('explicitly discards a refused original and permits a fresh action while preserving the peer',async()=>{
+    let listed=tasks;let refused:any=null;let cancellationCalls=0;
+    server.use(
+      rest.get('/api/v1/tasks',(_req,res,ctx)=>res(ctx.json({tasks:listed}))),
+      rest.put('/api/v1/tasks/:id',(req,res,ctx)=>{
+        refused=req.body as any;listed=tasks.map(task=>task.id==='t-1'?{...task,title:'Peer winner'}:task);
+        return res(ctx.status(409),ctx.json({status:'conflict',error_code:'STALE_TARGET',verification:{status:'refuted',effect:'none'}}));
+      }),
+      rest.post('/api/v1/tasks/operations/:id/cancel',(req,res,ctx)=>{
+        cancellationCalls++;const original=(req.body as any).request;
+        expect(original).toEqual(refused);
+        return res(ctx.json({success:true,status:'cancelled',cancelled:true,original_effect:'none',original_kind:'update',task_id:'t-1',operation_id:original.operation_id,audit_id:original.operation_id,
+          verification:{status:'verified',effect:'committed',effect_scope:'request_cancellation',audit_id:original.operation_id}}));
+      }),
+    );
+    render(<TaskManagementWrapper />);await screen.findAllByText('Write launch post');
+    fireEvent.click(screen.getAllByText('Write launch post')[0].closest('.cursor-pointer') as HTMLElement);
+    await screen.findByRole('dialog');fireEvent.change(screen.getByTestId('task-title'),{target:{value:'Stale edit'}});
+    fireEvent.click(screen.getByTestId('task-submit'));
+    await waitFor(()=>expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({title:'Failed to update task'})));
+    fireEvent.click(screen.getByRole('button',{name:'Cancel',exact:true}));
+    fireEvent.click(await screen.findByRole('button',{name:'Discard pending task request'}));
+    await screen.findAllByText('Peer winner');expect(cancellationCalls).toBe(1);
+    expect(screen.queryByRole('button',{name:'Check original task operation'})).not.toBeInTheDocument();
+    expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({title:'Task updated'}));
+    fireEvent.click(screen.getByTestId('new-task-btn'));await screen.findByRole('dialog');
+    fireEvent.change(screen.getByTestId('task-title'),{target:{value:'Fresh chosen task'}});
+    fireEvent.change(document.querySelector('input[type="date"]') as HTMLInputElement,{target:{value:'2031-05-06'}});
+    fireEvent.click(screen.getByTestId('task-submit'));
+    await waitFor(()=>expect(postedBodies).toHaveLength(1));
+    expect(postedBodies[0].operation_id).not.toBe(refused.operation_id);
+    await screen.findAllByText('Fresh chosen task');expect(screen.getAllByText('Peer winner').length).toBeGreaterThan(0);
+  });
+
 });

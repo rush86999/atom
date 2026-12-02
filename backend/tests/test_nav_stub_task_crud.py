@@ -110,7 +110,7 @@ def test_cannot_touch_another_users_task(task_client):
     assert _owned_task(db, created["id"], "other-1") is None
 
 
-@pytest.mark.parametrize('action', ['create', 'update', 'delete'])
+@pytest.mark.parametrize('action', ['create', 'update', 'delete', 'cancel'])
 @pytest.mark.parametrize('pending', ['dirty', 'flushed', 'new', 'deleted', 'bulk', 'text'])
 def test_task_write_preserves_caller_transaction(task_client, action, pending):
     from sqlalchemy import event, text, update
@@ -149,8 +149,10 @@ def test_task_write_preserves_caller_transaction(task_client, action, pending):
         response = client.post('/api/v1/tasks', json={'title': 'Unchosen new task'})
     elif action == 'update':
         response = client.put('/api/v1/tasks/' + task_id, json={'title': 'Unchosen update'})
-    else:
+    elif action == 'delete':
         response = client.delete('/api/v1/tasks/' + task_id)
+    else:
+        response = client.post('/api/v1/tasks/operations/pending-caller/cancel', json={'kind':'update','task_id':task_id,'request':{'title':'Unchosen update'}})
     assert response.status_code == 409, response.text
     assert 'CALLER_TRANSACTION_PENDING' in response.text
     assert transitions == [], 'Task refusal must not commit or roll back caller work'
@@ -372,3 +374,161 @@ def test_task_due_date_is_one_explicit_utc_instant(task_client, given):
     row=db.get(UserTask,task['id'])
     assert row.canonical_due_date(row.due_date)==expected
     assert row.as_dict()['dueDate']==expected
+
+
+def _cancel_request(client, kind, operation, task_id=None, request=None):
+    return client.post('/api/v1/tasks/operations/'+operation+'/cancel',json={
+        'kind':kind,'task_id':task_id,'request':{**(request or {}),'operation_id':operation}})
+
+
+@pytest.mark.parametrize('kind',['create','update','delete'])
+def test_request_cancellation_prevents_late_original_without_task_changes(task_client,kind):
+    from core.models import UserTask, AuditLog
+    client,db=task_client
+    seed=client.post('/api/v1/tasks',json={'title':'Keep task'}).json()['task']['id']
+    target=None if kind=='create' else seed
+    body={'title':'Never apply'} if kind!='delete' else {}
+    before=db.query(AuditLog).count()
+    cancelled=_cancel_request(client,kind,'cancel-original',target,body)
+    assert cancelled.status_code==200,cancelled.text
+    result=cancelled.json();assert result['cancelled'] and result['original_effect']=='none'
+    assert result['verification']['effect_scope']=='request_cancellation'
+    assert result['verification']['effect']=='committed'
+    late=_operation(client,kind,'cancel-original',target,body)
+    assert late.status_code==409 and late.json()['cancelled'] is True,late.text
+    check=client.post('/api/v1/tasks/operations/cancel-original/reconcile',json={
+        'kind':kind,'task_id':target,'request':{**body,'operation_id':'cancel-original'}})
+    assert check.status_code==200 and check.json()['cancelled'] is True,check.text
+    again=_cancel_request(client,kind,'cancel-original',target,body)
+    assert again.status_code==200 and again.json()['verification']['status']=='already_applied'
+    db.expire_all();assert db.query(UserTask).count()==1 and db.get(UserTask,seed).title=='Keep task'
+    assert db.query(AuditLog).count()==before+1
+    assert db.get(AuditLog,result['operation_id']).action=='task_request_cancelled'
+
+
+@pytest.mark.parametrize('kind',['create','update','delete'])
+def test_cancellation_reconciles_original_commit_instead_of_undoing_it(task_client,kind):
+    from core.models import UserTask, AuditLog
+    client,db=task_client
+    seed=client.post('/api/v1/tasks',json={'title':'Seed'}).json()['task']['id']
+    target=None if kind=='create' else seed;body={'title':'Original result'} if kind!='delete' else {}
+    original=_operation(client,kind,'original-wins',target,body)
+    assert original.status_code==200
+    before=db.query(AuditLog).count()
+    cancelled=_cancel_request(client,kind,'original-wins',target,body)
+    assert cancelled.status_code==200,cancelled.text
+    assert cancelled.json().get('cancelled') is not True
+    assert cancelled.json()['verification']['status']=='already_applied'
+    assert db.query(AuditLog).count()==before
+    assert db.query(AuditLog).filter(AuditLog.action=='task_request_cancelled').count()==0
+    if kind=='delete':assert db.get(UserTask,seed) is None
+    else:assert cancelled.json()['task']==original.json()['task']
+
+
+def test_cancelled_key_never_accepts_changed_original_material(task_client):
+    from core.models import UserTask,AuditLog
+    client,db=task_client
+    assert _cancel_request(client,'create','frozen-cancel',request={'title':'Original'}).status_code==200
+    changed=_operation(client,'create','frozen-cancel',request={'title':'Changed'})
+    assert changed.status_code==503 and changed.json().get('cancelled') is not True
+    assert db.query(UserTask).count()==0 and db.query(AuditLog).count()==1
+
+
+@pytest.mark.parametrize('fault',['lost','rollback','readback'])
+def test_request_cancellation_uncertainty_retains_original_identity(task_client,monkeypatch,fault):
+    from sqlalchemy.exc import IntegrityError
+    from core.models import UserTask,AuditLog
+    from core import agent_decision_write_service as decisions
+    client,db=task_client;commit=db.commit;verify=decisions._verify_audit
+    if fault=='lost':
+        def lost():
+            commit();raise RuntimeError('private confirmation detail')
+        monkeypatch.setattr(db,'commit',lost)
+    elif fault=='rollback':
+        def rollback():raise IntegrityError('synthetic',{},Exception('synthetic'))
+        monkeypatch.setattr(db,'commit',rollback)
+    else:
+        monkeypatch.setattr(decisions,'_verify_audit',lambda session,expected:
+            {'status':'unavailable','audit_id':expected['operation_id']} if expected['action']=='task_request_cancelled' else verify(session,expected))
+    result=_cancel_request(client,'create','cancel-effect',request={'title':'Original'})
+    assert result.status_code==(409 if fault=='rollback' else 503),result.text
+    assert result.json().get('cancelled') is not True and 'private confirmation detail' not in result.text
+    assert db.query(UserTask).count()==0
+    assert db.query(AuditLog).count()==(0 if fault=='rollback' else 1)
+    monkeypatch.setattr(db,'commit',commit);monkeypatch.setattr(decisions,'_verify_audit',verify)
+    if fault!='rollback':
+        check=client.post('/api/v1/tasks/operations/cancel-effect/reconcile',json={
+            'kind':'create','request':{'title':'Original','operation_id':'cancel-effect'}})
+        assert check.status_code==200 and check.json()['cancelled'] is True,check.text
+        assert db.query(UserTask).count()==0 and db.query(AuditLog).count()==1
+    else:
+        assert _operation(client,'create','cancel-effect',request={'title':'Original'}).status_code==200
+
+
+@pytest.mark.parametrize('change',['authority','corrupt'])
+def test_cancellation_proof_requires_current_authority_and_authentic_frame(task_client,change):
+    from core.models import User,AuditLog,UserTask
+    client,db=task_client
+    result=_cancel_request(client,'create','cancel-proof',request={'title':'Original'})
+    assert result.status_code==200
+    if change=='authority':db.get(User,'member-1').is_active=False
+    else:db.get(AuditLog,result.json()['operation_id']).metadata_json='{}'
+    db.commit()
+    check=client.post('/api/v1/tasks/operations/cancel-proof/reconcile',json={
+        'kind':'create','request':{'title':'Original','operation_id':'cancel-proof'}})
+    assert check.status_code in (403,503),check.text
+    assert check.json().get('cancelled') is not True
+    assert db.query(UserTask).count()==0 and db.query(AuditLog).count()==1
+
+
+@pytest.mark.parametrize('cancel_first',[False,True])
+def test_original_and_cancellation_compete_in_independent_sqlite_transactions(tmp_path,monkeypatch,cancel_first):
+    """Two actual connections contend for the same claim; preserve either winner."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, current_thread
+    from types import SimpleNamespace
+    from sqlalchemy.pool import NullPool
+    from core import user_task_service as tasks
+    from core.task_write_service import write_task_operation
+    from core.models import AuditLog,UserTask
+    engine=create_engine('sqlite:///'+str(tmp_path/'race.db'),connect_args={'check_same_thread':False,'timeout':15},poolclass=NullPool)
+    Base.metadata.create_all(engine);Session=sessionmaker(bind=engine)
+    with Session() as db:
+        db.add(Tenant(id='default',name='Default',subdomain='default',plan_type='free',edition='personal'))
+        db.add(User(id='race-owner',email='race@example.com',hashed_password='x',first_name='Race',last_name='Owner',role='member',status='active',is_active=True,tenant_id='default'))
+        db.commit()
+    held=Event();competing=Event();release=Event();claim=tasks.claim_active_user
+    first_name=[]
+    def guarded(db,user):
+        is_first=current_thread().name==first_name[0]
+        if not is_first:competing.set()
+        result=claim(db,user)
+        if is_first:
+            held.set();assert release.wait(10),'claim owner was not released'
+        return result
+    monkeypatch.setattr(tasks,'claim_active_user',guarded)
+    def run(cancel,first=False):
+        if first:first_name.append(current_thread().name)
+        with Session() as db:
+            return write_task_operation(db,actor_user=SimpleNamespace(id='race-owner'),payload={'title':'Original','operation_id':'same-race'},kind='create',serialize=lambda row:row.as_dict(),cancel_only=cancel)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            original=pool.submit(run,cancel_first,True)
+            assert held.wait(10),'first writer did not acquire claim'
+            second=pool.submit(run,not cancel_first)
+            try:assert competing.wait(10),'second writer did not reach claim'
+            finally:release.set()
+            a=original.result(timeout=20);b=second.result(timeout=20)
+        with Session() as db:
+            assert db.query(AuditLog).count()==1
+            if cancel_first:
+                assert a['cancelled'] is True and b['cancelled'] is True
+                assert db.query(UserTask).count()==0
+                assert db.query(AuditLog).one().action=='task_request_cancelled'
+            else:
+                assert a['status']=='verified' and b['status']=='already_applied'
+                assert b.get('cancelled') is not True
+                assert db.query(UserTask).count()==1
+                assert db.query(AuditLog).one().action=='task_create'
+    finally:
+        release.set();engine.dispose()

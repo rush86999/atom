@@ -309,15 +309,18 @@ def _task_operation_response(result):
     from fastapi.responses import JSONResponse
     if result.get("status") in ("verified", "already_applied", "no_change"):
         return {"success": True, **result["data"]}
+    if result.get("status") == "cancelled":
+        status = result.get("http_status", 409)
+        return JSONResponse(status_code=status, content={"success": status < 400, **result})
     return JSONResponse(status_code=result.get("http_status", 503), content=result)
 
 
-def _write_task(db, current_user, payload, kind, task_id=None, read_only=False):
+def _write_task(db, current_user, payload, kind, task_id=None, read_only=False, cancel_only=False):
     from core.task_write_service import write_task_operation
     try:
         return _task_operation_response(write_task_operation(
             db, actor_user=current_user, payload=payload, kind=kind,
-            task_id=task_id, serialize=_task_payload, read_only=read_only))
+            task_id=task_id, serialize=_task_payload, read_only=read_only, cancel_only=cancel_only))
     except Exception as exc:
         _raise_task_service_error(exc, task_id)
 
@@ -351,20 +354,31 @@ async def delete_task(
     return _write_task(db, current_user, payload or {}, "delete", task_id)
 
 
-@router.post("/api/v1/tasks/operations/{operation_id}/reconcile")
-async def reconcile_task_operation(
-    operation_id: str,
-    payload: Dict[str, Any] = Body(...),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> Dict[str, Any]:
+def _original_task_request(operation_id, payload, current_user, db, *, cancel_only=False):
     kind, request, task_id = payload.get("kind"), payload.get("request"), payload.get("task_id")
     if (kind not in ("create", "update", "delete") or not isinstance(request, dict)
             or (kind != "create" and (not isinstance(task_id, str) or not task_id))
             or request.get("operation_id") not in (None, operation_id)):
         _fail_validation("Original task operation material is required")
     return _write_task(db, current_user, {**request, "operation_id": operation_id},
-                       kind, task_id, read_only=True)
+                       kind, task_id, read_only=not cancel_only, cancel_only=cancel_only)
+
+
+@router.post("/api/v1/tasks/operations/{operation_id}/reconcile")
+async def reconcile_task_operation(
+    operation_id: str, payload: Dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    return _original_task_request(operation_id, payload, current_user, db)
+
+
+@router.post("/api/v1/tasks/operations/{operation_id}/cancel")
+async def cancel_task_request(
+    operation_id: str, payload: Dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Cancel only this original request; never delete/undo a committed task."""
+    return _original_task_request(operation_id, payload, current_user, db, cancel_only=True)
 
 
 def _tasks_for_project(db: Session, user_id: str, project_id: Any) -> List[Any]:

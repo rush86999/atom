@@ -65,15 +65,22 @@ export function finishTaskIntent(intent: TaskIntent): void {
   retained(intent);sessionStorage.removeItem(key(intent.scope));
   if (sessionStorage.getItem(key(intent.scope)) !== null) throw new Error('The operation was confirmed but recovery state could not be cleared.');
 }
-export async function runTaskIntent(intent: TaskIntent, inspectOnly = false): Promise<any> {
-  retained(intent);
-  const request = {...intent.request,operation_id:intent.operationId,
+function originalRequest(intent: TaskIntent) {
+  return {...intent.request,operation_id:intent.operationId,
     expected_actor_id:intent.scope.actor_id,expected_tenant_id:intent.scope.tenant_id,expected_workspace_id:intent.scope.workspace_id};
-  const url = inspectOnly ? `/api/v1/tasks/operations/${encodeURIComponent(intent.operationId)}/reconcile`
-    : '/api/v1/tasks'+(intent.taskId === null ? '' : `/${encodeURIComponent(intent.taskId)}`);
-  const response = await authFetch(url,{method:inspectOnly || intent.kind === 'create' ? 'POST' : intent.kind === 'delete' ? 'DELETE' : 'PUT',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify(inspectOnly ? {kind:intent.kind,task_id:intent.taskId,request}:request)});
-  const body = await response.json();const proof=body?.verification;
+}
+function confirmedTaskResponse(intent: TaskIntent, response: any, body: any, inspectOnly: boolean): any {
+  const proof=body?.verification;
+  if (body?.cancelled===true || body?.status==='cancelled') {
+    if (!(response.ok || response.status===409) || body.cancelled!==true || body.status!=='cancelled'
+        || body.operation_id!==intent.operationId || body.audit_id!==intent.operationId || proof?.audit_id!==intent.operationId
+        || !['verified','already_applied'].includes(proof?.status) || proof.effect!=='committed'
+        || proof.effect_scope!=='request_cancellation' || body.original_effect!=='none' || body.original_kind!==intent.kind
+        || typeof body.task_id!=='string' || !body.task_id || (intent.taskId!==null && body.task_id!==intent.taskId)) {
+      throw new Error('The request cancellation is not confirmed. Keep the original request.');
+    }
+    retained(intent);return body;
+  }
   const committed = ['verified','already_applied'].includes(proof?.status) && proof.effect === 'committed'
     && body.audit_id === intent.operationId && proof.audit_id === intent.operationId;
   const unchanged = !inspectOnly && proof?.status === 'no_change' && proof.effect === 'none' && body.audit_id === null;
@@ -84,6 +91,7 @@ export async function runTaskIntent(intent: TaskIntent, inspectOnly = false): Pr
     if (!committed || body.deleted !== intent.taskId) throw new Error('The original task deletion is not confirmed.');
   } else {
     const saved=taskQuote(body.task);
+    if (![body.task.createdAt,body.task.updatedAt].every(value=>typeof value==='string' && Number.isFinite(new Date(value).getTime()))) throw new Error('The task result is incomplete. Keep the original request.');
     if (intent.taskId !== null && saved.id !== intent.taskId) throw new Error('Task result does not match the original.');
     for (const [field,value] of Object.entries(intent.request)) {
       if (field === 'expected_task') continue;
@@ -94,4 +102,21 @@ export async function runTaskIntent(intent: TaskIntent, inspectOnly = false): Pr
     }
   }
   retained(intent);return body;
+}
+export async function runTaskIntent(intent: TaskIntent, inspectOnly = false): Promise<any> {
+  retained(intent);const request=originalRequest(intent);
+  const url=inspectOnly ? `/api/v1/tasks/operations/${encodeURIComponent(intent.operationId)}/reconcile`
+    : '/api/v1/tasks'+(intent.taskId===null?'':`/${encodeURIComponent(intent.taskId)}`);
+  const response=await authFetch(url,{method:inspectOnly || intent.kind==='create'?'POST':intent.kind==='delete'?'DELETE':'PUT',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(inspectOnly?{kind:intent.kind,task_id:intent.taskId,request}:request)});
+  return confirmedTaskResponse(intent,response,await response.json(),inspectOnly);
+}
+export async function cancelTaskIntent(intent: TaskIntent): Promise<any> {
+  retained(intent);
+  const response=await authFetch(`/api/v1/tasks/operations/${encodeURIComponent(intent.operationId)}/cancel`,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({kind:intent.kind,task_id:intent.taskId,request:originalRequest(intent)})});
+  // Only a verified cancellation or verified original commit can release the
+  // retained request. A missing receipt or unknown outcome never suffices.
+  return confirmedTaskResponse(intent,response,await response.json(),true);
 }

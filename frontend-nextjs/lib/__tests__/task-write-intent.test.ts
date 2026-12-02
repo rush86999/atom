@@ -1,9 +1,9 @@
-import {beginTaskIntent,readTaskIntent,runTaskIntent,finishTaskIntent,taskQuote} from '../task-write-intent';
+import {beginTaskIntent,readTaskIntent,runTaskIntent,finishTaskIntent,taskQuote,cancelTaskIntent} from '../task-write-intent';
 import {authFetch} from '../auth-headers';
 jest.mock('../auth-headers',()=>({authFetch:jest.fn()}));
 const fetcher=authFetch as jest.Mock;
 const scope={actor_id:'owner',tenant_id:'tenant',workspace_id:'workspace'};
-const task={id:'original',title:'Task',description:null,dueDate:null,priority:'medium',status:'todo',project:null,tags:[],estimatedHours:0,actualHours:0,color:'#3182CE',metadata:{}};
+const task={createdAt:'2026-12-02T00:00:00Z',updatedAt:'2026-12-02T00:00:00Z',id:'original',title:'Task',description:null,dueDate:null,priority:'medium',status:'todo',project:null,tags:[],estimatedHours:0,actualHours:0,color:'#3182CE',metadata:{}};
 const save=()=>beginTaskIntent(scope,'create',null,{title:'Task'});
 const proof=(intent:ReturnType<typeof save>,changed={})=>({success:true,operation_id:intent.operationId,audit_id:intent.operationId,verification:{status:'already_applied',effect:'committed',audit_id:intent.operationId},task,...changed});
 beforeEach(()=>{sessionStorage.clear();fetcher.mockReset();Object.defineProperty(globalThis.crypto,'randomUUID',{configurable:true,value:require('crypto').randomUUID});});
@@ -46,4 +46,37 @@ it('malformed retained material cannot be replaced',()=>{
 it('normalizes explicit empty project/tags from the real form before retention',()=>{
  const intent=beginTaskIntent(scope,'create',null,{title:'Task',project:undefined,tags:undefined});
  expect(intent.request).toEqual({title:'Task',project:null,tags:[]});
+});
+
+const cancellation=(intent:ReturnType<typeof save>)=>({status:'cancelled',cancelled:true,operation_id:intent.operationId,audit_id:intent.operationId,original_effect:'none',original_kind:intent.kind,task_id:'original',verification:{status:'verified',effect:'committed',effect_scope:'request_cancellation',audit_id:intent.operationId}});
+it('cancels the exact retained request once without automatically clearing recovery state',async()=>{
+ const intent=save();fetcher.mockResolvedValue({ok:true,json:async()=>cancellation(intent)});
+ await cancelTaskIntent(intent);expect(fetcher).toHaveBeenCalledTimes(1);
+ expect(fetcher.mock.calls[0][0]).toBe(`/api/v1/tasks/operations/${encodeURIComponent(intent.operationId)}/cancel`);
+ expect(JSON.parse(fetcher.mock.calls[0][1].body).request.operation_id).toBe(intent.operationId);
+ expect(readTaskIntent(scope)).toEqual(intent);finishTaskIntent(intent);expect(readTaskIntent(scope)).toBeNull();
+});
+it.each(['operation','scope','effect','original','kind','audit','status'])('rejects a contradictory cancellation %s proof',async field=>{
+ const intent=save();const body:any=cancellation(intent);
+ if(field==='operation')body.operation_id='other';
+ if(field==='scope')body.verification.effect_scope='task';
+ if(field==='effect')body.verification.effect='none';
+ if(field==='original')body.original_effect='unknown';
+ if(field==='kind')body.original_kind='delete';
+ if(field==='audit')body.verification.audit_id='other';
+ if(field==='status')body.verification.status='committed_unverified';
+ fetcher.mockResolvedValue({ok:true,json:async()=>body});
+ await expect(cancelTaskIntent(intent)).rejects.toThrow();expect(readTaskIntent(scope)).toEqual(intent);
+});
+it('keeps the original after lost cancellation confirmation',async()=>{
+ const intent=save();fetcher.mockRejectedValue(new Error('lost'));
+ await expect(cancelTaskIntent(intent)).rejects.toThrow();expect(readTaskIntent(scope)).toEqual(intent);
+});
+it('reconciles an already committed original instead of pretending it was cancelled',async()=>{
+ const intent=save();fetcher.mockResolvedValue({ok:true,json:async()=>proof(intent)});
+ const body=await cancelTaskIntent(intent);expect(body.cancelled).not.toBe(true);expect(body.task.id).toBe('original');
+});
+it.each(['createdAt','updatedAt'])('retains the original when committed result has malformed %s',async field=>{
+ const intent=save();fetcher.mockResolvedValue({ok:true,json:async()=>proof(intent,{task:{...task,[field]:'invalid'}})});
+ await expect(cancelTaskIntent(intent)).rejects.toThrow('incomplete');expect(readTaskIntent(scope)).toEqual(intent);
 });
