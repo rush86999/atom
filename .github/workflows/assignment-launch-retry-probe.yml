@@ -1,7 +1,7 @@
-name: Assignment original-launch retry diagnostic
+name: Assignment original-launch repair diagnostic
 on:
   push:
-    branches: [codex/assignment-launch-retry-probe-20261202]
+    branches: [codex/assignment-launch-original-repair-20261202]
 permissions:
   contents: read
 jobs:
@@ -38,12 +38,12 @@ jobs:
           export ATOM_OFFICE_DIR="$RUNNER_TEMP/assignment-launch-office"
           mkdir -p "$RUNNER_TEMP/assignment-launch-results"
           git rev-parse HEAD > "$RUNNER_TEMP/assignment-launch-results/executed-source.txt"
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_retry_probe.py -vv --tb=short --durations=10 --basetemp "$RUNNER_TEMP/assignment-launch-unit" --junitxml "$RUNNER_TEMP/assignment-launch-results/junit.xml" 2>&1 | tee "$RUNNER_TEMP/assignment-launch-results/pytest.log"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py -vv --tb=short --durations=10 --basetemp "$RUNNER_TEMP/assignment-launch-unit" --junitxml "$RUNNER_TEMP/assignment-launch-results/junit.xml" 2>&1 | tee "$RUNNER_TEMP/assignment-launch-results/pytest.log"
       - name: Preserve failures and positive twins
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: assignment-launch-baseline-python311
+          name: assignment-launch-repair-python311
           path: ${{ runner.temp }}/assignment-launch-results/
           if-no-files-found: warn
           retention-days: 30

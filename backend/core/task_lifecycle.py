@@ -1268,6 +1268,63 @@ class TaskLifecycle:
 
     # ------------------------------------------------------------ creation
 
+    def stage_assignment_creation(
+        self, db, *, run_id: str, actor_id: str, conversation_id: str,
+        objective_text: str, assignment: Dict[str, Any], launch_frame: Dict[str, Any],
+    ):
+        """Stage one original task/plan in the receipt owner's transaction.
+
+        No commit, rollback, dispatch or new engine. Uses the same task revision,
+        assignment validation and GoalRun projection as ordinary creation.
+        The caller must bind current authority and commit its receipt atomically.
+        """
+        from core.models import GoalObjective, GoalRun
+        from core.assignment_plan import validate_assignment
+        from core.assignment_executor import assignment_run_projection
+
+        validate_assignment(assignment)
+        if str(assignment.get("objective") or "").strip() != str(objective_text or "").strip():
+            raise TaskLifecycleError("assignment objective mismatch")
+        plan = copy.deepcopy(assignment)
+        plan["provenance"] = {**dict(plan.get("provenance") or {}),
+                              "run_id": run_id, "conversation_id": conversation_id}
+        revision = new_task_revision(
+            objective_text=objective_text,
+            authorized_actions=list(plan.get("authorized_actions") or []),
+            completion_criteria=list(plan.get("completion_criteria") or []),
+            provenance={**dict(plan.get("provenance") or {}),
+                        "assignment_id": plan.get("assignment_id"),
+                        "teaching_revision": (plan.get("teaching_snapshot") or {}).get("revision")},
+        )
+        goal_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "assignment-goal:" + run_id))
+        goal = GoalObjective(
+            id=goal_id, tenant_id=self.runs.tenant_id, workspace_id=self.runs.workspace_id,
+            title=_bounded_text(objective_text, 500).strip(), description="",
+            criteria=list(plan.get("completion_criteria") or []), key_results=[],
+            metadata_json={}, owner_id=actor_id, source="chat",
+        )
+        frame = {**launch_frame, "goal_id": goal_id, "assignment_id": plan["assignment_id"]}
+        now = _utc_now_iso()
+        run = GoalRun(
+            id=run_id, goal_id=goal_id, tenant_id=self.runs.tenant_id,
+            workspace_id=self.runs.workspace_id, created_by=actor_id,
+            status="active", supervision_mode="shadow",
+            plan=assignment_run_projection(plan),
+            parameters={"task_lifecycle": {"task_version": 1, "task_revision": revision,
+                        "operations": [], "conversation_id": conversation_id, "assignment": plan},
+                        "original_assignment_launch": frame},
+            decision_log=[{"ts": now, "kind": "task_created", "rationale": _bounded_text(objective_text, 500), "revision": 1},
+                          {"ts": now, "kind": "assignment", "rationale": "assignment planned",
+                           "assignment_id": plan["assignment_id"], "state": plan["status"],
+                           "plan_revision": plan.get("plan_revision")}],
+            material_revision=1,
+        )
+        db.add(goal)
+        db.flush()
+        db.add(run)
+        db.flush()
+        return run
+
     @_guarded
     def create_task(
         self,
