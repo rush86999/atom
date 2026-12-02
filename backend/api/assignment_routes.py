@@ -2896,8 +2896,10 @@ async def _prepare_employee_objective(body, current_user, db):
 
 def _employee_clarification_question(clarification):
     """Same obligation before admission and on ordinary continuation."""
+    source_access = clarification.get("concept") == "source_access"
     return {
-        "kind": "business_decision",
+        "kind": "missing_evidence" if source_access else "business_decision",
+        "inputs": ({"initial_obligation": "authorized_source"} if source_access else None),
         "question": clarification.get("question"),
         "concept": clarification.get("concept") or None,
         "reason": clarification.get("unblocks") or None,
@@ -3545,6 +3547,15 @@ async def add_assignment_source(
     for question in open_unresolved_questions(current):
         if question.get("kind") not in (
                 "missing_prerequisite", "missing_evidence"):
+            continue
+        inputs = question.get("inputs") if isinstance(question.get("inputs"), dict) else {}
+        if (inputs.get("initial_obligation") == "authorized_source"
+                and question.get("concept") == "source_access"
+                and added_step.get("status") == "applied"):
+            # The existing endpoint already reauthorized and actually read
+            # this source. An initial access obligation is now met; this does
+            # not settle unrelated business facts or certify the final result.
+            question_ids.append(question["question_id"])
             continue
         operation = str(
             question.get("operation") or question.get("concept") or "")

@@ -118,3 +118,28 @@ def test_missing_source_wait_needs_no_model_or_fabricated_reference(route_env, t
     invalid.pop("initial_questions", None)
     with pytest.raises(AssignmentPlanError, match="at least one authorized source"):
         validate_proposed_plan(invalid)
+
+
+def test_authorized_source_arrival_continues_same_task_once(route_env, tmp_path, monkeypatch):
+    body, calls = _request(route_env, tmp_path, monkeypatch, with_source=False)
+    response = route_env["client"].post("/api/assignments/from-objective", json=body)
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    question = open_unresolved_questions(route_env["lifecycle"].get_task(run_id))[0]
+    source = tmp_path / "later-authorized-source.txt"
+    source.write_text("The owner supplied the governing context after the task began.\n")
+    arrival = {"source": {"kind": "document", "path": str(source)}, "reason": "owner supplied governing source"}
+    first = route_env["client"].post(f"/api/assignments/{run_id}/sources", json=arrival)
+    assert first.status_code == 200, first.text
+    current = route_env["lifecycle"].get_task(run_id)
+    assert open_unresolved_questions(current) == []
+    settled = next(q for q in current["task_revision"]["unresolved"] if q["question_id"] == question["question_id"])
+    assert settled["status"] == "resolved"
+    assert len(current["assignment"]["steps"]) == 1
+    assert current["assignment"]["steps"][0]["status"] == "applied"
+    duplicate = route_env["client"].post(f"/api/assignments/{run_id}/sources", json=arrival)
+    assert duplicate.status_code == 200 and duplicate.json()["status"] == "already_present", duplicate.text
+    assert len(route_env["lifecycle"].get_assignment(run_id)["steps"]) == 1
+    with route_env["factory"]() as db: assert db.query(GoalRun).count() == 1
+    assert calls["proposals"] == 0
+    assert route_env["calls"]["send"] == 0
