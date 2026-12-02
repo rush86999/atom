@@ -918,6 +918,15 @@ jobs:
           ENVIRONMENT: "development"
         run: |
           python -m pytest tests/api/test_graduation_qualification_join.py tests/test_goal6_ordinary_creation_positive.py tests/test_assessment_rules_semantics.py tests/unit/core/test_notification_service.py tests/test_caller_transaction_ownership.py tests/test_agent_decision_contract.py::test_promote_transitions_replay_and_stale tests/test_agent_decision_contract.py::test_promote_replay_refutes_changed_qualification_material 'tests/test_agent_decision_contract.py::test_confirmed_audit_rollback_reports_effect_none[promote]' tests/test_agent_decision_contract.py::test_unqualified_manual_promotion_is_not_an_authority_bypass tests/test_graduation_direct_recording_probe.py tests/test_graduation_model_provenance.py tests/test_graduation_qualification_binding.py tests/test_graduation_campaign_evidence_binding.py tests/test_graduation_route_runtime.py tests/test_graduation_runtime_build_verification.py tests/test_graduation_exam.py::TestManualPromotion::test_manual_promotion_success tests/test_graduation_exam.py::TestManualPromotion::test_manual_promotion_creates_history tests/test_graduation_exam.py::TestManualPromotion::test_manual_promotion_without_qualification_never_dispatches tests/test_campaign_transport_identity.py tests/test_employee_campaign_benchmark_intake.py tests/test_employee_benchmark_evidence.py tests/test_model_evidence_comparison.py -q --tb=short --timeout=300 --timeout-method=thread
+      - name: Run recorded episode validation coverage controls
+        env:
+          TESTING: "1"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/recorded-episode-validation.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/atom-recorded-episode-validation"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "development"
+        run: "python -m pytest -p tests.controlled_network_guard tests/test_graduation_recorded_validation_contract.py tests/unit/test_constitutional_validator.py -q --tb=short --timeout=120 --timeout-method=thread\n"
+
       - name: Run graduation measured dispatch authority controls
         env:
           TESTING: "1"
@@ -1975,7 +1984,7 @@ jobs:
         continue-on-error: true  # Pre-existing errors; don't block PRs yet
       - name: Tasks and Projects authority and confirmation controls
         run: |
-          npx jest tests/components/task-mutation-confirmation.test.tsx components/shared/__tests__/TaskManagement.test.tsx components/__tests__/TaskManagement.test.tsx tests/components/task-management-data-loading.test.tsx tests/lib/auth-headers.test.ts tests/pages/api/__tests__/v1-tasks-id.test.ts tests/pages/api/__tests__/v1-financial-workflow.test.ts --runInBand --no-coverage --watchman=false
+          npx jest lib/__tests__/project-write-intent.test.ts tests/components/task-mutation-confirmation.test.tsx components/shared/__tests__/TaskManagement.test.tsx components/__tests__/TaskManagement.test.tsx tests/components/task-management-data-loading.test.tsx tests/lib/auth-headers.test.ts tests/pages/api/__tests__/v1-tasks-id.test.ts tests/pages/api/__tests__/v1-financial-workflow.test.ts --runInBand --no-coverage --watchman=false
           node --test tests/contracts/task-project-public-boundary.cjs
       - name: Password recovery receipt and proxy controls
         run: 'npx jest tests/auth/signin-logout-return-contract.test.tsx tests/components/sidebar-logout-contract.test.tsx components/layout/__tests__/Sidebar.gating.test.tsx tests/lib/backend-credentials.test.ts tests/lib/backend-signin-identity.test.ts tests/lib/backend-session-logout.test.ts tests/pages/api/__tests__/auth-forgot-password.test.ts tests/pages/api/__tests__/auth-reset-password.test.ts tests/auth/test-forgot-password.test.tsx tests/auth/test-reset-password.test.tsx tests/lib/api-error-message.test.ts tests/pages/__tests__/settings-account.test.tsx --runInBand --no-coverage --watchman=false

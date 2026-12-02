@@ -100,3 +100,22 @@ test('dot-segment record ids cannot change the authoritative target path', async
     }
   }
 });
+
+
+const reconcileProject = loadRoute('projects/operations/[operation_id]/reconcile');
+test('anonymous original-project check is refused without local records', async () => {
+  let status;const req={method:'POST',query:{operation_id:'agent:project-create:original'},headers:{},cookies:{},body:{kind:'create',request:{name:'Original'}}};
+  const res={status(value){status=value;return this;},json(){return this;},setHeader(){}};
+  await reconcileProject(req,res);assert.equal(status,401);
+});
+test('original-project check forwards the exact frozen request once and preserves uncertainty', async () => {
+  const priorFetch=global.fetch,priorBase=process.env.BACKEND_URL;process.env.BACKEND_URL='https://controlled-backend.invalid';
+  const identity='agent:project-create:original';const body={kind:'create',project_id:null,request:{name:'Original',operation_id:identity,expected_actor_id:'owner'}};const seen=[];
+  global.fetch=async (url,options)=>{seen.push({url,options});return {status:503,json:async()=>({status:'effect_unknown',operation_id:identity,verification:{effect:'unknown',replay:'do_not_repeat'}})};};
+  try {
+    let status,payload;const req={method:'POST',query:{operation_id:identity},headers:{authorization:'Bearer controlled-session'},cookies:{},body};
+    const res={status(value){status=value;return this;},json(value){payload=value;return this;},setHeader(){}};
+    await reconcileProject(req,res);assert.equal(status,503);assert.equal(payload.operation_id,identity);assert.equal(payload.verification.effect,'unknown');assert.equal(seen.length,1);
+    assert.equal(JSON.stringify(JSON.parse(seen[0].options.body)),JSON.stringify(body));assert.equal(new URL(seen[0].url).pathname,'/api/v1/projects/operations/'+encodeURIComponent(identity)+'/reconcile');
+  } finally {global.fetch=priorFetch;if(priorBase===undefined)delete process.env.BACKEND_URL;else process.env.BACKEND_URL=priorBase;}
+});

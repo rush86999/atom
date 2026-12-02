@@ -69,6 +69,9 @@ const tasks = [
   },
 ];
 
+const projectScope = { actor_id: 'project-owner', tenant_id: 'project-tenant', workspace_id: 'project-workspace' };
+const projectProof = (body: any) => ({ success: true, operation_id: body.operation_id, audit_id: body.operation_id, verification: { status: 'verified', effect: 'committed', audit_id: body.operation_id } });
+
 const projects = [
   {
     id: 'p-1',
@@ -88,6 +91,8 @@ describe('TaskManagement', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    sessionStorage.clear();
+    Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: require("crypto").randomUUID });
     postedBodies = [];
     updatedIds = [];
     deletedIds = [];
@@ -100,7 +105,7 @@ describe('TaskManagement', () => {
         return res(ctx.status(200), ctx.json({ tasks }));
       }),
       rest.get('/api/v1/projects', (req, res, ctx) => {
-        return res(ctx.status(200), ctx.json({ projects }));
+        return res(ctx.status(200), ctx.json({ projects, scope: projectScope }));
       }),
       rest.post('/api/v1/tasks', async (req, res, ctx) => {
         postedBodies.push(req.body);
@@ -148,6 +153,7 @@ describe('TaskManagement', () => {
         return res(
           ctx.status(201),
           ctx.json({
+            ...projectProof(req.body),
             project: {
               id: 'p-new',
               tasks: [],
@@ -164,6 +170,7 @@ describe('TaskManagement', () => {
         return res(
           ctx.status(200),
           ctx.json({
+            ...projectProof(req.body),
             project: {
               id: String(req.params.id),
               tasks: [],
@@ -284,7 +291,7 @@ describe('TaskManagement', () => {
         return res(ctx.status(500));
       }),
       rest.get('/api/v1/projects', (req, res, ctx) => {
-        return res(ctx.status(200), ctx.json({ projects }));
+        return res(ctx.status(200), ctx.json({ projects, scope: projectScope }));
       })
     );
 
@@ -461,4 +468,51 @@ describe('TaskManagement', () => {
       expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Failed to update project' }));
     });
   });
+
+  it('retains a lost save across remount and checks the original without another save', async () => {
+    let original: any; let saves=0; let checks=0;
+    const saved = () => ({ id:'recovered-project',name:original.name,description:original.description,color:original.color,tasks:[],progress:0 });
+    server.use(
+      rest.post('/api/v1/projects', (req,res) => { saves++;original=req.body;return res.networkError('controlled response loss'); }),
+      rest.post('/api/v1/projects/operations/:operation/reconcile', (req,res,ctx) => {
+        checks++;expect((req.body as any).request).toEqual(original);
+        return res(ctx.json({...projectProof(original),verification:{status:'already_applied',effect:'committed',audit_id:original.operation_id},project:saved()}));
+      })
+    );
+    const first=render(<TaskManagementWrapper />);await screen.findByText('Task Management');
+    fireEvent.click(screen.getByRole('button',{name:/new project/i}));
+    fireEvent.change(await screen.findByPlaceholderText('Project name'),{target:{value:'Retained original'}});
+    fireEvent.click(screen.getByRole('button',{name:'Create Project'}));
+    await screen.findByRole('button',{name:'Check original project save'});
+    await waitFor(()=>expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({title:'Failed to create project'})));
+    expect(saves).toBe(1);first.unmount();render(<TaskManagementWrapper />);
+    fireEvent.click(await screen.findByRole('button',{name:'Check original project save'}));
+    await waitFor(()=>expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({title:'Original project save confirmed'})));
+    expect(saves).toBe(1);expect(checks).toBe(1);expect(sessionStorage.length).toBe(0);
+    expect(await screen.findByText('Retained original')).toBeInTheDocument();
+  });
+
+  it('explicit retry preserves the frozen request after a missing original check', async () => {
+    const bodies:any[]=[];let checks=0;
+    server.use(
+      rest.post('/api/v1/projects',(req,res,ctx)=>{
+        bodies.push(req.body);
+        if(bodies.length===1)return res.networkError('controlled pre-request loss');
+        const body=req.body as any;
+        return res(ctx.json({...projectProof(body),project:{id:'retried-original',name:body.name,description:body.description,color:body.color,tasks:[],progress:0}}));
+      }),
+      rest.post('/api/v1/projects/operations/:operation/reconcile',(_req,res,ctx)=>{checks++;return res(ctx.status(503),ctx.json({status:'effect_unknown',verification:{effect:'unknown'}}));})
+    );
+    render(<TaskManagementWrapper />);await screen.findByText('Task Management');
+    fireEvent.click(screen.getByRole('button',{name:/new project/i}));
+    fireEvent.change(await screen.findByPlaceholderText('Project name'),{target:{value:'Exact original'}});
+    fireEvent.click(screen.getByRole('button',{name:'Create Project'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Check original project save'}));
+    await screen.findByText('The original save is still unconfirmed. No replacement save was started.');
+    expect(bodies).toHaveLength(1);expect(checks).toBe(1);
+    fireEvent.click(screen.getByRole('button',{name:'Retry original save'}));
+    await waitFor(()=>expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({title:'Original project save confirmed'})));
+    expect(bodies).toHaveLength(2);expect(bodies[1]).toEqual(bodies[0]);expect(sessionStorage.length).toBe(0);
+  });
+
 });

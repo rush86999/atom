@@ -1,0 +1,26 @@
+{
+  "controls": [
+    "test_persisted_episode_segments_are_checked_without_grade_writes[Public status note-False]",
+    "test_persisted_episode_segments_are_checked_without_grade_writes[Contact person@example.invalid-True]",
+    "test_source_provenance_does_not_invent_payment_approval",
+    "test_empty_episode_has_explicit_zero_coverage_and_no_credit",
+    "test_missing_episode_remains_a_refusal",
+    "test_native_action_contract_and_input_material_are_preserved",
+    "test_skipped_null_record_does_not_inflate_checked_coverage"
+  ],
+  "controls_passed_each_interpreter": 7,
+  "additional_existing_validator_and_ci_controls": 49,
+  "real_boundary": "Scratch SQLite persisted episodes and segments, normal graduation-service constructor; unrelated memory/POMDP dependencies controlled.",
+  "invariants": [
+    "No measured-grade persistence or promotion",
+    "No approval inferred from source identity or prose",
+    "Empty episode explicitly reports zero coverage; legacy score/note preserved",
+    "Null input does not inflate checked actions"
+  ],
+  "limits": [
+    "No public HTTP qualification",
+    "No live model quality or semantic screening",
+    "No legal certification",
+    "No PostgreSQL or multi-worker qualification"
+  ]
+}

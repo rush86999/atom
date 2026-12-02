@@ -1,0 +1,18 @@
+# Exact project operations and confirmation recovery
+
+Successor to the authority/material repair in draft #1109 (head6f8ab3b07), preserved unchanged. The proposed optional operation-id contract has two retained baseline failures: identical retries create two projects, and changed material reuses the id without conflict. A distinct-operation positive twin passes. Baseline records remain at /private/tmp/project-operation-replay-negative-20261202; this is a missing protocol, not a regression of an already documented guarantee.
+
+Reuse agent_decision_write_service receipt, audit, replay and commit helpers, as the existing handoff consumer does. Keep the existing Project model, active-user/workspace claims and editable prior-material CAS. No new ledger/table/engine. Stable create identity derives from the original operation. One target and one audit commit together; replay verifies both fresh target material and current principal. Changed request conflicts; changed/deleted results remain committed_unverified and are never reapplied. An identical late winner reconciles. No-change updates retain no update receipt. Preserve caller dirty/flushed work and unrelated financial writers.
+
+Outcome controls must distinguish confirmed IntegrityError rollback (none), postcommit audit/target readback failure (committed), lost commit confirmation (unknown, original identity, do_not_repeat), and identical replay (original effect committed, zero new dispatch). Shared helper implementation details do not establish a verified outcome without an actual source-bound control.
+
+Current local mounted-router/scratch-SQL preflight passes68 controls on3.11, including the existing authority/null/financial regressions. Authenticated-user resolution and deterministic race seams are controlled. Committed-source dual-interpreter gates, evidence and hosted qualification remain required.
+
+The ordinary browser consumer still requires a retained original request/operation, honest uncertainty, and recovery that cannot silently generate a replacement operation after response loss. Do not force-enable deferred Tasks/Projects or claim a reload/browser acceptance from API controls. No complete mutation-family or whole-app acceptance until that consumer and all required outcomes are verified. PostgreSQL/multi-worker/soak remain separately unqualified. Integration #1107 stays frozen; the original143claims/18goals/app_complete:false stay unchanged.
+
+
+## Retained consumer successor
+
+Projects reads now return authoritative actor/tenant/workspace scope. The ordinary wrapper retains one exact request in sessionStorage under that scope before transport, blocks replacement saves while it is unresolved, restores the original on remount, and separates a read-only Check original project save from explicit Retry original save. Both bind the frozen scope, identity and material. The server rejects a mismatched current scope. Updates quote the visible id/name/description/color; a delayed retry, including a prior no-change with no receipt, cannot overwrite a later peer edit.
+
+A dedicated reconciliation route reuses the existing replay/readback helpers and cannot reach the target-preparation or write-claim path when the receipt is missing. The Next proxy preserves that original body and uncertainty once. No deferred profile is enabled. React/MSW remount/response-loss twins, pure retained-intent controls and real proxy-handler controls are controlled consumer evidence, not a served Chromium/ordinary-token or full browser acceptance. A real served journey remains required before whole-family acceptance. The prior backend9a8ddfc43 evidence stays intact as its historical bounded checkpoint.

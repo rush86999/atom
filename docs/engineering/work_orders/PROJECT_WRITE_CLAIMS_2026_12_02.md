@@ -1,0 +1,9 @@
+# Project write authority and exact editable material
+
+The existing mounted Projects router has three retained scratch-SQL negatives: a caller deactivated after resolution creates and edits with HTTP 200, and a stale edit overwrites a peer's committed name. The original unchanged-caller twin passes. Baseline runtime is byte-identical between integration head 9bd1aefb4 and the executed graduation documentation successor 394f8caa7 for this neighborhood. Original records remain at /private/tmp/project-write-authority-negative-20261202.
+
+Reuse resolve_active_user/claim_active_user from the existing user-task service. Claim current workspace tenant in the same transaction. Freeze project id/workspace/name/description and physical nullable metadata in one lookup; conditional SQL edits only requested editable fields. Preserve unrelated financial/status writers and legacy personal scope. Test actual router effects and peer preservation, including SQL NULL, JSON null and empty object; no new store, table or permissions engine.
+
+This is an authority/material-race repair, not full project ORACLE qualification. The existing project API still lacks an exact-operation receipt/replay protocol and complete commit-loss reconciliation. Keep those requirements open rather than claiming a full mutation-family acceptance. Readback/commit uncertainty, PostgreSQL, multi-worker, profile breadth and live business work remain separate qualification. No production DB, model/provider or send/spend operation is permitted by this work order.
+
+Keep the integrated candidate #1107 frozen while its exact-head hosted checks finish. This repair is a separate successor with its own source-bound evidence, existing regressions and dual-interpreter gate. The original 143 claims, 18 goals and app_complete:false are unchanged.

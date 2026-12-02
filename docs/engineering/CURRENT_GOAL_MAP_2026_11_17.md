@@ -17,6 +17,22 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December2 coordination integration merged; independent successors pending
+
+[Integration #1107](https://github.com/rush86999/atom/pull/1107) merged as `90e765721` after all17 required exact-head checks succeeded. Main's entire tree matches tested `9bd1aefb4` byte-for-byte. The normal merge was review-blocked; the owner's explicit review-only administrator authorization was used without changing repository settings, waiving CI, fabricating a separate review or deploying. Fresh main CI46785232395 and Docker46785232365 remain pending independently.
+
+Frozen predecessors #1101/#1102/#1103/#1104/#1106 are unchanged and remain open. Their heads are ancestors of tested9bd and their content is included in main through1107; they were not individually merged. Automatic approval review rejected closing1101 under predecessor preservation; no workaround or further closures were attempted.
+
+A normal-merge combined graduation/Project successor at source `916241331` passes133 distinct controls on each Python version (77Project,53graduation/validator,3CI-preservation). Its frontend and frontend job dictionary exactly match the qualified Project successor, so its139 tests/15proxy/TypeScript evidence is reused at the stated scope. [Combined source-bound evidence](../acceptance/evidence/graduation_projects_integrated_916241331/README.md). New hosted checks and a served-browser/restart journey remain pending. No whole original goal is closed or rescored.
+
+## December2 original project-save recovery (submitted)
+
+[Draft #1110](https://github.com/rush86999/atom/pull/1110), successor to [#1109](https://github.com/rush86999/atom/pull/1109), binds project writes to current actor/workspace and exact editable material, then retains one original browser save through response loss. Read-only inspection cannot create a missing original; explicit retry keeps the same operation/request. A visible-prior quote preserves a later peer edit, including after an unacknowledged no-change. No profile or permission is widened.
+
+Executed source `e0350f183` passes80 backend/CI controls on both Python3.11 and3.14,139 frontend tests,15 proxy controls and TypeScript; [tracked source-bound logs and limits](../acceptance/evidence/project_original_save_consumer_e0350f183/README.md). Authentication resolution, SQLite/race seams, React/MSW remount and proxy transport are controlled. Served browser/restart/ordinary-token, PostgreSQL/multi-worker and complete project-family acceptance remain open. At that submission cut integration #1107 remained frozen; the later merge/readback is recorded above. All143original claims/18goals and app_complete:false remain unchanged.
+
+The separate [graduation reference/helper repair #1108](https://github.com/rush86999/atom/pull/1108) is also a pending bounded successor, not a real-model competence or promotion acceptance.
+
 ## December1 original-team startup recovery (submitted successor)
 
 **Latest submitted runtime: `61543409a`.** Independent follow-up reproduced four proxy demotion/deactivation failures in the preceding recovery implementation. The successor reuses canonical accepted-answer reviewer/source/deadline validation in internal probe-only mode, returning before any child claim or dispatch. Valid owner/proxy, refusal, no-claim and adjacent recovery controls pass **57/57 on both Python versions**, and the actual first/last abrupt-exit process twins pass again at this source with original completed SQL rows unchanged. The [successor packet](../acceptance/evidence/coordination_startup_reviewer_61543409a/README.md) preserves the new failure and exact-source evidence. The earlier 41-test checkpoint below is historical and is not inherited as qualification of the successor. Draft1106 still requires hosted integration and final review.

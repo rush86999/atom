@@ -1,0 +1,17 @@
+{
+  "source": "c0238f330b13",
+  "source_git_blob_prefixes": {
+    "backend/api/nav_stub_routes.py": "000b7badd113",
+    "backend/core/user_task_service.py": "8bc3dbbef8d7",
+    "backend/service_delivery/models.py": "97c4485941e4",
+    "backend/tests/test_web_projects_durable_boundary.py": "f1812d081e46",
+    "backend/tests/test_nav_stub_task_crud.py": "ef41f7d389da",
+    "docs/engineering/work_orders/PROJECT_WRITE_CLAIMS_2026_12_02.md": "e59fc0180040"
+  },
+  "artifact_git_blob_prefixes": {
+    "RETAINED_NEGATIVES.json": "21f87f92301f",
+    "README.md": "ab5d263ede3d",
+    "VERIFICATION.json": "570acdcdd84f",
+    "baseline_probe.py": "30b81ea652fa"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "source": "9a8ddfc43be1",
+  "source_git_blob_prefixes": {
+    "backend/api/nav_stub_routes.py": "4cef9691dbcd",
+    "backend/core/project_write_service.py": "c2798400e23a",
+    "backend/core/agent_decision_write_service.py": "74d67b92da55",
+    "backend/core/user_task_service.py": "8bc3dbbef8d7",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e",
+    "backend/core/models.py": "fb17d71da8d7",
+    "backend/service_delivery/models.py": "97c4485941e4",
+    "backend/tests/test_web_projects_durable_boundary.py": "b0b568bf4630",
+    "backend/tests/test_nav_stub_task_crud.py": "ef41f7d389da",
+    "docs/engineering/work_orders/PROJECT_OPERATION_RECEIPTS_2026_12_02.md": "71ddc19b7817"
+  },
+  "artifact_git_blob_prefixes": {
+    "RETAINED_NEGATIVES.json": "a45065586154",
+    "README.md": "ca2f169637a2",
+    "VERIFICATION.json": "db9fc762bda7",
+    "baseline_probe.py": "b503fc3bd687"
+  }
+}

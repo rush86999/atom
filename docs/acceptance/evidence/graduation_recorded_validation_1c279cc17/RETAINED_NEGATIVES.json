@@ -1,0 +1,35 @@
+{
+  "initial_contract": [
+    {
+      "name": "test_validator_exposes_number_of_checked_actions",
+      "outcome": "failed",
+      "type": null
+    },
+    {
+      "name": "test_documented_service_accepts_actual_episode_segment_type",
+      "outcome": "failed",
+      "type": null
+    },
+    {
+      "name": "test_existing_empty_episode_note_is_preserved",
+      "outcome": "passed",
+      "type": null
+    }
+  ],
+  "scope": "Actual ORM segment type, controlled query result and constructor-bypass; initial negative is not a public API or real SQL qualification.",
+  "raw_retained": "/private/tmp/graduation-validation-contract-negative-20261201",
+  "ci_registration_preflights": [
+    {
+      "path": "/private/tmp/graduation-validation-ci-preservation-20261201",
+      "result": "1 failed, 2 passed; missing extra membership"
+    },
+    {
+      "path": "/private/tmp/graduation-validation-ci-preservation-fixed-20261201",
+      "result": "1 failed, 2 passed; missing order reference"
+    },
+    {
+      "path": "/private/tmp/graduation-validation-ci-preservation-fixed2-20261201",
+      "result": "3 passed; additive registration complete"
+    }
+  ]
+}

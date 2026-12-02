@@ -1,0 +1,28 @@
+{
+  "source": "916241331fc2",
+  "source_git_blob_prefixes": {
+    "backend/api/nav_stub_routes.py": "0fd4ffbd346f",
+    "backend/core/project_write_service.py": "251641571e0b",
+    "backend/core/agent_graduation_service.py": "2300ee0902de",
+    "backend/core/constitutional_validator.py": "6604384fabda",
+    "backend/tests/test_web_projects_durable_boundary.py": "e2ed7fb7f589",
+    "backend/tests/test_graduation_recorded_validation_contract.py": "5a29b5a9c2df",
+    "backend/tests/unit/test_constitutional_validator.py": "c6bebf4c0145",
+    ".github/workflows/ci.yml": "e97ae4d44d53",
+    "backend/tests/fixtures/ci_backend_additions.json": "722109252bf4",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "97b671d71592",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "d61794299090",
+    "frontend-nextjs/components/TaskManagement.tsx": "39e786b64c3b",
+    "frontend-nextjs/lib/project-write-intent.ts": "0419f847a44c"
+  },
+  "artifact_git_blob_prefixes": {
+    "api-314.junit.xml": "09c4b93d3617",
+    "api-314.log": "07f0445fe784",
+    "api-311.log": "80abc9ea0c2e",
+    "README.md": "7f02a0cabc12",
+    "api-runner.py": "c012c62ae4ad",
+    "VERIFICATION.json": "5479696f55ca",
+    "INTEGRATION.json": "50be720d771f",
+    "api-311.junit.xml": "086da6749714"
+  }
+}

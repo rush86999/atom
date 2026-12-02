@@ -1,0 +1,29 @@
+{
+  "source": "c0238f330b13",
+  "results": {
+    "3.11": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 44,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": []
+    },
+    "3.14": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 44,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": []
+    }
+  },
+  "scope": "Real mounted router and scratch SQLite with controlled authenticated-user dependency; exact peer races plus existing project/task regressions. No receipt/replay, PostgreSQL or whole-app qualification.",
+  "raw_results_retained": "/private/tmp/project-write-authority-final-20261202",
+  "full_ORACLE_qualification": false,
+  "app_complete": false
+}

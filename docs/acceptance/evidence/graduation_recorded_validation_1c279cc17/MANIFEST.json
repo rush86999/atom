@@ -1,0 +1,22 @@
+{
+  "source": "1c279cc1785c",
+  "source_git_blob_prefixes": {
+    "backend/core/agent_graduation_service.py": "2300ee0902de",
+    "backend/core/constitutional_validator.py": "6604384fabda",
+    "backend/core/models.py": "fb17d71da8d7",
+    "backend/tests/test_graduation_recorded_validation_contract.py": "5a29b5a9c2df",
+    "backend/tests/unit/test_constitutional_validator.py": "c6bebf4c0145",
+    ".github/workflows/ci.yml": "5cef80599d93",
+    "backend/tests/fixtures/ci_backend_additions.json": "722109252bf4",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "97b671d71592",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "d61794299090",
+    "docs/agents/graduation.md": "24f6d1adc636",
+    "docs/engineering/work_orders/GRADUATION_RECORDED_VALIDATION_2026_12_01.md": "60203971d81d"
+  },
+  "artifact_git_blob_prefixes": {
+    "README.md": "3c97c9df9cf9",
+    "RETAINED_NEGATIVES.json": "48018f11d354",
+    "SQL_CONTROLS.json": "37bcd254af7b",
+    "VERIFICATION.json": "4ca0d6b2388a"
+  }
+}
