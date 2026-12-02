@@ -1,0 +1,21 @@
+{
+  "at": "2026-12-02T13:41:09.463019+00:00",
+  "baseline_source": "5c8b3ba358c8",
+  "baseline_run": 46874365391,
+  "candidate_source": "92b6d9145a18",
+  "candidate_run": 46888203204,
+  "same_case_multiset": true,
+  "unique_pytest_cases": 824,
+  "baseline_failure_ids": [
+    "tests.test_workflow_event_source_maintenance::test_timeout_after_patch_is_reconciled_without_resend"
+  ],
+  "candidate_failure_ids": [],
+  "baseline_elapsed_seconds": 1620.68,
+  "candidate_elapsed_seconds": 632.25,
+  "scope": "Candidate passes all 824 cases plus18subtests. Different hosted runners and main checkpoints: elapsed comparison is observational, not sole causal speedup proof. Independent alternating same-runner schema benchmark preserved. No app-performance claim.",
+  "retained_negative": "Earlier timeout_after_patch failure preserved; this pass does not prove cancellation occurred specifically after PATCH or independently repair that phase test.",
+  "app_complete": false,
+  "xml_case_entries": 824,
+  "suite_reported_test_total": 842,
+  "pytest_subtests_reported_separately": 18
+}

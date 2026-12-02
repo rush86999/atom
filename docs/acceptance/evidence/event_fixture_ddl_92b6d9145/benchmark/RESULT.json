@@ -1,0 +1,104 @@
+{
+  "source": "89de4564b867[hash shortened]",
+  "python": "3.11.18",
+  "sqlalchemy": "2.1.9",
+  "sqlite": "3.46.1",
+  "samples_per_mode": 3,
+  "ordered_samples": [
+    {
+      "number": 1,
+      "explicit_begin": false,
+      "seconds": 1.4832692840000163,
+      "before_in_transaction": false,
+      "after_ddl_in_transaction": false,
+      "statement_counts": {
+        "PRAGMA": 748,
+        "CREATE": 1596
+      },
+      "tables": 374,
+      "empty_tables": true
+    },
+    {
+      "number": 2,
+      "explicit_begin": true,
+      "seconds": 0.5660235510000007,
+      "before_in_transaction": false,
+      "after_ddl_in_transaction": true,
+      "statement_counts": {
+        "BEGIN": 1,
+        "PRAGMA": 748,
+        "CREATE": 1596,
+        "COMMIT": 1
+      },
+      "tables": 374,
+      "empty_tables": true
+    },
+    {
+      "number": 3,
+      "explicit_begin": true,
+      "seconds": 0.5360212829999966,
+      "before_in_transaction": false,
+      "after_ddl_in_transaction": true,
+      "statement_counts": {
+        "BEGIN": 1,
+        "PRAGMA": 748,
+        "CREATE": 1596,
+        "COMMIT": 1
+      },
+      "tables": 374,
+      "empty_tables": true
+    },
+    {
+      "number": 4,
+      "explicit_begin": false,
+      "seconds": 1.411041726999997,
+      "before_in_transaction": false,
+      "after_ddl_in_transaction": false,
+      "statement_counts": {
+        "PRAGMA": 748,
+        "CREATE": 1596
+      },
+      "tables": 374,
+      "empty_tables": true
+    },
+    {
+      "number": 5,
+      "explicit_begin": false,
+      "seconds": 1.3479768630000137,
+      "before_in_transaction": false,
+      "after_ddl_in_transaction": false,
+      "statement_counts": {
+        "PRAGMA": 748,
+        "CREATE": 1596
+      },
+      "tables": 374,
+      "empty_tables": true
+    },
+    {
+      "number": 6,
+      "explicit_begin": true,
+      "seconds": 0.584309893000011,
+      "before_in_transaction": false,
+      "after_ddl_in_transaction": true,
+      "statement_counts": {
+        "BEGIN": 1,
+        "PRAGMA": 748,
+        "CREATE": 1596,
+        "COMMIT": 1
+      },
+      "tables": 374,
+      "empty_tables": true
+    }
+  ],
+  "all_logical_schema_rows_pragmas_equal": true,
+  "legacy_median_seconds": 1.411041726999997,
+  "explicit_median_seconds": 0.5660235510000007,
+  "median_ratio_legacy_over_explicit": 2.4929028562629463,
+  "limits": [
+    "all tables registered by core.models plus event fixture import neighborhood; no changed fixture or affected suite yet",
+    "not app latency/throughput, migration, real workload or goal closure",
+    "runner DBs ephemeral; only schema/measurements/logs retained"
+  ],
+  "production_changes": false,
+  "app_complete": false
+}

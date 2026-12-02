@@ -1,0 +1,7 @@
+flowchart LR
+  P[Authenticated principal] --> G[Current User, Canvas and both Agent claims]
+  G --> C[Exact handoff state CAS]
+  C --> T[Target and sealed AuditLog commit together]
+  T --> V[Fresh result and authority verification]
+  V --> N[Best effort notification, original winner only]
+  R[GET original operation] --> V

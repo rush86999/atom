@@ -1,0 +1,50 @@
+[
+  {
+    "id": 3,
+    "path": "docs/architecture/API_REFERENCE.md",
+    "rendered_source_file_blob": "5adc0be9f7b0",
+    "updated_source_file_blob": "f8d6740fde12",
+    "graph_blob": "3f14d3679697",
+    "graph_bytes_unchanged": true,
+    "visual_review_reused": "inspected actual PNG; labels readable at full size; no clipped nodes detected",
+    "nodes": 7,
+    "edges": 6,
+    "render_campaign": "Existing retained Dec2 offline installed Mermaid11.14.0/Chrome158.0.8127.88, one temporary browser, loopback only, closed. No new browser campaign."
+  },
+  {
+    "id": 4,
+    "path": "docs/architecture/API_REFERENCE.md",
+    "rendered_source_file_blob": "5adc0be9f7b0",
+    "updated_source_file_blob": "f8d6740fde12",
+    "graph_blob": "0831dbd41f6e",
+    "graph_bytes_unchanged": true,
+    "visual_review_reused": "inspected actual PNG; labels readable at full size; no clipped nodes detected",
+    "nodes": 11,
+    "edges": 10,
+    "render_campaign": "Existing retained Dec2 offline installed Mermaid11.14.0/Chrome158.0.8127.88, one temporary browser, loopback only, closed. No new browser campaign."
+  },
+  {
+    "id": 5,
+    "path": "docs/architecture/HARNESS_EVOLUTION.md",
+    "rendered_source_file_blob": "aaf671b42985",
+    "updated_source_file_blob": "3cefc4f246f2",
+    "graph_blob": "0cd546f0ed5a",
+    "graph_bytes_unchanged": true,
+    "visual_review_reused": "inspected actual PNG; labels readable at full size; no clipped nodes detected",
+    "nodes": 8,
+    "edges": 7,
+    "render_campaign": "Existing retained Dec2 offline installed Mermaid11.14.0/Chrome158.0.8127.88, one temporary browser, loopback only, closed. No new browser campaign."
+  },
+  {
+    "id": 10,
+    "path": "docs/guides/ATOM_OFFICE_AUTOMATION_GUIDE.md",
+    "rendered_source_file_blob": "aa9157ad2db7",
+    "updated_source_file_blob": "097f1046c43a",
+    "graph_blob": "18867494c5e9",
+    "graph_bytes_unchanged": true,
+    "visual_review_reused": "inspected actual PNG; labels readable at full size; no clipped nodes detected",
+    "nodes": 0,
+    "edges": 0,
+    "render_campaign": "Existing retained Dec2 offline installed Mermaid11.14.0/Chrome158.0.8127.88, one temporary browser, loopback only, closed. No new browser campaign."
+  }
+]
