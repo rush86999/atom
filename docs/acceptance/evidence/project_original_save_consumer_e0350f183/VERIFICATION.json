@@ -1,0 +1,49 @@
+{
+  "source": "e0350f183ad2",
+  "api": {
+    "3.11": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 80,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": []
+    },
+    "3.14": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 80,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": []
+    }
+  },
+  "api_scope": "Real mounted router and scratch SQLite with controlled authenticated-user dependency; project operation receipts/replay, effect states, caller ownership, authority/material races and existing regressions. No browser, real-token, PostgreSQL/multi-worker or whole-family qualification.",
+  "frontend": {
+    "jest": {
+      "passed": 139,
+      "suites": 8,
+      "exit_code": 0
+    },
+    "proxy": {
+      "passed": 15,
+      "exit_code": 0
+    },
+    "typescript": {
+      "exit_code": 0,
+      "output": "empty"
+    },
+    "source_changes": []
+  },
+  "scope": "Controlled authenticated-user dependency, scratch SQLite, React/MSW remount and response-loss tests, real proxy handlers with simulated upstream, TypeScript. Not served Chromium, token-auth, real restart, PostgreSQL/multi-worker or whole-family acceptance.",
+  "retained_preparation": [
+    "/private/tmp/project-operation-browser-unit-20261202:3 failed28 passed due old collection fixtures omitting the new server scope; fixed by real-shaped scoped fixtures, no production fallback.",
+    "/private/tmp/project-operation-browser-unit-fixed-20261202:33 passed3suites plus TypeScript; final exact CI selection supersedes this narrower run.",
+    "Sparse-add --no-cone option rejected before materialization; corrected existing sparse mode. A missing sparse work-order file stopped the first commit attempt; restored committed bytes before the actual commit. No failed preparation was presented as a product pass."
+  ],
+  "app_complete": false
+}

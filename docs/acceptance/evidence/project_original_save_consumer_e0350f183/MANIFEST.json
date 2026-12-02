@@ -1,0 +1,35 @@
+{
+  "source": "e0350f183ad2",
+  "source_git_blob_prefixes": {
+    "backend/api/nav_stub_routes.py": "0fd4ffbd346f",
+    "backend/core/project_write_service.py": "251641571e0b",
+    "backend/core/agent_decision_write_service.py": "74d67b92da55",
+    "backend/core/user_task_service.py": "8bc3dbbef8d7",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e",
+    "backend/core/models.py": "fb17d71da8d7",
+    "backend/service_delivery/models.py": "97c4485941e4",
+    "backend/tests/test_web_projects_durable_boundary.py": "e2ed7fb7f589",
+    "backend/tests/test_nav_stub_task_crud.py": "ef41f7d389da",
+    ".github/workflows/ci.yml": "d6c8c8325420",
+    "frontend-nextjs/components/TaskManagement.tsx": "39e786b64c3b",
+    "frontend-nextjs/lib/project-write-intent.ts": "0419f847a44c",
+    "frontend-nextjs/lib/__tests__/project-write-intent.test.ts": "becc2b682f8e",
+    "frontend-nextjs/components/__tests__/TaskManagement.test.tsx": "f946959d77ea",
+    "frontend-nextjs/tests/components/task-management-data-loading.test.tsx": "36fd60d8e416",
+    "frontend-nextjs/tests/contracts/task-project-public-boundary.cjs": "f7095dc66ccd",
+    "frontend-nextjs/pages/api/v1/projects/operations/[operation_id]/reconcile.ts": "11862e633aa9",
+    "docs/engineering/work_orders/PROJECT_OPERATION_RECEIPTS_2026_12_02.md": "d2ad6100544e"
+  },
+  "artifact_git_blob_prefixes": {
+    "frontend-runner.py": "f136146fbc63",
+    "api-314.junit.xml": "940860290048",
+    "api-314.log": "d6373910404b",
+    "proxy-node.log": "68e058f551c2",
+    "api-311.log": "7bfa3293268b",
+    "README.md": "5e09f4d8300f",
+    "api-runner.py": "1089754c3fbc",
+    "VERIFICATION.json": "b1c00f84787c",
+    "frontend-jest.log": "07617dc8ed78",
+    "api-311.junit.xml": "dd87962667c5"
+  }
+}
