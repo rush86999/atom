@@ -12,25 +12,6 @@ from tests.test_assignment_routes import route_env
 
 def _request(env, tmp_path, monkeypatch, *, with_source, keyed=True):
     calls = {'proposals': 0}
-    # Temporary isolated diagnostic: observe only exception type/site inside
-    # the admission owner. Never expose raw exceptions through the public API.
-    import core.assignment_launch_write_service as launch_owner
-    original_admission = launch_owner.admit_original_launch
-    async def traced_admission(*args, **kwargs):
-        import sys
-        previous = sys.gettrace()
-        def trace(frame, event, value):
-            if frame.f_code.co_filename.endswith("assignment_launch_write_service.py"):
-                if event == "exception":
-                    print("ADMISSION_DIAGNOSTIC", value[0].__name__, frame.f_code.co_name, frame.f_lineno)
-                return trace
-            return None
-        sys.settrace(trace)
-        try:
-            return await original_admission(*args, **kwargs)
-        finally:
-            sys.settrace(previous)
-    monkeypatch.setattr(launch_owner, "admit_original_launch", traced_admission)
     async def proposal(_context, **_kwargs):
         calls['proposals'] += 1
         return {'proposal': {'proposal_kind': 'clarification',
@@ -131,6 +112,13 @@ def test_missing_source_wait_needs_no_model_or_fabricated_reference(route_env, t
     assert record["assignment"]["sources"] == []
     assert record["assignment"]["steps"] == []
     assert record["operations"] == []
+    from core.assignment_executor import assignment_run_projection, AssignmentError
+    assert assignment_run_projection(record["assignment"]) == []
+    without_question = dict(record["assignment"], initial_questions=[])
+    with pytest.raises(AssignmentError, match="at least one step"):
+        assignment_run_projection(without_question)
+    from core.goals.goal_plan_validation import validate_goal_plan
+    assert validate_goal_plan([]), "Executable goal plans must still reject empty work"
     from core.assignment_planner import validate_proposed_plan, AssignmentPlanError
     import copy
     invalid = copy.deepcopy(record["assignment"])
@@ -139,7 +127,7 @@ def test_missing_source_wait_needs_no_model_or_fabricated_reference(route_env, t
         validate_proposed_plan(invalid)
     from core.assignment_plan import new_step
     executable = copy.deepcopy(record["assignment"])
-    executable["steps"] = [new_step(step_id="invented-read", title="Cannot read without a source", operation_type="read", adapter="document.read", effect="read")]
+    executable["steps"] = [new_step(step_id="invented-read", title="Cannot read without a source", operation_type="retrieve", adapter="document.read", effect="read_only")]
     with pytest.raises(AssignmentPlanError, match="at least one authorized source"):
         validate_proposed_plan(executable)
 

@@ -17,7 +17,7 @@ def test_applied_patch_receipt_remains_inspectable_after_cancel(env):
     assert replay["status"] == "already_applied"
     assert env["lifecycle"].get_assignment(run_id) == before
     assert env["lifecycle"].get_task(run_id)["operations"] == operations
-    changed = {**patch, "reason": "different material after cancellation"}
+    changed = {**patch, "invalidate_steps": []}  # Different work, not narrative text.
     with pytest.raises(PlanPatchError, match="conflict|different"):
         apply_plan_patch(env["lifecycle"], run_id, changed)
     assert env["lifecycle"].get_assignment(run_id)["status"] == "cancelled"
