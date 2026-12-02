@@ -17,12 +17,48 @@ from core.models import AuditEventType, AuditLog, GoalObjective, GoalRun, User, 
 from core.orm_transaction_ownership import caller_has_orm_writes
 
 
+def _initial_task_digest(run_id, frame, lifecycle):
+    return decisions._state_digest({'phase': 'initial_assignment', 'run_id': run_id,
+        'operation_id': frame['operation_id'], 'lifecycle': lifecycle})
+
+
+def original_task_material_matches(row):
+    """Verify initial material or a successor sealed by the existing lifecycle CAS.
+
+    This is an integrity check only. Current-authority checks remain with the
+    receipt reader/executor and public mutation routes.
+    """
+    try:
+        params = row.parameters
+        frame = params['original_assignment_launch']
+        lifecycle = params['task_lifecycle']
+        version = lifecycle['task_version']
+        if type(version) is not int or version < 1:
+            return False
+        if version == 1:
+            return ('original_assignment_progress' not in params
+                and frame.get('initial_material_digest') == _initial_task_digest(row.id, frame, lifecycle))
+        return params.get('original_assignment_progress') == original_task_progress_seal(
+            row.id, frame, lifecycle)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def original_task_progress_seal(run_id, frame, lifecycle):
+    """Keyed commitment for a normal lifecycle successor; no new storage owner."""
+    if not isinstance(frame.get('initial_material_digest'), str):
+        raise ValueError('Original task material is unavailable')
+    return decisions._state_digest({'phase': 'assignment_progress', 'run_id': run_id,
+        'operation_id': frame['operation_id'],
+        'initial_material_digest': frame['initial_material_digest'], 'lifecycle': lifecycle})
+
+
 def _material(db, run_id, actor):
     row = db.query(GoalRun).filter(
         GoalRun.id == run_id, GoalRun.workspace_id == actor['workspace_id'],
         GoalRun.tenant_id == actor['tenant_id'], GoalRun.created_by == actor['id'],
     ).populate_existing().first()
-    if row is None:
+    if row is None or not original_task_material_matches(row):
         return None
     goal = db.query(GoalObjective).filter(
         GoalObjective.id == row.goal_id,
@@ -240,9 +276,15 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
                      'actor_id': actor['id'], 'plan_revision': plan.get('plan_revision'),
                      'teaching_revision': (plan.get('teaching_snapshot') or {}).get('revision')}
             conversation = payload.get('conversation_id') or 'assignment-launch-' + run_id
-            executor.lifecycle.stage_assignment_creation(
+            staged = executor.lifecycle.stage_assignment_creation(
                 db, run_id=run_id, actor_id=actor['id'], conversation_id=conversation,
                 objective_text=payload['objective'], assignment=plan, launch_frame=frame)
+            parameters = dict(staged.parameters)
+            sealed_frame = dict(parameters['original_assignment_launch'])
+            sealed_frame['initial_material_digest'] = _initial_task_digest(
+                run_id, sealed_frame, parameters['task_lifecycle'])
+            parameters['original_assignment_launch'] = sealed_frame
+            staged.parameters = parameters
             state = _material(db, run_id, actor)
             success = {**common, 'plan_revision': frame['plan_revision'],
                        'teaching_revision': frame['teaching_revision']}

@@ -1556,7 +1556,7 @@ class TaskLifecycle:
         Returns True iff exactly one row matched (version unchanged)."""
         from datetime import datetime, timezone
 
-        from sqlalchemy import or_
+        from sqlalchemy import or_, cast, Text
 
         from core.models import GoalRun
 
@@ -1569,15 +1569,28 @@ class TaskLifecycle:
             from core.database import get_db_session as factory
         workspace_id = getattr(self.runs, "workspace_id", None)
         with factory() as session:
-            row = session.query(GoalRun).filter(
+            snapshot = session.query(GoalRun, cast(GoalRun.parameters, Text)).filter(
                 GoalRun.id == run_id).first()
-            if row is None:
+            if snapshot is None:
                 return False
+            row, raw_parameters = snapshot
             log = list(row.decision_log or [])
             entry = {"ts": datetime.now(timezone.utc).isoformat()}
             entry.update(decision or {})
             log.append(entry)
             params = dict(row.parameters or {})
+            original_launch = 'original_assignment_launch' in params or any(
+                isinstance(item, dict) and item.get('kind') == 'original_assignment_launch'
+                for item in log)
+            if original_launch:
+                from core.assignment_launch_write_service import (
+                    original_task_material_matches, original_task_progress_seal)
+                # Never bless a peer edit by sealing a successor of corrupted
+                # material. Legacy tasks follow their existing path unchanged.
+                if not original_task_material_matches(row):
+                    return False
+                params['original_assignment_progress'] = original_task_progress_seal(
+                    run_id, params['original_assignment_launch'], lifecycle)
             params[_LIFECYCLE_KEY] = lifecycle
             version_col = (
                 GoalRun.parameters[_LIFECYCLE_KEY][
@@ -1588,6 +1601,8 @@ class TaskLifecycle:
                 # Rows predating the counter read as version 1.
                 conditions.append(version_col.is_(None))
             filters = [GoalRun.id == run_id, or_(*conditions)]
+            if original_launch:
+                filters.append(cast(GoalRun.parameters, Text) == raw_parameters)
             if workspace_id:
                 filters.append(GoalRun.workspace_id == workspace_id)
             updated = session.query(GoalRun).filter(*filters).update(

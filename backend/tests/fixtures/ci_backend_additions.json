@@ -960,6 +960,6 @@
       "HF_HUB_OFFLINE": "1",
       "TRANSFORMERS_OFFLINE": "1"
     },
-    "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -q --tb=short\n"
+    "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_initial_material_probe.py tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -q --tb=short\n"
   }
 ]
