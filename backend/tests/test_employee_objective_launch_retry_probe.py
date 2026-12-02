@@ -208,3 +208,20 @@ def test_deactivation_during_proposal_blocks_result_adoption(objective_launch, m
     response = env['client'].post('/api/assignments/from-objective', json=body)
     assert response.status_code == 503, response.text
     assert (_count(env), calls['proposal']) == (0, 1)
+
+
+def test_lost_preparation_confirmation_recovers_sealed_result_without_reproposal(objective_launch, monkeypatch):
+    from core import employee_launch_preparation as adapter
+    env, body, calls = objective_launch
+    body['idempotency_key'] = 'committed-preparation-lost-response'
+    original = adapter.operations.mark_status
+    def lost_after_commit(record_id, status, **kwargs):
+        result = original(record_id, status, **kwargs)
+        return False if status == adapter.operations.SUCCEEDED else result
+    monkeypatch.setattr(adapter.operations, 'mark_status', lost_after_commit)
+    first = env['client'].post('/api/assignments/from-objective', json=body)
+    assert first.status_code == 503, first.text
+    assert (_count(env), calls['proposal']) == (0, 1)
+    result = _post(env, body)
+    assert result['launch_verification']['effect_scope'] == 'task_admission'
+    assert (_count(env), calls['proposal']) == (1, 1)

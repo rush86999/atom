@@ -2643,12 +2643,15 @@ async def _original_employee_objective(body, current_user, db, *, read_only=Fals
         executor_factory=_executor, read_only=read_only, cancel_only=cancel_only,
         expected_scope=body.original_scope)
     if result.get("status") not in ("verified", "already_applied"):
-        raise HTTPException(int(result.get("http_status") or 503), detail=result)
+        detail = {**result}
+        if isinstance(detail.get("verification"), dict):
+            detail["verification"] = {**detail["verification"], "effect_scope": "task_admission"}
+        raise HTTPException(int(result.get("http_status") or 503), detail=detail)
     data = result["data"]
     proof = {"launch_kind": "employee_objective", "launch_operation_id": data["operation_id"],
         "launch_identity": {"request_id": body.idempotency_key, "actor_id": data["actor_id"],
             "workspace_id": data["workspace_id"], "tenant_id": data["tenant_id"]},
-        "launch_verification": data["verification"]}
+        "launch_verification": {**data["verification"], "effect_scope": "task_admission"}}
     if data.get("cancelled") is True:
         return {**proof, "status": "cancelled", "cancelled": True,
             "original_effect": "none", "run_id": None,

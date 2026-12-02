@@ -556,3 +556,37 @@ test("uncertain discard keeps the original and blocks a replacement", async () =
   expect(screen.getByText("Check original submission")).toBeInTheDocument();
   expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
 });
+
+
+test("lost employee response survives remount without switching to guided transport", async () => {
+  (apiClient.post as jest.Mock).mockRejectedValueOnce(new Error("employee response lost"));
+  const view = render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Original employee work" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-discover-checkbox"));
+  fireEvent.change(screen.getByTestId("assignment-scope-input"), {
+    target: { value: "authorized notes" },
+  });
+  await waitFor(() => expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await screen.findByText("employee response lost");
+  const retained = readLaunchIntent(launchScope)!;
+  expect(retained.kind).toBe("employee_objective");
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  view.unmount();
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request); result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  fireEvent.click(await screen.findByText("Check original submission"));
+  await screen.findByText("The original task was found. No replacement was started.");
+  expect(apiClient.post).toHaveBeenCalledTimes(2);
+  expect((apiClient.post as jest.Mock).mock.calls[1][0]).toBe("/api/assignments/from-objective/reconcile-launch");
+  expect((apiClient.post as jest.Mock).mock.calls[1][1]).toEqual((apiClient.post as jest.Mock).mock.calls[0][1]);
+  expect(readLaunchIntent(launchScope)).toBeNull();
+});
