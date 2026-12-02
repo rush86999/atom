@@ -19,6 +19,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from fastapi import Body, Depends, HTTPException, Query
+from sqlalchemy import Text, cast, update
 from sqlalchemy.orm import Session
 
 from core.auth import get_current_user, User
@@ -31,6 +32,8 @@ from core.user_task_service import (
     TaskNotFound,
     TaskProjectNotFound,
     TaskValidationError,
+    claim_active_user,
+    resolve_active_user,
     create_user_task,
     delete_user_task,
     list_user_tasks,
@@ -156,14 +159,58 @@ def _current_workspace_id(db: Session, current_user: User) -> str:
 def _authorized_project(db: Session, project_id: Any, current_user: User):
     from service_delivery.models import Project
 
-    return (
-        db.query(Project)
+    found = (
+        db.query(Project, cast(Project.metadata_json, Text))
         .filter(
             Project.id == str(project_id),
             Project.workspace_id == _current_workspace_id(db, current_user),
         )
+        .populate_existing()
         .first()
     )
+    if found is None:
+        return None
+    project, raw_metadata = found
+    # Freeze editable values together with the physical nullable JSON. SQL NULL,
+    # JSON null and {} are different material even when ORM decoding overlaps.
+    project._web_write_prior = {
+        "workspace_id": project.workspace_id,
+        "name": project.name,
+        "description": project.description,
+        "raw_metadata": raw_metadata,
+    }
+    return project
+
+
+def _project_actor(db: Session, actor: User) -> User:
+    try:
+        return resolve_active_user(db, actor)
+    except TaskAuthorityError as exc:
+        _raise_task_service_error(exc)
+
+
+def _claim_project_authority(db: Session, actor: User, workspace_id: str) -> None:
+    """Reuse task authority claims and bind the workspace's current tenant."""
+    from core.models import Workspace
+
+    workspace = db.query(Workspace).filter(Workspace.id == workspace_id).populate_existing().first()
+    if workspace is None or resolve_tenant_id(workspace) != resolve_tenant_id(actor):
+        db.rollback()
+        raise router.not_found_error("Workspace", workspace_id)
+    raw_tenant = workspace.tenant_id
+    try:
+        claim_active_user(db, actor)
+    except TaskAuthorityError as exc:
+        _raise_task_service_error(exc)
+    tenant_match = Workspace.tenant_id.is_(None) if raw_tenant is None else Workspace.tenant_id == raw_tenant
+    claim = db.execute(
+        update(Workspace).where(Workspace.id == workspace_id, tenant_match)
+        .values(updated_at=Workspace.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        raise router.conflict_error("Workspace authority changed; no project was written")
 
 
 def _project_name(value: Any) -> str:
@@ -367,6 +414,7 @@ async def create_project(
     """Create a workspace-scoped Project owned by the existing service model."""
     from service_delivery.models import Project
 
+    current_user = _project_actor(db, current_user)
     name = _project_name(payload.get("name"))
     description = _project_description(payload.get("description"))
     color = (
@@ -376,8 +424,10 @@ async def create_project(
     )
     metadata = {"color": color} if color else None
 
+    workspace_id = _current_workspace_id(db, current_user)
+    _claim_project_authority(db, current_user, workspace_id)
     project = Project(
-        workspace_id=_current_workspace_id(db, current_user),
+        workspace_id=workspace_id,
         name=name,
         description=description,
         metadata_json=metadata,
@@ -400,6 +450,7 @@ async def update_project(
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Update editable Project fields without touching financial/status data."""
+    current_user = _project_actor(db, current_user)
     try:
         project = _authorized_project(db, project_id, current_user)
     except HTTPException:
@@ -427,17 +478,18 @@ async def update_project(
         else None
     )
 
+    values = {}
     if name is not None:
-        project.name = name
+        values["name"] = name
     if "description" in payload:
-        project.description = description
+        values["description"] = description
     if "color" in payload:
         metadata = _project_metadata(project)
         if color is None:
             metadata.pop("color", None)
         else:
             metadata["color"] = color
-        project.metadata_json = metadata or None
+        values["metadata_json"] = metadata or None
 
     try:
         tasks = _tasks_for_project(db, str(current_user.id), project.id)
@@ -449,9 +501,33 @@ async def update_project(
             logger.warning("Rollback failed after project task lookup")
         _database_failure("Unable to update project")
 
-    result = _project_payload(project, tasks)
+    from service_delivery.models import Project
+    prior = project._web_write_prior
+    _claim_project_authority(db, current_user, prior["workspace_id"])
+    raw_metadata = prior["raw_metadata"]
+    metadata_match = (Project.metadata_json.is_(None) if raw_metadata is None
+                      else cast(Project.metadata_json, Text) == raw_metadata)
+    description_match = (Project.description.is_(None) if prior["description"] is None
+                         else Project.description == prior["description"])
+    # An empty patch still claims prior material but preserves the timestamp.
+    claimed = db.execute(
+        update(Project).where(
+            Project.id == project.id,
+            Project.workspace_id == prior["workspace_id"],
+            Project.name == prior["name"], description_match, metadata_match,
+        ).values(**(values or {"updated_at": Project.updated_at}))
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise router.conflict_error("Project changed; no edit was applied")
     _commit_or_fail(db, "Unable to update project")
-    return {"success": True, "project": result}
+    try:
+        db.refresh(project)
+    except Exception:
+        logger.warning("Project refresh failed after update")
+        _database_failure("Unable to confirm updated project")
+    return {"success": True, "project": _project_payload(project, tasks)}
 
 
 # ============================================================================

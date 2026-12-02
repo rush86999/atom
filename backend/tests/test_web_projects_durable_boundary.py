@@ -190,3 +190,139 @@ def test_inconsistent_workspace_scope_cannot_mutate_or_link_foreign_project(worl
         assert db.get(Project, 'foreign-default-project').name == 'Retained peer project'
         assert db.query(UserTask).count() == 1
         assert db.get(UserTask, own_task['id']).project_id is None
+
+
+# Project writes reuse current authority claims and exact editable material.
+from sqlalchemy import null
+from service_delivery.models import Project, ProjectStatus
+import api.nav_stub_routes as routes
+
+def test_unchanged_actor_can_create(world):
+ client,sessions=world
+ result=client.post('/api/v1/projects',json={'name':'Allowed'})
+ assert result.status_code in (200,201),result.text
+ with sessions() as db: assert db.query(Project).count()==1
+
+@pytest.mark.parametrize('operation',['create','update'])
+def test_actor_deactivated_after_resolution_cannot_write(world,monkeypatch,operation):
+ client,sessions=world
+ if operation=='update':
+  with sessions() as db: db.add(Project(id='race-project',workspace_id='web-workspace',name='Peer original'));db.commit()
+ original=routes._current_workspace_id
+ def deactivate(db,actor):
+  workspace=original(db,actor)
+  with sessions() as peer:
+   user=peer.get(User,'web-owner');user.is_active=False;user.status='inactive';peer.commit()
+  return workspace
+ monkeypatch.setattr(routes,'_current_workspace_id',deactivate)
+ if operation=='create': result=client.post('/api/v1/projects',json={'name':'Forbidden'})
+ else: result=client.put('/api/v1/projects/race-project',json={'name':'Forbidden'})
+ with sessions() as db:
+  rows=db.query(Project).all();state=[(r.id,r.name) for r in rows]
+ assert result.status_code in (403,404,409),f'HTTP {result.status_code}; durable rows={state}'
+ assert state==([] if operation=='create' else [('race-project','Peer original')])
+
+def test_peer_project_change_after_lookup_is_preserved(world,monkeypatch):
+ client,sessions=world
+ with sessions() as db:db.add(Project(id='race-project',workspace_id='web-workspace',name='Original'));db.commit()
+ original=routes._authorized_project
+ def peer_update(db,project_id,actor):
+  row=original(db,project_id,actor)
+  with sessions() as peer:
+   peer.get(Project,'race-project').name='Peer winner';peer.commit()
+  return row
+ monkeypatch.setattr(routes,'_authorized_project',peer_update)
+ result=client.put('/api/v1/projects/race-project',json={'name':'Stale overwrite'})
+ with sessions() as db: actual=db.get(Project,'race-project').name
+ assert result.status_code==409 and actual=='Peer winner',f'HTTP {result.status_code}; durable name={actual}'
+
+@pytest.mark.parametrize('operation', ['create', 'update'])
+@pytest.mark.parametrize('field,value', [('status','inactive'),('role','guest'),('workspace_id','moved-workspace'),('tenant_id','moved-tenant')])
+def test_actor_material_change_before_claim_is_refused(world,monkeypatch,operation,field,value):
+    client,sessions=world
+    if operation=='update':
+        with sessions() as db:
+            db.add(Project(id='material-project',workspace_id='web-workspace',name='Original'));db.commit()
+    original=routes._current_workspace_id
+    def change(db,actor):
+        workspace=original(db,actor)
+        with sessions() as peer:
+            setattr(peer.get(User,'web-owner'),field,value);peer.commit()
+        return workspace
+    monkeypatch.setattr(routes,'_current_workspace_id',change)
+    result=(client.post('/api/v1/projects',json={'name':'Forbidden'}) if operation=='create' else client.put('/api/v1/projects/material-project',json={'name':'Forbidden'}))
+    assert result.status_code in (403,404,409),result.text
+    with sessions() as db:
+        rows=db.query(Project).all()
+        assert [(r.id,r.name) for r in rows]==([] if operation=='create' else [('material-project','Original')])
+        assert getattr(db.get(User,'web-owner'),field)==value
+
+@pytest.mark.parametrize('metadata',[None,{}, {'retained':'value'}])
+def test_unchanged_nullable_metadata_is_editable(world,metadata):
+    client,sessions=world
+    with sessions() as db:
+        db.add(Project(id='nullable-project',workspace_id='web-workspace',name='Original',metadata_json=metadata));db.commit()
+    result=client.put('/api/v1/projects/nullable-project',json={'name':'Updated'})
+    assert result.status_code==200,result.text
+    with sessions() as db:
+        row=db.get(Project,'nullable-project');assert row.name=='Updated' and row.metadata_json==metadata
+
+def test_physical_sql_null_metadata_is_editable(world):
+    client,sessions=world
+    with sessions() as db:
+        db.add(Project(id='sql-null-project',workspace_id='web-workspace',name='Original',metadata_json=null()));db.commit()
+    result=client.put('/api/v1/projects/sql-null-project',json={'description':'New description'})
+    assert result.status_code==200,result.text
+    with sessions() as db:
+        row=db.get(Project,'sql-null-project');assert row.description=='New description' and row.metadata_json is None
+
+def test_peer_financial_writer_is_preserved(world,monkeypatch):
+    client,sessions=world
+    with sessions() as db:
+        db.add(Project(id='financial-project',workspace_id='web-workspace',name='Original',budget_amount=1,status=ProjectStatus.ACTIVE));db.commit()
+    original=routes._authorized_project
+    def change(db,project_id,actor):
+        row=original(db,project_id,actor)
+        with sessions() as peer:
+            peer.get(Project,'financial-project').budget_amount=99;peer.commit()
+        return row
+    monkeypatch.setattr(routes,'_authorized_project',change)
+    result=client.put('/api/v1/projects/financial-project',json={'name':'Updated'})
+    assert result.status_code==200,result.text
+    with sessions() as db:
+        row=db.get(Project,'financial-project');assert row.budget_amount==99 and row.status==ProjectStatus.ACTIVE and row.name=='Updated'
+
+@pytest.mark.parametrize('metadata',[None,{}, {'peer':'winner'}])
+def test_peer_metadata_material_cannot_be_overwritten(world,monkeypatch,metadata):
+    client,sessions=world
+    with sessions() as db:
+        db.add(Project(id='metadata-race',workspace_id='web-workspace',name='Original',metadata_json={'original':True}));db.commit()
+    original=routes._authorized_project
+    def change(db,project_id,actor):
+        row=original(db,project_id,actor)
+        with sessions() as peer:
+            peer.get(Project,'metadata-race').metadata_json=metadata;peer.commit()
+        return row
+    monkeypatch.setattr(routes,'_authorized_project',change)
+    result=client.put('/api/v1/projects/metadata-race',json={'color':'#abcdef'})
+    assert result.status_code==409,result.text
+    with sessions() as db:
+        row=db.get(Project,'metadata-race');assert row.metadata_json==metadata and row.name=='Original'
+
+def test_workspace_move_before_claim_preserves_peer_and_refuses_write(world,monkeypatch):
+    from core.models import Workspace, Tenant
+    client,sessions=world
+    with sessions() as db:
+        db.add(Tenant(id='peer-tenant',name='Peer',subdomain='peer-project-race',plan_type='free',edition='personal'));db.commit()
+    original=routes.claim_active_user
+    def move(db,actor):
+        result=original(db,actor)
+        with sessions() as peer:
+            peer.get(Workspace,'web-workspace').tenant_id='peer-tenant';peer.commit()
+        return result
+    monkeypatch.setattr(routes,'claim_active_user',move)
+    result=client.post('/api/v1/projects',json={'name':'Forbidden'})
+    assert result.status_code==409,result.text
+    with sessions() as db:
+        assert db.query(Project).count()==0
+        assert db.get(Workspace,'web-workspace').tenant_id=='peer-tenant'
