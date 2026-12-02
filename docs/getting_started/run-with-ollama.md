@@ -1,91 +1,153 @@
-# Run Atom with Ollama (Free, Local, No API Key)
+# Run Atom with Ollama: local model setup
 
-Atom supports any OpenAI-compatible local LLM backend. [Ollama](https://ollama.ai)
-is the easiest — install it, pull a model, and Atom handles the rest.
+Use a configured Ollama route when you want inference on your own hardware.
+Local Ollama itself does not require a provider API key, but the model must be
+installed, reachable and admitted for the requested work. This is setup guidance,
+not a guarantee that any OpenAI-compatible server or arbitrary model supports
+every Atom task.
 
-## Prerequisites
+The examples below are POSIX shell examples against current repository
+configuration. Use the [quick-start guide](quick-start.md) for its declared
+qualified release snapshot and the [installation guide](INSTALLATION.md) for
+platform-specific paths. Docker, manual setup and model quality do not inherit
+another platform's qualification.
 
-1. Install [Ollama](https://ollama.ai) (one download, runs on macOS/Linux/Windows)
-2. Pull a model:
-   ```bash
-   ollama pull llama3:8b        # Fast, good for most tasks
-   # or
-   ollama pull qwen2.5:7b       # Good coding model
-   # or
-   ollama pull mixtral:8x7b     # Larger, more capable (needs ~26GB RAM)
-   ```
+## 1. Prepare one local model
 
-## Option A: Quick Start Script
+Install Ollama through its [official instructions](https://docs.ollama.com/faq).
+Choose one model appropriate for your disk, memory and required features; do not
+download several large models just to follow this guide. See the current
+[Ollama CLI reference](https://docs.ollama.com/cli) for model installation and
+inspection commands. For example, these inspect the local installation:
 
 ```bash
-git clone https://github.com/rush86999/atom.git
-cd atom
-./scripts/quickstart.sh
-# Edit backend/.env — set ATOM_LOCAL_ONLY=true
-./scripts/dev.sh          # launches the full app (main_api_app) plus frontend;
-                          # minimal_app is the separate smoke subset.
+ollama ls
+ollama ps
 ```
 
-## Option B: Docker
+A listed or loaded model is not proof that Atom served a particular request or
+that the model can perform unfamiliar work correctly. Local inference consumes
+hardware, disk, memory and electricity; no universal quality or zero-cost claim
+is made here.
+
+## 2. Choose the launch method
+
+### A. Native quick-start scripts
+
+In a fresh owned checkout, ensure the intended interpreter is installed, then
+validate selection before installation:
 
 ```bash
-git clone https://github.com/rush86999/atom.git
-cd atom
-cp .env.example .env   # fresh checkout only; do not overwrite an existing .env
-# Edit .env — set:
-#   ATOM_LOCAL_ONLY=true
-#   OLLAMA_BASE_URL=http://host.docker.internal:11434/v1
-#   SECRET_KEY=<run: openssl rand -base64 32>
-#   JWT_SECRET_KEY=<run: openssl rand -base64 32>
-#   BYOK_ENCRYPTION_KEY=<run: openssl rand -base64 32>
+command -v python3.11
+PYTHON=python3.11 bash scripts/quickstart.sh --check-python
+```
+
+The current repository guard accepts Python 3.11–3.13. With an available named interpreter, check mode selects it and exits before
+dependency, virtual-environment or configuration work. Read the printed
+interpreter: if the requested executable is unavailable, current selection can
+fall back to an existing environment/system interpreter. An actual setup uses an existing `backend/venv` first, so
+verify that environment too or use a fresh checkout; do not assume the check
+silently replaces it.
+
+For the actual setup:
+
+```bash
+PYTHON=python3.11 bash scripts/quickstart.sh
+```
+
+Setup installs dependencies and creates private configuration when missing.
+Preserve existing state and secrets. Then set the values in the next section
+in the installation's private configuration and start your owned development
+stack with `bash scripts/dev.sh`. Its default frontend/backend ports are 3001
+and 8001; use the origins printed by the launch when ports are overridden.
+
+### B. Personal Docker Compose
+
+The current [personal Compose file](../../docker-compose-personal.yml) publishes
+frontend 3001/backend 8001 and declares a host-gateway alias. In a **fresh** checkout,
+prepare the private root configuration using the installation instructions;
+never overwrite an existing `.env` or regenerate its secrets for a restart.
+Configure local-only mode and the installed model, with the container endpoint:
+
+```dotenv
+ATOM_LOCAL_ONLY=true
+OLLAMA_BASE_URL=http://host.docker.internal:11434/v1
+OLLAMA_MODEL=your-installed-local-model
+```
+
+Then the owned stack can be started with:
+
+```bash
 docker compose -f docker-compose-personal.yml up -d --build
-# Frontend: http://localhost:3001   Backend: http://localhost:8001
 ```
 
-## Option C: Manual Setup
+The host daemon still needs to be reachable from the backend container. Docker
+network reachability varies by host; follow Ollama's official network settings
+for the intended trusted boundary rather than exposing its unauthenticated
+service broadly. Declaring a host alias alone is not a live connectivity test.
 
-```bash
-# Backend
-cd backend
-python -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+### C. Separate/manual processes
 
-# Configure for local-only mode
-export ATOM_LOCAL_ONLY=true
-export OLLAMA_BASE_URL=http://localhost:11434/v1
-export DATABASE_URL=sqlite:///./atom_dev.db
-export SECRET_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+Follow the [manual installation reference](INSTALLATION.md) to prepare the
+supported environment, frontend dependencies and persistent private
+configuration. The full backend entry is `main_api_app:app`; `minimal_app` is a
+separate smoke subset. The [development launcher](../../scripts/dev.sh) shows the
+matching backend and frontend origins and process commands. Launch both parts
+under your chosen procedure; starting only Uvicorn does not start the UI.
+Do not replace an existing database URL or mint new signing keys on each launch.
 
-# Start the FULL app (main_api_app:app) — from repo root
-cd ..
-PYTHONPATH=$PWD:$PWD/backend ./backend/venv/bin/python -m uvicorn main_api_app:app --reload --port 8001
+## 3. Configure the selected route
+
+For native local Ollama, use the private backend configuration:
+
+```dotenv
+ATOM_LOCAL_ONLY=true
+OLLAMA_BASE_URL=http://localhost:11434/v1
+OLLAMA_MODEL=your-installed-local-model
 ```
 
-## Verifying It Works
+Replace the model placeholder with the actual installed local model id. Ollama's
+[OpenAI compatibility documentation](https://docs.ollama.com/api/openai-compatibility)
+uses the `/v1` base path and documents a subset of the OpenAI API, not every
+feature of every model.
 
-1. Open http://localhost:3001
-2. Send a chat message: "Hello, what can you help me with?"
-3. The response comes from your local Ollama model — no cloud, no API key, no cost
+Keep signing/encryption keys persistent through restarts. After configuration
+changes, restart only your owned process using its operator procedure; a stale
+server may still use the old configuration. Never restart someone else's
+acceptance world or create a replacement data directory to work around a
+storage-guard refusal.
 
-## Configuring Which Model Atom Uses
+If your supported profile exposes local-model settings/discovery, use those
+controls to inspect availability. Discovery and user-entered capability labels
+are not themselves task-quality or compatibility qualifications. Current
+routing policy, context limits and actual capability evidence still apply.
 
-The cognitive tier system assigns local models to tiers. To customize which
-Ollama model handles which task complexity:
+## 4. Verify an authorized request
 
-1. Go to **Settings → Local Models** (`/settings/local-models`)
-2. Register your Ollama endpoint (it's auto-detected if on localhost)
-3. Click "Discover Models" — Atom finds all your Ollama models
-4. Set capabilities (tools, vision, reasoning) per model
+Use a small known-input task through the supported UI after the operator has
+authorized inference. Check the actual served-route attribution exposed by that
+flow and compare the output against the expected result. A saved endpoint,
+provider-status read, local process or successful HTTP status alone does not
+prove that Ollama served the answer or that it is correct. If route attribution
+is unavailable, leave that boundary unverified rather than inferring it.
 
-Atom's learning router will then re-rank candidates based on observed outcomes,
-preferring the local model when it performs well — at zero cost.
+Retain an interruption as incomplete; do not mistake a visible partial for a
+finished task or automatically duplicate it with another generation attempt.
+No model inference was run to qualify this documentation correction.
 
-## Privacy
+## Privacy and storage boundaries
 
-With `ATOM_LOCAL_ONLY=true`, Atom:
-- ✅ Never sends data to any cloud LLM API
-- ✅ Never sends data to external pricing APIs
-- ✅ Runs entirely on your machine
-- ✅ Stores all data in a local SQLite database
+`ATOM_LOCAL_ONLY` controls Atom's local-only **model-routing admission**. It is
+not a whole-machine network firewall. Ollama explicitly documents that a local
+server can serve cloud models after sign-in; ensure the selected model and
+daemon settings match the intended locality. Integrations, tools and other
+application services have their own outbound behavior and permissions.
 
-Your prompts, responses, and learned routing data never leave your computer.
+Atom's normal personal storage includes SQLite, local vector/memory stores and
+files; it is not all one SQLite database. Actual destinations depend on operator
+configuration. Keep the existing anchored paths and storage checks; changing an
+inference flag does not relocate data, stop unrelated network traffic or prove
+that prompts from every process remain on the machine.
+
+For provider credentials, account/endpoint distinctions, status reads and
+qualification limits, see [LLM provider setup](../guides/LLM_PROVIDERS.md).
