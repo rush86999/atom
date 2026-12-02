@@ -1,0 +1,243 @@
+"""Hosted-only current-schema logical restore; parent imports stdlib only.
+
+Uses the existing fresh initializer and canonical main_api_app/auth/routes.
+Never accepts a user URL, container or database name. Does not run locally.
+Raw logs/dump stay private on the disposable runner; upload only proof JSON.
+"""
+import hashlib
+from http.client import HTTPConnection, HTTPException
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE, TARGET = 'atom_restore_source', 'atom_restore_target'
+STAGE = 'preflight'
+CHILD_GUARD = "import os; assert os.environ.get('ATOM_RESTORE_GUARD_ACTIVE') == 'loopback-python-v1', 'Loopback guard did not load'; "
+
+
+def require(value, label):
+    if not value:
+        raise RuntimeError(label)
+
+
+def main():
+    global STAGE
+    require(os.environ.get('GITHUB_ACTIONS') == 'true', 'Hosted GitHub runner required')
+    require(os.environ.get('GITHUB_REPOSITORY') == 'rush86999/atom', 'Repository identity mismatch')
+    runner = Path(os.environ['RUNNER_TEMP']).resolve()
+    out = runner / 'current-schema-restore-proof'
+    world = runner / 'current-schema-restore-private'
+    require(not out.exists() and not world.exists(), 'Fresh qualification paths required')
+    out.mkdir(); world.mkdir()
+    executed_source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    require(executed_source == os.environ['GITHUB_SHA'], 'Workflow/source identity mismatch')
+    report = {'phase': 'incomplete', 'source_prefix': executed_source[:12],
+        'scope': 'Current-source single-database logical SQL recovery and canonical authenticated API readback in controlled test mode',
+        'app_complete': False, 'public_readbacks': [], 'process_pids': []}
+    container = os.environ['ATOM_RESTORE_PG_CONTAINER']
+    require(bool(re.fullmatch(r'[0-9a-f]{64}', container)), 'Explicit service container required')
+    inspect = json.loads(subprocess.check_output(['docker', 'inspect', container], text=True))[0]
+    require(inspect['Id'] == container and inspect['State']['Running'], 'Owned service identity mismatch')
+    require(inspect['Config']['Image'] == 'postgres:15', 'Expected PostgreSQL image required')
+    pg_env = dict(os.environ, PGPASSWORD='postgres')  # Disposable service fixture only.
+    app = None
+    logs = []
+    def pg(tool, args, *, data=None, output=None):
+        command = ['docker', 'exec'] + (['-i'] if data is not None else []) + [
+            '--env', 'PGPASSWORD', container, tool, *args]
+        result = subprocess.run(command, input=data, stdout=output or subprocess.PIPE,
+            stderr=subprocess.PIPE, env=pg_env, timeout=180)
+        require(result.returncode == 0, 'PostgreSQL command refused at ' + STAGE)
+        return result.stdout
+    def sql(database, statement):
+        return pg('psql', ['-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', database],
+            data=statement.encode()).decode()
+    def identity(database):
+        row = json.loads(sql(database, "SELECT json_build_object('database',current_database(),'user',current_user,'schema',current_schema(),'version',current_setting('server_version'),'cluster',(SELECT system_identifier::text FROM pg_control_system()));"))
+        require((row['database'], row['user'], row['schema']) == (database, 'postgres', 'public'), 'Database identity mismatch')
+        require(row['version'].startswith('15.'), 'Expected PostgreSQL15')
+        return row
+    def snapshot(database):
+        names = sql(database, "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename;").splitlines()
+        tables = {}
+        for name in names:
+            quoted = '"' + name.replace('"', '""') + '"'
+            rows = sql(database, 'SELECT row_to_json(t)::text FROM public.' + quoted + ' AS t ORDER BY row_to_json(t)::text;')
+            tables[name] = {'rows': len(rows.splitlines()), 'sha256': hashlib.sha256(rows.encode()).hexdigest()}
+        structure = sql(database, "SELECT c.relname,a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attgenerated,coalesce(pg_get_expr(d.adbin,d.adrelid),'') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE n.nspname='public' AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum;")
+        indexes = sql(database, "SELECT tablename,indexname,indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY tablename,indexname;")
+        constraints = sql(database, "SELECT c.relname,k.conname,pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' ORDER BY c.relname,k.conname;")
+        sequences = sql(database, "SELECT sequencename,data_type,start_value,min_value,max_value,increment_by,cycle,cache_size,last_value FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename;")
+        heads = sql(database, 'SELECT version_num FROM public.alembic_version ORDER BY version_num;').splitlines()
+        return {'tables': tables, 'heads': heads, 'schema_catalog_sha256': hashlib.sha256((structure+indexes+constraints).encode()).hexdigest(),
+                'sequence_state_sha256': hashlib.sha256(sequences.encode()).hexdigest()}
+    secret = secrets.token_urlsafe(48)
+    password = 'Restore-' + secrets.token_hex(16) + '!9'
+    email = 'restore-qualification@example.com'
+    def environment(database):
+        home = world / 'home'; home.mkdir(exist_ok=True)
+        env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'LANG': 'C.UTF-8',
+            'PYTHONUNBUFFERED': '1', 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONNOUSERSITE': '1',
+            # Explicit owned PostgreSQL URL: TESTING=1 would force SQLite.
+            'DATABASE_URL': 'postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/' + database,
+            'ENVIRONMENT': 'test', 'SECRET_KEY': secret, 'ATOM_DEPLOYMENT_AUDIENCE': 'development',
+            'ATOM_PRODUCT_PROFILE': 'core', 'ATOM_LOCAL_ONLY': 'true',
+            'PYTHONPATH': str(ROOT/'scripts/acceptance/hosted_restore_guard')+os.pathsep+str(ROOT/'backend'),
+            'ATOM_RESTORE_GUARD_FILE': str(world/'blocked-network.jsonl'),
+            'ATOM_DATA_DIR': str(world/'data'), 'ATOM_OFFICE_DIR': str(world/'office'),
+            'ATOM_OUTPUT_DIR': str(world/'output'), 'ATOM_EMAIL_ATTACHMENT_DIR': str(world/'attachments'),
+            'ATOM_LANCEDB_PATH': str(world/'lance'), 'LANCEDB_URI': str(world/'lance'), 'LANCEDB_URI_BASE': str(world/'lance'),
+            'BYOK_CONFIG_FILE': str(world/'byok-config.json'), 'BYOK_KEYS_FILE': str(world/'byok-keys.json'),
+            'BYOK_ENC_KEY_FILE': str(world/'byok-encryption-key'), 'EMBEDDING_REGISTRY_FILE': str(world/'embeddings.json'),
+            'ATOM_PAIR_MEMO_PATH': str(world/'pair-memos.json'), 'ATOM_BPE_DATA_DIR': str(world/'bpe'),
+            'ATOM_BOOTSTRAP_PASSWORD_FILE': str(world/'bootstrap-password'),
+            'LOG_FILE': str(world/'app.log'), 'AUDIT_LOG_PATH': str(world/'audit.log'),
+            'ENABLE_SCHEDULER': 'false', 'ENABLE_INGESTION_SYNC': 'false', 'ATOM_AGENT_EVOLUTION_ENABLED': 'false',
+            'ATOM_CHAT_STREAMING': 'false', 'MEMORY_CONSOLIDATION_ENABLED': 'false',
+            'ENABLE_EMAIL_ATTACHMENT_MEMORY_INDEX': 'false', 'ENABLE_BINARY_INGESTION': 'false',
+            'ATOM_DB_SNAPSHOT_MIN_FREE_MB': '1099511627776', 'ATOM_EXCHANGE_MAINTENANCE_INTERVAL_MIN': '1000000',
+            'ATOM_EMAIL_SEND_DISABLED': 'true', 'ATOM_ASSIGNMENT_ALLOW_LIVE_SEND': 'false',
+            'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
+        return env
+    def stop():
+        nonlocal app
+        if app is not None:
+            app.terminate()
+            try: app.wait(timeout=15)
+            except subprocess.TimeoutExpired: app.kill(); app.wait(timeout=10)
+            app = None
+    def http(method, path, body=None, token=None):
+        conn = HTTPConnection('127.0.0.1', port, timeout=20)
+        headers = {'Content-Type': 'application/json'}
+        if token: headers['Authorization'] = 'Bearer ' + token
+        conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+        response = conn.getresponse(); raw = response.read(); status = response.status; conn.close()
+        try: value = json.loads(raw)
+        except ValueError: value = {}
+        return status, value
+    def ok(method, path, body=None, token=None, expected=(200,)):
+        status, value = http(method, path, body, token)
+        require(status in expected, 'Public route refused: ' + method + ' ' + path + ' status=' + str(status))
+        return value
+    def start(database, label):
+        nonlocal app, port
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0)); listener.listen(128)
+        port = listener.getsockname()[1]
+        env = environment(database)
+        # Existing canonical startup test gate, not an auth/DB dependency override.
+        # PYTEST_VERSION alone leaves models_registration's optional imports intact.
+        env['PYTEST_VERSION'] = 'hosted-restore-qualification'
+        env['PORT'] = str(port)
+        env['ATOM_RESTORE_LISTEN_FD'] = str(listener.fileno())
+        log = world/(label+'.log'); logs.append(log)
+        with log.open('wb') as handle:
+            app = subprocess.Popen([sys.executable, '-c', CHILD_GUARD + "import uvicorn; uvicorn.run('main_api_app:app', host='127.0.0.1', port=int(os.environ['PORT']), fd=int(os.environ['ATOM_RESTORE_LISTEN_FD']))"],
+                cwd=ROOT/'backend', env=env, stdout=handle, stderr=subprocess.STDOUT, pass_fds=(listener.fileno(),))
+        listener.close()
+        report['process_pids'].append(app.pid)
+        end = time.monotonic()+90
+        while time.monotonic()<end:
+            require(app.poll() is None, 'API process exited before readiness')
+            try:
+                status, _ = http('GET','/health')
+                if status == 200: return
+            except (OSError, HTTPException): pass
+            time.sleep(.5)
+        raise RuntimeError('Canonical API readiness deadline')
+    def login():
+        value = ok('POST','/api/auth/login', {'username':email,'password':password})
+        token = value.get('access_token') or (value.get('data') or {}).get('access_token')
+        require(isinstance(token,str) and token, 'Login confirmation missing')
+        return token
+    def scope(token):
+        value=ok('GET','/api/auth/me',token=token)
+        return {key:value.get(key) for key in ['id','workspace_id','tenant_id','role']}
+    port = 0
+    try:
+        STAGE='fresh_initializer'
+        source_identity=identity(SOURCE)
+        require(sql(SOURCE,"SELECT count(*) FROM pg_tables WHERE schemaname='public';").strip()=='0','Source database must be empty')
+        init_log=world/'initializer.log';logs.append(init_log)
+        with init_log.open('wb') as handle:
+            result=subprocess.run([sys.executable,'-c',CHILD_GUARD + "import runpy; runpy.run_path('scripts/initialize_postgres.py', run_name='__main__')"],cwd=ROOT/'backend',env=environment(SOURCE),stdout=handle,stderr=subprocess.STDOUT,timeout=180)
+        require(result.returncode==0,'Existing fresh initializer refused')
+        STAGE='canonical_source_setup'
+        start(SOURCE,'source-api')
+        registered=ok('POST','/api/auth/register',{'email':email,'password':password,'first_name':'Restore','last_name':'Fixture'})
+        token=registered['access_token'];principal=scope(token)
+        require(all(principal.get(k) for k in ['id','workspace_id','tenant_id']),'Canonical principal scope incomplete')
+        canvas=ok('POST','/api/canvas',{'title':'Restored qualification canvas','canvas_type':'document'},token=token)
+        canvas_id=canvas['canvas_id']
+        source_canvas=ok('GET','/api/canvas/'+canvas_id,token=token)
+        rule=ok('POST','/api/autonomy/never-rules',{'name':'Qualification human decision','match':{'domain':['finance']},'enabled':True},token=token,expected=(201,))['rule']
+        source_rules=ok('GET','/api/autonomy/never-rules',token=token)
+        stop();token=None
+        STAGE='seed_changed_lineage_tombstone'
+        # Synthetic SQL-only tombstone; no file is advertised as accessible.
+        sql(SOURCE,"INSERT INTO dataset_entries(id,source,external_id,content_hash,entity_name,dataset_name,parquet_path,status,source_document_id) VALUES ('restore-removed-source','qualification','removed-source','synthetic-version','Qualification','restore_removed_source','/not-materialized-removed.parquet','removed','restore-original-document');")
+        STAGE='stopped_source_snapshot'
+        require(sql(SOURCE,"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid();").strip()=='0','Source still has application clients')
+        before=snapshot(SOURCE)
+        require('action_autonomy_rules' in before['tables'] and before['tables']['action_autonomy_rules']['rows']==1,'New autonomy material missing')
+        report['source_identity']={k:source_identity[k] for k in ['database','version','schema']}
+        STAGE='dump_and_empty_target'
+        archive=world/'database.dump'
+        with archive.open('wb') as handle: pg('pg_dump',['-U','postgres','-d',SOURCE,'--format=custom','--no-owner','--no-acl'],output=handle)
+        require(snapshot(SOURCE)==before,'Source changed while writers stopped')
+        pg('createdb',['-U','postgres','--template=template0','--encoding=UTF8',TARGET])
+        target_identity=identity(TARGET)
+        require(target_identity['cluster']==source_identity['cluster'],'Target cluster identity mismatch')
+        require(sql(TARGET,"SELECT count(*) FROM pg_tables WHERE schemaname='public';").strip()=='0','Restore target must be empty')
+        STAGE='single_transaction_restore'
+        pg('pg_restore',['-U','postgres','-d',TARGET,'--exit-on-error','--single-transaction','--no-owner','--no-acl'],data=archive.read_bytes())
+        restored=snapshot(TARGET);require(restored==before,'Exact SQL content/catalog/sequence/heads restore mismatch')
+        (out/'source-snapshot.json').write_text(json.dumps(before,indent=2)+'\n')
+        (out/'restored-snapshot.json').write_text(json.dumps(restored,indent=2)+'\n')
+        report.update(sql_tables=len(before['tables']),migration_heads=before['heads'],exact_sql_snapshot_equal=True,source_unchanged_during_dump=True,
+            archive_bytes=archive.stat().st_size,archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),target_empty_before_restore=True)
+        for label in ['restored-api-first','restored-api-second']:
+            STAGE=label;start(TARGET,label)
+            require(http('GET','/api/auth/me')[0]==401,'Unauthenticated read must refuse')
+            token=login();require(scope(token)==principal,'Restored principal/scope changed')
+            require(ok('GET','/api/canvas/'+canvas_id,token=token)==source_canvas,'Restored canonical canvas changed')
+            require(ok('GET','/api/autonomy/never-rules',token=token)==source_rules,'Restored owner exception changed')
+            report['public_readbacks'].append({'phase':label,'login':200,'same_principal_scope':True,'same_canvas':True,'same_never_rules':True,'unauthenticated':401})
+            stop();token=None
+        require(len(set(report['process_pids']))==3,'Three distinct API processes required')
+        require(snapshot(SOURCE)==before,'Source changed after restored API readbacks')
+        loads=[json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
+        require(set(report['process_pids']).issubset({row['pid'] for row in loads}),'Guard-load PID proof missing')
+        report['python_guard_loaded_api_pids']=report['process_pids']
+        report.update(phase='passed',canonical_auth_override=False,model_inference_requested_by_harness=False,
+            provider_transport_counter='not instrumented; no provider/model action requested; Python external networking denied',
+            auth_bookkeeping='Normal source registration and restored logins write auth/session/audit bookkeeping after the exact restore comparison.',
+            limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','SQL logical recovery only: external files/vectors, roles/ACLs/extensions/PITR/container restart/multiworker/soak are not certified.','Synthetic archive remains private on disposable runner; no user backup was read.'])
+    finally:
+        stop()
+        report['last_stage']=STAGE
+        blocked=world/'blocked-network.jsonl'
+        report['blocked_python_network_attempts']=len(blocked.read_text().splitlines()) if blocked.exists() else 0
+        diagnostics=[]
+        for log in logs:
+            text=log.read_text(errors='replace')
+            diagnostics.append({'log':log.name,'bytes':log.stat().st_size,
+                'traceback_frames':re.findall(r'^\s*File "([^"\n]+)", line (\d+), in ([^\n]+)',text,re.M),
+                'exception_types':re.findall(r'^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Violation)):',text,re.M)})
+        (out/'diagnostics.json').write_text(json.dumps(diagnostics,indent=2)+'\n')
+        (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
+    print(json.dumps({'phase':report['phase'],'source_prefix':report['source_prefix'],'sql_tables':report['sql_tables'],'restored_api_processes':len(report['public_readbacks'])}))
+
+
+if __name__=='__main__':
+    try: main()
+    except Exception as exc:
+        print(json.dumps({'phase':'qualification_not_passed','stage':STAGE,'error_type':type(exc).__name__}))
+        raise SystemExit(1)

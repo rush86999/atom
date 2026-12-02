@@ -1,0 +1,54 @@
+name: Current-schema PostgreSQL logical restore diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/postgres-current-restore-20261202]
+    paths:
+      - 'backend/**'
+      - 'scripts/acceptance/current_schema_pg_restore.py'
+      - 'scripts/acceptance/hosted_restore_guard/**'
+      - 'scripts/tests/test_hosted_restore_guard.py'
+      - '.github/workflows/postgres-current-restore.yml'
+permissions:
+  contents: read
+jobs:
+  current-schema-logical-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: atom_restore_source
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --memory=512m --cpus=1
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Offline guard and hosted-only admission controls
+        run: python scripts/tests/test_hosted_restore_guard.py
+      - name: Install existing dependencies on disposable hosted runner
+        run: python -m pip install -r backend/requirements.txt
+      - name: Current initializer, exact restore and canonical API restart twins
+        env:
+          ATOM_RESTORE_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: python scripts/acceptance/current_schema_pg_restore.py
+      - name: Retain structural proof only, never dump credentials or raw logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: current-schema-postgres-restore-proof
+          path: ${{ runner.temp }}/current-schema-restore-proof/
+          if-no-files-found: warn
+          retention-days: 30
