@@ -1,0 +1,9 @@
+{
+  "phase": "passed",
+  "current_pid": 42564,
+  "changed_pid": 42565,
+  "current_own_and_sibling": 1,
+  "changed_own_and_sibling": 0,
+  "foreign_reader": 0,
+  "journal_unchanged": true
+}

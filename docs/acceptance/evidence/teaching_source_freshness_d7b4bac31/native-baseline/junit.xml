@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="10" time="9.761" timestamp="2026-12-02T00:37:24.646252-05:00" hostname="MacBook-Pro.local"><testcase classname="" name="test_native_source_current_at_worktime[none-own]" time="1.351" /><testcase classname="" name="test_native_source_current_at_worktime[none-sibling]" time="0.812" /><testcase classname="" name="test_native_source_current_at_worktime[message_edit-own]" time="0.798"><failure message="AssertionError: assert ['fe4dba781d414a0fa5bf833b1781e9ac'] == []&#10;  &#10;  Left contains one more item: 'fe4dba781d414a0fa5bf833b1781e9ac'&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     'fe4dba781d414a0fa5bf833b1781e9ac',&#10;  + ]">/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['fe4dba781d414a0fa5bf833b1781e9ac'] == []
+E     
+E     Left contains one more item: 'fe4dba781d414a0fa5bf833b1781e9ac'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     'fe4dba781d414a0fa5bf833b1781e9ac',
+E     + ]</failure></testcase><testcase classname="" name="test_native_source_current_at_worktime[message_edit-sibling]" time="0.795"><failure message="AssertionError: assert ['956ebaa95e9d47b2ba4ee80bea4c934b'] == []&#10;  &#10;  Left contains one more item: '956ebaa95e9d47b2ba4ee80bea4c934b'&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     '956ebaa95e9d47b2ba4ee80bea4c934b',&#10;  + ]">/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['956ebaa95e9d47b2ba4ee80bea4c934b'] == []
+E     
+E     Left contains one more item: '956ebaa95e9d47b2ba4ee80bea4c934b'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '956ebaa95e9d47b2ba4ee80bea4c934b',
+E     + ]</failure></testcase><testcase classname="" name="test_native_source_current_at_worktime[message_delete-own]" time="0.835"><failure message="AssertionError: assert ['71c21c1efd4340f082c885a4150ecbdb'] == []&#10;  &#10;  Left contains one more item: '71c21c1efd4340f082c885a4150ecbdb'&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     '71c21c1efd4340f082c885a4150ecbdb',&#10;  + ]">/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['71c21c1efd4340f082c885a4150ecbdb'] == []
+E     
+E     Left contains one more item: '71c21c1efd4340f082c885a4150ecbdb'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '71c21c1efd4340f082c885a4150ecbdb',
+E     + ]</failure></testcase><testcase classname="" name="test_native_source_current_at_worktime[message_delete-sibling]" time="0.744"><failure message="AssertionError: assert ['9ca5344f28524ddc8acf2ff6d2605e05'] == []&#10;  &#10;  Left contains one more item: '9ca5344f28524ddc8acf2ff6d2605e05'&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     '9ca5344f28524ddc8acf2ff6d2605e05',&#10;  + ]">/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['9ca5344f28524ddc8acf2ff6d2605e05'] == []
+E     
+E     Left contains one more item: '9ca5344f28524ddc8acf2ff6d2605e05'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '9ca5344f28524ddc8acf2ff6d2605e05',
+E     + ]</failure></testcase><testcase classname="" name="test_native_source_current_at_worktime[session_owner-own]" time="0.745"><failure message="AssertionError: assert ['1ec64582b0f5403e94be13bcfa6dbb9a'] == []&#10;  &#10;  Left contains one more item: '1ec64582b0f5403e94be13bcfa6dbb9a'&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     '1ec64582b0f5403e94be13bcfa6dbb9a',&#10;  + ]">/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['1ec64582b0f5403e94be13bcfa6dbb9a'] == []
+E     
+E     Left contains one more item: '1ec64582b0f5403e94be13bcfa6dbb9a'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '1ec64582b0f5403e94be13bcfa6dbb9a',
+E     + ]</failure></testcase><testcase classname="" name="test_native_source_current_at_worktime[session_owner-sibling]" time="0.963"><failure message="AssertionError: assert ['55c2c8afd15f4813b53bad48bf38f396'] == []&#10;  &#10;  Left contains one more item: '55c2c8afd15f4813b53bad48bf38f396'&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     '55c2c8afd15f4813b53bad48bf38f396',&#10;  + ]">/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['55c2c8afd15f4813b53bad48bf38f396'] == []
+E     
+E     Left contains one more item: '55c2c8afd15f4813b53bad48bf38f396'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '55c2c8afd15f4813b53bad48bf38f396',
+E     + ]</failure></testcase><testcase classname="" name="test_native_source_current_at_worktime[owner_inactive-own]" time="0.746"><failure message="AssertionError: assert ['edccbaed04a243168b87222630c5cc5d'] == []&#10;  &#10;  Left contains one more item: 'edccbaed04a243168b87222630c5cc5d'&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     'edccbaed04a243168b87222630c5cc5d',&#10;  + ]">/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['edccbaed04a243168b87222630c5cc5d'] == []
+E     
+E     Left contains one more item: 'edccbaed04a243168b87222630c5cc5d'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     'edccbaed04a243168b87222630c5cc5d',
+E     + ]</failure></testcase><testcase classname="" name="test_native_source_current_at_worktime[owner_inactive-sibling]" time="0.750"><failure message="AssertionError: assert ['ddbcebdf69d742aeb93916584fa1ec12'] == []&#10;  &#10;  Left contains one more item: 'ddbcebdf69d742aeb93916584fa1ec12'&#10;  &#10;  Full diff:&#10;  - []&#10;  + [&#10;  +     'ddbcebdf69d742aeb93916584fa1ec12',&#10;  + ]">/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['ddbcebdf69d742aeb93916584fa1ec12'] == []
+E     
+E     Left contains one more item: 'ddbcebdf69d742aeb93916584fa1ec12'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     'ddbcebdf69d742aeb93916584fa1ec12',
+E     + ]</failure></testcase></testsuite></testsuites>

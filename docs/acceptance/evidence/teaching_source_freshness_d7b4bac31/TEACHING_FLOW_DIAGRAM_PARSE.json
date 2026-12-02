@@ -1,0 +1,8 @@
+{
+  "phase": "parsed",
+  "diagram_type": "flowchart-v2",
+  "document": "/private/tmp/atom-project-write-claims-20261202/docs/engineering/work_orders/SHARED_LESSON_REFERENCE_FRESHNESS_2026_12_02.md",
+  "renderer": "Existing Mermaid parser with jsdom; no Chromium, no installation, no visual-render claim",
+  "semantic_review": "Cumulative dataset and native revision checks; per-journal filtering; unchanged applicability/ranking; separate task/tool authority; raw history retained",
+  "whole_docs_goal": "not achieved; visual render and final canonical-reference audit remain"
+}

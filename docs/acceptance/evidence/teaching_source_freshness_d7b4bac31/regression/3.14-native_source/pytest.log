@@ -1,0 +1,82 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.14.7, pytest-9.0.2, pluggy-1.6.0 -- /usr/local/opt/python@3.14/bin/python3.14
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 29 items
+
+../../../dev::test_native_source_current_at_worktime[none-own] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [  3%]
+../../../dev::test_native_source_current_at_worktime[none-sibling] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [  6%]
+../../../dev::test_native_source_current_at_worktime[message_edit-own] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 10%]
+../../../dev::test_native_source_current_at_worktime[message_edit-sibling] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 13%]
+../../../dev::test_native_source_current_at_worktime[message_delete-own] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 17%]
+../../../dev::test_native_source_current_at_worktime[message_delete-sibling] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 20%]
+../../../dev::test_native_source_current_at_worktime[session_owner-own] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 24%]
+../../../dev::test_native_source_current_at_worktime[session_owner-sibling] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 27%]
+../../../dev::test_native_source_current_at_worktime[owner_inactive-own] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 31%]
+../../../dev::test_native_source_current_at_worktime[owner_inactive-sibling] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 34%]
+../../../dev::test_revision_check_reads_sql_without_replacing_cached_source <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 37%]
+../../../dev::test_revision_check_does_not_flush_or_commit_caller_edit <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 41%]
+../../../dev::test_unavailable_native_source_withholds_only_bound_entry <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_native_lesson_source_freshness.py PASSED [ 44%]
+../../../dev::test_native_positive_email_positive_and_typed_evidence <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 48%]
+../../../dev::test_typed_collision_twins_and_unknown_kind <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 51%]
+../../../dev::test_foreign_inactive_and_deleted_native <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 55%]
+../../../dev::test_assistant_not_authority_and_native_stale_confirm_promote <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 58%]
+../../../dev::test_same_workspace_peer_cannot_read_or_reject_private_candidate <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 62%]
+../../../dev::test_same_workspace_peer_cannot_list_or_mutate_private_candidate <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 65%]
+../../../dev::test_missing_native_owner_fails_closed_for_owner_too <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 68%]
+../../../dev::test_native_boundaries_truthful_total_and_last_at <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 72%]
+../../../dev::test_user_role_alone_is_not_authored_authority <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 75%]
+../../../dev::test_genuine_unquoted_user_message_with_empty_excerpt_is_authority <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 79%]
+../../../dev::test_normal_native_chat_create_derives_bounded_authority_excerpt <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 82%]
+../../../dev::test_automatic_authority_excerpt_cannot_expand_permissions <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 86%]
+../../../dev::test_automatic_authority_excerpt_excludes_quoted_tail <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 89%]
+../../../dev::test_native_reorder_invalidates_stale_review <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 93%]
+../../../dev::test_native_reorder_uses_actual_role_order <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [ 96%]
+../../../dev::test_restart_readback_preserves_source_identity <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/api/test_conversation_learning_native_chat.py PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:852
+  /usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:852: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:852
+  /usr/local/lib/python3.14/site-packages/_pytest/config/__init__.py:852: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+../../../usr/local/lib/python3.14/site-packages/langchain_core/_api/deprecation.py:25
+  /usr/local/lib/python3.14/site-packages/langchain_core/_api/deprecation.py:25: UserWarning: Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.
+    from pydantic.v1.fields import FieldInfo as FieldInfoV1
+
+::test_native_source_current_at_worktime[none-own]
+  /private/tmp/atom-project-write-claims-20261202/backend/core/graphrag_engine.py:203: SyntaxWarning: "\%" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\%"? A raw string is also an option.
+    Escaped pattern where % and _ are escaped to \%
+
+: 50 warnings
+  /usr/local/lib/python3.14/site-packages/sqlalchemy/sql/schema.py:3624: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return util.wrap_callable(lambda ctx: fn(), fn)  # type: ignore
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/atom-final-teaching-freshness-remaining-20261202/3.14-native_source/junit.xml -
+============================= slowest 20 durations =============================
+29.99s call     ::test_revision_check_does_not_flush_or_commit_caller_edit
+28.40s call     ::test_revision_check_reads_sql_without_replacing_cached_source
+23.70s call     ::test_native_source_current_at_worktime[message_delete-own]
+21.94s setup    ::test_missing_native_owner_fails_closed_for_owner_too
+18.33s setup    ::test_automatic_authority_excerpt_cannot_expand_permissions
+16.67s setup    ::test_native_positive_email_positive_and_typed_evidence
+15.97s setup    ::test_native_reorder_invalidates_stale_review
+13.91s setup    ::test_same_workspace_peer_cannot_list_or_mutate_private_candidate
+13.31s call     ::test_native_source_current_at_worktime[none-own]
+12.89s setup    ::test_normal_native_chat_create_derives_bounded_authority_excerpt
+12.53s call     ::test_native_source_current_at_worktime[session_owner-own]
+11.62s setup    ::test_automatic_authority_excerpt_excludes_quoted_tail
+11.47s setup    ::test_typed_collision_twins_and_unknown_kind
+11.32s call     ::test_native_source_current_at_worktime[none-sibling]
+10.29s setup    ::test_restart_readback_preserves_source_identity
+10.10s setup    ::test_assistant_not_authority_and_native_stale_confirm_promote
+9.93s setup    ::test_foreign_inactive_and_deleted_native
+8.86s setup    ::test_same_workspace_peer_cannot_read_or_reject_private_candidate
+8.78s setup    ::test_native_boundaries_truthful_total_and_last_at
+8.14s setup    ::test_user_role_alone_is_not_authored_authority
+================= 29 passed, 54 warnings in 353.88s (0:05:53) ==================
