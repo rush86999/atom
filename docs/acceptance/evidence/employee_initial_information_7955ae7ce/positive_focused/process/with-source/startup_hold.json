@@ -1,0 +1,156 @@
+{
+  "phase": "startup_hold",
+  "pid": 2691,
+  "snapshot": {
+    "run_id": "b1f1422a-43d9-5bc2-9560-d100cf227e5d",
+    "question_ids": [
+      "ea7dd767-16fe-49e7-94f5-170af52ac32f"
+    ],
+    "status": "blocked",
+    "steps": 0,
+    "idle_open": true,
+    "operations": 0
+  },
+  "result": {
+    "startup": [
+      {
+        "run_id": "b1f1422a-43d9-5bc2-9560-d100cf227e5d",
+        "assignment": {
+          "assignment_id": "asg-57421ac9ec1a4bdc",
+          "objective": "Prepare the requested result when governing information arrives",
+          "employee_id": "lead-1",
+          "workspace_id": "ws-1",
+          "plan_revision": 1,
+          "status": "blocked",
+          "teaching_revision": "untrained",
+          "teaching_fingerprint": "b1eb7a04f8c783911aeca03ccc9ca925",
+          "teaching_history": [],
+          "effective_lesson_ids": [],
+          "mappings": [],
+          "mapping_history": [],
+          "business_requirements": [],
+          "deliverables": [],
+          "sources": [
+            {
+              "binding": {
+                "access_scope": {
+                  "tenant_id": "tenant-1",
+                  "user_id": "lead-1",
+                  "workspace_id": "ws-1"
+                },
+                "columns": [],
+                "coverage": {
+                  "controlled_fixture": true,
+                  "known": true,
+                  "truncated": false
+                },
+                "dataset_name": null,
+                "document_id": null,
+                "external_id": null,
+                "internal_fixture": true,
+                "numeric_columns": [],
+                "original_file_name": "authorized-context.txt",
+                "representation": "file",
+                "resource_id": "fixture:authorized-context.txt",
+                "row_count": null,
+                "sheet": null,
+                "source": null,
+                "source_kind": null,
+                "source_version": "[prefix:a33cbea81dc4]",
+                "tenant_id": "tenant-1",
+                "workspace_id": "ws-1"
+              },
+              "internal_fixture": true,
+              "kind": "document",
+              "path": "/home/runner/work/_temp/employee-launch-unit/test_initial_question_survives3/authorized-context.txt"
+            }
+          ],
+          "authorized_actions": [
+            "retrieve"
+          ],
+          "standing_authority": null,
+          "budget": {
+            "active_wait": null,
+            "cost_mode": "hard",
+            "cost_overrun_usd": 0.0,
+            "cost_reservations": [],
+            "cost_usd": 0.0,
+            "cost_violation": null,
+            "deadline": null,
+            "elapsed_seconds": 0.0,
+            "max_attempts_per_step": 3,
+            "max_cost_usd": 0.0,
+            "max_steps": 8,
+            "max_wall_seconds": 900.0,
+            "paused_seconds": 0.015,
+            "reserved_cost_usd": 0.0,
+            "soft_limit_authorized_by": null,
+            "soft_limit_exceeded": false,
+            "started_at": "2026-12-02T18:59:07.170415+00:00",
+            "steps_started": 0,
+            "wait_credits": {},
+            "wait_credits_schema": 1,
+            "waiting_since": null,
+            "idle_ledger_schema": 2,
+            "idle_intervals": {},
+            "idle_open": {
+              "id": "asg-57421ac9ec1a4bdc:idle:1796237939.1760275",
+              "started_at": "2026-12-02T18:59:07.179289+00:00",
+              "reason": "waiting for initial information",
+              "first_started_at": "2026-12-02T18:58:59.176028+00:00",
+              "checkpointed_at": "2026-12-02T18:59:07.179298+00:00"
+            },
+            "working_seconds": 0.0,
+            "wall_seconds": 0.015
+          },
+          "steps": [],
+          "created_at": "2026-12-02T18:58:59.162877+00:00",
+          "updated_at": "2026-12-02T18:59:07.179535+00:00",
+          "completed_at": null,
+          "progress": {
+            "total_steps": 0,
+            "required_steps": 0,
+            "completed_steps": 0,
+            "waiting_steps": 0,
+            "failed_steps": 0,
+            "uncertain_steps": 0,
+            "open_gap_count": 1
+          }
+        },
+        "open_gaps": [
+          {
+            "question_id": "ea7dd767-16fe-49e7-94f5-170af52ac32f",
+            "item": "",
+            "question": "Which approved parameter should govern this task?",
+            "kind": "business_decision",
+            "evidence": "",
+            "next_action": "Confirm the missing business fact.",
+            "decision_owner": "owner",
+            "inputs": null,
+            "concept": "approved_parameter",
+            "reason": "Preparing the requested result",
+            "affected_subjects": [],
+            "checked_evidence": [],
+            "next_retrieval": "Preparing the requested result",
+            "resolver": null,
+            "step_id": null,
+            "waiting": null,
+            "status": "open",
+            "attempts": 0,
+            "opened_at": "2026-12-02T18:58:59.176362+00:00",
+            "resolved_at": null,
+            "resolution": null,
+            "source_operation": null
+          }
+        ],
+        "operations": []
+      }
+    ]
+  },
+  "writes": [
+    "UPDATE",
+    "UPDATE"
+  ],
+  "proposals": [],
+  "external_network_attempts": []
+}
