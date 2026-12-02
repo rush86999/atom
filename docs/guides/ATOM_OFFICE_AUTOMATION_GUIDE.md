@@ -10,8 +10,8 @@ See [WORKBOOK_RUNTIME.md](../architecture/WORKBOOK_RUNTIME.md) for the Excel eng
 
 ## Key Features
 
-1. **AI-Native Manipulation**: Core python libraries edit OpenXML files directly. Excel writes trigger `WorkbookRuntime.recalculate()` so formulas are evaluated and the agent sees computed results immediately.
-2. **DOM-like Spreadsheet Paths**: Select and write spreadsheet values or formulas using locator paths like `/SheetName/A1`. Written formulas are re-evaluated and the computed result is returned.
+1. **AI-Native Manipulation**: Core Python libraries edit OpenXML files directly. Excel writes request `WorkbookRuntime.recalculate()`; its status and formula gaps distinguish available results from unevaluated or cached values.
+2. **DOM-like Spreadsheet Paths**: Select and write spreadsheet values or formulas using locator paths like `/SheetName/A1`. Formula writes return available values with the recalculation verdict; check it before treating a value as current.
 3. **Canvas Co-Editing**: Presents a live, editable document representation, allowing real-time collaboration between the user and the agent. Canvases open in two places: an **embedded panel inside chat** (for office-file co-editing) and a **standalone workspace at `/canvas`** with full CRUD, a side chat panel, and version history. See [Canvas Workspace](#standalone-canvas-workspace) below.
 4. **Canvas Sync**: Supported Canvas edits write the bound filesystem source and return a fresh snapshot. Notifications are scheduled separately; their delivery is not the file-write confirmation.
 5. **Formula Evaluation**: Excel writes request recalculation through the available engine. Inspect `recalculated`, `recalc_status` and `formula_gaps`; cached values do not prove that current formulas were evaluated. Preview support depends on the workbook and engine.
@@ -94,7 +94,7 @@ from **structured snapshots**, not scraped HTML:
 
 | Format | Edit surface | Sync semantics |
 |---|---|---|
-| `.xlsx` | Grid with sheet tabs; formula cells flagged from `formulas` map | Cell writes recalc via the workbook runtime; response snapshot carries computed values |
+| `.xlsx` | Grid with sheet tabs; formula cells flagged from `formulas` map | Cell writes request recalculation; the snapshot carries available values and the recalculation verdict |
 | `.docx` | One line = one paragraph | In-place paragraph-text updates retain existing document structure where supported; verify formatting and embedded content for the edited file |
 | `.pptx` | Per-slide title/content cards + Add Slide | `slide` / `add_slide` edit types round-trip to the deck |
 

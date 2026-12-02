@@ -11,7 +11,7 @@
     },
     {
       "guide": "ATOM_OFFICE_AUTOMATION_GUIDE",
-      "finding": "sync_update checks path/owner/active/binding, then service writes file before SQL snapshot refresh and notification. No cross-store atomicity; recalc verdict/gaps carried into snapshot; cached values are not proof of evaluation. Removed unqualified pixel-accuracy and every-save format guarantees."
+      "finding": "sync_update checks path/owner/active/binding, then service writes file before SQL snapshot refresh and notification. No cross-store atomicity; recalc verdict/gaps carried into snapshot; cached values are not proof of evaluation. Removed unqualified pixel-accuracy and every-save format guarantees. Final review also removed contradictory immediate/computed-result guarantees in the first two capability bullets and Excel table."
     }
   ],
   "qualification": "Source and delivery-state audit, plus exact-graph reuse. No tests, installs, app operations, model/provider calls, deployment, output-quality or whole-doc completeness claim.",

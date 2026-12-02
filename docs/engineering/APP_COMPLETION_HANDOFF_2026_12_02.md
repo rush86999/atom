@@ -187,3 +187,29 @@ Do not invent a completion date or percentage. Resolve the next genuine unclosed
 ## Historical real-hour trial start (now completed; see current reconciliation)
 
 A separate scratch-only canonical-router trial issued one reset credential at December2 06:19:18UTC, with actual stored expiry **07:19:18UTC** and initial public verification valid. Source is frozen task-candidate f73ef5f845f1, not a whole-main acceptance. It uses current user/token SQL, get_db isolation and controlled SMTP/readiness/app URL; no live mail, browser, clock projection, model or kept-running app worker. Fresh processes will verify shortly before/after actual expiry and exercise a fresh-token positive. It is still waiting, not passed. The failed first setup omitted a frozen middleware import and created neither a database nor token; records remain retained. The second setup is the only actual issuance and its clock must never be restarted. Its protected source checkout is /private/tmp/atom-project-served-evidence-integration-20261202 until final readback. Private active pointer: /private/tmp/atom-agent-cli/REAL_HOUR_PASSWORD_RESET_ACTIVE_20261202.json.
+
+
+### Later checkpoint: original-task and initial-information repair queue
+
+Main remains `26737dbd9f4b`, including merged reference-diagram PR1126.
+PR1124 now integrates that main at `92b5511f4129`, with the shared recovery-button
+race fix and the missing CI order-reference registration corrected. Its hosted
+preservation step passed; the complete required gate is still pending.
+PR1128 remains a stacked, unaccepted employee-original repair at `b4a04a72eac2`.
+
+The next existing long-task requirement has a frozen negative at
+`546d78aa0cfe`: initial clarification and missing source returned 409/422 with
+zero tasks (two failures; legacy omitted-key refusal passed). The unaccepted
+successor branch `codex/employee-initial-information-repair-20261202` is frozen
+at `d8bcc2ccaf95`: atomic initial questions plus the existing idle ledger,
+source-less employee UI entry, authorized source-arrival settlement, and terminal
+cancellation guards. Hosted backend/UI/served/affected results remain pending;
+this is not a completed business outcome or a days-duration qualification.
+The earlier pre-guard candidate is retained for comparison. Do not infer green
+checks across these heads or merge any stacked candidate before its parent and
+current-main integration are independently verified.
+
+The actual 48-hour trial remains protected through at least
+`2026-12-03T21:34:17.517239Z`. Keep heavy tests/builds/browser campaigns hosted,
+retain active worlds and shared Git object parents, and preserve the original
+143-claim/18-goal completion objective. No whole-app completion is established.
