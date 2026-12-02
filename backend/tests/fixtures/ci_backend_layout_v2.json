@@ -248,7 +248,8 @@
       "Run versioned reviewed skill decision recovery controls",
       "Run verified skill package creation and retained deletion controls",
       "Run shared teaching source-freshness controls",
-      "Run reviewed dataset scope and legacy-provenance controls"
+      "Run reviewed dataset scope and legacy-provenance controls",
+      "Run original assignment launch and request-cancellation controls"
     ]
   },
   "lineage_owners": {
