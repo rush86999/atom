@@ -215,13 +215,9 @@ def get_agent_lessons(
     global lessons apply. Entries written before scope existed have none and
     are therefore global — the historical behaviour, unchanged.
     """
-    permanent = _permanent_lessons(db, agent_id)
-    stale_ids = _reference_bound_stale_ids(db, permanent)
     lessons = [
-        e for e in permanent
+        e for e in _current_reference_lessons(db, _permanent_lessons(db, agent_id))
         if _lesson_in_scope(e, goal_id)
-        and not _lesson_revalidation_required(e)
-        and str(e.get("id") or "") not in stale_ids
     ]
     # SIBLING LESSONS. Teaching is addressed to "the agent I am talking to", but
     # the knowledge usually is not: a pricing rule taught to the Sales Agent is
@@ -337,11 +333,55 @@ def _workspace_lessons(db: Session, agent_id: str) -> List[Dict[str, Any]]:
     """Permanent lessons from sibling agents, newest first, source-tagged."""
     out: List[Dict[str, Any]] = []
     for peer_id in _workspace_peers(db, agent_id):
-        for entry in _permanent_lessons(db, peer_id):
+        for entry in _current_reference_lessons(db, _permanent_lessons(db, peer_id)):
             tagged = dict(entry)
             tagged["_source_agent_id"] = peer_id
             out.append(tagged)
     return out
+
+
+def _current_reference_lessons(
+    db: Session, lessons: Sequence[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Apply the same source checks before own or sibling lessons are ranked.
+
+    Check each agent's journal separately: copied lesson ids on another agent
+    must not make an unrelated current lesson stale. The raw journal remains
+    intact for review; this filter controls work-time consumption only.
+    """
+    stale_ids = (_reference_bound_stale_ids(db, lessons)
+                 | _native_source_stale_ids(db, lessons))
+    return [entry for entry in lessons
+            if not _lesson_revalidation_required(entry)
+            and str(entry.get("id") or "") not in stale_ids]
+
+
+def _native_source_stale_ids(
+    db: Session, lessons: Sequence[Dict[str, Any]]
+) -> set:
+    """Withhold obsolete native guidance without requiring a panel read."""
+    stale = set()
+    checked = {}
+    for entry in lessons:
+        details = entry.get("details")
+        learning = details.get("conversation_learning") if isinstance(details, dict) else None
+        if not isinstance(learning, dict) or learning.get("source_kind") != "native_chat":
+            continue
+        key = tuple(str(learning.get(field) or "") for field in (
+            "source_owner_id", "thread_id", "workspace_id", "tenant_id", "source_revision"))
+        if key not in checked:
+            try:
+                from core.conversation_learning import native_chat_source_is_current
+
+                checked[key] = native_chat_source_is_current(
+                    db, owner_id=key[0], thread_id=key[1], workspace_id=key[2],
+                    tenant_id=key[3], source_revision=key[4])
+            except Exception as exc:  # unavailable source cannot certify guidance
+                logger.debug("Native teaching source unavailable (%s)", type(exc).__name__)
+                checked[key] = False
+        if not checked[key]:
+            stale.add(str(entry.get("id") or ""))
+    return stale
 
 
 def _permanent_lessons(db: Session, agent_id: str) -> List[Dict[str, Any]]:
@@ -389,6 +429,7 @@ def _reference_bound_stale_ids(
 ) -> set:
     """Lesson ids whose governing dataset version is no longer current."""
     refs: Dict[str, set] = {}
+    bound_ids: set = set()
     for entry in lessons:
         details = entry.get("details") if isinstance(entry.get("details"),
                                                     dict) else {}
@@ -399,6 +440,7 @@ def _reference_bound_stale_ids(
                 continue
             resource_id = str(ref.get("resource_id") or "")
             if resource_id:
+                bound_ids.add(str(entry.get("id") or ""))
                 refs.setdefault(resource_id, set()).add(
                     str(ref.get("source_version") or ""))
     if not refs:
@@ -414,8 +456,9 @@ def _reference_bound_stale_ids(
             .all()
         )
     except Exception as exc:  # noqa: BLE001 — retrieval must not break
-        logger.debug("reference-bound lesson check skipped: %s", exc)
-        return set()
+        logger.debug("Reference-bound lessons withheld: source check unavailable (%s)",
+                     type(exc).__name__)
+        return bound_ids
     current = {
         str(row.id): (
             str(row.content_hash or ""),
