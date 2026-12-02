@@ -1,0 +1,13 @@
+graph LR
+    A[Staging Verified] --> B[Manual Approval]
+    B --> C[Deploy to Production]
+    C --> D[Canary 10%]
+    D --> E{Error Rate OK?}
+    E -->|No| F[Deployment failed; configured recovery]
+    E -->|Yes| G[Canary 50%]
+    G --> H{Error Rate OK?}
+    H -->|No| F
+    H -->|Yes| I[Canary 100%]
+    I --> J{Smoke Tests Pass?}
+    J -->|No| F
+    J -->|Yes| K[Deployment Complete]

@@ -1,8 +1,23 @@
 # Atom Deployment Guide
 
-**Purpose**: Step-by-step guide for deploying Atom to staging and production
+**Status**: Historical deployment design template; not a qualified deployment runbook.
+**Purpose**: Preserve staging/canary design examples for a separately authorized environment.
 **Last Updated**: 2026-02-20
 **Audience**: DevOps engineers, SREs
+
+> **Current repository boundary (2026-12-02):** The [CI workflow](../../.github/workflows/ci.yml)
+> runs verification. The [Docker workflow](../../.github/workflows/docker.yml) builds
+> `atom:test` with `push: false`, then smoke-tests a local runner container. These
+> workflows do not publish an image or deploy staging/production. A push or merge
+> to main is not deployment approval. The commands below are historical examples,
+> not verified instructions for a configured environment.
+>
+> For the supported local setup, use [Quick Start](../getting_started/quick-start.md).
+> For deployment prerequisites and unresolved database qualification, use
+> [Operations](../operations/OPERATIONS_GUIDE.md) and
+> [PostgreSQL production guidance](../operations/postgresql-production.md).
+> A real rollout requires its own approved target, secrets, backup/restore proof,
+> smoke checks and recovery plan; this page supplies none of that evidence.
 
 ## Table of Contents
 
@@ -271,20 +286,23 @@ curl -X GET "$GRAFANA_URL/api/dashboards/uid/atom-deployment-overview" \
 
 ## Staging Deployment
 
-### Deployment Workflow
+This is a design/template section. No staging deployment workflow is configured in the cited repository workflows.
+
+### Deployment Workflow (design example)
 
 ```mermaid
 graph LR
     A[Push to main] --> B[CI Workflow]
     B --> C{Tests Pass?}
     C -->|No| D[Fail CI]
-    C -->|Yes| E[Build Docker Image]
+    C -->|Yes| Approval[Authorize staging delivery]
+    Approval --> E[Build Docker Image]
     E --> F[Push to Registry]
     F --> G[Deploy to Staging]
     G --> H{Smoke Tests Pass?}
-    H -->|No| I[Automatic Rollback]
+    H -->|No| I[Configured recovery procedure]
     H -->|Yes| J[Deployment Complete]
-    I --> J
+    I --> R[Deployment failed; verify recovery]
 ```
 
 ### Step-by-Step Procedure
@@ -298,7 +316,7 @@ git pull origin main
 # Merge your feature branch
 git merge feature/my-new-feature
 
-# Push to trigger deployment
+# Push for repository verification; this does not trigger deployment
 git push origin main
 ```
 
@@ -381,7 +399,9 @@ curl "$PROMETHEUS_URL/api/v1/query?query=deployment_success_rate"
 
 ## Production Deployment
 
-### Deployment Workflow
+This is a design/template section. The canary percentages and recovery paths below have not been qualified for a live deployment by this document.
+
+### Deployment Workflow (design example)
 
 ```mermaid
 graph LR
@@ -389,7 +409,7 @@ graph LR
     B --> C[Deploy to Production]
     C --> D[Canary 10%]
     D --> E{Error Rate OK?}
-    E -->|No| F[Automatic Rollback]
+    E -->|No| F[Deployment failed; configured recovery]
     E -->|Yes| G[Canary 50%]
     G --> H{Error Rate OK?}
     H -->|No| F

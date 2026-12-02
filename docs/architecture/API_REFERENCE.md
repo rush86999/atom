@@ -65,11 +65,12 @@ Implementation: [routes](../../backend/api/admin/skill_routes.py),
 [work order](../engineering/work_orders/SKILL_PACKAGE_CREATE_CURRENT_AUTHORITY_2026_11_30.md).
 
 
-## Canvas handoff decisions (draft successor)
+## Canvas handoff decisions
 
 The [handoff work order](../engineering/work_orders/CANVAS_HANDOFF_CURRENT_AUTHORITY_2026_12_01.md)
-describes a separate candidate on PR1093. Controlled dual-version qualification
-is recorded there; hosted qualification and final review remain open. These routes record coordination intent and supplied results;
+records the bounded implementation merged in [PR1093](https://github.com/rush86999/atom/pull/1093)
+and its later [coordination integration](https://github.com/rush86999/atom/pull/1107).
+Those delivery states do not expand the recorded controlled qualification. These routes record coordination intent and supplied results;
 they do not execute specialists or prove their work correct.
 
 | Method and path | Current contract |
@@ -106,10 +107,10 @@ validation refuses declared-schema writes rather than accepting a keys-only
 fallback. Notification delivery, agent execution, model quality, PostgreSQL,
 multi-worker and long-running task completion are separate claims.
 
-## Canvas context and attached agents (draft PR1093)
+## Canvas context and attached agents
 
-This section describes the candidate contract; final-source CI and review remain
-pending. It does not certify all Canvas routes or model quality. Current active
+This section describes the bounded contract merged in PR1093 and integrated in
+PR1107. It does not certify all Canvas routes or model quality. Current active
 User authority, the existing Canvas creator/co-editor policy and scoped Agent
 registry determine access. Request scope labels and `expected_actor_id` grant no
 authority. Personal/single-tenant compatibility is preserved.
@@ -154,7 +155,7 @@ remain open.
 
 
 The primary SQL decision and model-derived follow-through have different proof
-boundaries. This diagram describes the candidate contract above:
+boundaries. This diagram describes the bounded contract above:
 
 ```mermaid
 flowchart LR
@@ -175,9 +176,11 @@ The child proof records an original derived outcome; it does not itself establis
 learning quality, agent graduation or unrestricted autonomy.
 
 
-## Original user-task operations (submitted successor)
+## Original user-task operations
 
-The existing authenticated Tasks API uses the current active User and effective
+The original-request cancellation and recovery contract is merged in
+[PR1115](https://github.com/rush86999/atom/pull/1115). The existing authenticated
+Tasks API uses the current active User and effective
 personal/account scope. This does not enable Tasks in the deferred Core profile.
 Shared chat task validation and construction remain in user_task_service; clean
 legacy chat creation/idempotency stays supported. No new task table is introduced.

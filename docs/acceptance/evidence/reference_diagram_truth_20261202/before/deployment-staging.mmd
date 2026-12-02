@@ -1,0 +1,11 @@
+graph LR
+    A[Push to main] --> B[CI Workflow]
+    B --> C{Tests Pass?}
+    C -->|No| D[Fail CI]
+    C -->|Yes| E[Build Docker Image]
+    E --> F[Push to Registry]
+    F --> G[Deploy to Staging]
+    G --> H{Smoke Tests Pass?}
+    H -->|No| I[Automatic Rollback]
+    H -->|Yes| J[Deployment Complete]
+    I --> J

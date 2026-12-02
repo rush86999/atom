@@ -1,0 +1,21 @@
+{
+  "schema": "git-blob-prefix-locators-v1",
+  "source": "92b6d9145a18",
+  "sources": {
+    "backend/tests/test_workflow_event_reservation.py": "212c889961e8",
+    "backend/core/models.py": "b2070fe4994a",
+    ".github/workflows/event-fixture-ddl-qualification.yml": "ad2a0ff112e3"
+  },
+  "artifacts": {
+    "COHORT_REVIEW.json": "c0c2293e7699",
+    "PROVENANCE.json": "8ee725543d08",
+    "README.md": "44579f38696a",
+    "baseline/junit.xml": "8a460bbf5d81",
+    "baseline/pytest.log": "723b464ee678",
+    "benchmark/RESULT.json": "31462c02acea",
+    "benchmark/representative-schema.json": "2f35fde30efa",
+    "candidate/junit.xml": "1336cbb94ba0",
+    "candidate/pytest.log": "e1c21a1a1e74"
+  },
+  "app_complete": false
+}

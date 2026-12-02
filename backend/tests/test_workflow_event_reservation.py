@@ -82,6 +82,10 @@ def event_db(monkeypatch, tmp_path):
 
     async def _create_schema():
         async with engine.begin() as conn:
+            # SQLite's legacy driver mode does not physically BEGIN for DDL.
+            # Batch this fresh test schema without changing durability or reuse.
+            # https://docs.sqlalchemy.org/en/20/dialects/sqlite.html
+            await conn.exec_driver_sql("BEGIN")
             await conn.run_sync(Base.metadata.create_all)
 
     asyncio.run(_create_schema())

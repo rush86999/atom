@@ -1,0 +1,8 @@
+flowchart TD
+    A[(agent_reasoning_steps)] --> B[mine_weaknesses]
+    B --> C[Failure Pattern Clusters]
+    C --> D[propose_mutation]
+    D --> E[HarnessMutationPatch]
+    E --> F[Sandbox validation: structural checks or caller test]
+    F -->|Pass and caller requests deploy| G[deploy_harness_patch]
+    F -->|Failed| H[Discard & Log]

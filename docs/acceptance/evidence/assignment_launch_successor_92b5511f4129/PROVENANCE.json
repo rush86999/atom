@@ -1,0 +1,170 @@
+[
+  {
+    "artifact": "assignment-launch-repair-python311/affected/COMPARISON.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/RESULTS.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/executor_plan/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/executor_plan/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/executor_plan/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/lifecycle/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/lifecycle/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/lifecycle/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/routes/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/routes/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/baseline/routes/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/executor_plan/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/executor_plan/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/executor_plan/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/lifecycle/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/lifecycle/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/lifecycle/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/routes/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/routes/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/affected/candidate/routes/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/executed-source.txt",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/RESULT.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/inspect.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/inspect.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/inspect.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/recover.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/recover.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/recover.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/second_boot.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/second_boot.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/second_boot.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/stop_after_admission.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/stop_after_admission.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/process/stop_after_admission.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-repair-python311/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-served-browser-python311/assignment-browser/test_actual_guided_panel_recov0/browser-result.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-served-browser-python311/assignment-browser/test_actual_guided_panel_recov0/lost-original.png",
+    "transformation": "unchanged PNG bytes"
+  },
+  {
+    "artifact": "assignment-launch-served-browser-python311/assignment-browser/test_actual_guided_panel_recov0/recovered-original.png",
+    "transformation": "unchanged PNG bytes"
+  },
+  {
+    "artifact": "assignment-launch-served-browser-python311/assignment-browser-evidence/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "assignment-launch-served-browser-python311/assignment-browser-evidence/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  },
+  {
+    "artifact": "frontend.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix"
+  }
+]
