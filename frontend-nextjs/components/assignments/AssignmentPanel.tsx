@@ -292,7 +292,7 @@ export function AssignmentPanel({
     setError(null);
     try {
       if (!launchReady || pendingLaunch) {
-        throw new Error("Check the original submission before starting another guided task.");
+        throw new Error("Check the original submission before starting another task.");
       }
       const chosenSources = startDraft.employeeDecides
         ? selectedSourceKeys
@@ -571,7 +571,7 @@ export function AssignmentPanel({
         <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 space-y-2">
           <p className="font-medium">An original task submission needs confirmation</p>
           <p>{String(pendingLaunch.request.objective)}</p>
-          <p>Check it before starting another guided task. Discarding checks whether it already started.</p>
+          <p>Check it before starting another task. Discarding checks whether it already started.</p>
           <Button disabled={busy} onClick={() => recoverLaunch("inspect")}>Check original submission</Button>
           <Button disabled={busy} onClick={() => recoverLaunch("submit")}>Retry original submission</Button>
           <Button disabled={busy} onClick={() => recoverLaunch("discard")}>Discard pending submission</Button>
@@ -728,12 +728,12 @@ export function AssignmentPanel({
         </select>
         )}
         {!sourcesLoading && !sources.length ? (
-          <p className="text-[10px] text-muted-foreground">
-            Upload a CSV or workbook in{" "}
+          <p className="text-[10px] text-muted-foreground" data-testid="assignment-empty-source-notice">
+            {startDraft.employeeDecides ? "When available, upload a CSV or workbook in " : "Upload a CSV or workbook in "}
             <a className="text-indigo-600 underline" href="/documents">
               Data
-            </a>{" "}
-            first{connectorsEnabled ? (
+            </a>{startDraft.employeeDecides ? "" : " first"}
+            {connectorsEnabled ? (
               <>
                 , or connect a source in{" "}
                 <a className="text-indigo-600 underline" href="/integrations">

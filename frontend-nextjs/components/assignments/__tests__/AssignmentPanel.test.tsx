@@ -634,8 +634,11 @@ test("employee can retain an initial source question without inventing a source"
   render(<AssignmentPanel />);
   await user.type(screen.getByTestId("assignment-objective-input"), "Prepare the requested result when source access arrives");
   expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  await waitFor(() => expect(screen.getByTestId("assignment-empty-source-notice")).toHaveTextContent(/first/));
   await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
   await screen.findByText(/You can save the task now/);
+  expect(screen.getByTestId("assignment-empty-source-notice")).toHaveTextContent(/When available/);
+  expect(screen.getByTestId("assignment-empty-source-notice")).not.toHaveTextContent(/first/);
   await waitFor(() => expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
   await user.click(screen.getByTestId("assignment-start-button"));
   await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));

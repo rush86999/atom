@@ -180,7 +180,8 @@ def test_failed_source_read_does_not_settle_initial_access_question(route_env, t
     created = route_env["client"].post("/api/assignments/from-objective", json=body)
     assert created.status_code == 200, created.text
     run_id = created.json()["run_id"]
-    qid = open_unresolved_questions(route_env["lifecycle"].get_task(run_id))[0]["question_id"]
+    initial_question = open_unresolved_questions(route_env["lifecycle"].get_task(run_id))[0]
+    qid = initial_question["question_id"]
     source = tmp_path / "disappearing-source.txt"
     source.write_text("This source disappears before its read.\n")
     import core.assignment_planner as planner
@@ -192,7 +193,14 @@ def test_failed_source_read_does_not_settle_initial_access_question(route_env, t
     monkeypatch.setattr(planner, "_source_step", disappear_after_authorization)
     route_env["client"].post(f"/api/assignments/{run_id}/sources", json={"source": {"kind": "document", "path": str(source)}})
     current = route_env["lifecycle"].get_task(run_id)
-    assert [q["question_id"] for q in open_unresolved_questions(current)] == [qid]
+    questions = open_unresolved_questions(current)
+    assert next(q for q in questions if q["question_id"] == qid) == initial_question
+    # The executor separately records the actual failed read, scoped to its step.
+    read_gaps = [q for q in questions if q["question_id"] != qid]
+    assert len(read_gaps) == 1
+    assert read_gaps[0]["kind"] == "missing_evidence"
+    assert read_gaps[0]["concept"] == "source_access"
+    assert read_gaps[0]["step_id"] in {step["step_id"] for step in current["assignment"]["steps"]}
     assert not any(step["status"] == "applied" for step in current["assignment"]["steps"])
     assert current["assignment"]["status"] != "completed"
     assert route_env["calls"]["send"] == 0
@@ -274,4 +282,38 @@ def test_current_version_patch_cannot_adopt_work_after_cancellation(route_env, t
     with pytest.raises(PlanPatchError, match="cancelled"):
         apply_plan_patch(route_env["lifecycle"], run_id, patch, rationale="late source")
     assert route_env["lifecycle"].get_task(run_id) == before
+    assert route_env["calls"]["send"] == 0
+
+
+def test_virtual_three_day_information_wait_preserves_active_budget(route_env, tmp_path, monkeypatch):
+    import time
+    import api.assignment_routes as routes
+    body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+    body["budget"] = {"max_wall_seconds": 30}
+    clock = [time.time()]
+    original_factory = routes._executor
+    def executor_for_clock(run):
+        executor = original_factory(run)
+        executor.clock = lambda: clock[0]
+        return executor
+    monkeypatch.setattr(routes, "_executor", executor_for_clock)
+    created = route_env["client"].post("/api/assignments/from-objective", json=body)
+    assert created.status_code == 200, created.text
+    run_id = created.json()["run_id"]
+    clock[0] += 72 * 3600  # Virtual accounting control, not real-duration proof.
+    source = tmp_path / "three-days-later.txt"
+    source.write_text("The governing context is now available.\n")
+    arrival = {"source": {"kind": "document", "path": str(source)}}
+    response = route_env["client"].post(f"/api/assignments/{run_id}/sources", json=arrival)
+    assert response.status_code == 200, response.text
+    record = route_env["lifecycle"].get_task(run_id)
+    assert len(record["assignment"]["steps"]) == 1
+    assert record["assignment"]["steps"][0]["status"] == "applied"
+    paused = record["assignment"]["budget"]["paused_seconds"]
+    assert paused >= 72 * 3600 - 1
+    duplicate = route_env["client"].post(f"/api/assignments/{run_id}/sources", json=arrival)
+    assert duplicate.status_code == 200 and duplicate.json()["status"] == "already_present", duplicate.text
+    current = route_env["lifecycle"].get_task(run_id)
+    assert current["assignment"]["budget"]["paused_seconds"] == paused
+    assert len(current["assignment"]["steps"]) == 1
     assert route_env["calls"]["send"] == 0
