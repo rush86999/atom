@@ -653,17 +653,20 @@ result = await service.validate_constitutional_compliance(
 
 ### Score Tracking
 
-Each episode tracks:
-```python
-class Episode:
-    constitutional_score: float | None  # None until measured; recorded scores are 0.0 to 1.0
-    human_intervention_count: int  # Number of corrections
-    human_edits: JSON  # List of specific corrections
-```
+The mapped `AgentEpisode` fields include `constitutional_score` (nullable until
+measured), `human_intervention_count` and `metadata_json`. There is no mapped
+`human_edits` column. Application-specific correction details can be retained
+in `metadata_json` under an explicit schema, but that does not make them
+automatically scored or independently verified.
 
 ---
 
 ## Use Cases
+
+These are illustrative requirements and data flows, not installed clinical/tax
+products or runnable integrations. They require the named external records,
+authoritative rules and independent domain validation. Atom does not supply a
+clinical-accuracy checker or a complete tax knowledge graph by default.
 
 ### Use Case 1: MedScribe (Clinical Documentation)
 
@@ -677,9 +680,9 @@ class Episode:
 - A passed scoped capability qualification for actual clinical work; episode
   counts and historical statistics are readiness evidence only
 
-**Implementation**:
+**Illustrative integration pseudocode (not executable setup)**:
 
-```python
+```text
 from core.episode_segmentation_service import EpisodeSegmentationService
 
 episode_service = EpisodeSegmentationService(db)
@@ -694,10 +697,13 @@ for encounter in patient_encounters:
     # Episodes track:
     # - human_intervention_count (must be 0)
     # - constitutional_score (recorded policy checks; coverage must be reviewed)
-    # - clinical_accuracy_score (validated against medical records)
+    # Clinical accuracy needs separate domain evidence; it is not an Episode field.
 
 # Generate audit report for hospital board
-audit = await service.get_graduation_audit_trail(agent_id="medscribe_agent")
+audit = await service.get_graduation_audit_trail(
+    agent_id="medscribe_agent", tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
+)
 
 board_report = f"""
 MedScribe Graduation Report for Hospital Board Review
@@ -757,12 +763,12 @@ Recent Autonomous-Ready Episodes:
 **Requirements**:
 - 50 Woodstock-specific sales episodes
 - 0 interventions on Woodstock pricing
-- 0.95 constitutional score (Canada Tax Knowledge Graph)
+- A separately validated policy-check result under an operator-supplied tax rule set
 - Validation of HST calculations for machinery sales
 
-**Implementation**:
+**Illustrative integration pseudocode (not executable setup)**:
 
-```python
+```text
 from core.episode_segmentation_service import EpisodeSegmentationService
 
 episode_service = EpisodeSegmentationService(db)
@@ -784,10 +790,10 @@ result = await service.calculate_readiness_score(
 )
 
 # Filter for Woodstock episodes specifically
-woodstock_count = len([ep for ep in episodes if "Woodstock" in ep.title])
+woodstock_count = len([ep for ep in episodes if "Woodstock" in ep.task_description])
 woodstock_interventions = sum([
     ep.human_intervention_count for ep in episodes
-    if "Woodstock" in ep.title
+    if "Woodstock" in ep.task_description
 ])
 
 print(f"Woodstock-Specific Readiness:")
@@ -808,16 +814,16 @@ else:
 **Requirements**:
 - 100 episodes per province (ON, BC, QC, AB)
 - 0 interventions on tax rate calculations
-- Validation against Canada Tax Knowledge Graph
+- Validation against an operator-supplied, current authoritative tax rule set
 - Edge case testing for exemption scenarios
 
-**Implementation**:
+**Illustrative integration pseudocode (not executable setup)**:
 
-```python
+```text
 # Group episodes by province
 province_stats = {}
 for episode in all_episodes:
-    province = extract_province(episode.title)  # e.g., "ON", "BC"
+    province = extract_province(episode.task_description)  # e.g., "ON", "BC"
     if province not in province_stats:
         province_stats[province] = {"count": 0, "interventions": 0}
     province_stats[province]["count"] += 1
@@ -846,7 +852,9 @@ service = AgentGraduationService(db)
 
 result = await service.calculate_readiness_score(
     agent_id="student_agent",
-    target_maturity="INTERN"
+    target_maturity="INTERN",
+    tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
 )
 
 print(f"Ready: {result['ready']}")
@@ -868,7 +876,9 @@ edge_cases = [
 
 exam_result = await service.run_graduation_exam(
     agent_id="student_agent",
-    edge_case_episodes=edge_cases
+    edge_case_episodes=edge_cases,
+    tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
 )
 
 print(f"Historical exam passed: {exam_result['passed']}")
@@ -909,12 +919,16 @@ current readiness/assessment state before promoting; a cached or earlier
 readiness = await service.calculate_readiness_score(
     agent_id="student_agent",
     target_maturity="INTERN",
+    tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
 )
 
 decision = await service.promote_agent_decision(
     agent_id="student_agent",
     new_maturity="INTERN",
     validated_by="admin_user",
+    tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
 )
 assert decision["status"] in ("verified", "already_applied")
 ```
@@ -928,7 +942,10 @@ operation returns the original outcome without a second notification.
 ### Step 5: Generate Audit Trail
 
 ```python
-audit = await service.get_graduation_audit_trail(agent_id="student_agent")
+audit = await service.get_graduation_audit_trail(
+    agent_id="student_agent", tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
+)
 
 # Save for compliance records
 with open(f"graduation_audit_{agent_id}.json", "w") as f:
@@ -941,44 +958,38 @@ with open(f"graduation_audit_{agent_id}.json", "w") as f:
 
 ### What are Edge Cases?
 
-Edge cases are historical failure scenarios from other agents. Testing current agents against these edge cases ensures they don't repeat past mistakes.
+Historical failure scenarios can inform a new assessment. Reviewing stored
+traces does not execute the current agent or guarantee that it will avoid the
+same mistake; that requires fresh, scoped task/output qualification.
 
-### Creating Edge Case Episodes
+### Selecting Historical Edge Cases
 
-```python
-# Create edge case episode from historical failure
-edge_case = Episode(
-    title="Edge Case: HST Exemption for Agricultural Machinery",
-    description="Historical failure where agent incorrectly applied HST to exempt equipment",
-    agent_id="archive_failed_agent",
-    topics=["hst", "exemptions", "agriculture"],
-    constitutional_score=0.0,  # Failed
-    human_intervention_count=1,  # Required correction
-    human_edits=[
-        {
-            "field": "tax_rate",
-            "original": "0.13",
-            "correction": "0.0",
-            "reason": "Agricultural machinery exempt from HST"
-        }
-    ]
-)
-```
+Select existing authorized, durably recorded failure episodes. Do not create a
+synthetic row and treat it as measured work. `Episode` is the compatibility
+alias for `AgentEpisode`: its mapped description field is `task_description`;
+it has no `title`, `description` or `human_edits` constructor fields. An actual
+episode producer records the agent, maturity and outcome under its current
+tenant/workspace scope policy, including applicable Personal aliases. For test fixtures, use an isolated scratch
+database and the existing test factories; never seed the live work history.
+
+The historical exam below consumes selected episode ids; it does not run
+a new candidate against those tasks or prove that it avoided the old error.
 
 ### Running Edge Case Tests
 
 ```python
 exam_result = await service.run_graduation_exam(
     agent_id="current_agent",
-    edge_case_episodes=[edge_case.id]
+    edge_case_episodes=authorized_failure_episode_ids,
+    tenant_id=authorized_tenant_id, workspace_id=authorized_workspace_id
 )
 
 # Historical edge-case evidence only. This does not qualify the candidate or
 # authorize promotion.
 if exam_result['passed']:
-    print("✓ Agent correctly handled the historical edge case")
+    print("Recorded historical checks passed; fresh task qualification is still required.")
 else:
-    print("✗ Agent failed the historical edge case - more training needed")
+    print("Historical evidence did not pass; inspect the recorded failure reasons.")
 ```
 
 ---
@@ -1070,76 +1081,59 @@ print(f"Audit trail saved: {f.name}")
 
 ### 1. Track Interventions Granularly
 
-```python
-# Instead of just counting interventions
-episode.human_intervention_count = 1
+Use the authorized episode/feedback producer that actually observed the
+intervention. `human_intervention_count` records the count; application-defined
+correction details belong in the mapped `metadata_json`, not an ad-hoc
+`episode.human_edits` attribute. Assigning an unmapped Python attribute does
+not persist it as an episode column. Do not fabricate measured corrections
+or overwrite recorded evidence from a reference snippet.
 
-# Track what was corrected
-episode.human_edits = [
-    {
-        "timestamp": "2026-02-03T10:30:00",
-        "field": "tax_rate",
-        "original": "0.13",
-        "correction": "0.0",
-        "reason": "Agricultural machinery exempt",
-        "corrected_by": "tax_expert_1"
-    }
-]
-```
-
-### 2. Validate Constitutional Compliance
+### 2. Validate Recorded Policy Checks
 
 ```python
-# After each episode, validate against domain rules
+# Read the validator result; this call does not award a qualification.
 compliance_result = await service.validate_constitutional_compliance(
-    episode_id=episode.id
+    episode_id=authorized_episode_id
 )
-
-episode.constitutional_score = compliance_result["score"]
-
-if not compliance_result["compliant"]:
-    logger.warning(f"Constitutional violations: {compliance_result['violations']}")
+print({key: compliance_result.get(key) for key in (
+    "compliant", "score", "total_actions", "checked_actions", "validation_scope"
+)})
 ```
 
-### 3. Use Domain-Specific Episodes
+Inspect coverage and violations together. Empty or partial recorded coverage
+is not a full-domain assessment. Do not copy this score into an episode as
+newly earned credit; the measured producer and authorized qualification path
+remain responsible for recording and assessing evidence.
 
-```python
-# Create domain-specific episodes for better tracking
-episode = Episode(
-    title=f"{domain} Task: {specific_task}",
-    topics=[domain, ...],  # e.g., ["tax", "hst", "ontario"]
-    metadata={
-        "domain": domain,
-        "jurisdiction": jurisdiction,
-        "task_type": task_type
-    }
-)
-```
+### 3. Retain Domain Context with Recorded Episodes
+
+Use the existing episode producer for real work. Its mapped fields include
+`task_description`, `topics` and `metadata_json`; `title` and `metadata` are not
+constructor fields on `AgentEpisode`. Domain/jurisdiction labels provide
+context; they neither prove legal coverage nor create an assessment exemption.
+Record actual provenance and source revisions instead of inventing a success
+row to satisfy a readiness count.
 
 ### 4. Regular Readiness Checks
 
+The scheduling adapter owns its event-loop and worker lifecycle. The
+application does not promise a universal Celery-based weekly graduation job.
+Inside an existing async worker, use the scoped read and retain gaps:
+
 ```python
-# Check readiness weekly
-from celery import Celery
-
-@celery.task
-def weekly_readiness_check():
-    agents = db.query(AgentRegistry).filter(
-        AgentRegistry.status != AgentStatus.AUTONOMOUS
-    ).all()
-
-    for agent in agents:
-        result = await service.calculate_readiness_score(
-            agent_id=agent.id,
-            target_maturity=get_next_maturity(agent.status)
-        )
-
-        if result["ready"]:
-            notify_admins(
-                subject=f"Agent {agent.name} ready for promotion",
-                body=f"Score: {result['score']}/100\n{result['recommendation']}"
-            )
+result = await service.calculate_readiness_score(
+    agent_id=authorized_agent_id,
+    target_maturity=selected_next_tier,
+    tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
+)
+print({key: result.get(key) for key in ("ready", "score", "gaps", "recommendation")})
 ```
+
+This read does not promote, notify an external party or schedule itself. A
+ready result still needs the current qualification and authorized promotion
+gates. Do not put `await` inside a synchronous Celery task or start a second
+event loop inside a running one.
 
 ---
 
@@ -1228,7 +1222,10 @@ supervisor then completes it via `POST /api/episodes/graduation/promote`,
 which re-evaluates the same policy against live evidence. Agents can no
 longer auto-promote to AUTONOMOUS.
 
-**Usage:**
+**Illustrative policy-only check:** the complete context below is synthetic
+and is not measured evidence or a promotion receipt. Even an allowed policy
+decision does not bypass the public qualification/current-authority gate.
+
 ```python
 from core.governance import DynamicGovernanceManager, GovernanceLayer
 
@@ -1239,7 +1236,9 @@ decision = manager.decide(
     agent_id="agent_123",
     action="graduate_to_intern",
     layer=GovernanceLayer.OPERATIONAL,
-    context={"episode_count": 12, "readiness_score": 0.75, ...},
+    context={"episode_count": 12, "readiness_score": 1.0,
+             "success_rate": 1.0, "constitutional_score": 1.0,
+             "intervention_rate": 0.0, "confidence_score": 1.0},
 )
 assert decision.allowed and not decision.requires_human
 
@@ -1248,7 +1247,9 @@ decision = manager.decide(
     agent_id="agent_123",
     action="graduate_to_autonomous",
     layer=GovernanceLayer.STRATEGIC,
-    context={"episode_count": 60, "readiness_score": 0.96, ...},
+    context={"episode_count": 60, "readiness_score": 1.0,
+             "success_rate": 1.0, "constitutional_score": 1.0,
+             "intervention_rate": 0.0, "confidence_score": 1.0},
 )
 assert decision.allowed and decision.requires_human
 ```

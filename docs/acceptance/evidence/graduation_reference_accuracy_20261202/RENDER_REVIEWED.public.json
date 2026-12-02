@@ -1,0 +1,26 @@
+{
+  "phase": "rendered",
+  "source_document": "/private/tmp/atom-graduation-diagram-render-20261202/SOURCE.md",
+  "diagram_sha256": "2b2b8e60b43d",
+  "mermaid": "11.14.0",
+  "playwright": "1.62.1",
+  "real_browser": true,
+  "browser_version": "158.0.8127.88",
+  "temporary_profile": true,
+  "loopback_only": true,
+  "blocked_external_origins": [],
+  "geometry": {
+    "width": 2074.515625,
+    "height": 239,
+    "nodes": 8,
+    "edges": 9
+  },
+  "visual_review": {
+    "phase": "passed",
+    "at": "2026-12-02T07:58:43.709069+00:00",
+    "inspection": "Viewed actual PNG: eight nodes and nine edges readable with no clipped labels or overlapping boxes. Recorded work branches into readiness and explicit task/output qualification; both feed promotion, then governed work returns to recorded outcomes. This depicts the default required-review path; owner-policy exceptions remain described in adjacent prose, not an additional permission grant.",
+    "scope": "One concise canonical-reference diagram only; not every long-guide diagram, mobile layout, execution quality or all DOCS-REF-01."
+  },
+  "scope": "One training/graduation reference diagram only; no app/browser journey or whole-docs acceptance",
+  "all_owned_browser_server_processes_terminal": true
+}
