@@ -199,7 +199,7 @@ def test_failed_source_read_does_not_settle_initial_access_question(route_env, t
     read_gaps = [q for q in questions if q["question_id"] != qid]
     assert len(read_gaps) == 1
     assert read_gaps[0]["kind"] == "missing_evidence"
-    assert read_gaps[0]["concept"] == "source_access"
+    assert read_gaps[0]["concept"] == "document_resource"
     assert read_gaps[0]["step_id"] in {step["step_id"] for step in current["assignment"]["steps"]}
     assert not any(step["status"] == "applied" for step in current["assignment"]["steps"])
     assert current["assignment"]["status"] != "completed"
@@ -317,3 +317,52 @@ def test_virtual_three_day_information_wait_preserves_active_budget(route_env, t
     assert current["assignment"]["budget"]["paused_seconds"] == paused
     assert len(current["assignment"]["steps"]) == 1
     assert route_env["calls"]["send"] == 0
+
+
+def test_initial_source_arrival_triggers_real_adaptation_then_waits_for_next_fact(route_env, tmp_path, monkeypatch):
+    """Actual advance consumer; only model output is controlled, never dispatched."""
+    import api.assignment_routes as routes
+    body, initial_calls = _request(route_env, tmp_path, monkeypatch, with_source=False)
+    body['use_model'] = True
+    adaptation_calls = []
+    sentinel = object()
+    monkeypatch.setattr(routes, '_employee_llm', lambda *args, **kwargs: sentinel)
+    async def adaptation(context, observations, **kwargs):
+        assert kwargs['llm_service'] is sentinel
+        assert observations
+        evidence = [item for item in context['evidence_results'] if item['status'] == 'applied']
+        assert len(evidence) == 1
+        assert evidence[0]['adapter'] in ('document.read', 'document.text')
+        assert not context['open_obligations'], 'Settled source question must not block the consumer'
+        adaptation_calls.append({'observations': len(observations), 'step_id': evidence[0]['step_id']})
+        return {'source': 'model', 'technical_fallback': False, 'errors': [], 'proposal': {
+            'decision': 'clarify',
+            'reason': 'The evidence is available but the governing parameter is still missing.',
+            'clarification': {'question': 'Which approved parameter governs the result?',
+                'concept': 'approved_parameter', 'unblocks': 'Preparing the requested result'}}}
+    monkeypatch.setattr(routes, 'propose_adaptation', adaptation)
+    created = route_env['client'].post('/api/assignments/from-objective', json=body)
+    assert created.status_code == 200, created.text
+    run_id = created.json()['run_id']
+    initial = open_unresolved_questions(route_env['lifecycle'].get_task(run_id))[0]
+    assert adaptation_calls == [] and initial_calls['proposals'] == 0
+    source = tmp_path / 'new-governing-context.txt'
+    source.write_text('Context is now available; the approved parameter still needs confirmation.\n')
+    arrival = {'source': {'kind': 'document', 'path': str(source)}}
+    added = route_env['client'].post(f'/api/assignments/{run_id}/sources', json=arrival)
+    assert added.status_code == 200, added.text
+    assert len(adaptation_calls) == 1, added.json()
+    current = route_env['lifecycle'].get_task(run_id)
+    questions = open_unresolved_questions(current)
+    assert len(questions) == 1 and questions[0]['concept'] == 'approved_parameter'
+    assert questions[0]['question_id'] != initial['question_id']
+    assert any(q['question_id'] == initial['question_id'] and q['status'] == 'resolved'
+               for q in current['task_revision']['unresolved'])
+    assert current['assignment']['status'] == 'blocked'
+    assert current['assignment']['budget']['idle_open']
+    duplicate = route_env['client'].post(f'/api/assignments/{run_id}/sources', json=arrival)
+    assert duplicate.status_code == 200 and duplicate.json()['status'] == 'already_present'
+    assert len(adaptation_calls) == 1
+    assert open_unresolved_questions(route_env['lifecycle'].get_task(run_id)) == questions
+    with route_env['factory']() as db: assert db.query(GoalRun).count() == 1
+    assert route_env['calls']['send'] == 0
