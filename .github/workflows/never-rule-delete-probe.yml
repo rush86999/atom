@@ -1,0 +1,45 @@
+name: Never-autonomous rule delete race probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/never-rule-delete-probe-20261202]
+permissions:
+  contents: read
+jobs:
+  independent-delete-race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TESTING: "1"
+      PYTEST_VERSION: "ci"
+      PYTHON_DOTENV_DISABLED: "1"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      DATABASE_URL: sqlite:///${{ runner.temp }}/never-rule-probe/base.db
+      ATOM_DATA_DIR: ${{ runner.temp }}/never-rule-probe/data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Isolated owned scratch paths
+        run: |
+          mkdir -p "${RUNNER_TEMP}/never-rule-probe/data"
+          python - <<'PYCODE'
+          import os,secrets
+          with open(os.environ['GITHUB_ENV'],'a') as target:
+              target.write('SECRET_KEY='+secrets.token_urlsafe(48)+'\n')
+          PYCODE
+      - name: Existing test dependencies on hosted runner only
+        run: python -m pip install -r backend/requirements.txt
+      - name: Original current-main delete race and unchanged positive
+        working-directory: backend
+        run: python -m pytest tests/test_never_rule_delete_original_probe.py -q --tb=short --timeout=120 --junitxml="${RUNNER_TEMP}/never-rule-probe/result.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: never-rule-delete-original-probe
+          path: ${{ runner.temp }}/never-rule-probe/result.xml
+          retention-days: 30
