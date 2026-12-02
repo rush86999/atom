@@ -1,0 +1,39 @@
+graph TD
+    A[What are you testing?] --> B{Does it have business logic invariants?}
+    B -->|Yes| C{Many possible inputs?}
+    B -->|No| D[Use Unit Tests]
+    C -->|Yes| E{Testing data transformations?}
+    C -->|No| F{Testing state machine?}
+
+    E -->|Yes| G[Use Property Tests]
+    E -->|No| H{Testing pure functions?}
+
+    F -->|Yes| G
+    F -->|No| I{Testing specific user scenario?}
+
+    H -->|Yes| G
+    H -->|No| I
+
+    I -->|Yes| J[Use Unit Tests]
+    I -->|No| K{Testing integration point?}
+
+    K -->|Yes| J
+    K -->|No| L{Critical business logic?}
+
+    L -->|Yes| M[Use Both]
+    L -->|No| D
+
+    G --> N{Framework available?}
+    N -->|Yes| O[Write Property Test]
+    N -->|No| P[Add Framework Dependency]
+
+    M --> Q[Property Test + Unit Test]
+    J --> R[Write Unit Test]
+    D --> R
+
+    style G fill:#90EE90
+    style M fill:#90EE90
+    style J fill:#87CEEB
+    style D fill:#87CEEB
+    style O fill:#FFD700
+    style P fill:#FFA500

@@ -1,0 +1,12 @@
+graph LR
+    A[Push to main] --> B[CI Workflow]
+    B --> C{Tests Pass?}
+    C -->|No| D[Fail CI]
+    C -->|Yes| Approval[Authorize staging delivery]
+    Approval --> E[Build Docker Image]
+    E --> F[Push to Registry]
+    F --> G[Deploy to Staging]
+    G --> H{Smoke Tests Pass?}
+    H -->|No| I[Configured recovery procedure]
+    H -->|Yes| J[Deployment Complete]
+    I --> R[Deployment failed; verify recovery]
