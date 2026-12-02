@@ -8,57 +8,52 @@
 
 ## Overview
 
-This decision tree helps you choose between property-based tests and traditional unit tests. Not all features need property tests - use this guide to make informed decisions.
+Choose the boundary that can prove the behavior. Property-based generation is a
+technique that can augment unit, integration or state-machine tests; it is not
+an alternative to exercising the real boundary named in an acceptance claim.
 
 **Quick Answer:**
-- **Use Property Tests** for business logic invariants (state management, data transformations, API contracts)
-- **Use Unit Tests** for specific user scenarios (UI interactions, integration points, error cases)
-- **Use Both** for critical business logic (property tests for invariants, unit tests for scenarios)
+
+- Use generated properties for invariants over a stated input/state strategy.
+- Use focused unit tests for an isolated function or component behavior.
+- Use real integration/public-API tests for persistence, current authority,
+  transactions and interactions between components.
+- Use browser journeys for user-visible flows, including reload/recovery where
+  persistence is claimed. A component double does not certify the served flow.
+- Combine these for critical work. Keep explicit failure/rollback/uncertainty
+  examples even when generated tests pass.
+
+[Hypothesis stateful testing](https://hypothesis.readthedocs.io/en/latest/stateful.html)
+generates action sequences as well as values.
+[Playwright's guidance](https://playwright.dev/docs/best-practices) focuses browser
+checks on user-visible behavior and isolated test data. Controlled third-party
+responses qualify that controlled transport, not a live integration. Use the
+existing test tools first; this tree does not authorize installs or live actions.
+
+The code fragments below are illustrative pseudocode with Python highlighting,
+not runnable current API-signature references or evidence that Atom's corresponding
+feature is accepted. The boundary rules above take precedence over a binary
+property-versus-unit recommendation.
 
 ---
 
 ## Decision Tree
 
 ```mermaid
-graph TD
-    A[What are you testing?] --> B{Does it have business logic invariants?}
-    B -->|Yes| C{Many possible inputs?}
-    B -->|No| D[Use Unit Tests]
-    C -->|Yes| E{Testing data transformations?}
-    C -->|No| F{Testing state machine?}
+flowchart TD
+    A[State the behavior and boundary] --> B{Generated invariants or action sequences?}
+    B -->|Yes| C[Add property or state-machine controls]
+    B -->|No| D[Choose explicit example cases]
+    C --> E{User-visible served flow?}
+    D --> E
+    E -->|Yes| F[Browser journey and relevant lower-level controls]
+    E -->|No| G{Real persistence, authority or component interaction?}
+    G -->|Yes| H[Integration or public API tests]
+    G -->|No| I[Focused unit or component tests]
+    F --> J[Record exact source, fixtures and limits]
+    H --> J
+    I --> J
 
-    E -->|Yes| G[Use Property Tests]
-    E -->|No| H{Testing pure functions?}
-
-    F -->|Yes| G
-    F -->|No| I{Testing specific user scenario?}
-
-    H -->|Yes| G
-    H -->|No| I
-
-    I -->|Yes| J[Use Unit Tests]
-    I -->|No| K{Testing integration point?}
-
-    K -->|Yes| J
-    K -->|No| L{Critical business logic?}
-
-    L -->|Yes| M[Use Both]
-    L -->|No| D
-
-    G --> N{Framework available?}
-    N -->|Yes| O[Write Property Test]
-    N -->|No| P[Add Framework Dependency]
-
-    M --> Q[Property Test + Unit Test]
-    J --> R[Write Unit Test]
-    D --> R
-
-    style G fill:#90EE90
-    style M fill:#90EE90
-    style J fill:#87CEEB
-    style D fill:#87CEEB
-    style O fill:#FFD700
-    style P fill:#FFA500
 ```
 
 ---
@@ -76,16 +71,16 @@ Use property tests when testing:
    - Permissions are deterministic
 
 2. **Many Possible Inputs**
-   - All integers (e.g., age, count, balance)
-   - All strings (e.g., names, emails, URLs)
-   - All dates (e.g., timestamps, ranges)
-   - All data structures (e.g., lists, dicts, trees)
+   - Generated integers within the declared strategy (e.g., age, count, balance)
+   - Generated strings within the declared strategy (e.g., names, emails, URLs)
+   - Generated dates within the declared strategy (e.g., timestamps, ranges)
+   - Generated data structures within the declared strategy (e.g., lists, dicts, trees)
 
 3. **Edge Cases You Haven't Thought Of**
    - Null/empty values
    - Large numbers (overflow)
    - Unicode strings
-   - Concurrent access
+   - Concurrent access requires a real controlled concurrency harness, not generation alone
 
 4. **Data Transformations**
    - Serialize/deserialize (JSON, YAML, protobuf)
@@ -105,7 +100,7 @@ Use property tests when testing:
    - Same input = same output
    - Referential transparency
 
-### Real Examples from Atom
+### Illustrative examples (not current API signatures)
 
 **Example 1: State Immutability (Property Test)**
 ```python
@@ -180,39 +175,23 @@ def test_episode_segments_ordered(segments):
 
 ### Scenarios
 
-Use unit tests when testing:
+Use unit/component tests for an isolated behavior with its dependency boundary
+explicitly stated:
 
-1. **Specific User Scenarios**
-   - User logs in with valid credentials
-   - User creates canvas with chart
-   - User uploads file and sees preview
-   - User receives notification
+1. **A portion of a user flow**: form validation, request serialization, error
+   presentation or component state. This does not prove successful login,
+   durable creation, upload persistence or delivery of a notification.
+2. **Component interactions**: a callback, field validation or open/close state.
+   Use the served browser for pointer/keyboard behavior or reload claims.
+3. **Dependency handling with doubles**: API response mapping, query construction,
+   path validation or WebSocket message formatting. Real database/filesystem/API
+   interactions require corresponding integration tests.
+4. **Error handling**: a local failure branch. Transaction rollback, ambiguous
+   commit and partial external effects need probes at the actual joined boundary.
+5. **Configuration**: parsing and local validation. Successful parsing alone does
+   not prove startup, deployment or connection to a service.
 
-2. **UI Components**
-   - Button click triggers action
-   - Form submission validates inputs
-   - Modal opens and closes
-   - Drag and drop works
-
-3. **Integration Points**
-   - API call to external service
-   - Database query execution
-   - File system operation
-   - WebSocket connection
-
-4. **Error Handling**
-   - Specific error case (404, 500, timeout)
-   - Network failure recovery
-   - Invalid user input
-   - File not found
-
-5. **Configuration**
-   - Environment variable loading
-   - Feature flag evaluation
-   - Settings validation
-   - Default values
-
-### Real Examples from Atom
+### Illustrative examples (not current API signatures)
 
 **Example 1: User Login (Unit Test)**
 ```python
@@ -229,10 +208,10 @@ def test_user_login_with_valid_credentials():
     assert "token" in response.json()
 ```
 
-**Why Unit Test?**
-- Specific user scenario (valid login)
-- Integration point (API endpoint)
-- Not testing invariant (testing flow)
+**Boundary of this illustration:**
+- A real client plus real auth/database is an API integration test.
+- With those dependencies doubled, it proves only the doubled unit boundary.
+- A served login journey additionally needs browser/session evidence.
 
 **Example 2: Canvas Creation (Unit Test)**
 ```python
@@ -292,7 +271,7 @@ Use both property tests and unit tests for:
    - **Property tests**: Verify invariants (structure preserved, operations valid)
    - **Unit tests**: Verify operations (insert, delete, lookup)
 
-### Real Examples from Atom
+### Illustrative examples (not current API signatures)
 
 **Example 1: Agent Governance (Both)**
 
@@ -417,7 +396,7 @@ def test_temporal_retrieval_empty_for_future_range():
 ROI = (Bug Discovery Value × Probability) / (Write Time + Run Time × Iterations)
 
 Property Test ROI: High for critical logic with many inputs
-Unit Test ROI: High for UI/integration with specific scenarios
+Example-test ROI: Useful for specific scenarios; real integration and browser claims still require those boundaries.
 ```
 
 ---
@@ -488,32 +467,18 @@ Unit Test ROI: High for UI/integration with specific scenarios
 
 ## Decision Checklist
 
-Use this checklist when deciding:
+1. State the user-visible or service-level claim and the failure it must detect.
+2. Select the smallest real boundary that can prove it: isolated unit/component,
+   API/database/filesystem integration, served browser, or a joined workflow.
+3. Include explicit negative cases for authority changes, stale material,
+   rollback, uncertainty and duplicate continuation where relevant.
+4. Add generated properties or state-machine sequences when they cover a stated
+   invariant/input strategy. They can exercise unit or integration boundaries.
+5. Record source, environment, fixtures/doubles and limitations. A green test
+   does not expand the scope it exercised.
 
-**Property Test?**
-- [ ] Does it test a business logic invariant?
-- [ ] Are there many possible inputs?
-- [ ] Could edge cases break it?
-- [ ] Is it a data transformation?
-- [ ] Is it a state machine?
-- [ ] Is it a pure function?
-
-**Unit Test?**
-- [ ] Does it test a specific user scenario?
-- [ ] Is it a UI component?
-- [ ] Is it an integration point?
-- [ ] Does it test error handling?
-- [ ] Does it test configuration?
-
-**Both?**
-- [ ] Is it critical business logic?
-- [ ] Is it a complex algorithm?
-- [ ] Is it a data structure?
-
-**Score:**
-- 4+ "Yes" in Property Test → Use Property Tests
-- 4+ "Yes" in Unit Test → Use Unit Tests
-- 3+ in Both → Use Both
+Do not choose by counting checkmarks. Test technique and exercised boundary are
+separate choices, and critical work often needs more than one boundary.
 
 ---
 
@@ -626,7 +591,7 @@ def test_user_creation_flow():
 
 ## Common Mistakes
 
-### Mistake 1: Using Property Tests for UI Components
+### Mistake 1: Treating component tests as served-UI proof
 
 **Bad:**
 ```typescript
@@ -637,11 +602,11 @@ fc.assert(fc.property(fc.string(), (text) => {
 ```
 
 **Why Bad?**
-- UI components test behavior, not invariants
-- Property tests overkill for specific scenarios
+- Components can have useful invariants, but component doubles do not exercise the served browser
+- A specific user interaction needs evidence at the boundary it claims
 - Hard to maintain (framework overhead)
 
-**Fix: Use Unit Tests**
+**Fix: Use component controls for component claims and a served browser for user-visible flow claims**
 ```typescript
 test('button displays text', () => {
     const { getByText } = render(<Button>Click Me</Button>);
@@ -714,22 +679,14 @@ def test_state_immutability(x):
 
 ## Quick Reference
 
-| Scenario | Use Property Tests | Use Unit Tests | Use Both |
-|----------|-------------------|---------------|----------|
-| Business logic invariants | ✅ | ❌ | ❌ |
-| Many possible inputs | ✅ | ❌ | ❌ |
-| Edge cases | ✅ | ❌ | ❌ |
-| Data transformations | ✅ | ❌ | ❌ |
-| State machines | ✅ | ❌ | ❌ |
-| Pure functions | ✅ | ❌ | ❌ |
-| Specific user scenarios | ❌ | ✅ | ❌ |
-| UI components | ❌ | ✅ | ❌ |
-| Integration points | ❌ | ✅ | ❌ |
-| Error handling | ❌ | ✅ | ❌ |
-| Configuration | ❌ | ✅ | ❌ |
-| Critical business logic | ✅ | ✅ | ✅ |
-| Complex algorithms | ✅ | ✅ | ✅ |
-| Data structures | ✅ | ✅ | ✅ |
+| Claim | Suitable controls | Required boundary |
+|---|---|---|
+| Input or state invariant | Generated properties, explicit counterexamples | The actual function/service named by the claim |
+| Local component behavior | Focused component examples; properties where useful | Component with disclosed doubles |
+| Persistence, authority or transaction behavior | Success/failure twins and generated state sequences | Real API/service and scratch durable store |
+| User-visible flow and reload | Browser journey plus relevant lower-level controls | Served UI and its real owned backend boundary |
+| Request/response mapping | Focused examples, generated schemas | Unit boundary; not live integration proof |
+| Critical joined work | Examples, invariants, concurrency/process fault probes | Each claimed durable/effect boundary |
 
 ---
 

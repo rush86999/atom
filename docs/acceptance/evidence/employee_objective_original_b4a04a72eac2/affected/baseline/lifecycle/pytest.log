@@ -1,0 +1,229 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /home/runner/work/_temp/assignment-launch-baseline-checkout/backend
+configfile: ../../../../../../dev/null
+asyncio: mode=Mode.STRICT
+collecting ... collected 182 items
+
+backend/tests/test_task_lifecycle.py::TestTaskRevision::test_create_revision_one PASSED [  0%]
+backend/tests/test_task_lifecycle.py::TestTaskRevision::test_empty_objective_rejected PASSED [  1%]
+backend/tests/test_task_lifecycle.py::TestTaskRevision::test_unknown_transition_rejected PASSED [  1%]
+backend/tests/test_task_lifecycle.py::TestTaskRevision::test_change_presentation_only PASSED [  2%]
+backend/tests/test_task_lifecycle.py::TestTaskRevision::test_research_and_present_flags_new_attempt PASSED [  2%]
+backend/tests/test_task_lifecycle.py::TestTaskRevision::test_revise_fields_retains_evidence PASSED [  3%]
+backend/tests/test_task_lifecycle.py::TestTaskRevision::test_revise_objective_invalidates_only_affected PASSED [  3%]
+backend/tests/test_task_lifecycle.py::TestTaskRevision::test_cancel_marks_outstanding_operations PASSED [  4%]
+backend/tests/test_task_lifecycle.py::TestOperations::test_outbound_requires_idempotency_key PASSED [  4%]
+backend/tests/test_task_lifecycle.py::TestOperations::test_retry_links_parent PASSED [  5%]
+backend/tests/test_task_lifecycle.py::TestOperations::test_guarded_transitions PASSED [  6%]
+backend/tests/test_task_lifecycle.py::TestDelivery::test_delivery_binds_execution_message_hash PASSED [  6%]
+backend/tests/test_task_lifecycle.py::TestDelivery::test_delivery_rejects_an_unproven_status PASSED [  7%]
+backend/tests/test_task_lifecycle.py::TestDelivery::test_delivery_requires_identity PASSED [  7%]
+backend/tests/test_task_lifecycle.py::TestPersistence::test_create_and_round_trip PASSED [  8%]
+backend/tests/test_task_lifecycle.py::TestPersistence::test_find_active_task PASSED [  8%]
+backend/tests/test_task_lifecycle.py::TestPersistence::test_transition_persists_revision_and_log PASSED [  9%]
+backend/tests/test_task_lifecycle.py::TestPersistence::test_operation_lifecycle_persists PASSED [  9%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_first_retrieval_creates_task_and_applies PASSED [ 10%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_second_retrieval_revises_without_union PASSED [ 10%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_field_backfill_preserves_existing_objective PASSED [ 11%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_empty_shell_backfills_once_then_researches PASSED [ 12%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_partial_observation_makes_no_entity_revision PASSED [ 12%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_distinct_new_observations_in_one_batch_both_retained PASSED [ 13%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_incomplete_retrieval_leaves_operation_running PASSED [ 13%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_empty_items_records_nothing PASSED [ 14%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_presentation_change_no_retrieval PASSED [ 14%]
+backend/tests/test_task_lifecycle.py::TestRecordTurns::test_presentation_without_task_returns_none PASSED [ 15%]
+backend/tests/test_task_lifecycle.py::TestOrchestratorWiring::test_flag_off_records_nothing PASSED [ 15%]
+backend/tests/test_task_lifecycle.py::TestOrchestratorWiring::test_ask_lane_records_task_when_flag_on PASSED [ 16%]
+backend/tests/test_task_lifecycle.py::TestOrchestratorWiring::test_second_turn_reuses_entry_resolved_task PASSED [ 17%]
+backend/tests/test_task_lifecycle.py::TestOrchestratorWiring::test_task_identity_survives_restart PASSED [ 17%]
+backend/tests/test_task_lifecycle.py::TestOrchestratorWiring::test_ask_lane_flag_off_leaves_no_task PASSED [ 18%]
+backend/tests/test_task_lifecycle.py::TestOrchestratorWiring::test_halt_turn_cancels_task_at_entry PASSED [ 18%]
+backend/tests/test_task_lifecycle.py::TestEvidenceAndCancel::test_evidence_invalidated_on_objective_revision PASSED [ 19%]
+backend/tests/test_task_lifecycle.py::TestEvidenceAndCancel::test_cancel_marks_task_and_operations PASSED [ 19%]
+backend/tests/test_task_lifecycle.py::TestEvidenceAndCancel::test_cancel_without_task_returns_none PASSED [ 20%]
+backend/tests/test_task_lifecycle.py::TestEvidenceAndCancel::test_retrieval_after_cancel_starts_new_task PASSED [ 20%]
+backend/tests/test_task_lifecycle.py::TestFieldRevision::test_presentation_with_field_narrows_requested PASSED [ 21%]
+backend/tests/test_task_lifecycle.py::TestFieldRevision::test_field_turn_reselects_without_rereading PASSED [ 21%]
+backend/tests/test_task_lifecycle.py::TestOrderedEntitiesPreserved::test_eight_entities_survive_transition_chain_in_order PASSED [ 22%]
+backend/tests/test_task_lifecycle.py::TestOperationVerification::test_unknown_kind_stays_unknown PASSED [ 23%]
+backend/tests/test_task_lifecycle.py::TestOperationVerification::test_registered_verifier_true PASSED [ 23%]
+backend/tests/test_task_lifecycle.py::TestOperationVerification::test_registered_verifier_false PASSED [ 24%]
+backend/tests/test_task_lifecycle.py::TestOperationVerification::test_unknown_operation_raises PASSED [ 24%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_applied_edit PASSED [ 25%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_learning_draft_awaits_approval PASSED [ 25%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_failed_edit PASSED [ 26%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_declined_edit_records_nothing PASSED [ 26%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_edit_after_cancel_starts_new_task PASSED [ 27%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_edit_uses_retrieval_task_record PASSED [ 28%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_record_task_edit_flag_off PASSED [ 28%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_record_task_edit_flag_on PASSED [ 29%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_orchestrator_reserves_before_mutation PASSED [ 29%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_orchestrator_denial_blocks_the_mutation PASSED [ 30%]
+backend/tests/test_task_lifecycle.py::TestRecordEdit::test_orchestrator_reservation_failure_blocks_the_mutation PASSED [ 30%]
+backend/tests/test_task_lifecycle.py::TestEditInvalidation::test_invalidated_ids_ride_the_operation PASSED [ 31%]
+backend/tests/test_task_lifecycle.py::TestEditInvalidation::test_extra_cannot_override_core_keys PASSED [ 31%]
+backend/tests/test_task_lifecycle.py::TestEditInvalidation::test_task_with_edit_survives_restart PASSED [ 32%]
+backend/tests/test_task_lifecycle.py::TestOverlapSafety::test_concurrent_turns_single_task_no_lost_updates PASSED [ 32%]
+backend/tests/test_task_lifecycle.py::TestPreExecutionFailure::test_failure_before_execution_leaves_pending_op PASSED [ 33%]
+backend/tests/test_task_lifecycle.py::TestOutboundIdempotency::test_same_key_same_payload_returns_existing_operation PASSED [ 34%]
+backend/tests/test_task_lifecycle.py::TestOutboundIdempotency::test_same_key_different_payload_conflicts PASSED [ 34%]
+backend/tests/test_task_lifecycle.py::TestOutboundIdempotency::test_different_keys_create_distinct_operations PASSED [ 35%]
+backend/tests/test_task_lifecycle.py::TestOutboundIdempotency::test_key_without_match_creates PASSED [ 35%]
+backend/tests/test_task_lifecycle.py::TestOutboundReconciliation::test_sent_applies PASSED [ 36%]
+backend/tests/test_task_lifecycle.py::TestOutboundReconciliation::test_not_sent_fails PASSED [ 36%]
+backend/tests/test_task_lifecycle.py::TestOutboundReconciliation::test_unknown_keeps_status_and_marks_uncertain PASSED [ 37%]
+backend/tests/test_task_lifecycle.py::TestOutboundReconciliation::test_terminal_operations_immutable PASSED [ 37%]
+backend/tests/test_task_lifecycle.py::TestOutboundReconciliation::test_unknown_provider_state_rejected PASSED [ 38%]
+backend/tests/test_task_lifecycle.py::TestOutboundReconciliation::test_unknown_operation_raises PASSED [ 39%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_read_only_allowed_without_any_grant PASSED [ 39%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_matching_revision_allowed_stale_denied PASSED [ 40%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_mutation_denied_when_scope_is_empty PASSED [ 40%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_no_free_form_permission_label_exists PASSED [ 41%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_mutation_allowed_once_scope_names_it PASSED [ 41%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_scope_is_a_scope_even_when_the_user_asked PASSED [ 42%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_pending_approval_blocks_mutation PASSED [ 42%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_cancelled_is_terminal_for_every_action PASSED [ 43%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_missing_task_denied PASSED [ 43%]
+backend/tests/test_task_lifecycle.py::TestAuthorizationGate::test_unknown_action_rejected PASSED [ 44%]
+backend/tests/test_task_lifecycle.py::TestScopeExpansion::test_expansion_persists_the_grant PASSED [ 45%]
+backend/tests/test_task_lifecycle.py::TestScopeExpansion::test_expansion_is_idempotent PASSED [ 45%]
+backend/tests/test_task_lifecycle.py::TestScopeExpansion::test_expansion_appends_without_dropping_prior_scope PASSED [ 46%]
+backend/tests/test_task_lifecycle.py::TestScopeExpansion::test_expansion_requires_the_users_own_text PASSED [ 46%]
+backend/tests/test_task_lifecycle.py::TestScopeExpansion::test_expansion_requires_a_named_validator PASSED [ 47%]
+backend/tests/test_task_lifecycle.py::TestScopeExpansion::test_read_only_actions_cannot_be_granted PASSED [ 47%]
+backend/tests/test_task_lifecycle.py::TestScopeExpansion::test_cancelled_task_cannot_widen PASSED [ 48%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_reservation_precedes_mutation PASSED [ 48%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_denied_edit_reserves_nothing PASSED [ 49%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_an_empty_scope_is_never_widened_on_a_label_alone PASSED [ 50%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_failed_edit_records_failed_not_applied PASSED [ 50%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_learning_draft_awaits_approval PASSED [ 51%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_declined_edit_releases_the_claim PASSED [ 51%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_correction_invalidations_attach_after_execution PASSED [ 52%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_core_operation_fields_cannot_be_attached PASSED [ 52%]
+backend/tests/test_task_lifecycle.py::TestEditPreExecution::test_same_idempotency_key_replays_the_record_but_loses_the_effect PASSED [ 53%]
+backend/tests/test_task_lifecycle.py::TestRetrievalGateOrdering::test_gate_runs_after_revision_settle PASSED [ 53%]
+backend/tests/test_task_lifecycle.py::TestDeliveryLedger::test_delivery_binds_message_and_hash PASSED [ 54%]
+backend/tests/test_task_lifecycle.py::TestDeliveryLedger::test_delivery_requires_identity PASSED [ 54%]
+backend/tests/test_task_lifecycle.py::TestDeliveryLedger::test_same_execution_and_message_replays PASSED [ 55%]
+backend/tests/test_task_lifecycle.py::TestDeliveryLedger::test_a_different_hash_on_the_same_message_is_not_a_replay PASSED [ 56%]
+backend/tests/test_task_lifecycle.py::TestDeliveryLedger::test_ledger_survives_later_revisions PASSED [ 56%]
+backend/tests/test_task_lifecycle.py::TestDeliveryLedger::test_ledger_survives_operation_transitions PASSED [ 57%]
+backend/tests/test_task_lifecycle.py::TestDeliveryLedger::test_deliveries_accumulate_across_turns PASSED [ 57%]
+backend/tests/test_task_lifecycle.py::TestMultiTurnScenario::test_ask_format_research_field_halt PASSED [ 58%]
+backend/tests/test_task_lifecycle.py::TestFailClosedLanes::test_ask_begin_failure_blocks_read PASSED [ 58%]
+backend/tests/test_task_lifecycle.py::TestFailClosedLanes::test_ask_finish_failure_delivers_uncertain_once PASSED [ 59%]
+backend/tests/test_task_lifecycle.py::TestFailClosedLanes::test_direct_begin_failure_blocks_read PASSED [ 59%]
+backend/tests/test_task_lifecycle.py::TestFailClosedLanes::test_formatting_record_failure_preserves_previous PASSED [ 60%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessConcurrency::test_two_processes_cannot_silently_overwrite PASSED [ 60%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessConcurrency::test_stale_conditional_write_fails PASSED [ 61%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessConcurrency::test_exhausted_retries_raise_instead_of_overwriting PASSED [ 62%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessOperationUniqueness::test_two_processes_one_effect_not_merely_one_record PASSED [ 62%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessOperationUniqueness::test_two_processes_same_key_same_payload_yield_one_operation PASSED [ 63%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessOperationUniqueness::test_two_processes_different_payload_conflict PASSED [ 63%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessOperationUniqueness::test_a_claim_without_an_operation_is_materialized_not_duplicated PASSED [ 64%]
+backend/tests/test_task_lifecycle.py::TestOneRecordIsNotOneEffect::test_claim_is_granted_once PASSED [ 64%]
+backend/tests/test_task_lifecycle.py::TestOneRecordIsNotOneEffect::test_claim_on_a_completed_operation_replays_not_regrants PASSED [ 65%]
+backend/tests/test_task_lifecycle.py::TestOneRecordIsNotOneEffect::test_two_callers_one_record_one_effect PASSED [ 65%]
+backend/tests/test_task_lifecycle.py::TestOneRecordIsNotOneEffect::test_claim_after_a_settled_operation_is_a_replay PASSED [ 66%]
+backend/tests/test_task_lifecycle.py::TestScopeValidationMustRun::test_unregistered_validator_is_refused PASSED [ 67%]
+backend/tests/test_task_lifecycle.py::TestScopeValidationMustRun::test_registered_but_refusing_validator_denies PASSED [ 67%]
+backend/tests/test_task_lifecycle.py::TestScopeValidationMustRun::test_a_raising_validator_fails_closed PASSED [ 68%]
+backend/tests/test_task_lifecycle.py::TestScopeValidationMustRun::test_the_validator_actually_receives_the_request PASSED [ 68%]
+backend/tests/test_task_lifecycle.py::TestScopeValidationMustRun::test_the_orchestrator_validator_is_registered_and_runs PASSED [ 69%]
+backend/tests/test_task_lifecycle.py::TestScopeValidationMustRun::test_the_orchestrator_validator_refuses_without_a_canvas PASSED [ 69%]
+backend/tests/test_task_lifecycle.py::TestReceiptAcknowledgement::test_a_delivery_cannot_be_born_acknowledged PASSED [ 70%]
+backend/tests/test_task_lifecycle.py::TestReceiptAcknowledgement::test_ack_requires_evidence PASSED [ 70%]
+backend/tests/test_task_lifecycle.py::TestReceiptAcknowledgement::test_persisting_does_not_acknowledge PASSED [ 71%]
+backend/tests/test_task_lifecycle.py::TestReceiptAcknowledgement::test_explicit_acknowledgement_is_recorded_with_evidence PASSED [ 71%]
+backend/tests/test_task_lifecycle.py::TestReceiptAcknowledgement::test_acknowledgement_is_bound_to_one_delivery PASSED [ 72%]
+backend/tests/test_task_lifecycle.py::TestReceiptAcknowledgement::test_acknowledgement_is_idempotent PASSED [ 73%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_crash_before_mutation_is_recoverable PASSED [ 73%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_crash_after_mutation_stays_uncertain_until_evidence PASSED [ 74%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_insufficient_evidence_leaves_it_uncertain PASSED [ 74%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_proven_applied_records_completion PASSED [ 75%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_proven_not_applied_permits_a_controlled_retry PASSED [ 75%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_a_timeout_is_not_confirmation PASSED [ 76%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_a_live_worker_is_never_marked_uncertain PASSED [ 76%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_an_inconclusive_probe_leaves_the_operation_alone PASSED [ 77%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_this_process_never_marks_its_own_work_uncertain PASSED [ 78%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_a_retry_never_blindly_repeats_an_uncertain_effect PASSED [ 78%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_reconciliation_requires_evidence PASSED [ 79%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_only_uncertain_operations_reconcile PASSED [ 79%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_unknown_verdict_rejected PASSED [ 80%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_uncertainty_is_discoverable_and_surfaced PASSED [ 80%]
+backend/tests/test_task_lifecycle.py::TestCrashRecovery::test_the_uncertain_state_has_no_way_back_to_pending PASSED [ 81%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessCrashRecovery::test_crash_before_mutation_recovers_without_a_repeat PASSED [ 81%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessCrashRecovery::test_crash_after_mutation_requires_evidence_not_a_retry PASSED [ 82%]
+backend/tests/test_task_lifecycle.py::TestCrossProcessCrashRecovery::test_crash_after_mutation_with_no_evidence_stays_uncertain PASSED [ 82%]
+backend/tests/test_task_lifecycle_denial.py::test_authorization_denial_blocks_every_mutation_route PASSED [ 83%]
+backend/tests/test_task_lifecycle_denial.py::test_persistence_outage_blocks_every_mutation_route PASSED [ 84%]
+backend/tests/test_task_lifecycle_denial.py::test_a_lost_execution_claim_blocks_the_second_effect PASSED [ 84%]
+backend/tests/test_task_lifecycle_denial.py::test_flag_off_keeps_the_legacy_edit_path PASSED [ 85%]
+backend/tests/test_task_lifecycle_denial.py::test_a_reserved_decision_still_allows_the_edit PASSED [ 85%]
+backend/tests/test_goal_plan_validation.py::test_valid_plan_and_dependency_order_pass PASSED [ 86%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan0] PASSED [ 86%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan1] PASSED [ 87%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan2] PASSED [ 87%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan3] PASSED [ 88%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan4] PASSED [ 89%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan5] PASSED [ 89%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan6] PASSED [ 90%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan7] PASSED [ 90%]
+backend/tests/test_goal_plan_validation.py::test_invalid_plans_are_rejected[plan8] PASSED [ 91%]
+backend/tests/test_goal_plan_validation.py::test_integration_action_requires_a_registered_action PASSED [ 91%]
+backend/tests/test_goal_plan_validation.py::test_replan_decision_uses_the_same_validator PASSED [ 92%]
+backend/tests/test_goal_plan_validation.py::test_confidence_must_be_finite_and_in_range PASSED [ 92%]
+backend/tests/test_goal_plan_validation.py::test_router_coerce_rejects_semantically_invalid_replans PASSED [ 93%]
+backend/tests/test_goal_plan_validation.py::test_set_plan_refuses_invalid_plans_before_any_db_session PASSED [ 93%]
+backend/tests/test_accepted_assignment_gate.py::test_explicit_assignment_grounds_the_op PASSED [ 94%]
+backend/tests/test_accepted_assignment_gate.py::test_source_reference_echo_is_refused_even_tagged_user_supplied PASSED [ 95%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_boot_recovery_runs_outside_every_conditional PASSED [ 95%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_both_recovery_passes_are_still_wired PASSED [ 96%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_sweep_runs_before_the_scheduler_gate PASSED [ 96%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_deadline_expiry_runs_before_accepted_answer_recovery PASSED [ 97%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_negative_control_the_detector_sees_a_re_nested_call[reconcile_orphaned_executions] PASSED [ 97%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_negative_control_the_detector_sees_a_re_nested_call[notify_recovered_continuations] PASSED [ 98%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_negative_control_the_detector_sees_a_re_nested_call[recover_active_assignments_at_startup] PASSED [ 98%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_negative_control_the_detector_sees_a_re_nested_call[expire_due_information_waits] PASSED [ 99%]
+backend/tests/test_boot_recovery_not_gated_by_scheduler.py::test_negative_control_the_detector_sees_a_re_nested_call[drain_accepted_information_waits] PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+backend/core/graphrag_engine.py:196
+  /home/runner/work/_temp/assignment-launch-baseline-checkout/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+backend/core/token_storage.py:17
+  /home/runner/work/_temp/assignment-launch-baseline-checkout/backend/core/token_storage.py:17: DeprecationWarning: token_storage is deprecated. Use ConnectionService instead.
+    warnings.warn("token_storage is deprecated. Use ConnectionService instead.", DeprecationWarning)
+
+tests/test_task_lifecycle.py::TestOrchestratorWiring::test_halt_turn_cancels_task_at_entry
+  /home/runner/work/_temp/assignment-launch-baseline-checkout/backend/core/fleet_orchestration/scaling_proposal_service.py:48: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class ScalingProposal(BaseModel):
+
+tests/test_task_lifecycle.py::TestOrchestratorWiring::test_halt_turn_cancels_task_at_entry
+  /home/runner/work/_temp/assignment-launch-baseline-checkout/backend/core/fleet_orchestration/fleet_scaler_service.py:43: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class ScalingOperation(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/assignment-launch-results/affected/baseline/lifecycle/junit.xml -
+============================= slowest 10 durations =============================
+4.46s call     tests/test_task_lifecycle.py::TestCrossProcessConcurrency::test_two_processes_cannot_silently_overwrite
+3.85s call     tests/test_task_lifecycle.py::TestCrossProcessOperationUniqueness::test_two_processes_one_effect_not_merely_one_record
+3.57s call     tests/test_task_lifecycle.py::TestCrossProcessOperationUniqueness::test_two_processes_different_payload_conflict
+3.56s call     tests/test_task_lifecycle.py::TestCrossProcessOperationUniqueness::test_two_processes_same_key_same_payload_yield_one_operation
+3.31s call     tests/test_task_lifecycle.py::TestOrchestratorWiring::test_halt_turn_cancels_task_at_entry
+2.67s call     tests/test_task_lifecycle.py::TestCrossProcessCrashRecovery::test_crash_after_mutation_requires_evidence_not_a_retry
+2.64s call     tests/test_task_lifecycle.py::TestCrossProcessCrashRecovery::test_crash_after_mutation_with_no_evidence_stays_uncertain
+2.61s call     tests/test_task_lifecycle.py::TestCrossProcessCrashRecovery::test_crash_before_mutation_recovers_without_a_repeat
+1.63s setup    tests/test_task_lifecycle.py::TestFieldRevision::test_field_turn_reselects_without_rereading
+0.93s setup    tests/test_task_lifecycle.py::TestTaskRevision::test_create_revision_one
+======================= 182 passed, 6 warnings in 47.52s =======================

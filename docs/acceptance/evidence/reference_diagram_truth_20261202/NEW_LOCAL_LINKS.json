@@ -1,0 +1,65 @@
+{
+  "scope": "New local file links only; not every historical link or anchor",
+  "checked": [
+    {
+      "file": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "target": "../operations/OPERATIONS_GUIDE.md"
+    },
+    {
+      "file": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "target": "../getting_started/quick-start.md"
+    },
+    {
+      "file": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "target": "../operations/postgresql-production.md"
+    },
+    {
+      "file": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "target": "../../.github/workflows/ci.yml"
+    },
+    {
+      "file": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "target": "../../.github/workflows/docker.yml"
+    },
+    {
+      "file": "docs/platform/architecture.md",
+      "target": "../engineering/CURRENT_GOAL_MAP_2026_11_17.md"
+    },
+    {
+      "file": "docs/platform/architecture.md",
+      "target": "../agents/graduation.md"
+    },
+    {
+      "file": "docs/platform/architecture.md",
+      "target": "../demo/VERIFIED_WORKFLOWS.md"
+    },
+    {
+      "file": "docs/platform/architecture.md",
+      "target": "../architecture/API_REFERENCE.md"
+    },
+    {
+      "file": "docs/platform/architecture.md",
+      "target": "../../frontend-nextjs/package.json"
+    },
+    {
+      "file": "docs/reference/ARCHITECTURE_DIAGRAMS.md",
+      "target": "../engineering/CURRENT_GOAL_MAP_2026_11_17.md"
+    },
+    {
+      "file": "docs/reference/ARCHITECTURE_DIAGRAMS.md",
+      "target": "../agents/graduation.md"
+    },
+    {
+      "file": "docs/reference/ARCHITECTURE_DIAGRAMS.md",
+      "target": "../demo/VERIFIED_WORKFLOWS.md"
+    },
+    {
+      "file": "docs/reference/ARCHITECTURE_DIAGRAMS.md",
+      "target": "../architecture/API_REFERENCE.md"
+    },
+    {
+      "file": "docs/reference/ARCHITECTURE_DIAGRAMS.md",
+      "target": "../../frontend-nextjs/package.json"
+    }
+  ]
+}

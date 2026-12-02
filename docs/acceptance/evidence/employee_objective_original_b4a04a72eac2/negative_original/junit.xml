@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="4" time="14.839" timestamp="2026-12-02T14:45:00.769438" hostname="runnervm5g69j"><testcase classname="" name="test_same_employee_original_reuses_run_without_reproposal" time="7.215"><failure message="AssertionError: assert ('b41c8eda-01...6969d7', 2, 2) == ('62e7042e-ad...f0e7fd', 1, 1)&#10;  At index 0 diff: 'b41c8eda-01d2-4a08-afea-fcbd296969d7' != '62e7042e-ad53-4009-8319-897425f0e7fd'&#10;  Full diff:&#10;  - ('62e7042e-ad53-4009-8319-897425f0e7fd', 1, 1)&#10;  + ('b41c8eda-01d2-4a08-afea-fcbd296969d7', 2, 2)">objective_launch = ({'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x79bfc689a3d0&gt;, 'current': {'user': &lt;cor...mpotency_key': 'employee-original-1', 'objective': 'Prepare a delivery answer for the customer', ...}, {'proposal': 2})
+
+    def test_same_employee_original_reuses_run_without_reproposal(objective_launch):
+        env, body, calls = objective_launch
+        body["idempotency_key"] = "employee-original-1"
+        first = _post(env, body)
+        second = _post(env, deepcopy(body))
+&gt;       assert (second["run_id"], _count(env), calls["proposal"]) == (first["run_id"], 1, 1)
+E       AssertionError: assert ('b41c8eda-01...6969d7', 2, 2) == ('62e7042e-ad...f0e7fd', 1, 1)
+E         At index 0 diff: 'b41c8eda-01d2-4a08-afea-fcbd296969d7' != '62e7042e-ad53-4009-8319-897425f0e7fd'
+E         Full diff:
+E         - ('62e7042e-ad53-4009-8319-897425f0e7fd', 1, 1)
+E         + ('b41c8eda-01d2-4a08-afea-fcbd296969d7', 2, 2)
+
+tests/test_employee_objective_launch_retry_probe.py:65: AssertionError</failure></testcase><testcase classname="" name="test_changed_employee_original_is_refused_before_reproposal" time="1.746"><failure message="assert (200, 2, 2) == (409, 1, 1)&#10;  At index 0 diff: 200 != 409&#10;  Full diff:&#10;  - (409, 1, 1)&#10;  + (200, 2, 2)">objective_launch = ({'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x79bf9ffd2250&gt;, 'current': {'user': &lt;cor...mpotency_key': 'employee-original-1', 'objective': 'Prepare a delivery answer for the customer', ...}, {'proposal': 2})
+
+    def test_changed_employee_original_is_refused_before_reproposal(objective_launch):
+        env, body, calls = objective_launch
+        body["idempotency_key"] = "employee-original-1"
+        _post(env, body)
+        changed = deepcopy(body)
+        changed["objective"] = "Prepare a different customer answer"
+        response = env["client"].post("/api/assignments/from-objective", json=changed)
+&gt;       assert (response.status_code, _count(env), calls["proposal"]) == (409, 1, 1)
+E       assert (200, 2, 2) == (409, 1, 1)
+E         At index 0 diff: 200 != 409
+E         Full diff:
+E         - (409, 1, 1)
+E         + (200, 2, 2)
+
+tests/test_employee_objective_launch_retry_probe.py:75: AssertionError</failure></testcase><testcase classname="" name="test_distinct_employee_originals_allow_separate_work" time="1.730" /><testcase classname="" name="test_legacy_employee_launches_remain_separate" time="1.715" /></testsuite></testsuites>

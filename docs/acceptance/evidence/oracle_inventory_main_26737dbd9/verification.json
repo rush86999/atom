@@ -1,0 +1,35 @@
+{
+  "source_prefix": "26737dbd9f4b",
+  "baseline_source_prefix": "0f9796401",
+  "method": "Unchanged existing static declaration scanner over Git archive streams; no checkout/app imports/server/database/routes/provider calls. Separate strict UTF8/AST pass checks the scanner skipped no syntax errors.",
+  "baseline_counts": {
+    "mutating_declarations": 827,
+    "high_risk_name_markers": 366,
+    "provider_write_methods": 311
+  },
+  "current_counts": {
+    "mutating_declarations": 860,
+    "high_risk_name_markers": 379,
+    "provider_write_methods": 313
+  },
+  "delta": {
+    "added_route_identities": 33,
+    "removed_route_identities": 0,
+    "added_high_risk_markers": 13,
+    "added_provider_methods": 2
+  },
+  "parse_coverage": {
+    "baseline_files": 418,
+    "current_files": 419,
+    "failures_each": 0
+  },
+  "scope_limits": [
+    "Declarations only; decorators may not be mounted/reachable and router prefixes are not resolved.",
+    "Risk markers are the preserved name heuristic, not proof of danger, missing authentication or effect.",
+    "No individual family or original claim is accepted/regraded here; reconcile existing source-bound acceptance before assigning a route.",
+    "Original827/366/311 inventory and143claims/18goals/historical111of123 remain unchanged.",
+    "No HTTP/DB/auth/provider/multiworker/PostgreSQL/soak qualification."
+  ],
+  "app_complete": false,
+  "static_parser_interpreter": "Python3.14.7; not an application Python3.11 runtime qualification"
+}

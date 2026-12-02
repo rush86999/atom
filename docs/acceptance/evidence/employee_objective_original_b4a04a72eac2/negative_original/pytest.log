@@ -1,0 +1,57 @@
+FF..                                                                     [100%]
+=================================== FAILURES ===================================
+__________ test_same_employee_original_reuses_run_without_reproposal ___________
+
+objective_launch = ({'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x79bfc689a3d0>, 'current': {'user': <cor...mpotency_key': 'employee-original-1', 'objective': 'Prepare a delivery answer for the customer', ...}, {'proposal': 2})
+
+    def test_same_employee_original_reuses_run_without_reproposal(objective_launch):
+        env, body, calls = objective_launch
+        body["idempotency_key"] = "employee-original-1"
+        first = _post(env, body)
+        second = _post(env, deepcopy(body))
+>       assert (second["run_id"], _count(env), calls["proposal"]) == (first["run_id"], 1, 1)
+E       AssertionError: assert ('b41c8eda-01...6969d7', 2, 2) == ('62e7042e-ad...f0e7fd', 1, 1)
+E         At index 0 diff: 'b41c8eda-01d2-4a08-afea-fcbd296969d7' != '62e7042e-ad53-4009-8319-897425f0e7fd'
+E         Full diff:
+E         - ('62e7042e-ad53-4009-8319-897425f0e7fd', 1, 1)
+E         + ('b41c8eda-01d2-4a08-afea-fcbd296969d7', 2, 2)
+
+tests/test_employee_objective_launch_retry_probe.py:65: AssertionError
+_________ test_changed_employee_original_is_refused_before_reproposal __________
+
+objective_launch = ({'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x79bf9ffd2250>, 'current': {'user': <cor...mpotency_key': 'employee-original-1', 'objective': 'Prepare a delivery answer for the customer', ...}, {'proposal': 2})
+
+    def test_changed_employee_original_is_refused_before_reproposal(objective_launch):
+        env, body, calls = objective_launch
+        body["idempotency_key"] = "employee-original-1"
+        _post(env, body)
+        changed = deepcopy(body)
+        changed["objective"] = "Prepare a different customer answer"
+        response = env["client"].post("/api/assignments/from-objective", json=changed)
+>       assert (response.status_code, _count(env), calls["proposal"]) == (409, 1, 1)
+E       assert (200, 2, 2) == (409, 1, 1)
+E         At index 0 diff: 200 != 409
+E         Full diff:
+E         - (409, 1, 1)
+E         + (200, 2, 2)
+
+tests/test_employee_objective_launch_retry_probe.py:75: AssertionError
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/employee-launch-results/junit.xml -
+=========================== short test summary info ============================
+FAILED ../../../../../../dev/::test_same_employee_original_reuses_run_without_reproposal - AssertionError: assert ('b41c8eda-01...6969d7', 2, 2) == ('62e7042e-ad...f0e7fd', 1, 1)
+  At index 0 diff: 'b41c8eda-01d2-4a08-afea-fcbd296969d7' != '62e7042e-ad53-4009-8319-897425f0e7fd'
+  Full diff:
+  - ('62e7042e-ad53-4009-8319-897425f0e7fd', 1, 1)
+  + ('b41c8eda-01d2-4a08-afea-fcbd296969d7', 2, 2)
+FAILED ../../../../../../dev/::test_changed_employee_original_is_refused_before_reproposal - assert (200, 2, 2) == (409, 1, 1)
+  At index 0 diff: 200 != 409
+  Full diff:
+  - (409, 1, 1)
+  + (200, 2, 2)
+2 failed, 2 passed, 1 warning in 14.83s
