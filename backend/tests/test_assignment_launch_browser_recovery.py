@@ -59,6 +59,11 @@ def test_actual_guided_panel_recovers_lost_response_after_reload(route_env, tmp_
         NEXT_PUBLIC_ALLOW_LOOPBACK='1', NEXTAUTH_URL=origin,
         NEXTAUTH_SECRET='isolated-assignment-browser-session', ATOM_PRODUCT_PROFILE='core',
         NEXT_PUBLIC_ATOM_PRODUCT_PROFILE='core', NEXT_TELEMETRY_DISABLED='1')
+    # Existing next.config.js supports a separate output tree. The required
+    # journey runner already serves its ordinary frontend in .next.
+    dist_dir = '.next-assignment-launch-browser'
+    assert not (frontend / dist_dir).exists(), 'browser output tree is already owned'
+    env['NEXT_DIST_DIR'] = dist_dir
     log = (tmp_path / 'frontend.log').open('w')
     process = subprocess.Popen(['node', 'node_modules/next/dist/bin/next', 'dev',
         '--webpack', '-H', '127.0.0.1', '-p', str(port)], cwd=frontend, env=env,
