@@ -328,7 +328,8 @@ def test_owner_nonowner_and_missing_ids_stay_404(race_store):
 
 
 @pytest.mark.parametrize("peer_action", ["enable", "replace", "delete", "change_owner"])
-def test_delete_claim_preserves_peer_winner(race_store, peer_action):
+@pytest.mark.parametrize("expected_revision", [None, 1])
+def test_delete_claim_preserves_peer_winner(race_store, peer_action, expected_revision):
     Session, db, engine = race_store
     rule = ap.create_never_rule(db, "u1", name="Original", match=STALE_MATCH, enabled=False)
     fired = []
@@ -351,7 +352,7 @@ def test_delete_claim_preserves_peer_winner(race_store, peer_action):
     expected = ap.NeverRuleNotFound if peer_action in ("delete", "change_owner") else ap.NeverRuleConflict
     try:
         with pytest.raises(expected):
-            ap.delete_never_rule(db, "u1", rule["id"], expected_revision=1)
+            ap.delete_never_rule(db, "u1", rule["id"], expected_revision=expected_revision)
     finally:
         event.remove(engine, "before_cursor_execute", peer_before_delete)
     assert fired == [True]
