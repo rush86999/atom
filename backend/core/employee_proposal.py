@@ -1209,7 +1209,7 @@ def validate_employee_proposal(
     }
 
 
-def _deterministic_proposal(context: Mapping[str, Any]) -> Dict[str, Any]:
+def deterministic_employee_proposal(context: Mapping[str, Any]) -> Dict[str, Any]:
     sources = list(context.get("sources") or [])
     if sources:
         source = sources[0]
@@ -1545,7 +1545,7 @@ async def propose_employee_work(
                 journal.record(
                     "evaluation", stage="employee_evidence_selection",
                     evaluation=evaluation)
-            fallback = _deterministic_proposal(context)
+            fallback = deterministic_employee_proposal(context)
             return {
                 "proposal": fallback,
                 "source": "deterministic",
@@ -1556,7 +1556,7 @@ async def propose_employee_work(
                 "evaluation": evaluation,
                 "routing": routing,
             }
-    fallback = _deterministic_proposal(context)
+    fallback = deterministic_employee_proposal(context)
     routing = _routing_snapshot(provenance)
     errors = []
     routing_error = routing.get("error")
