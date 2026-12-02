@@ -17,6 +17,12 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December2 original project-save served recovery (bounded pass)
+
+At candidate `65071ae675cf` ([#1111](https://github.com/rush86999/atom/pull/1111)), actual Chromium sign-in used canonical scratch password/JWT/current-User checks without an auth dependency override. An actual verified create committed before its browser confirmation was dropped. Reload plus a fresh backend process recovered the same original by read-only inspection, preserving1project/1receipt with no second save. A separate pre-delivery loss then proved missing-original inspection writes nothing; explicit same-identity/material retry created exactly one second project/receipt. Final reload showed both; independent SQLite joins verified actor/scope/operation/resource/target and2projects/2Project receipts,1user/1workspace/1tenant. [Tracked proof, screenshots and limits](../acceptance/evidence/project_save_served_65071ae67/README.md).
+
+This selected the existing Full test profile in a targeted auth/Projects/profile/onboarding composition with lifespan off; default Core and permissions were unchanged. It is not full main boot, deployment, PostgreSQL/multi-worker/soak or whole-Goal14 acceptance. Three preceding setup failures remain retained and classified as preparation/composition failures, not repaired Product regressions. All owned processes stopped and runtime source was unchanged. Evidence is separate so #1111's running exact-head CI is not reset. Original143claims/18goals/app_complete:false remain unchanged.
+
 ## December2 coordination integration merged; independent successors pending
 
 [Integration #1107](https://github.com/rush86999/atom/pull/1107) merged as `90e765721` after all17 required exact-head checks succeeded. Main's entire tree matches tested `9bd1aefb4` byte-for-byte. The normal merge was review-blocked; the owner's explicit review-only administrator authorization was used without changing repository settings, waiving CI, fabricating a separate review or deploying. Fresh main CI46785232395 and Docker46785232365 remain pending independently.
