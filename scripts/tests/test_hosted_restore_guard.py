@@ -52,6 +52,19 @@ print('offline guard controls passed')
             result=self.child("import os; assert os.environ.get('ATOM_RESTORE_GUARD_ACTIVE')=='loopback-python-v1'",directory,missing_parent=True)
             self.assertNotEqual(result.returncode,0)
 
+    def test_failure_diagnostics_keep_only_fixed_labels(self):
+        import runpy
+        summarize = runpy.run_path(str(ROOT/'scripts/acceptance/current_schema_pg_restore.py'))['command_failure_summary']
+        private = b'ERROR: could not resize shared memory segment "private-row": No space left on device; password=not-for-output'
+        result = summarize('pg_restore', 1, private)
+        self.assertEqual(result['categories'], ['disk_limit', 'shared_memory_limit'])
+        self.assertEqual(result['stderr_bytes'], len(private))
+        encoded = json.dumps(result)
+        self.assertNotIn('private-row', encoded)
+        self.assertNotIn('password', encoded)
+        self.assertEqual(summarize('untrusted-tool', 1, b'unknown secret')['categories'], [])
+        self.assertEqual(summarize('untrusted-tool', 1, b'unknown secret')['tool'], 'other')
+
     def test_main_harness_refuses_non_hosted_before_creating_paths(self):
         result=subprocess.run([sys.executable,str(ROOT/'scripts/acceptance/current_schema_pg_restore.py')],
             env={'PATH':os.environ['PATH'],'GITHUB_ACTIONS':'false','PYTHONDONTWRITEBYTECODE':'1'},capture_output=True,text=True,timeout=10)

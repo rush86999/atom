@@ -28,6 +28,32 @@ def require(value, label):
         raise RuntimeError(label)
 
 
+
+def command_failure_summary(tool, returncode, stderr):
+    """Emit only fixed diagnostic labels; never command text, SQL, values or stderr."""
+    text = stderr.decode('utf-8', errors='replace').lower()
+    signatures = {
+        'foreign_key_violation': 'violates foreign key constraint',
+        'duplicate_object': 'already exists',
+        'missing_object': 'does not exist',
+        'permission_denied': 'permission denied',
+        'invalid_archive': 'not a valid archive',
+        'unsupported_archive': 'unsupported version',
+        'unexpected_eof': 'end of file',
+        'connection_failure': 'connection to server',
+        'memory_limit': 'out of memory',
+        'shared_memory_limit': 'could not resize shared memory segment',
+        'disk_limit': 'no space left on device',
+        'invalid_input': 'invalid input syntax',
+        'check_violation': 'violates check constraint',
+        'not_null_violation': 'violates not-null constraint',
+        'lock_limit': 'max_locks_per_transaction',
+    }
+    return {'tool': tool if tool in {'psql','pg_dump','pg_restore','createdb'} else 'other',
+        'returncode': returncode, 'stderr_bytes': len(stderr),
+        'categories': sorted(key for key, phrase in signatures.items() if phrase in text)}
+
+
 def main():
     global STAGE
     require(os.environ.get('GITHUB_ACTIONS') == 'true', 'Hosted GitHub runner required')
@@ -56,6 +82,8 @@ def main():
             '--env', 'PGPASSWORD', container, tool, *args]
         result = subprocess.run(command, input=data, stdout=output or subprocess.PIPE,
             stderr=subprocess.PIPE, env=pg_env, timeout=180)
+        if result.returncode:
+            report['command_failure'] = command_failure_summary(tool, result.returncode, result.stderr)
         require(result.returncode == 0, 'PostgreSQL command refused at ' + STAGE)
         return result.stdout
     def sql(database, statement):
