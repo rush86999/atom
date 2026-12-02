@@ -211,60 +211,61 @@ sudo journalctl -u atom -n 100 -f
 
 ### Running Database Migrations
 
-**Before Migration:**
-```bash
-# Backup database
-pg_dump atom > backup_$(date +%Y%m%d_%H%M%S).sql
+Use the [PostgreSQL deployment and qualification reference](postgresql-production.md)
+for the distinction between fresh initialization and existing-database upgrades.
+The current migration graph has multiple heads. A singular `head` target is
+ambiguous; a plural target alone does not establish that every historical
+migration succeeds. See [Alembic's branch documentation](https://alembic.sqlalchemy.org/en/latest/branches.html).
 
-# Check current migration version
+Before changing an existing installation, identify the owned database, release,
+recorded starting revisions and intended target. Stop its writers according to
+the operator plan, retain a verified backup and rehearse the exact transition
+on a separate restored copy. Do not use ORM creation or an ad-hoc stamp to
+adopt or repair an existing database.
+
+From `backend/` in the selected release, graph inspection is:
+
+```bash
+alembic heads
+```
+
+For an **already-managed PostgreSQL copy** with its intended private database
+configuration, the existing read-only preflight is:
+
+```bash
+python -m scripts.initialize_postgres --check-upgrade
 alembic current
-
-# Review migration script
-alembic show <revision_id>
 ```
 
-**Execute Migration:**
+The preflight verifies the managed schema/history; it does not certify the
+upgrade or make it reversible. Only after that check and an operator-reviewed
+rehearsal should the corresponding upgrade be attempted on that copy:
+
 ```bash
-# Dry run (SQL only)
-alembic upgrade head --sql
-
-# Execute migration
-alembic upgrade head
-
-# Verify migration success
+alembic upgrade heads
 alembic current
-
-# Check for errors
-tail -100 /var/log/atom/atom.log | grep -i migration
 ```
 
-**After Migration:**
-```bash
-# Verify schema
-psql -U atom -d atom -c "\dt"
+Treat a failed transition as a failed transition and inspect the actual schema
+and data before continuing. A migration version alone, a table count or an
+HTTP health response is insufficient: compare retained data, constraints,
+indexes and the affected authenticated application operations with the
+pre-upgrade record.
 
-# Verify data integrity
-psql -U atom -d atom -c "
-SELECT COUNT(*) FROM agent_registry;
-SELECT COUNT(*) FROM agent_execution;
-SELECT COUNT(*) FROM episode;
-"
+SQL generation is a separate mode, not a guaranteed simulation of the actual
+upgrade. Some revisions require online inspection or data access, and offline
+mode needs an explicit reviewed starting revision/range. See
+[Alembic's offline-mode requirements](https://alembic.sqlalchemy.org/en/latest/offline.html).
 
-# Test application
-curl -f http://atom.example.com/health/ready
-```
-
-**Rollback if Needed:**
-```bash
-# Rollback one migration
-alembic downgrade -1
-
-# Rollback to specific version
-alembic downgrade <revision_id>
-
-# Restore from backup
-psql atom < backup_YYYYMMDD_HHMMSS.sql
-```
+A recovery plan must name the exact branch/revisions and prove the intended
+downgrade or restoration on a separate target. Do not treat a relative
+one-revision downgrade as a universal rollback or restore a dump over an
+unverified occupied database. Preserve the failed world and backup until the
+replacement's data, schema, application readback and restart behavior are
+verified. The existing
+[logical-restore result](../engineering/POSTGRES_LOGICAL_RESTORE_2026_11_16.md)
+is one source-bound synthetic proof, not qualification of every upgrade or
+recovery path.
 
 ### Checking Agent Status
 

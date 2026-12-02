@@ -1,0 +1,126 @@
+{
+  "at": "2026-12-02T09:50:44.036753+00:00",
+  "basis": "ef5d970a9e0d",
+  "scope": "Ollama setup reference correction; not installation/runtime qualification",
+  "source_blob_prefixes": {
+    "scripts/quickstart.sh": "ce13e4ce9365",
+    "scripts/dev.sh": "58014fb5ddb6",
+    "docker-compose-personal.yml": "452aa7e415e3",
+    "backend/core/database.py": "0d719c1fcf7d",
+    "backend/core/lancedb_handler.py": "3e0bec877e8e",
+    "backend/core/llm/byok_handler.py": "e6f45e3d841a"
+  },
+  "guide_blob_prefix": "b33819adabda",
+  "local_file_links_checked": [
+    "docs/getting_started/quick-start.md",
+    "docs/getting_started/INSTALLATION.md",
+    "docker-compose-personal.yml",
+    "docs/getting_started/INSTALLATION.md",
+    "scripts/dev.sh",
+    "docs/guides/LLM_PROVIDERS.md"
+  ],
+  "official_sources": [
+    {
+      "url": "https://docs.ollama.com/cli",
+      "supports": "Model listing and loaded-model inspection commands."
+    },
+    {
+      "url": "https://docs.ollama.com/api/openai-compatibility",
+      "supports": "Subset API compatibility, /v1 base, ignored local API key and cloud models through signed-in local server."
+    },
+    {
+      "url": "https://docs.ollama.com/faq",
+      "supports": "Network configuration and local process inspection; environment settings depend on daemon launch."
+    }
+  ],
+  "semantic_checks": [
+    "Existing backend venv precedence differs from explicit check-only interpreter selection.",
+    "Native launcher starts backend and frontend; backend-only command does not serve UI.",
+    "Compose declares host-gateway and frontend3001/backend8001; declaration is not actual connectivity proof.",
+    "Model routing flag does not guarantee machine-wide networking or all-data SQLite storage."
+  ],
+  "commands_executed_from_guide": 0,
+  "installs_downloads_or_inference": 0,
+  "databases_worlds_or_builds": 0,
+  "limits": "Repository declaration/link and official-source review only; no native/Docker/manual startup, privacy-wide guarantee or model quality acceptance. All app goals remain open at their recorded scope.",
+  "app_complete": false,
+  "installation_followup": {
+    "at": "2026-12-02T09:55:06.942731+00:00",
+    "reason": "Linked installation guide contradicted its qualification notice and actual Compose/launcher declarations.",
+    "source_blob_prefixes": {
+      "Makefile": "7cb186d7e42a",
+      "docker-compose.yml": "9f41e81fdc71",
+      "docker-compose-personal.yml": "452aa7e415e3",
+      "scripts/quickstart.sh": "ce13e4ce9365",
+      "scripts/dev.sh": "58014fb5ddb6"
+    },
+    "corrected": [
+      "Unmeasured five-minute and universal verified/production deployment claims",
+      "Fixed router count/version presented as current",
+      "Redis bundled in root Compose although service absent",
+      "Unsafe overwrite-prone manual config and incomplete two-process auth/origin guidance",
+      "Multi-user deployment wording distinguished from single-tenant app and unqualified SaaS"
+    ],
+    "scheduler_upgrade_section": "Byte-identical apart from heading level and surrounding whitespace",
+    "local_links_checked_across_both_guides": [
+      {
+        "file": "docs/getting_started/INSTALLATION.md",
+        "target": "docs/getting_started/quick-start.md"
+      },
+      {
+        "file": "docs/getting_started/INSTALLATION.md",
+        "target": "docs/demo/FIRST_USE_TEST_2026-11-01.md"
+      },
+      {
+        "file": "docs/getting_started/INSTALLATION.md",
+        "target": "scripts/dev.sh"
+      },
+      {
+        "file": "docs/getting_started/INSTALLATION.md",
+        "target": "Makefile"
+      },
+      {
+        "file": "docs/getting_started/INSTALLATION.md",
+        "target": "docs/getting_started/run-with-ollama.md"
+      },
+      {
+        "file": "docs/getting_started/INSTALLATION.md",
+        "target": "docs/guides/LLM_PROVIDERS.md"
+      },
+      {
+        "file": "docs/getting_started/INSTALLATION.md",
+        "target": "docker-compose-personal.yml"
+      },
+      {
+        "file": "docs/getting_started/INSTALLATION.md",
+        "target": "docker-compose.yml"
+      },
+      {
+        "file": "docs/getting_started/run-with-ollama.md",
+        "target": "docs/getting_started/quick-start.md"
+      },
+      {
+        "file": "docs/getting_started/run-with-ollama.md",
+        "target": "docs/getting_started/INSTALLATION.md"
+      },
+      {
+        "file": "docs/getting_started/run-with-ollama.md",
+        "target": "docker-compose-personal.yml"
+      },
+      {
+        "file": "docs/getting_started/run-with-ollama.md",
+        "target": "docs/getting_started/INSTALLATION.md"
+      },
+      {
+        "file": "docs/getting_started/run-with-ollama.md",
+        "target": "scripts/dev.sh"
+      },
+      {
+        "file": "docs/getting_started/run-with-ollama.md",
+        "target": "docs/guides/LLM_PROVIDERS.md"
+      }
+    ],
+    "installed_dependencies_or_started_services": 0,
+    "runtime_qualification": "Not claimed"
+  }
+}

@@ -295,14 +295,14 @@ export ATOM_SANDBOX_FORCE_ENFORCE=false
 - [Sandbox Layer](../architecture/SANDBOX_LAYER.md) — Full architecture
 - [Trust vs Sandbox](../security/TRUST_VS_SANDBOX.md) — Conceptual foundation
 - [Prompt Injection Defense](../security/PROMPT_INJECTION_DEFENSE_PLAN.md) — Threat model
-- [Sandbox Policy](../core/sandbox_policy.py) — Code reference
-- [Sandbox Gate](../core/sandbox_gate.py) — Enforcement entry point
-- [Sandbox FS](../core/sandbox_fs.py) — Filesystem scope
-- [Sandbox Tripwires](../core/sandbox_tripwire.py) — Pattern detection
-- [Sandbox Caps](../core/sandbox_caps.py) — Resource limits
-- [Sandbox Runtime](../core/sandbox_runtime/) — Docker/Firecracker/E2B
-- [Provenance](../core/provenance.py) — Context tagging
-- [Action Judge](../core/llm/action_judge.py) — LLM review
+- [Sandbox Policy](../../backend/core/sandbox_policy.py) — Code reference
+- [Sandbox Gate](../../backend/core/sandbox_gate.py) — Enforcement entry point
+- [Sandbox FS](../../backend/core/sandbox_fs.py) — Filesystem scope
+- [Sandbox Tripwires](../../backend/core/sandbox_tripwire.py) — Pattern detection
+- [Sandbox Caps](../../backend/core/sandbox_caps.py) — Resource limits
+- [Sandbox Runtime](../../backend/core/sandbox_runtime/) — Docker/Firecracker/E2B
+- [Provenance](../../backend/core/provenance.py) — Context tagging
+- [Action Judge](../../backend/core/llm/action_judge.py) — LLM review
 
 ---
 

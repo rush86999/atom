@@ -589,7 +589,7 @@ WantedBy=multi-user.target
 ### Atom Documentation
 - DEVELOPMENT.md - Background Task Queue section
 - [docs/archive/implementation/INCOMPLETE_IMPLEMENTATIONS.md][<!-- ../docs/archive/implementation/INCOMPLETE_IMPLEMENTATIONS.md -->] - Task queue implementation
-- [backend/core/task_queue.py](../backend/core/task_queue.py) - Core implementation
+- [backend/core/task_queue.py](../../backend/core/task_queue.py) - Core implementation
 
 ### API Endpoints
 - `GET /api/v1/tasks/scheduled-posts` - List scheduled posts
