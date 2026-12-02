@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-02T04:50:49.378004+00:00",
+  "basis": "Exact first12test bytes recovered from unchanged prefix of14test successor; full SHA256 equals fingerprint recorded before baseline run; original logs/DBs untouched.",
+  "original_negative": "6failed/6passed",
+  "source_base": "git-prefix:56bb6847e14a",
+  "source_code_fingerprint_matches": true,
+  "not_a_test_rerun": true
+}

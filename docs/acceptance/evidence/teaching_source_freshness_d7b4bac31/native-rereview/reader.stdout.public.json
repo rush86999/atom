@@ -1,0 +1,130 @@
+{
+  "pid": 42709,
+  "rows": {
+    "own": {
+      "ids": [
+        "2a919ac7364d4cb9a3ae74bd98d99d2b"
+      ],
+      "block": "TRAINING LESSONS \u2014 PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [conversation:chat-ad4868b4] Do not apply the withdrawn annual-prepay exception. [lesson id 2a919ac7364d4cb9a3ae74bd98d99d2b rev 1] [candidate lc-1077560ad02e475d] [method: unresolved()]"
+    },
+    "sibling": {
+      "ids": [
+        "2a919ac7364d4cb9a3ae74bd98d99d2b"
+      ],
+      "block": "TRAINING LESSONS \u2014 PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [conversation:chat-ad4868b4] Do not apply the withdrawn annual-prepay exception. \u2014 taught to a DIFFERENT agent in this workspace; workspace background only, not authority for this task [lesson id 2a919ac7364d4cb9a3ae74bd98d99d2b rev 1] [candidate lc-1077560ad02e475d] [method: unresolved()]"
+    },
+    "foreign_workspace": {
+      "ids": [],
+      "block": ""
+    }
+  },
+  "journal": {
+    "learning": {
+      "log": [
+        {
+          "id": "46cf38581e4245abb1f38f4d5008083e",
+          "source": "teacher",
+          "teacher_agent_id": "u-ad4868b4@example.com",
+          "topic": "conversation:chat-ad4868b4",
+          "lesson": "Apply the annual-prepay exception before quoting.",
+          "learned_at": "2026-12-02T05:47:45.389423+00:00",
+          "details": {
+            "conversation_learning": {
+              "schema": "conversation-learning-1",
+              "candidate_id": "lc-bedcee612b824b2f",
+              "revision": 1,
+              "digest": "sha256-prefix:7d31fac228cf",
+              "thread_id": "chat-ad4868b4",
+              "source_kind": "native_chat",
+              "source_scope": "user_global",
+              "source_owner_id": "user-ad4868b4",
+              "source_revision": "sha256-prefix:eaf60d1f739f",
+              "agent_id": "agent-ad4868b4",
+              "workspace_id": "ws-ad4868b4",
+              "tenant_id": "tenant-ad4868b4",
+              "applies_to": [
+                "pricing"
+              ],
+              "context": {},
+              "format_spec": {},
+              "conditions": {},
+              "decision_options": [],
+              "method": {
+                "intended_outcome": "",
+                "operation": "",
+                "inputs": [],
+                "output_unit": "",
+                "transformation": "",
+                "decision_conditions": [],
+                "exceptions": [],
+                "required_evidence": [],
+                "output_requirements": {},
+                "assumptions": [],
+                "rounding": {}
+              },
+              "method_status": "not_applicable",
+              "references": [],
+              "dependencies": [],
+              "reviewed_by": "u-ad4868b4@example.com",
+              "promoted_at": "2026-12-02T05:47:45.388661+00:00"
+            }
+          },
+          "scope": "global",
+          "workspace_id": "ws-ad4868b4"
+        },
+        {
+          "id": "2a919ac7364d4cb9a3ae74bd98d99d2b",
+          "source": "teacher",
+          "teacher_agent_id": "u-ad4868b4@example.com",
+          "topic": "conversation:chat-ad4868b4",
+          "lesson": "Do not apply the withdrawn annual-prepay exception.",
+          "learned_at": "2026-12-02T05:50:16.195064+00:00",
+          "details": {
+            "conversation_learning": {
+              "schema": "conversation-learning-1",
+              "candidate_id": "lc-1077560ad02e475d",
+              "revision": 1,
+              "digest": "sha256-prefix:bb7ebc73f956",
+              "thread_id": "chat-ad4868b4",
+              "source_kind": "native_chat",
+              "source_scope": "user_global",
+              "source_owner_id": "user-ad4868b4",
+              "source_revision": "sha256-prefix:242ec0229c97",
+              "agent_id": "agent-ad4868b4",
+              "workspace_id": "ws-ad4868b4",
+              "tenant_id": "tenant-ad4868b4",
+              "applies_to": [
+                "pricing"
+              ],
+              "context": {},
+              "format_spec": {},
+              "conditions": {},
+              "decision_options": [],
+              "method": {
+                "intended_outcome": "",
+                "operation": "",
+                "inputs": [],
+                "output_unit": "",
+                "transformation": "",
+                "decision_conditions": [],
+                "exceptions": [],
+                "required_evidence": [],
+                "output_requirements": {},
+                "assumptions": [],
+                "rounding": {}
+              },
+              "method_status": "not_applicable",
+              "references": [],
+              "dependencies": [],
+              "reviewed_by": "u-ad4868b4@example.com",
+              "promoted_at": "2026-12-02T05:50:16.194127+00:00"
+            }
+          },
+          "scope": "global",
+          "workspace_id": "ws-ad4868b4"
+        }
+      ],
+      "last_learned_at": "2026-12-02T05:50:16.195064+00:00"
+    }
+  }
+}

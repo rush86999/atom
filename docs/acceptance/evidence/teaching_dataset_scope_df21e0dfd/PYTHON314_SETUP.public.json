@@ -1,0 +1,16 @@
+{
+  "at": "2026-12-02T10:41:58.726755+00:00",
+  "run": 46863020890,
+  "executed_workflow_source_prefix": "eaae1b26b1c4",
+  "phase": "dependency_setup_failed",
+  "failed_step": "Install existing backend dependencies",
+  "package": "lxml5.4.0 under existing lxml<6 constraint",
+  "reported_cause": "libxml2/libxslt development packages missing during wheel requirements build",
+  "tests_executed": 0,
+  "runtime_result": "not_evaluated",
+  "dependency_pins_changed": false,
+  "qualification": "No Python3.14 installation or new scope-runtime acceptance. The repository quickstart supported range remains3.11\u20133.13. No assertion about torch or general upstream wheel availability.",
+  "app_complete": false,
+  "raw_origin": "Retained original failed log from run46863020890; excerpt preserves selected original lines.",
+  "retry": "Run46863998080 installed native headers, then failed compiling lxml; zero tests. See separate retry classification."
+}

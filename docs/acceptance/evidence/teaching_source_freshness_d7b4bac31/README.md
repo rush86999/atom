@@ -1,0 +1,22 @@
+# Current-source own and sibling teaching
+
+Executed product source d7b4bac31e24. Original143claims/18goals and app_complete:false remain unchanged. This packet is not final acceptance or whole-agent competence.
+
+Tests ran on the pending isolated working tree with execution-recorded byte fingerprints. Product/test/CI bytes were later frozen into the declared source commit and matched individually before this packet was built. The retained staging report honestly keeps its original not-yet-frozen source label; no logs or execution history were regenerated.
+
+The same existing journal freshness checks now apply before own/sibling retrieval. Changed/missing/inactive dataset references and unavailable checks withhold affected bound guidance. Native conversation teaching additionally checks current SQL owner/status/role/scope, session ownership and the existing ordered message revision at work time, without a review-panel read. Scalar source queries avoid stale ORM identities and do not flush or commit pending caller work. Journals, context applicability, ranking and workspace-sharing policy remain intact; provenance is not execution authority. No schema, credential engine, model, provider or permission widening.
+
+The dataset public-promotion baseline is6failed/6passed. The native public-promotion baseline is8failed/2passed. Final focused dataset/native/caller/cache/CI controls pass30each interpreter. REGRESSION_VERIFICATION.public.json records actual broader counts and exact selected-original-baseline failure matches; the broad selection is three logical cohorts per interpreter with existing conftest. Python3.14review stopped at its30minute guard after173completed passes; a new world ran only the14unfinished cases and the never-started29case native cohort. Its raw partial/remaining logs and separate JUnit remain distinct. Python3.11used3invocations;3.14used4. This is not one uninterrupted invocation or a whole-main baseline. Historical interrupted/path harness attempts are retained privately and earn no pass credit.
+
+Actual native public promotion used a scratch JWT/current SQL user with only get_db overridden. Fresh reader processes recall current own/sibling guidance, then withhold it after a real message edit without candidate GET. A separate foreign-workspace reader stays empty. A verified copy proves corrected-source public re-review and fresh-process recall of only the new lesson; the old entry and original completed database stay unchanged. The first harness incorrectly reused the original agent with a foreign workspace hint; its failed assertion/raw records are retained and classified, not concealed. The corrected reader resumed the same once-promoted world without reseeding.
+
+Scope: controlled public API/current-principal, SQLite durable context and actual reader OS processes. No served browser, full GenericAgent work, live model quality, whole-task completion, PostgreSQL/multi-worker or universal teaching/graduation claim. Existing domain/profile/permission boundaries remain.
+
+Raw test logs/XML and executed scripts are exact retained bytes. Public JSON is explicitly derived: full40/64hex source-revision/digest values have tagged12-character prefixes to avoid prior scanner false positives. Full originals and databases remain private. PROVENANCE.json records every copied/normalized origin. Git blob prefixes in MANIFEST.json are locators; independently resolve complete Git objects. Published child scripts contain local scratch/source paths and are not a portable one-command launcher. Use new isolated TESTING=1 stores; never launch against a live database or overwrite retained worlds.
+
+Before merge: verify final product/artifact Git objects, reviewer findings, current main join and all17 exact-head required checks. No CI waiver, deployment or app-completion claim.
+
+
+## Raw-artifact formatting
+
+Five exact retained artifacts contain original pytest formatting/trailing spaces: dataset-baseline/junit.xml, dataset-baseline/pytest.log, native-baseline/junit.xml, native-baseline/pytest.log and regression/3.14-learning_review_routes/partial-before-guard.log. Their bytes match the recorded originals and are intentionally unchanged. The whitespace check excludes only those five exact paths; all other source/document/packet files remain subject to the normal check. The partial log ends at an unfinished test, not a passing result.

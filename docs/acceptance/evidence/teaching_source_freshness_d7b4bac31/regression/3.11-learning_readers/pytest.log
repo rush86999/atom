@@ -1,0 +1,229 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.11.16, pytest-8.4.2, pluggy-1.6.0 -- /usr/local/opt/python@3.11/bin/python3.11
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT
+collecting ... collected 129 items
+
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[current-agent-1] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  0%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[current-sibling-reader] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  1%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[changed-agent-1] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  2%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[changed-sibling-reader] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  3%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[inactive-agent-1] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  3%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[inactive-sibling-reader] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  4%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[deleted-agent-1] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  5%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[deleted-sibling-reader] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  6%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[review_required-agent-1] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  6%]
+../../../dev::test_public_promoted_reference_is_current_for_every_reader[review_required-sibling-reader] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  7%]
+../../../dev::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[agent-1] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  8%]
+../../../dev::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[sibling-reader] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [  9%]
+../../../dev::test_stale_sibling_cannot_hide_current_same_id_on_another_agent <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 10%]
+../../../dev::test_current_guidance_stays_workspace_scoped_and_retrieval_does_not_rewrite_history <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 10%]
+../../../dev::TestTeacherPathway::test_teacher_lesson_boosts_confidence_and_logs <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 11%]
+../../../dev::TestTeacherPathway::test_teaching_cannot_cross_learning_ceiling <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 12%]
+../../../dev::TestTeacherPathway::test_non_student_agents_do_not_learn <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 13%]
+../../../dev::TestTeacherPathway::test_missing_student_returns_error <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 13%]
+../../../dev::TestObservationPathway::test_observation_boost_is_smaller <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 14%]
+../../../dev::TestObservationPathway::test_both_pathways_recorded <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 15%]
+../../../dev::TestObservationPathway::test_observe_workspace_absorbs_approvals_and_runs <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 16%]
+../../../dev::TestTeachGovernance::test_teach_student_allowed_at_every_maturity[student] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 17%]
+../../../dev::TestTeachGovernance::test_teach_student_allowed_at_every_maturity[intern] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 17%]
+../../../dev::TestTeachGovernance::test_teach_student_allowed_at_every_maturity[supervised] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 18%]
+../../../dev::TestTeachGovernance::test_teach_student_allowed_at_every_maturity[autonomous] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 19%]
+../../../dev::TestTeachGovernance::test_suggest_still_requires_intern <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 20%]
+../../../dev::TestWorkTimeLessons::test_returns_teacher_lessons_newest_first <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 20%]
+../../../dev::TestWorkTimeLessons::test_lessons_survive_graduation <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 21%]
+../../../dev::TestWorkTimeLessons::test_human_correction_observations_count_but_plain_events_do_not <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 22%]
+../../../dev::TestWorkTimeLessons::test_query_relevance_orders_lessons <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 23%]
+../../../dev::TestWorkTimeLessons::test_missing_agent_returns_empty <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 24%]
+../../../dev::TestWorkTimeLessons::test_corrupt_configuration_returns_empty <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 24%]
+../../../dev::TestWorkTimeLessons::test_format_block_frames_permanence_and_caps_length <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py FAILED [ 25%]
+../../../dev::TestWorkTimeLessons::test_format_block_empty_without_lessons <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 26%]
+../../../dev::TestUserStyleLesson::test_learn_user_style_creates_permanent_entry <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 27%]
+../../../dev::TestUserStyleLesson::test_learn_user_style_refreshes_instead_of_accumulating <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 27%]
+../../../dev::TestUserStyleLesson::test_user_style_renders_in_work_time_block <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 28%]
+../../../dev::TestCanvasContextLessons::test_build_canvas_context_snapshots_name_type_digest <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 29%]
+../../../dev::TestCanvasContextLessons::test_build_canvas_context_fault_isolated <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 30%]
+../../../dev::TestCanvasContextLessons::test_teacher_lesson_stores_canvas_context <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 31%]
+../../../dev::TestCanvasContextLessons::test_standing_lesson_stores_canvas_context <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 31%]
+../../../dev::TestCanvasContextLessons::test_query_matches_canvas_name_not_just_lesson_text <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 32%]
+../../../dev::TestCanvasContextLessons::test_format_block_renders_canvas_reference <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 33%]
+../../../dev::TestCanvasContextLessons::test_format_block_without_canvas_stays_clean <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 34%]
+../../../dev::TestCanvasContextLessons::test_canvas_digest_strips_html_and_bounds <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 34%]
+../../../dev::TestCanvasContextLessons::test_lessons_without_canvas_key_unchanged <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 35%]
+../../../dev::TestTeachingCircuit::test_teacher_lesson_records_mastery_exposure <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 36%]
+../../../dev::TestTeachingCircuit::test_mastery_failure_never_breaks_lesson_intake <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 37%]
+../../../dev::TestTeachingCircuit::test_canvas_correction_becomes_permanent_work_time_lesson <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 37%]
+../../../dev::TestTeachingCircuit::test_teacher_lesson_invalidates_governance_cache <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 38%]
+../../../dev::TestTeachingCircuit::test_canvas_correction_invalidates_governance_cache <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_student_learning_service.py PASSED [ 39%]
+../../../dev::test_react_prompt_includes_taught_lessons <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_generic_agent_worktime_lessons.py PASSED [ 40%]
+../../../dev::test_react_prompt_without_lessons_stays_clean <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_generic_agent_worktime_lessons.py PASSED [ 41%]
+../../../dev::test_react_prompt_lessons_render_survives_failure <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_generic_agent_worktime_lessons.py PASSED [ 41%]
+../../../dev::test_format_block_shared_with_runtime <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/core/test_generic_agent_worktime_lessons.py PASSED [ 42%]
+../../../dev::TestLessonScope::test_global_lesson_applies_everywhere <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 43%]
+../../../dev::TestLessonScope::test_goal_scoped_lesson_applies_only_to_its_goal <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 44%]
+../../../dev::TestLessonScope::test_goal_scoped_lesson_rides_alongside_global_ones <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 44%]
+../../../dev::TestLessonScope::test_pre_scope_rows_read_as_global <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 45%]
+../../../dev::TestScopeDedup::test_same_rule_different_goals_is_not_a_duplicate <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 46%]
+../../../dev::TestScopeDedup::test_repeat_of_the_same_goal_lesson_is_a_duplicate <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 47%]
+../../../dev::TestScopeDedup::test_a_global_rule_covers_a_goal_scoped_repeat <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 48%]
+../../../dev::TestScopeDedup::test_goal_scoped_repeat_is_covered_by_an_existing_global_rule <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 48%]
+../../../dev::TestLessonDisplayAndGoalRunRetrieval::test_list_agent_lessons_reports_scope <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 49%]
+../../../dev::TestLessonDisplayAndGoalRunRetrieval::test_goal_run_router_sees_its_goal_lessons_and_not_another_goals <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 50%]
+../../../dev::TestGoalContextResolution::test_run_gives_its_goal_and_title <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 51%]
+../../../dev::TestGoalContextResolution::test_unknown_run_resolves_to_nothing <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 51%]
+../../../dev::TestGoalContextResolution::test_only_live_goals_are_inference_candidates <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 52%]
+../../../dev::TestGoalContextResolution::test_no_live_goals_means_no_candidates <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 53%]
+../../../dev::TestLessonGoalInference::test_confident_match_scopes_to_that_goal <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 54%]
+../../../dev::TestLessonGoalInference::test_low_confidence_is_left_general <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 55%]
+../../../dev::TestLessonGoalInference::test_null_goal_is_left_general <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 55%]
+../../../dev::TestLessonGoalInference::test_a_goal_we_never_offered_is_ignored <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 56%]
+../../../dev::TestLessonGoalInference::test_no_candidates_or_no_llm_never_calls_out <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 57%]
+../../../dev::TestLessonGoalInference::test_a_provider_failure_is_swallowed <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 58%]
+../../../dev::TestTeachWithGoalScope::test_teaching_with_a_goal_records_that_scope <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 58%]
+../../../dev::TestTeachWithGoalScope::test_inferred_scope_says_so_and_offers_the_way_out <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 59%]
+../../../dev::TestTeachWithGoalScope::test_no_goal_keeps_the_lesson_global <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_lesson_scope.py PASSED [ 60%]
+../../../dev::TestTeachingPointService::test_edit_teacher_lesson_text_and_topic <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 61%]
+../../../dev::TestTeachingPointService::test_edit_does_not_touch_other_entries_or_confidence <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 62%]
+../../../dev::TestTeachingPointService::test_edit_observation_edits_the_summary <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 62%]
+../../../dev::TestTeachingPointService::test_topic_is_not_editable_on_observations <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 63%]
+../../../dev::TestTeachingPointService::test_legacy_entry_resolves_by_position_then_by_minted_id <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 64%]
+../../../dev::TestTeachingPointService::test_unknown_point_and_unknown_agent_report_not_found <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 65%]
+../../../dev::TestTeachingPointService::test_edit_reaches_work_time_lesson_injection <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 65%]
+../../../dev::TestTeachingPointService::test_delete_removes_only_the_targeted_entry <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 66%]
+../../../dev::TestTeachingPointRoutes::test_read_payload_exposes_stable_ids <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py FAILED [ 67%]
+../../../dev::TestTeachingPointRoutes::test_supervisor_edit_is_reflected_in_the_journal <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py FAILED [ 68%]
+../../../dev::TestTeachingPointRoutes::test_member_may_edit_but_not_delete <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 68%]
+../../../dev::TestTeachingPointRoutes::test_supervisor_delete_removes_the_point <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 69%]
+../../../dev::TestTeachingPointRoutes::test_foreign_tenant_agent_404s <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 70%]
+../../../dev::TestTeachingPointRoutes::test_url_encoded_handle_resolves <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 71%]
+../../../dev::TestTeachingPointRoutes::test_unknown_point_404s_and_empty_patch_400s <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_teaching_point_editing.py PASSED [ 72%]
+../../../dev::test_equivalent_context_renamed_fields_transfer <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 72%]
+../../../dev::test_similar_topic_wrong_location_does_not_spread <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 73%]
+../../../dev::test_missing_qualification_needs_targeted_context <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 74%]
+../../../dev::test_scoped_exception_overrides_only_inside_scope <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 75%]
+../../../dev::test_workspace_context_does_not_leak <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 75%]
+../../../dev::test_changed_source_version_is_stale <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 76%]
+../../../dev::test_equal_specificity_conflict_is_surfaced <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 77%]
+../../../dev::test_explicit_replacement_removes_older_lesson <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 78%]
+../../../dev::test_effective_period_excludes_outside_dates <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 79%]
+../../../dev::test_field_mapping_exact_rename_and_sheet_ambiguity <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 79%]
+../../../dev::test_document_teaching_reorders_sections_and_columns <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 80%]
+../../../dev::test_email_teaching_sets_protocol_and_rejects_internal_term <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 81%]
+../../../dev::test_presentation_teaching_reorders_slides <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 82%]
+../../../dev::test_long_instruction_keeps_trailing_exception <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 82%]
+../../../dev::test_update_revision_preserves_unrelated_agent <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 83%]
+../../../dev::test_mapping_only_lesson_resolves_and_confirmation_updates_it <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 84%]
+../../../dev::test_teach_correct_different_task_and_restart_journey <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_artifact_teaching_context.py PASSED [ 85%]
+../../../dev::TestSiblingRecall::test_own_lessons_only_when_workspace_recall_off <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 86%]
+../../../dev::TestSiblingRecall::test_sibling_lesson_is_reachable <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py FAILED [ 86%]
+../../../dev::TestSiblingRecall::test_sibling_entries_are_marked_for_attribution <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py FAILED [ 87%]
+../../../dev::TestSiblingRecall::test_own_lesson_wins_a_relevance_tie <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 88%]
+../../../dev::TestSiblingRecall::test_ranking_happens_before_the_limit <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py FAILED [ 89%]
+../../../dev::TestSiblingRecall::test_goal_scoped_sibling_lessons_stay_scoped <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 89%]
+../../../dev::TestLessonBlockRendering::test_sibling_lessons_are_labelled <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py FAILED [ 90%]
+../../../dev::TestLessonBlockRendering::test_block_is_empty_for_no_lessons <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 91%]
+../../../dev::TestMidMessageTeachingCapture::test_mid_message_directive_is_detected <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 92%]
+../../../dev::TestMidMessageTeachingCapture::test_questions_and_chatter_are_not_lessons[should I always CC the lead on quotes?] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 93%]
+../../../dev::TestMidMessageTeachingCapture::test_questions_and_chatter_are_not_lessons[what is the list price?] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 93%]
+../../../dev::TestMidMessageTeachingCapture::test_questions_and_chatter_are_not_lessons[never mind, that is fine] <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 94%]
+../../../dev::TestMidMessageTeachingCapture::test_detection_never_writes <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 95%]
+../../../dev::TestLessonCompleteness::test_elaboration_is_carried <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 96%]
+../../../dev::TestLessonCompleteness::test_a_new_directive_starts_a_new_lesson <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 96%]
+../../../dev::TestLessonCompleteness::test_length_bound_still_applies <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_workspace_lesson_recall.py PASSED [ 97%]
+../../../dev::test_every_existing_backend_command_environment_and_setup_is_preserved <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_ci_backend_lane_contract.py PASSED [ 98%]
+../../../dev::test_lineage_ownership_is_single_lane <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_ci_backend_lane_contract.py PASSED [ 99%]
+../../../dev::test_required_backend_check_waits_for_all_lanes_even_on_failure <- ../private/tmp/atom-project-write-claims-20261202/backend/tests/test_ci_backend_lane_contract.py PASSED [100%]
+
+=================================== FAILURES ===================================
+___ TestWorkTimeLessons.test_format_block_frames_permanence_and_caps_length ____
+backend/tests/core/test_student_learning_service.py:247: in test_format_block_frames_permanence_and_caps_length
+    assert "…" in block
+E   assert '\u2026' in "TRAINING LESSONS \u2014 PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [tone] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n2. [email] Sign with the client's name"
+_________ TestTeachingPointRoutes.test_read_payload_exposes_stable_ids _________
+backend/tests/test_teaching_point_editing.py:237: in test_read_payload_exposes_stable_ids
+    points = _read_context(supervisor_client, agent)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend/tests/test_teaching_point_editing.py:110: in _read_context
+    assert resp.status_code == 200
+E   assert 404 == 200
+E    +  where 404 = <Response [404 Not Found]>.status_code
+___ TestTeachingPointRoutes.test_supervisor_edit_is_reflected_in_the_journal ___
+backend/tests/test_teaching_point_editing.py:251: in test_supervisor_edit_is_reflected_in_the_journal
+    points = _read_context(supervisor_client, agent, db=db_session)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend/tests/test_teaching_point_editing.py:110: in _read_context
+    assert resp.status_code == 200
+E   assert 404 == 200
+E    +  where 404 = <Response [404 Not Found]>.status_code
+______________ TestSiblingRecall.test_sibling_lesson_is_reachable ______________
+backend/tests/test_workspace_lesson_recall.py:93: in test_sibling_lesson_is_reachable
+    assert "depreciate the NEW list price" in texts, (
+E   AssertionError: a pricing rule taught to another agent must reach this one — the operator does not choose which agent answers
+E   assert 'depreciate the NEW list price' in 'always CC the lead on quotes'
+______ TestSiblingRecall.test_sibling_entries_are_marked_for_attribution _______
+backend/tests/test_workspace_lesson_recall.py:102: in test_sibling_entries_are_marked_for_attribution
+    assert sibling and sibling[0].get("_source_agent_id") == "sales"
+E   assert ([])
+___________ TestSiblingRecall.test_ranking_happens_before_the_limit ____________
+backend/tests/test_workspace_lesson_recall.py:125: in test_ranking_happens_before_the_limit
+    assert "depreciated" in got[0]["lesson"], (
+E   AssertionError: scoring must run over ALL candidates, not the first `limit`
+E   assert 'depreciated' in 'always CC the lead on quotes'
+__________ TestLessonBlockRendering.test_sibling_lessons_are_labelled __________
+backend/tests/test_workspace_lesson_recall.py:157: in test_sibling_lessons_are_labelled
+    assert "DIFFERENT agent in this workspace" in block
+E   AssertionError: assert 'DIFFERENT agent in this workspace' in 'TRAINING LESSONS \u2014 PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [email] always CC the lead on quotes'
+=============================== warnings summary ===============================
+../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833
+  /usr/local/lib/python3.11/site-packages/_pytest/config/__init__.py:833: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+::test_public_promoted_reference_is_current_for_every_reader[current-agent-1]
+  /private/tmp/atom-project-write-claims-20261202/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+: 76 warnings
+  /private/tmp/atom-project-write-claims-20261202/backend/tests/conftest.py:559: SAWarning: Cannot correctly sort tables; there are unresolvable cycles between tables "agent_divisions, agent_registry, canvases, mini_apps", which is usually caused by mutually dependent foreign key constraints.  Foreign key constraints involving these tables will not be considered; this warning may raise an error in a future release.
+    for table in reversed(_all_models_base.metadata.sorted_tables):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/atom-final-teaching-freshness-affected-20261202/3.11-learning_readers/junit.xml -
+============================= slowest 20 durations =============================
+15.94s setup    ::test_public_promoted_reference_is_current_for_every_reader[changed-sibling-reader]
+14.07s setup    ::test_public_promoted_reference_is_current_for_every_reader[deleted-sibling-reader]
+11.50s setup    ::test_public_promoted_reference_is_current_for_every_reader[deleted-agent-1]
+11.25s call     ::test_react_prompt_includes_taught_lessons
+10.46s setup    ::test_public_promoted_reference_is_current_for_every_reader[inactive-agent-1]
+9.44s setup    ::test_public_promoted_reference_is_current_for_every_reader[review_required-sibling-reader]
+8.65s setup    ::test_public_promoted_reference_is_current_for_every_reader[current-agent-1]
+8.63s setup    ::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[agent-1]
+7.62s setup    ::test_stale_sibling_cannot_hide_current_same_id_on_another_agent
+6.66s setup    ::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[sibling-reader]
+5.88s setup    ::test_public_promoted_reference_is_current_for_every_reader[changed-agent-1]
+5.79s setup    ::test_public_promoted_reference_is_current_for_every_reader[current-sibling-reader]
+5.78s setup    ::test_public_promoted_reference_is_current_for_every_reader[inactive-sibling-reader]
+4.70s setup    ::test_current_guidance_stays_workspace_scoped_and_retrieval_does_not_rewrite_history
+4.36s setup    ::test_public_promoted_reference_is_current_for_every_reader[review_required-agent-1]
+0.77s call     ::test_public_promoted_reference_is_current_for_every_reader[deleted-sibling-reader]
+0.63s call     ::test_public_promoted_reference_is_current_for_every_reader[changed-agent-1]
+0.26s call     ::test_public_promoted_reference_is_current_for_every_reader[inactive-agent-1]
+0.19s setup    ::TestTeacherPathway::test_teacher_lesson_boosts_confidence_and_logs
+0.17s call     ::test_required_backend_check_waits_for_all_lanes_even_on_failure
+=========================== short test summary info ============================
+FAILED ../../../dev::TestWorkTimeLessons::test_format_block_frames_permanence_and_caps_length - assert '\u2026' in "TRAINING LESSONS \u2014 PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [tone] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n2. [email] Sign with the client's name"
+FAILED ../../../dev::TestTeachingPointRoutes::test_read_payload_exposes_stable_ids - assert 404 == 200
+ +  where 404 = <Response [404 Not Found]>.status_code
+FAILED ../../../dev::TestTeachingPointRoutes::test_supervisor_edit_is_reflected_in_the_journal - assert 404 == 200
+ +  where 404 = <Response [404 Not Found]>.status_code
+FAILED ../../../dev::TestSiblingRecall::test_sibling_lesson_is_reachable - AssertionError: a pricing rule taught to another agent must reach this one — the operator does not choose which agent answers
+assert 'depreciate the NEW list price' in 'always CC the lead on quotes'
+FAILED ../../../dev::TestSiblingRecall::test_sibling_entries_are_marked_for_attribution - assert ([])
+FAILED ../../../dev::TestSiblingRecall::test_ranking_happens_before_the_limit - AssertionError: scoring must run over ALL candidates, not the first `limit`
+assert 'depreciated' in 'always CC the lead on quotes'
+FAILED ../../../dev::TestLessonBlockRendering::test_sibling_lessons_are_labelled - AssertionError: assert 'DIFFERENT agent in this workspace' in 'TRAINING LESSONS \u2014 PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [email] always CC the lead on quotes'
+============ 7 failed, 122 passed, 79 warnings in 138.04s (0:02:18) ============

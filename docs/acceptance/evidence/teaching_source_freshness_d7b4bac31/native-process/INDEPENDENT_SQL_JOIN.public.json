@@ -1,0 +1,12 @@
+{
+  "phase": "passed",
+  "at": "2026-12-02T05:48:56.903837+00:00",
+  "verification": "Independent read-only SQL join of preserved original world, lesson/source-owner/thread binding, changed message, separate foreign reader and exact journal equality across reader processes",
+  "lesson_id": "46cf38581e4245abb1f38f4d5008083e",
+  "stored_native_binding_present": true,
+  "source_owner_equals_session_owner": true,
+  "source_content_actually_changed": true,
+  "foreign_reader_has_distinct_workspace": true,
+  "original_journal_unchanged": true,
+  "scope": "Provenance/readback only; no model quality or full task result"
+}

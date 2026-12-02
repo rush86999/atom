@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="4" skipped="0" tests="6" time="24.091" timestamp="2026-12-02T10:00:54.514852" hostname="runnervm3lb7s"><testcase classname="" name="test_reviewed_dataset_scope_stays_current_without_panel_get[current-agent-1]" time="7.611" /><testcase classname="" name="test_reviewed_dataset_scope_stays_current_without_panel_get[current-sibling-reader]" time="2.775" /><testcase classname="" name="test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-agent-1]" time="2.827"><failure message="AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'workspace', 'lesson_recalled': True, ...}&#10;assert True is ('workspace' == 'current'&#10;  - current&#10;  + workspace)">tests/test_teaching_dataset_scope_probe.py:31: in test_reviewed_dataset_scope_stays_current_without_panel_get
+    assert recalled is (change=='current'), {'change':change,'reader':reader,'canonical_source_visible':visible,'lesson_recalled':recalled,'version_changed':False,'candidate_get_called':False}
+E   AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'workspace', 'lesson_recalled': True, ...}
+E   assert True is ('workspace' == 'current'
+E     - current
+E     + workspace)</failure></testcase><testcase classname="" name="test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-sibling-reader]" time="2.988"><failure message="AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'workspace', 'lesson_recalled': True, ...}&#10;assert True is ('workspace' == 'current'&#10;  - current&#10;  + workspace)">tests/test_teaching_dataset_scope_probe.py:31: in test_reviewed_dataset_scope_stays_current_without_panel_get
+    assert recalled is (change=='current'), {'change':change,'reader':reader,'canonical_source_visible':visible,'lesson_recalled':recalled,'version_changed':False,'candidate_get_called':False}
+E   AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'workspace', 'lesson_recalled': True, ...}
+E   assert True is ('workspace' == 'current'
+E     - current
+E     + workspace)</failure></testcase><testcase classname="" name="test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-agent-1]" time="2.804"><failure message="AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'tenant', 'lesson_recalled': True, ...}&#10;assert True is ('tenant' == 'current'&#10;  - current&#10;  + tenant)">tests/test_teaching_dataset_scope_probe.py:31: in test_reviewed_dataset_scope_stays_current_without_panel_get
+    assert recalled is (change=='current'), {'change':change,'reader':reader,'canonical_source_visible':visible,'lesson_recalled':recalled,'version_changed':False,'candidate_get_called':False}
+E   AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'tenant', 'lesson_recalled': True, ...}
+E   assert True is ('tenant' == 'current'
+E     - current
+E     + tenant)</failure></testcase><testcase classname="" name="test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-sibling-reader]" time="3.114"><failure message="AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'tenant', 'lesson_recalled': True, ...}&#10;assert True is ('tenant' == 'current'&#10;  - current&#10;  + tenant)">tests/test_teaching_dataset_scope_probe.py:31: in test_reviewed_dataset_scope_stays_current_without_panel_get
+    assert recalled is (change=='current'), {'change':change,'reader':reader,'canonical_source_visible':visible,'lesson_recalled':recalled,'version_changed':False,'candidate_get_called':False}
+E   AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'tenant', 'lesson_recalled': True, ...}
+E   assert True is ('tenant' == 'current'
+E     - current
+E     + tenant)</failure></testcase></testsuite></testsuites>

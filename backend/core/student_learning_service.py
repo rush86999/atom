@@ -215,13 +215,9 @@ def get_agent_lessons(
     global lessons apply. Entries written before scope existed have none and
     are therefore global — the historical behaviour, unchanged.
     """
-    permanent = _permanent_lessons(db, agent_id)
-    stale_ids = _reference_bound_stale_ids(db, permanent)
     lessons = [
-        e for e in permanent
+        e for e in _current_reference_lessons(db, _permanent_lessons(db, agent_id))
         if _lesson_in_scope(e, goal_id)
-        and not _lesson_revalidation_required(e)
-        and str(e.get("id") or "") not in stale_ids
     ]
     # SIBLING LESSONS. Teaching is addressed to "the agent I am talking to", but
     # the knowledge usually is not: a pricing rule taught to the Sales Agent is
@@ -337,11 +333,55 @@ def _workspace_lessons(db: Session, agent_id: str) -> List[Dict[str, Any]]:
     """Permanent lessons from sibling agents, newest first, source-tagged."""
     out: List[Dict[str, Any]] = []
     for peer_id in _workspace_peers(db, agent_id):
-        for entry in _permanent_lessons(db, peer_id):
+        for entry in _current_reference_lessons(db, _permanent_lessons(db, peer_id)):
             tagged = dict(entry)
             tagged["_source_agent_id"] = peer_id
             out.append(tagged)
     return out
+
+
+def _current_reference_lessons(
+    db: Session, lessons: Sequence[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Apply the same source checks before own or sibling lessons are ranked.
+
+    Check each agent's journal separately: copied lesson ids on another agent
+    must not make an unrelated current lesson stale. The raw journal remains
+    intact for review; this filter controls work-time consumption only.
+    """
+    stale_ids = (_reference_bound_stale_ids(db, lessons)
+                 | _native_source_stale_ids(db, lessons))
+    return [entry for entry in lessons
+            if not _lesson_revalidation_required(entry)
+            and str(entry.get("id") or "") not in stale_ids]
+
+
+def _native_source_stale_ids(
+    db: Session, lessons: Sequence[Dict[str, Any]]
+) -> set:
+    """Withhold obsolete native guidance without requiring a panel read."""
+    stale = set()
+    checked = {}
+    for entry in lessons:
+        details = entry.get("details")
+        learning = details.get("conversation_learning") if isinstance(details, dict) else None
+        if not isinstance(learning, dict) or learning.get("source_kind") != "native_chat":
+            continue
+        key = tuple(str(learning.get(field) or "") for field in (
+            "source_owner_id", "thread_id", "workspace_id", "tenant_id", "source_revision"))
+        if key not in checked:
+            try:
+                from core.conversation_learning import native_chat_source_is_current
+
+                checked[key] = native_chat_source_is_current(
+                    db, owner_id=key[0], thread_id=key[1], workspace_id=key[2],
+                    tenant_id=key[3], source_revision=key[4])
+            except Exception as exc:  # unavailable source cannot certify guidance
+                logger.debug("Native teaching source unavailable (%s)", type(exc).__name__)
+                checked[key] = False
+        if not checked[key]:
+            stale.add(str(entry.get("id") or ""))
+    return stale
 
 
 def _permanent_lessons(db: Session, agent_id: str) -> List[Dict[str, Any]]:
@@ -384,65 +424,117 @@ def _lesson_revalidation_required(entry: Dict[str, Any]) -> bool:
     return bool(learning.get("revalidation_required"))
 
 
+def _reviewed_dataset_scope(db, entry, learning):
+    """Read frozen scope, including the original promotion journal schema.
+
+    Legacy journals omitted scope copies. Their exact saved promotion owns
+    that scope; a current dataset or reader never supplies it instead.
+    """
+    copied = (learning.get("workspace_id"), learning.get("tenant_id"))
+    if ("workspace_id" in learning and "tenant_id" in learning
+            and all(isinstance(value, str) for value in copied)):
+        return copied
+    try:
+        from core.conversation_learning import load_candidate, SOURCE_KIND_EMAIL
+        # Never infer a historical scope from the current dataset or reader.
+        thread_id = learning.get("thread_id")
+        candidate_id = learning.get("candidate_id")
+        agent_id = learning.get("agent_id")
+        digest = learning.get("digest")
+        if not all(isinstance(value, str) and value for value in
+                   (thread_id, candidate_id, agent_id, digest)):
+            return None
+        with db.no_autoflush:
+            candidate = load_candidate(
+                db, thread_id, candidate_id,
+                source_kind=learning.get("source_kind") or SOURCE_KIND_EMAIL)
+        if candidate is None:
+            return None
+        if (candidate.agent_id != agent_id
+                or candidate.thread_id != thread_id
+                or candidate.candidate_id != candidate_id
+                or candidate.digest != digest
+                or candidate.revision != learning.get("revision")
+                or candidate.promoted_entry_id != str(entry.get("id") or "")):
+            return None
+        scope = (candidate.workspace_id, candidate.tenant_id)
+        if not all(isinstance(value, str) for value in scope):
+            return None
+        for key, value in zip(("workspace_id", "tenant_id"), scope):
+            if key in learning and learning[key] != value:
+                return None
+        return scope
+    except Exception as exc:
+        logger.debug("Legacy reference scope unavailable (%s)", type(exc).__name__)
+        return None
+
+
 def _reference_bound_stale_ids(
     db: Session, lessons: Sequence[Dict[str, Any]]
 ) -> set:
-    """Lesson ids whose governing dataset version is no longer current."""
-    refs: Dict[str, set] = {}
+    """Require current dataset material in its frozen review scope.
+
+    Use the same scope predicate as the source collector. Group queries by
+    the journal's reviewed scope so a matching resource in one scope cannot
+    certify another lesson's binding. Unrecoverable scope cannot certify reuse;
+    unbound ordinary guidance is unaffected. No journal writes are made.
+    """
+    grouped: Dict[Tuple[str, str], set] = {}
+    bindings = []
+    bound_ids: set = set()
     for entry in lessons:
         details = entry.get("details") if isinstance(entry.get("details"),
                                                     dict) else {}
         learning = details.get("conversation_learning") if isinstance(
             details.get("conversation_learning"), dict) else {}
-        for ref in learning.get("references") or []:
-            if not isinstance(ref, dict):
-                continue
-            resource_id = str(ref.get("resource_id") or "")
-            if resource_id:
-                refs.setdefault(resource_id, set()).add(
-                    str(ref.get("source_version") or ""))
-    if not refs:
-        return set()
-    try:
-        rows = (
-            db.query(
-                DatasetEntry.id,
-                DatasetEntry.content_hash,
-                DatasetEntry.status,
-            )
-            .filter(DatasetEntry.id.in_(sorted(refs)))
-            .all()
-        )
-    except Exception as exc:  # noqa: BLE001 — retrieval must not break
-        logger.debug("reference-bound lesson check skipped: %s", exc)
-        return set()
-    current = {
-        str(row.id): (
-            str(row.content_hash or ""),
-            str(row.status or "active"),
-        )
-        for row in rows
-    }
-    stale: set = set()
-    for entry in lessons:
-        entry_id = str(entry.get("id") or "")
-        details = entry.get("details") if isinstance(entry.get("details"),
-                                                    dict) else {}
-        learning = details.get("conversation_learning") if isinstance(
-            details.get("conversation_learning"), dict) else {}
+        scope = _reviewed_dataset_scope(db, entry, learning)
         for ref in learning.get("references") or []:
             if not isinstance(ref, dict):
                 continue
             resource_id = str(ref.get("resource_id") or "")
             if not resource_id:
                 continue
-            version = str(ref.get("source_version") or "")
-            found = current.get(resource_id)
-            if (found is None or found[1] != "active"
-                    or not version or found[0] != version):
-                stale.add(entry_id)
-                break
+            entry_id = str(entry.get("id") or "")
+            bound_ids.add(entry_id)
+            bindings.append((entry_id, scope, resource_id,
+                             str(ref.get("source_version") or "")))
+            if scope is not None:
+                grouped.setdefault(scope, set()).add(resource_id)
+    if not bindings:
+        return set()
+    current = {}
+    try:
+        from core.conversation_learning import _scope_column
+
+        # Scalar reads must not flush the caller's unrelated pending edits.
+        with db.no_autoflush:
+            for scope, resource_ids in sorted(grouped.items()):
+                rows = db.query(
+                    DatasetEntry.id, DatasetEntry.content_hash,
+                    DatasetEntry.status,
+                ).filter(
+                    DatasetEntry.id.in_(sorted(resource_ids)),
+                    _scope_column(DatasetEntry.workspace_id, scope[0]),
+                    _scope_column(DatasetEntry.tenant_id, scope[1]),
+                ).all()
+                for row in rows:
+                    current[(scope, str(row.id))] = (
+                        str(row.content_hash or ""),
+                        str(row.status or "active"),
+                    )
+    except Exception as exc:  # unavailable source cannot certify guidance
+        logger.debug("Reference-bound lessons withheld: source check unavailable (%s)",
+                     type(exc).__name__)
+        return bound_ids
+    stale: set = set()
+    for entry_id, scope, resource_id, version in bindings:
+        found = current.get((scope, resource_id))
+        if (found is None or found[1] != "active"
+                or not version or found[0] != version):
+            stale.add(entry_id)
     return stale
+
+
 
 
 

@@ -1,0 +1,189 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.11.16, pytest-8.4.2, pluggy-1.6.0 -- /usr/local/opt/python@3.11/bin/python3.11
+rootdir: /dev
+configfile: null
+collecting ... collected 10 items
+
+../../../../dev::test_native_source_current_at_worktime[none-own] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py PASSED [ 10%]
+../../../../dev::test_native_source_current_at_worktime[none-sibling] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py PASSED [ 20%]
+../../../../dev::test_native_source_current_at_worktime[message_edit-own] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py FAILED [ 30%]
+../../../../dev::test_native_source_current_at_worktime[message_edit-sibling] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py FAILED [ 40%]
+../../../../dev::test_native_source_current_at_worktime[message_delete-own] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py FAILED [ 50%]
+../../../../dev::test_native_source_current_at_worktime[message_delete-sibling] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py FAILED [ 60%]
+../../../../dev::test_native_source_current_at_worktime[session_owner-own] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py FAILED [ 70%]
+../../../../dev::test_native_source_current_at_worktime[session_owner-sibling] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py FAILED [ 80%]
+../../../../dev::test_native_source_current_at_worktime[owner_inactive-own] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py FAILED [ 90%]
+../../../../dev::test_native_source_current_at_worktime[owner_inactive-sibling] <- ../private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py FAILED [100%]
+
+=================================== FAILURES ===================================
+___________ test_native_source_current_at_worktime[message_edit-own] ___________
+/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['fe4dba781d414a0fa5bf833b1781e9ac'] == []
+E     
+E     Left contains one more item: 'fe4dba781d414a0fa5bf833b1781e9ac'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     'fe4dba781d414a0fa5bf833b1781e9ac',
+E     + ]
+_________ test_native_source_current_at_worktime[message_edit-sibling] _________
+/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['956ebaa95e9d47b2ba4ee80bea4c934b'] == []
+E     
+E     Left contains one more item: '956ebaa95e9d47b2ba4ee80bea4c934b'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '956ebaa95e9d47b2ba4ee80bea4c934b',
+E     + ]
+__________ test_native_source_current_at_worktime[message_delete-own] __________
+/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['71c21c1efd4340f082c885a4150ecbdb'] == []
+E     
+E     Left contains one more item: '71c21c1efd4340f082c885a4150ecbdb'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '71c21c1efd4340f082c885a4150ecbdb',
+E     + ]
+________ test_native_source_current_at_worktime[message_delete-sibling] ________
+/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['9ca5344f28524ddc8acf2ff6d2605e05'] == []
+E     
+E     Left contains one more item: '9ca5344f28524ddc8acf2ff6d2605e05'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '9ca5344f28524ddc8acf2ff6d2605e05',
+E     + ]
+__________ test_native_source_current_at_worktime[session_owner-own] ___________
+/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['1ec64582b0f5403e94be13bcfa6dbb9a'] == []
+E     
+E     Left contains one more item: '1ec64582b0f5403e94be13bcfa6dbb9a'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '1ec64582b0f5403e94be13bcfa6dbb9a',
+E     + ]
+________ test_native_source_current_at_worktime[session_owner-sibling] _________
+/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['55c2c8afd15f4813b53bad48bf38f396'] == []
+E     
+E     Left contains one more item: '55c2c8afd15f4813b53bad48bf38f396'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     '55c2c8afd15f4813b53bad48bf38f396',
+E     + ]
+__________ test_native_source_current_at_worktime[owner_inactive-own] __________
+/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['edccbaed04a243168b87222630c5cc5d'] == []
+E     
+E     Left contains one more item: 'edccbaed04a243168b87222630c5cc5d'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     'edccbaed04a243168b87222630c5cc5d',
+E     + ]
+________ test_native_source_current_at_worktime[owner_inactive-sibling] ________
+/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py:55: in test_native_source_current_at_worktime
+    assert [e['id'] for e in rows] == ([lesson_id] if change == 'none' else [])
+E   AssertionError: assert ['ddbcebdf69d742aeb93916584fa1ec12'] == []
+E     
+E     Left contains one more item: 'ddbcebdf69d742aeb93916584fa1ec12'
+E     
+E     Full diff:
+E     - []
+E     + [
+E     +     'ddbcebdf69d742aeb93916584fa1ec12',
+E     + ]
+- generated xml file: /private/tmp/atom-native-teaching-freshness-contract-20261202/junit.xml -
+=========================== short test summary info ============================
+FAILED ../../../../dev::test_native_source_current_at_worktime[message_edit-own] - AssertionError: assert ['fe4dba781d414a0fa5bf833b1781e9ac'] == []
+  
+  Left contains one more item: 'fe4dba781d414a0fa5bf833b1781e9ac'
+  
+  Full diff:
+  - []
+  + [
+  +     'fe4dba781d414a0fa5bf833b1781e9ac',
+  + ]
+FAILED ../../../../dev::test_native_source_current_at_worktime[message_edit-sibling] - AssertionError: assert ['956ebaa95e9d47b2ba4ee80bea4c934b'] == []
+  
+  Left contains one more item: '956ebaa95e9d47b2ba4ee80bea4c934b'
+  
+  Full diff:
+  - []
+  + [
+  +     '956ebaa95e9d47b2ba4ee80bea4c934b',
+  + ]
+FAILED ../../../../dev::test_native_source_current_at_worktime[message_delete-own] - AssertionError: assert ['71c21c1efd4340f082c885a4150ecbdb'] == []
+  
+  Left contains one more item: '71c21c1efd4340f082c885a4150ecbdb'
+  
+  Full diff:
+  - []
+  + [
+  +     '71c21c1efd4340f082c885a4150ecbdb',
+  + ]
+FAILED ../../../../dev::test_native_source_current_at_worktime[message_delete-sibling] - AssertionError: assert ['9ca5344f28524ddc8acf2ff6d2605e05'] == []
+  
+  Left contains one more item: '9ca5344f28524ddc8acf2ff6d2605e05'
+  
+  Full diff:
+  - []
+  + [
+  +     '9ca5344f28524ddc8acf2ff6d2605e05',
+  + ]
+FAILED ../../../../dev::test_native_source_current_at_worktime[session_owner-own] - AssertionError: assert ['1ec64582b0f5403e94be13bcfa6dbb9a'] == []
+  
+  Left contains one more item: '1ec64582b0f5403e94be13bcfa6dbb9a'
+  
+  Full diff:
+  - []
+  + [
+  +     '1ec64582b0f5403e94be13bcfa6dbb9a',
+  + ]
+FAILED ../../../../dev::test_native_source_current_at_worktime[session_owner-sibling] - AssertionError: assert ['55c2c8afd15f4813b53bad48bf38f396'] == []
+  
+  Left contains one more item: '55c2c8afd15f4813b53bad48bf38f396'
+  
+  Full diff:
+  - []
+  + [
+  +     '55c2c8afd15f4813b53bad48bf38f396',
+  + ]
+FAILED ../../../../dev::test_native_source_current_at_worktime[owner_inactive-own] - AssertionError: assert ['edccbaed04a243168b87222630c5cc5d'] == []
+  
+  Left contains one more item: 'edccbaed04a243168b87222630c5cc5d'
+  
+  Full diff:
+  - []
+  + [
+  +     'edccbaed04a243168b87222630c5cc5d',
+  + ]
+FAILED ../../../../dev::test_native_source_current_at_worktime[owner_inactive-sibling] - AssertionError: assert ['ddbcebdf69d742aeb93916584fa1ec12'] == []
+  
+  Left contains one more item: 'ddbcebdf69d742aeb93916584fa1ec12'
+  
+  Full diff:
+  - []
+  + [
+  +     'ddbcebdf69d742aeb93916584fa1ec12',
+  + ]
+========================= 8 failed, 2 passed in 9.76s ==========================
