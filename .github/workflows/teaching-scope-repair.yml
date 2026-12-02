@@ -7,7 +7,7 @@ permissions:
 jobs:
   public-fixture-scope-repair:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,7 +36,15 @@ jobs:
           export ATOM_OFFICE_DIR="$RUNNER_TEMP/teaching-scope-office"
           mkdir -p "$RUNNER_TEMP/teaching-scope-results"
           git rev-parse HEAD > "$RUNNER_TEMP/teaching-scope-results/executed-source.txt"
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_teaching_dataset_scope_probe.py tests/test_legacy_promoted_scope.py tests/test_shared_lesson_reference_freshness.py tests/test_native_lesson_source_freshness.py -vv --tb=short --durations=10 --basetemp "$RUNNER_TEMP/teaching-scope-unit" --junitxml "$RUNNER_TEMP/teaching-scope-results/junit.xml" 2>&1 | tee "$RUNNER_TEMP/teaching-scope-results/pytest.log"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_teaching_dataset_scope_probe.py tests/test_legacy_promoted_scope.py tests/test_teaching_scope_provenance_contract.py tests/test_ci_backend_lane_contract.py::test_every_existing_backend_command_environment_and_setup_is_preserved tests/test_ci_backend_lane_contract.py::test_lineage_ownership_is_single_lane tests/test_ci_backend_lane_contract.py::test_required_backend_check_waits_for_all_lanes_even_on_failure tests/test_shared_lesson_reference_freshness.py tests/test_native_lesson_source_freshness.py -vv --tb=short --durations=10 --basetemp "$RUNNER_TEMP/teaching-scope-unit" --junitxml "$RUNNER_TEMP/teaching-scope-results/junit.xml" 2>&1 | tee "$RUNNER_TEMP/teaching-scope-results/pytest.log"
+      - name: Compare identical affected selections against frozen baseline
+        env:
+          TESTING: '1'
+          SECRET_KEY: synthetic-teaching-diagnostic
+          ENVIRONMENT: testing
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: python .github/scripts/teaching_scope_compare.py
       - name: Retain diagnostic results, including failures
         if: always()
         uses: actions/upload-artifact@v4
