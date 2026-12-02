@@ -72,6 +72,6 @@ jobs:
           cache-dependency-path: frontend-nextjs/package-lock.json
       - run: npm ci --ignore-scripts
       - name: Original submission browser-state controls
-        run: npx jest lib/__tests__/assignment-launch-intent.test.ts --runInBand --ci
+        run: npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
       - name: Type-check the integrated guided panel
         run: npx tsc --noEmit

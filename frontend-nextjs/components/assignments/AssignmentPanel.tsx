@@ -959,6 +959,7 @@ export function AssignmentPanel({
           size="sm"
           disabled={
             busy ||
+            (!startDraft.employeeDecides && (!launchReady || pendingLaunch !== null)) ||
             !startDraft.objective.trim() ||
             (!startDraft.discover && !startDraft.employeeDecides
               && !selectedSource) ||
