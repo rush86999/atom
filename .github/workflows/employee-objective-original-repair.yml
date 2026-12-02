@@ -39,7 +39,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/employee-launch-results"
           export ATOM_EMPLOYEE_PROCESS_EVIDENCE_DIR="$RUNNER_TEMP/employee-launch-results/process"
           git rev-parse HEAD > "$RUNNER_TEMP/employee-launch-results/executed-source.txt"
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_employee_objective_launch_retry_probe.py tests/test_employee_launch_process_recovery.py --basetemp="$RUNNER_TEMP/employee-launch-unit" --junitxml="$RUNNER_TEMP/employee-launch-results/junit.xml" -q 2>&1 | tee "$RUNNER_TEMP/employee-launch-results/pytest.log"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_employee_objective_launch_retry_probe.py tests/test_employee_launch_process_recovery.py tests/test_employee_preparation_dispatch_proof_probe.py --basetemp="$RUNNER_TEMP/employee-launch-unit" --junitxml="$RUNNER_TEMP/employee-launch-results/junit.xml" -q 2>&1 | tee "$RUNNER_TEMP/employee-launch-results/pytest.log"
       - name: Compare unchanged affected cohorts against the retained baseline
         env:
           TESTING: '1'

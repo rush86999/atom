@@ -6,6 +6,8 @@ is never automatically repeated. Task creation and execution retain their owners
 from types import SimpleNamespace
 import copy
 import hmac
+import json
+import uuid
 
 from fastapi import HTTPException
 from sqlalchemy import update, cast, Text
@@ -13,9 +15,10 @@ from sqlalchemy.exc import IntegrityError
 
 from core import agent_decision_write_service as decisions
 from core import outbound_operation_claim as operations
-from core.models import TaskOperationRecord, UserRole
+from core.models import AuditEventType, AuditLog, TaskOperationRecord, User, UserRole
 
 KIND = 'generic:agent:employee_original_preparation'
+DISPATCH_ACTION = 'employee_original_preparation_dispatch'
 
 
 def _unverified(operation_id):
@@ -35,6 +38,63 @@ def _matches(row, operation_id, actor, digest):
         and row.idempotency_key == operation_id and row.run_id == operation_id
         and row.operation_type == KIND and row.workspace_id == actor['workspace_id']
         and row.tenant_id == actor['tenant_id'] and row.payload_sha256 == digest)
+
+
+def _dispatch_id(operation_id):
+    return 'employee-proposal:' + str(uuid.uuid5(uuid.NAMESPACE_URL, operation_id))
+
+
+def _identity(row):
+    return {k: getattr(row, k) for k in ('id', 'workspace_id', 'tenant_id',
+        'run_id', 'idempotency_key', 'payload_sha256', 'operation_id', 'operation_type')}
+
+
+def _dispatch_matches(db, row, actor, digest):
+    try:
+        receipt_id = _dispatch_id(row.operation_id)
+        audit = db.get(AuditLog, receipt_id)
+        if audit is None or audit.action != DISPATCH_ACTION:
+            return False
+        metadata = json.loads(audit.metadata_json or '{}')
+        seal = metadata.get('receipt_seal')
+        if not isinstance(seal, str) or not hmac.compare_digest(
+                seal, decisions._feedback_receipt_seal(audit, metadata)):
+            return False
+        expected = decisions._expected_from_metadata(metadata, operation_id=receipt_id)
+        if (metadata.get('operation_id') != receipt_id
+                or expected['action'] != DISPATCH_ACTION
+                or expected['actor_id'] != actor['id']
+                or expected['target_id'] != row.operation_id
+                or expected['request_digest'] != digest
+                or expected['target_workspace_id'] != actor['workspace_id']
+                or expected['target_tenant_id'] != actor['tenant_id']
+                or expected['result_status'] != 'dispatch_admitted'
+                or not decisions._feedback_authority_matches(expected, actor)):
+            return False
+        return (expected['extra'].get('ledger') == _identity(row)
+            and expected['result_digest'] == decisions._state_digest({
+                'state': _identity(row), 'decision': expected['extra']}))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def _record_dispatch(db, record_id, actor, digest):
+    row = db.get(TaskOperationRecord, record_id)
+    extra = {'actor_workspace_id': actor['raw_workspace_id'],
+        'actor_tenant_id': actor['raw_tenant_id'], 'actor_status': actor['status'],
+        'actor_role': actor['role'], 'ledger': _identity(row)}
+    expected = {'operation_id': _dispatch_id(row.operation_id),
+        'schema': decisions.REVIEW_SCHEMA, 'action': DISPATCH_ACTION,
+        'event_type': AuditEventType.UPDATE.value, 'target_id': row.operation_id,
+        'actor_id': actor['id'], 'request_digest': digest,
+        'target_workspace_id': actor['workspace_id'], 'target_tenant_id': actor['tenant_id'],
+        'tenant_id': actor['tenant_id'], 'actor_role': actor['role'],
+        'agent_name': 'Employee preparation', 'prior_status': 'claimed',
+        'result_status': 'dispatch_admitted', 'prior_digest': decisions._state_digest(None),
+        'result_digest': decisions._state_digest({'state': _identity(row), 'decision': extra}),
+        'resource': 'employee-preparation:' + row.operation_id, 'extra': extra}
+    audit = decisions._audit_row(expected=expected, actor=actor)
+    db.add(audit)
 
 
 async def prepare_original(db, *, principal, operation_id, payload, prepare):
@@ -79,8 +139,14 @@ async def prepare_original(db, *, principal, operation_id, payload, prepare):
                 'operation_id': operation_id, 'replay': 'do_not_repeat'})
         record_id, status = row.id, row.status
         result = copy.deepcopy(row.result_json)
+        dispatch_exists = fresh.get(AuditLog, _dispatch_id(operation_id)) is not None
+        if status == operations.SUCCEEDED and not _dispatch_matches(fresh, row, actor, digest):
+            _unverified(operation_id)
     if status == operations.SUCCEEDED:
         return _read_result(result, operation_id, digest)
+    if dispatch_exists:
+        # The immutable dispatch admission outlives a reset/replaced ledger status.
+        _unverified(operation_id)
     if status != operations.CLAIMED:
         _unverified(operation_id)
 
@@ -95,6 +161,11 @@ async def prepare_original(db, *, principal, operation_id, payload, prepare):
         row, raw_result = snapshot
         if not _matches(row, operation_id, actor, digest) or row.result_json is not None:
             raise ValueError('original preparation material changed')
+        if row.status == operations.CLAIMED:
+            if session.get(AuditLog, _dispatch_id(operation_id)) is not None:
+                raise ValueError('original proposal already admitted')
+        elif not _dispatch_matches(session, row, actor, digest):
+            raise ValueError('original proposal dispatch proof unavailable')
         fields = ('id', 'workspace_id', 'tenant_id', 'run_id', 'idempotency_key',
                   'payload_sha256', 'operation_id', 'operation_type', 'status')
         predicates = [getattr(TaskOperationRecord, k) == getattr(row, k) for k in fields]
@@ -107,12 +178,25 @@ async def prepare_original(db, *, principal, operation_id, payload, prepare):
 
     if not operations.mark_status(record_id, operations.DISPATCHING,
             expected_status=operations.CLAIMED, expected_payload_sha256=digest,
-            db_factory=factory, transition_admission=admission):
+            db_factory=factory, transition_admission=admission,
+            transition_effect=lambda session: _record_dispatch(session, record_id, actor, digest)):
         _unverified(operation_id)
     # No model/compile work precedes the winning durable dispatch admission.
     warm_llm = None
     try:
-        prepared = await prepare(principal)
+        # The route's ORM principal may predate dispatch admission. Pass a
+        # fresh full User snapshot matching the authority actually claimed,
+        # without refreshing/flushing/committing the caller's session.
+        with factory() as fresh:
+            current = fresh.get(User, actor['id'])
+            if (current is None or not bool(current.is_active)
+                    or str(current.role or '') != actor['role']
+                    or str(current.status or '') != actor['status']
+                    or current.workspace_id != actor['raw_workspace_id']
+                    or current.tenant_id != actor['raw_tenant_id']):
+                _unverified(operation_id)
+            fresh.expunge(current)
+        prepared = await prepare(current)
         warm_llm = prepared.get('llm')
         saved = {k: copy.deepcopy(prepared[k]) for k in (
             'plan', 'employee_id', 'proposal', 'proposal_result',
@@ -136,7 +220,9 @@ async def prepare_original(db, *, principal, operation_id, payload, prepare):
         _unverified(operation_id)
     with factory() as fresh:
         row = fresh.get(TaskOperationRecord, record_id)
-        if not _matches(row, operation_id, actor, digest) or row.status != operations.SUCCEEDED:
+        if (not _matches(row, operation_id, actor, digest)
+                or row.status != operations.SUCCEEDED
+                or not _dispatch_matches(fresh, row, actor, digest)):
             _unverified(operation_id)
         checked = _read_result(row.result_json, operation_id, digest)
     checked['llm'] = warm_llm
@@ -155,4 +241,4 @@ def _read_result(result, operation_id, digest):
         raise HTTPException(int(result['http_status']), detail=result['detail'])
     if result.get('outcome') != 'prepared' or not isinstance(result.get('prepared'), dict):
         _unverified(operation_id)
-    return copy.deepcopy(result['prepared'])
+    return {**copy.deepcopy(result['prepared']), 'dispatch_operation_id': _dispatch_id(operation_id)}

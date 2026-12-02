@@ -2634,7 +2634,7 @@ async def _original_employee_objective(body, current_user, db, *, read_only=Fals
             prepare=lambda actor: _prepare_employee_objective(body.model_copy(deep=True), actor, db))
         warm.update(value)
         plan = value["plan"]
-        metadata = {k: value[k] for k in ("proposal", "proposal_result", "clarification", "provider_model")}
+        metadata = {k: value[k] for k in ("proposal", "proposal_result", "clarification", "provider_model", "dispatch_operation_id")}
         plan.setdefault("provenance", {})["original_employee_proposal"] = metadata
         return plan, value["employee_id"]
 
