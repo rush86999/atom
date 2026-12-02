@@ -44,6 +44,8 @@ async def prepare_original(db, *, principal, operation_id, payload, prepare):
     recover a sealed completed preparation; an in-flight generation cannot retry.
     All sessions here are independently owned; the caller session is untouched.
     """
+    if operations.strict_json_roundtrip(payload) is None:
+        raise HTTPException(422, detail='Original employee request must be finite JSON material')
     factory = lambda: decisions._fresh_session(db)
     with factory() as fresh:
         actor = decisions._resolve_actor(fresh, SimpleNamespace(id=principal.id),
