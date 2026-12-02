@@ -1,0 +1,23 @@
+{
+  "phase": "passed",
+  "run_id": "0a89d34b-c25d-537b-917b-bdf20491b71c",
+  "distinct_pids": [
+    2726,
+    2734,
+    2738,
+    2770
+  ],
+  "goal_run_audit_counts": [
+    1,
+    1,
+    1
+  ],
+  "presentation_files": 1,
+  "inspection_sql_writes": [],
+  "second_boot_sql_writes": [],
+  "recovery_executions": [
+    "0a89d34b-c25d-537b-917b-bdf20491b71c"
+  ],
+  "second_boot_executions": [],
+  "scope": "Synthetic SQLite actual exited process and fresh ordinary startup owner; not canonical auth/browser/provider/PostgreSQL"
+}

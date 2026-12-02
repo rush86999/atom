@@ -1,0 +1,17 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT
+collecting ... collected 1 item
+
+../../../../../../dev/::test_actual_guided_panel_recovers_lost_response_after_reload <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_browser_recovery.py PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/assignment-browser-evidence/junit.xml -
+======================== 1 passed, 1 warning in 43.71s =========================
