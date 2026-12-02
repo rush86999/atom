@@ -1,0 +1,173 @@
+FAIL components/__tests__/TaskManagement.test.tsx
+  ● TaskManagement › explicitly discards a refused original and permits a fresh action while preserving the peer
+
+    Unable to find role="button" and name "Discard pending task request"
+
+    Ignored nodes: comments, script, style
+    [36m<body[39m
+      [33mstyle[39m=[32m"overflow: unset;"[39m
+    [36m>[39m
+      [36m<div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"m-4 rounded border p-4"[39m
+          [33mrole[39m=[32m"alert"[39m
+        [36m>[39m
+          [36m<p>[39m
+            [0mThe original task operation is not confirmed. Check it before starting another.[0m
+          [36m</p>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"mt-2 flex gap-3"[39m
+          [36m>[39m
+            [36m<button[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0mCheck original task operation[0m
+            [36m</button>[39m
+            [36m<button[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0mRetry original task operation[0m
+            [36m</button>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"p-6"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"flex flex-col gap-6"[39m
+          [36m>[39m
+            [36m<div[39m
+              [33mclass[39m=[32m"flex justify-between items-center"[39m
+            [36m>[39m
+              [36m<h2[39m
+                [33mclass[39m=[32m"font-bold text-2xl"[39m
+              [36m>[39m
+                [0mTask Management[0m
+              [36m</h2>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"flex space-x-2"[39m
+              [36m>[39m
+                [36m<button[39m
+                  [33mclass[39m=[32m"inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-background bg-primary-600 text-white hover:bg-primary-700 h-10 py-2 px-4"[39m
+                  [33mdata-testid[39m=[32m"new-task-btn"[39m
+                [36m>[39m
+                  [36m<svg[39m
+                    [33maria-hidden[39m=[32m"true"[39m
+                    [33mclass[39m=[32m"lucide lucide-plus mr-2 h-4 w-4"[39m
+                    [33mfill[39m=[32m"none"[39m
+                    [33mheight[39m=[32m"24"[39m
+                    [33mstroke[39m=[32m"currentColor"[39m
+                    [33mstroke-linecap[39m=[32m"round"[39m
+                    [33mstroke-linejoin[39m=[32m"round"[39m
+                    [33mstroke-width[39m=[32m"2"[39m
+                    [33mviewBox[39m=[32m"0 0 24 24"[39m
+                    [33mwidth[39m=[32m"24"[39m
+                    [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+                  [36m>[39m
+                    [36m<path[39m
+                      [33md[39m=[32m"M5 12h14"[39m
+                    [36m/>[39m
+                    [36m<path[39m
+                      [33md[39m=[32m"M12 5v14"[39m
+                    [36m/>[39m
+                  [36m</svg>[39m
+                  [0mNew Task[0m
+                [36m</button>[39m
+                [36m<button[39m
+                  [33mclass[39m=[32m"inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-background bg-secondary-100 text-secondary-900 hover:bg-secondary-200 h-10 py-2 px-4"[39m
+                [36m>[39m
+                  [36m<svg[39m
+                    [33maria-hidden[39m=[32m"true"[39m
+                    [33mclass[39m=[32m"lucide lucide-plus mr-2 h-4 w-4"[39m
+                    [33mfill[39m=[32m"none"[39m
+                    [33mheight[39m=[32m"24"[39m
+                    [33mstroke[39m=[32m"currentColor"[39m
+                    [33mstroke-linecap[39m=[32m"round"[39m
+                    [33mstroke-linejoin[39m=[32m"round"[39m
+                    [33mstroke-width[39m=[32m"2"[39m
+                    [33mviewBox[39m=[32m"0 0 24 24"[39m
+                    [33mwidth[39m=[32m"24"[39m
+                    [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+                  [36m>[39m
+                    [36m<path[39m
+                      [33md[39m=[32m"M5 12h14"[39m
+                    [36m/>[39m
+                    [36m<path[39m
+                      [33md[39m=[32m"M12 5v14"[39m
+                    [36m/>[39m
+                  [36m</svg>[39m
+                  [0mNew Project[0m
+                [36m</button>[39m
+              [36m</div>[39m
+            [36m</div>[39m
+            [36m<div[39m
+              [33mclass[39m=[32m"rounded-lg border bg-card text-card-foreground shadow-sm"[39m
+            [36m>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"p-4"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"flex justify-between items-center"[39m
+                [36m>[39m
+                  [36m<div[39m
+                    [33mclass[39m=[32m"flex space-x-2"[39m
+                  [36m>[39m
+                    [36m<button[39m
+                      [33mclass[39m=[32m"inline-flex items-center justify-center text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-background bg-primary-600 text-white hover:bg-primary-700 h-9 px-3 rounded-md"[39m
+                    [36m>[39m
+                      [36m<svg[39m
+                        [33maria-hidden[39m=[32m"true"[39m
+                        [33mclass[39m=[32m"lucide lucide-layout-grid mr-2 h-4 w-4"[39m
+                        [33mfill[39m=[32m"none"[39m
+                        [33mheight[39m=[32m"24"[39m
+                        [33mstroke[39m=[32m"currentColor"[39m
+                        [33mstroke-linecap[39m=[32m"round"[39m
+                        [33mstroke-linejoin[39m=[32m"round"[39m
+                        [33mstroke-width[39m=[32m"2"[39m
+                        [33mviewBox[39m=[32m"0 0 24 24"[39m
+                        [33mwidth[39m=[32m"24"[39m
+                        [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+                      [36m>[39m
+                        [36m<rect[39m
+                          [33mheight[39m=[32m"7"[39m
+                          [33mrx[39m=[32m"1"[39m
+                          [33mwidth[39m=[32m"7"[39m
+                          [33mx[39m=[32m"3"[39m
+                          [33my[39m=[32m"3"[39m
+                        [36m/>[39m
+                        [36m<rect[39m
+                          [33mheight[39m=[32m"7"[39m
+                          [33mrx[39m=[32m"1"[39m
+                          [33mwidth[39m=[32m"7"[39m
+                          [33mx[39m=[32m"14"[39m
+                          [33my[39m=[32m"3"[39m
+                        [36m/>[39m
+                        [36m<rect[39m
+                          [33mheight[39m=[32m"7"[39m
+                          [33mrx[39m=[32m"1"[39m
+                          [33mwidth[39m=[32m"7"[39m
+                          [33mx[39m=[32m"14"[39m
+                          [33my[39m=[32m"14"[39m
+                        [36m/>[39m
+                        [36m<rect[39m
+              ...
+
+      544 |     await waitFor(()=>expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({title:'Failed to update task'})));
+      545 |     fireEvent.click(screen.getByRole('button',{name:'Cancel',exact:true}));
+    > 546 |     fireEvent.click(await screen.findByRole('button',{name:'Discard pending task request'}));
+          |                                  ^
+      547 |     await screen.findAllByText('Peer winner');expect(cancellationCalls).toBe(1);
+      548 |     expect(screen.queryByRole('button',{name:'Check original task operation'})).not.toBeInTheDocument();
+      549 |     expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({title:'Task updated'}));
+
+      at waitForWrapper (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@testing-library/dom/dist/wait-for.js:163:27)
+      at ../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+      at components/__tests__/TaskManagement.test.tsx:546:34
+      at step (components/__tests__/TaskManagement.test.tsx:44:23)
+      at Object.next (components/__tests__/TaskManagement.test.tsx:25:53)
+      at fulfilled (components/__tests__/TaskManagement.test.tsx:16:58)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 18 skipped, 19 total
+Snapshots:   0 total
+Time:        2.737 s

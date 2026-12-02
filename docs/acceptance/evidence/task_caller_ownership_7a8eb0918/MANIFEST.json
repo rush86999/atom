@@ -1,0 +1,26 @@
+{
+  "runtime": "7a8eb0918fec",
+  "source_git_blob_prefixes": {
+    "backend/core/user_task_service.py": "b282b1c67064",
+    "backend/core/orm_transaction_ownership.py": "f71b0f6f737e",
+    "backend/api/nav_stub_routes.py": "d57cb630118d",
+    "backend/core/atom_agent_endpoints.py": "7c11ce73c0cb",
+    "backend/integrations/chat_orchestrator.py": "34d9d769d79b",
+    "backend/tests/test_nav_stub_task_crud.py": "64a8850d87c9",
+    "backend/tests/api/test_chat_task_durability.py": "ceeb7e1f7927",
+    "backend/tests/test_web_projects_durable_boundary.py": "e2ed7fb7f589",
+    ".github/workflows/ci.yml": "e97ae4d44d53",
+    "docs/engineering/work_orders/TASK_CALLER_TRANSACTION_OWNERSHIP_2026_12_02.md": "fb92604e115b"
+  },
+  "artifact_git_blob_prefixes": {
+    "README.md": "e512060876ee",
+    "VERIFICATION.json": "3e6c5565da3b",
+    "baseline_failure.log": "a4510ddf57bc",
+    "baseline_probe.py": "7de07261a42f",
+    "python311.log": "70e67303edec",
+    "python311.xml": "9718bf112af3",
+    "python314.log": "d48df780842e",
+    "python314.xml": "b24cd18b8314",
+    "run_final.py": "411078db9133"
+  }
+}

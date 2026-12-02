@@ -1,0 +1,240 @@
+{
+  "provenance": "Selected actual browser request bodies and actual verified responses before deliberately dropping confirmation; no auth headers or tokens captured",
+  "requests": [
+    {
+      "kind": "create",
+      "body": {
+        "title": "Recovered original task",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "operation_id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "kind": "read_only_check",
+      "body": {
+        "kind": "create",
+        "task_id": null,
+        "request": {
+          "title": "Recovered original task",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00.000Z",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "color": "#3182CE",
+          "operation_id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "expected_actor_id": "task-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    },
+    {
+      "kind": "create",
+      "body": {
+        "title": "Explicit original task retry",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "operation_id": "agent:task-create:56abda13-6a5e-41a3-b9af-b3bee62f22b4",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "kind": "read_only_check",
+      "body": {
+        "kind": "create",
+        "task_id": null,
+        "request": {
+          "title": "Explicit original task retry",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00.000Z",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "color": "#3182CE",
+          "operation_id": "agent:task-create:56abda13-6a5e-41a3-b9af-b3bee62f22b4",
+          "expected_actor_id": "task-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    },
+    {
+      "kind": "create",
+      "body": {
+        "title": "Explicit original task retry",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "operation_id": "agent:task-create:56abda13-6a5e-41a3-b9af-b3bee62f22b4",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "kind": "update",
+      "body": {
+        "title": "Revised original task",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "expected_task": {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Recovered original task",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00+00:00",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "actualHours": 0,
+          "color": "#3182CE",
+          "metadata": {}
+        },
+        "operation_id": "agent:task-update:50a95196-5df6-4f4d-8f29-ce397cdaf237",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      },
+      "target": "880280fe-9e3c-524f-981a-37f00a979995"
+    },
+    {
+      "kind": "read_only_check",
+      "body": {
+        "kind": "update",
+        "task_id": "880280fe-9e3c-524f-981a-37f00a979995",
+        "request": {
+          "title": "Revised original task",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00.000Z",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "color": "#3182CE",
+          "expected_task": {
+            "id": "880280fe-9e3c-524f-981a-37f00a979995",
+            "title": "Recovered original task",
+            "description": "",
+            "dueDate": "2031-05-06T00:00:00+00:00",
+            "priority": "medium",
+            "status": "todo",
+            "project": null,
+            "tags": [],
+            "estimatedHours": 0,
+            "actualHours": 0,
+            "color": "#3182CE",
+            "metadata": {}
+          },
+          "operation_id": "agent:task-update:50a95196-5df6-4f4d-8f29-ce397cdaf237",
+          "expected_actor_id": "task-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    },
+    {
+      "kind": "delete",
+      "body": {
+        "expected_task": {
+          "id": "f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "title": "Explicit original task retry",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00+00:00",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "actualHours": 0,
+          "color": "#3182CE",
+          "metadata": {}
+        },
+        "operation_id": "agent:task-delete:df8a3159-af28-4ffd-be90-af90a5b20d14",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      },
+      "target": "f1cb0219-7942-5da2-94bd-20a9c593a180"
+    },
+    {
+      "kind": "read_only_check",
+      "body": {
+        "kind": "delete",
+        "task_id": "f1cb0219-7942-5da2-94bd-20a9c593a180",
+        "request": {
+          "expected_task": {
+            "id": "f1cb0219-7942-5da2-94bd-20a9c593a180",
+            "title": "Explicit original task retry",
+            "description": "",
+            "dueDate": "2031-05-06T00:00:00+00:00",
+            "priority": "medium",
+            "status": "todo",
+            "project": null,
+            "tags": [],
+            "estimatedHours": 0,
+            "actualHours": 0,
+            "color": "#3182CE",
+            "metadata": {}
+          },
+          "operation_id": "agent:task-delete:df8a3159-af28-4ffd-be90-af90a5b20d14",
+          "expected_actor_id": "task-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    }
+  ],
+  "committed_before_drop": [
+    {
+      "kind": "create",
+      "operation_id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+      "task_id": "880280fe-9e3c-524f-981a-37f00a979995"
+    },
+    {
+      "kind": "update",
+      "operation_id": "agent:task-update:50a95196-5df6-4f4d-8f29-ce397cdaf237",
+      "task_id": "880280fe-9e3c-524f-981a-37f00a979995"
+    },
+    {
+      "kind": "delete",
+      "operation_id": "agent:task-delete:df8a3159-af28-4ffd-be90-af90a5b20d14",
+      "task_id": "f1cb0219-7942-5da2-94bd-20a9c593a180"
+    }
+  ]
+}

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from core.models import User, UserStatus, UserTask, Workspace
 from core.personal_scope import resolve_tenant_id, resolve_workspace_id
+from core.orm_transaction_ownership import caller_has_orm_writes
 from service_delivery.models import Project
 
 _MAX_TITLE_LENGTH = 255
@@ -45,6 +46,18 @@ class TaskProjectNotFound(TaskServiceError):
 
 class TaskNotFound(TaskServiceError):
     """The owned task does not exist for this caller."""
+
+
+class TaskCallerTransactionError(TaskServiceError):
+    """The caller must finish its own transaction before a task write."""
+
+
+def _require_task_transaction_ownership(db: Session) -> None:
+    # Before any query/autoflush or rollback-capable authority claim.
+    # Refusal leaves dirty, flushed and direct-SQL caller work intact.
+    if caller_has_orm_writes(db) or getattr(db, "info", {}).get("atom_uncommitted_writes"):
+        raise TaskCallerTransactionError(
+            "Finish caller-owned work before changing a task")
 
 
 class TaskCommitError(TaskServiceError):
@@ -193,9 +206,10 @@ def _parse_due(value: Any) -> Optional[datetime]:
     if value in (None, ""):
         return None
     if isinstance(value, datetime):
-        return value
+        return UserTask.canonical_due_date(value)
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return UserTask.canonical_due_date(
+            datetime.fromisoformat(str(value).replace("Z", "+00:00")))
     except (TypeError, ValueError):
         raise TaskValidationError("dueDate must be an ISO date or null")
 
@@ -343,87 +357,88 @@ def _existing_idempotent(
     return existing
 
 
-def create_user_task(
-    db: Session,
-    actor: Any,
-    payload: Dict[str, Any],
-) -> UserTask:
+def prepare_user_task_create(db: Session, user: User, payload: Dict[str, Any], *, identity=None):
+    """Validate and stage the shared task row; transaction ownership stays outside."""
+    title = _title(payload)
+    project_id, _supplied = resolve_task_project_ref(db, user, payload)
+    description = payload.get("description")
+    status = str(payload.get("status") or "todo")
+    priority = str(payload.get("priority") or "medium")
+    due_date = _parse_due(
+        payload.get("dueDate") or payload.get("due_date"))
+    tags = list(payload.get("tags") or [])
+    estimated_hours = _hours(payload, "estimatedHours")
+    actual_hours = _hours(payload, "actualHours")
+    color = str(payload.get("color") or _DEFAULT_COLOR)
+    metadata = _public_metadata(payload.get("metadata"))
+    material = _creation_material(
+        title=title,
+        description=description,
+        project_id=project_id,
+        status=status,
+        priority=priority,
+        due_date=due_date,
+        tags=tags,
+        estimated_hours=estimated_hours,
+        actual_hours=actual_hours,
+        color=color,
+        metadata=metadata,
+    )
+    material_digest = _material_digest(material)
+    key = _idempotency_key(payload)
+    task_id = identity or (_idempotent_task_id(str(user.id), key) if key else None)
+    if task_id:
+        existing = _existing_idempotent(
+            db, str(user.id), task_id, key, material_digest)
+        if existing is not None:
+            return existing, False
+
+    metadata_json = dict(metadata)
+    if key:
+        metadata_json[_IDEMPOTENCY_KEY] = key
+        metadata_json[_IDEMPOTENCY_DIGEST] = material_digest
+    task = UserTask(
+        id=task_id or None,
+        tenant_id=resolve_tenant_id(user),
+        user_id=str(user.id),
+        project_id=project_id,
+        title=title,
+        description=description,
+        status=status,
+        priority=priority,
+        due_date=due_date,
+        tags=tags,
+        estimated_hours=estimated_hours,
+        actual_hours=actual_hours,
+        color=color,
+        metadata_json=metadata_json,
+    )
+    db.add(task)
+    return task, True
+
+
+def create_user_task(db: Session, actor: Any, payload: Dict[str, Any]) -> UserTask:
     """Create one durable UserTask for the claimed active caller."""
+    _require_task_transaction_ownership(db)
     user = resolve_active_user(db, actor)
     claim_active_user(db, user)
     try:
-        title = _title(payload)
-        project_id, _supplied = resolve_task_project_ref(db, user, payload)
-        description = payload.get("description")
-        status = str(payload.get("status") or "todo")
-        priority = str(payload.get("priority") or "medium")
-        due_date = _parse_due(
-            payload.get("dueDate") or payload.get("due_date"))
-        tags = list(payload.get("tags") or [])
-        estimated_hours = _hours(payload, "estimatedHours")
-        actual_hours = _hours(payload, "actualHours")
-        color = str(payload.get("color") or _DEFAULT_COLOR)
-        metadata = _public_metadata(payload.get("metadata"))
-        material = _creation_material(
-            title=title,
-            description=description,
-            project_id=project_id,
-            status=status,
-            priority=priority,
-            due_date=due_date,
-            tags=tags,
-            estimated_hours=estimated_hours,
-            actual_hours=actual_hours,
-            color=color,
-            metadata=metadata,
-        )
-        material_digest = _material_digest(material)
-        key = _idempotency_key(payload)
-        task_id = _idempotent_task_id(str(user.id), key) if key else None
-        if task_id:
-            existing = _existing_idempotent(
-                db, str(user.id), task_id, key, material_digest)
-            if existing is not None:
-                _commit(db)
-                db.refresh(existing)
-                return existing
-
-        metadata_json = dict(metadata)
-        if key:
-            metadata_json[_IDEMPOTENCY_KEY] = key
-            metadata_json[_IDEMPOTENCY_DIGEST] = material_digest
-        task = UserTask(
-            id=task_id or None,
-            tenant_id=resolve_tenant_id(user),
-            user_id=str(user.id),
-            project_id=project_id,
-            title=title,
-            description=description,
-            status=status,
-            priority=priority,
-            due_date=due_date,
-            tags=tags,
-            estimated_hours=estimated_hours,
-            actual_hours=actual_hours,
-            color=color,
-            metadata_json=metadata_json,
-        )
-        db.add(task)
+        task, _created = prepare_user_task_create(db, user, payload)
+        material_digest = _material_digest(_task_material(task))
         try:
             _commit(db)
             db.refresh(task)
             return task
         except TaskCommitError:
-            if task_id:
-                try:
-                    db.rollback()
-                    existing = _existing_idempotent(
-                        db, str(user.id), task_id, key, material_digest)
-                    if existing is not None:
-                        db.refresh(existing)
-                        return existing
-                except TaskServiceError:
-                    raise
+            key = _idempotency_key(payload)
+            if key:
+                db.rollback()
+                existing = _existing_idempotent(
+                    db, str(user.id), _idempotent_task_id(str(user.id), key), key,
+                    material_digest)
+                if existing is not None:
+                    db.refresh(existing)
+                    return existing
             raise
     except TaskServiceError:
         db.rollback()
@@ -471,47 +486,54 @@ def get_owned_task(db: Session, actor: Any, task_id: str) -> UserTask:
     return _owned_task_for_user(db, user, task_id)
 
 
+def prepare_user_task_update(db: Session, user: User, task: UserTask, payload: Dict[str, Any]):
+    """Apply the shared editable fields without a transaction boundary."""
+    project_id, project_supplied = resolve_task_project_ref(
+        db, user, payload)
+
+    if "title" in payload:
+        task.title = _title(payload)
+    for incoming, attr in (
+        ("description", "description"),
+        ("status", "status"),
+        ("priority", "priority"),
+        ("tags", "tags"),
+        ("color", "color"),
+    ):
+        if incoming in payload:
+            setattr(task, attr, payload[incoming])
+    if "metadata" in payload:
+        merged = _public_metadata(payload.get("metadata"))
+        current = task.metadata_json if isinstance(
+            task.metadata_json, dict) else {}
+        for internal in _INTERNAL_METADATA:
+            if internal in current:
+                merged[internal] = current[internal]
+        task.metadata_json = merged
+    if project_supplied:
+        task.project_id = project_id
+    if "dueDate" in payload or "due_date" in payload:
+        task.due_date = _parse_due(
+            payload.get("dueDate") or payload.get("due_date"))
+    if "estimatedHours" in payload:
+        task.estimated_hours = _hours(payload, "estimatedHours")
+    if "actualHours" in payload:
+        task.actual_hours = _hours(payload, "actualHours")
+    return task
+
+
 def update_user_task(
     db: Session,
     actor: Any,
     task_id: str,
     payload: Dict[str, Any],
 ) -> UserTask:
+    _require_task_transaction_ownership(db)
     user = resolve_active_user(db, actor)
     claim_active_user(db, user)
     try:
         task = _owned_task_for_user(db, user, task_id)
-        project_id, project_supplied = resolve_task_project_ref(
-            db, user, payload)
-
-        if "title" in payload:
-            task.title = _title(payload)
-        for incoming, attr in (
-            ("description", "description"),
-            ("status", "status"),
-            ("priority", "priority"),
-            ("tags", "tags"),
-            ("color", "color"),
-        ):
-            if incoming in payload:
-                setattr(task, attr, payload[incoming])
-        if "metadata" in payload:
-            merged = _public_metadata(payload.get("metadata"))
-            current = task.metadata_json if isinstance(
-                task.metadata_json, dict) else {}
-            for internal in _INTERNAL_METADATA:
-                if internal in current:
-                    merged[internal] = current[internal]
-            task.metadata_json = merged
-        if project_supplied:
-            task.project_id = project_id
-        if "dueDate" in payload or "due_date" in payload:
-            task.due_date = _parse_due(
-                payload.get("dueDate") or payload.get("due_date"))
-        if "estimatedHours" in payload:
-            task.estimated_hours = _hours(payload, "estimatedHours")
-        if "actualHours" in payload:
-            task.actual_hours = _hours(payload, "actualHours")
+        prepare_user_task_update(db, user, task, payload)
 
         _commit(db)
         db.refresh(task)
@@ -525,6 +547,7 @@ def update_user_task(
 
 
 def delete_user_task(db: Session, actor: Any, task_id: str) -> None:
+    _require_task_transaction_ownership(db)
     user = resolve_active_user(db, actor)
     claim_active_user(db, user)
     try:

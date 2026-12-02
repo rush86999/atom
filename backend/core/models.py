@@ -7514,12 +7514,20 @@ class UserTask(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
+    @staticmethod
+    def canonical_due_date(value):
+        """Task date inputs/outputs share UTC even when SQLite drops tzinfo."""
+        if not isinstance(value, datetime):
+            return value
+        return (value.replace(tzinfo=timezone.utc) if value.tzinfo is None
+                else value.astimezone(timezone.utc))
+
     def as_dict(self):
         return {
             "id": self.id,
             "title": self.title,
             "description": self.description,
-            "dueDate": self.due_date,
+            "dueDate": self.canonical_due_date(self.due_date),
             "priority": self.priority,
             "status": self.status,
             "project": self.project_id,

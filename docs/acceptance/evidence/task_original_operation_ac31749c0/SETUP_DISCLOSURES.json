@@ -1,0 +1,41 @@
+{
+  "retained_runs": [
+    {
+      "attempt": "a1",
+      "source": "aef8ec86abca",
+      "outcome": "Strict selector matched page container and button; before task write; switched to accessible button name"
+    },
+    {
+      "attempt": "a2",
+      "source": "aef8ec86abca",
+      "outcome": "Actual create/restart recovery UI failure; task1/receipt1 retained; response not yet captured"
+    },
+    {
+      "attempt": "a3",
+      "source": "aef8ec86abca",
+      "outcome": "Actual200/already_applied response captured with offsetless date; product UTC defect repaired; original database untouched"
+    },
+    {
+      "attempt": "a4",
+      "source": "ac31749c034c",
+      "outcome": "Create/restart and explicit original retry passed; overall check refused because its update baseline snapshot ran before the original commit. Add actual commit/drop barrier; no product change"
+    },
+    {
+      "attempt": "a5",
+      "source": "ac31749c034c",
+      "outcome": "No task write: email field empty at native validation after scripted entry during initialization; exact cause unqualified. Added actual React-control readiness and stable-email checks before one credential submission; no auth code change"
+    },
+    {
+      "attempt": "a6",
+      "source": "ac31749c034c",
+      "outcome": "Full four-part scenario passed with actual commit/drop barriers and explicit form prerequisite"
+    }
+  ],
+  "other_preparations": [
+    "Initial Jest invocation stopped on local Watchman permission before tests; existing CI no-watch setting used",
+    "Two test-edit attempts used an incorrect working-directory-relative path; source edit did not occur; corrected before final gate",
+    "First readonly upgrade probe counted unrelated login audits; corrected to count task-action receipts only; original records retained"
+  ],
+  "storage": "Configured verified portable world root/interlock, no bypass. Existing unrelated broken internal symlink warning preserved; no whole-storage-health claim.",
+  "privacy": "Original worlds, credentials, launch environment and raw logs retained privately. No historical log regenerated."
+}

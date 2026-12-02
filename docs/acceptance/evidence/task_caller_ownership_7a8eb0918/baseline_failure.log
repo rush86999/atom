@@ -1,0 +1,26 @@
+{'http': 200, 'persisted_unrelated_edit': True, 'task_count': 1}
+F
+=================================== FAILURES ===================================
+____________ test_task_create_must_not_commit_unrelated_caller_edit ____________
+
+task_client = (<starlette.testclient.TestClient object at 0x135d5be90>, <sqlalchemy.orm.session.Session object at 0x133497f50>)
+
+    def test_task_create_must_not_commit_unrelated_caller_edit(task_client):
+        client,db=task_client
+        user=db.get(User,'member-1');user.first_name='Unchosen caller edit'
+        result=client.post('/api/v1/tasks',json={'title':'Task ownership probe'})
+        with db.get_bind().connect() as fresh:
+            name=fresh.execute(select(User.first_name).where(User.id=='member-1')).scalar_one()
+            count=len(fresh.execute(select(UserTask.id)).all())
+        print({'http':result.status_code,'persisted_unrelated_edit':name=='Unchosen caller edit','task_count':count})
+>       assert name=='M','Task endpoint committed an unrelated dirty caller edit'
+E       AssertionError: Task endpoint committed an unrelated dirty caller edit
+E       assert 'Unchosen caller edit' == 'M'
+E         
+E         - M
+E         + Unchosen caller edit
+
+../atom-task-caller-ownership-probe-20261202/test_probe.py:19: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../dev::test_task_create_must_not_commit_unrelated_caller_edit
+1 failed in 3.49s

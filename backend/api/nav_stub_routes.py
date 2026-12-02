@@ -23,12 +23,14 @@ from sqlalchemy import Text, cast, update
 from sqlalchemy.orm import Session
 
 from core.auth import get_current_user, User
+from core.models import UserTask
 from core.base_routes import BaseAPIRouter
 from core.database import get_db
 from core.personal_scope import resolve_tenant_id, resolve_workspace_id
 from core.user_task_service import (
     TaskAuthorityError,
     TaskCommitError,
+    TaskCallerTransactionError,
     TaskNotFound,
     TaskProjectNotFound,
     TaskValidationError,
@@ -80,6 +82,12 @@ def _commit_or_fail(db: Session, message: str) -> None:
 
 
 def _raise_task_service_error(exc: Exception, task_id: Optional[str] = None) -> None:
+    if isinstance(exc, TaskCallerTransactionError):
+        raise router.error_response(
+            error_code="CALLER_TRANSACTION_PENDING",
+            message="Finish the current transaction before changing a task",
+            status_code=409,
+        )
     if isinstance(exc, TaskValidationError):
         _fail_validation(str(exc))
     if isinstance(exc, TaskProjectNotFound):
@@ -120,7 +128,7 @@ def _task_payload(task: Any) -> Dict[str, Any]:
         "id": str(task.id),
         "title": task.title,
         "description": task.description,
-        "dueDate": _iso(task.due_date),
+        "dueDate": _iso(UserTask.canonical_due_date(task.due_date)),
         "priority": task.priority,
         "status": task.status,
         "project": task.project_id,
@@ -297,24 +305,33 @@ async def list_tasks(
         _database_failure("Unable to load tasks")
 
 
+def _task_operation_response(result):
+    from fastapi.responses import JSONResponse
+    if result.get("status") in ("verified", "already_applied", "no_change"):
+        return {"success": True, **result["data"]}
+    if result.get("status") == "cancelled":
+        status = result.get("http_status", 409)
+        return JSONResponse(status_code=status, content={"success": status < 400, **result})
+    return JSONResponse(status_code=result.get("http_status", 503), content=result)
+
+
+def _write_task(db, current_user, payload, kind, task_id=None, read_only=False, cancel_only=False):
+    from core.task_write_service import write_task_operation
+    try:
+        return _task_operation_response(write_task_operation(
+            db, actor_user=current_user, payload=payload, kind=kind,
+            task_id=task_id, serialize=_task_payload, read_only=read_only, cancel_only=cancel_only))
+    except Exception as exc:
+        _raise_task_service_error(exc, task_id)
+
+
 @router.post("/api/v1/tasks")
 async def create_task(
     payload: Dict[str, Any] = Body(...),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Create a durable task.
-
-    The Tasks page used to POST here against a GET-only stub, so every create
-    returned 405 while the UI optimistically showed "Task created" and the
-    row vanished on reload. Persist to `tasks` (UserTask) so reload and a
-    backend restart both keep it.
-    """
-    try:
-        task = create_user_task(db, current_user, payload)
-    except Exception as exc:
-        _raise_task_service_error(exc)
-    return {"success": True, "task": _task_payload(task)}
+    return _write_task(db, current_user, payload, "create")
 
 
 @router.put("/api/v1/tasks/{task_id}")
@@ -324,24 +341,44 @@ async def update_task(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    try:
-        task = update_user_task(db, current_user, task_id, payload)
-    except Exception as exc:
-        _raise_task_service_error(exc, task_id)
-    return {"success": True, "task": _task_payload(task)}
+    return _write_task(db, current_user, payload, "update", task_id)
 
 
 @router.delete("/api/v1/tasks/{task_id}")
 async def delete_task(
     task_id: str,
+    payload: Optional[Dict[str, Any]] = Body(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    try:
-        delete_user_task(db, current_user, task_id)
-    except Exception as exc:
-        _raise_task_service_error(exc, task_id)
-    return {"success": True, "deleted": task_id}
+    return _write_task(db, current_user, payload or {}, "delete", task_id)
+
+
+def _original_task_request(operation_id, payload, current_user, db, *, cancel_only=False):
+    kind, request, task_id = payload.get("kind"), payload.get("request"), payload.get("task_id")
+    if (kind not in ("create", "update", "delete") or not isinstance(request, dict)
+            or (kind != "create" and (not isinstance(task_id, str) or not task_id))
+            or request.get("operation_id") not in (None, operation_id)):
+        _fail_validation("Original task operation material is required")
+    return _write_task(db, current_user, {**request, "operation_id": operation_id},
+                       kind, task_id, read_only=not cancel_only, cancel_only=cancel_only)
+
+
+@router.post("/api/v1/tasks/operations/{operation_id}/reconcile")
+async def reconcile_task_operation(
+    operation_id: str, payload: Dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    return _original_task_request(operation_id, payload, current_user, db)
+
+
+@router.post("/api/v1/tasks/operations/{operation_id}/cancel")
+async def cancel_task_request(
+    operation_id: str, payload: Dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Cancel only this original request; never delete/undo a committed task."""
+    return _original_task_request(operation_id, payload, current_user, db, cancel_only=True)
 
 
 def _tasks_for_project(db: Session, user_id: str, project_id: Any) -> List[Any]:

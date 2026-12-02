@@ -1,0 +1,30 @@
+{
+  "phase": "complete",
+  "source": "e2914d7a54ba",
+  "world": "/Volumes/Seagate Portable Drive/atom-acceptance-worlds/root-task-request-cancellation-e2914d7a54ba-20261202-a2",
+  "browser_passed": true,
+  "initial_backend": {
+    "source": "e2914d7a54ba",
+    "pid": 29800,
+    "database_bound": true,
+    "phase": "initial",
+    "auth": "canonical scratch password/JWT/credential verification; no auth dependency override",
+    "profile": "full"
+  },
+  "cors_preflight_verified": true,
+  "login_page_readiness_verified": true,
+  "restarted_backend": {
+    "source": "e2914d7a54ba",
+    "pid": 29969,
+    "database_bound": true,
+    "phase": "restart",
+    "auth": "canonical scratch password/JWT/credential verification; no auth dependency override",
+    "profile": "full"
+  },
+  "browser_exit_code": 0,
+  "generated_type_path_recorded_and_restored": true,
+  "tracked_runtime_source_unchanged": true,
+  "all_owned_processes_terminal": true,
+  "elapsed_seconds": 162.65,
+  "final_free_gib": 11.11
+}

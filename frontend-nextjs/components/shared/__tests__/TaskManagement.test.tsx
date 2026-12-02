@@ -748,3 +748,12 @@ describe('TaskManagement (extended coverage 2)', () => {
     });
   });
 });
+
+it('shows the same UTC calendar day the task date picker retains',async()=>{
+  render(<TaskManagement initialTasks={[makeTask({dueDate:new Date('2031-05-06T00:00:00.000Z')})]} initialProjects={[]} />);
+  expect(screen.getAllByText(/May 6/).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/May 5/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getAllByText('Write launch post')[0].closest('.cursor-pointer') as HTMLElement);
+  await screen.findByRole('dialog');
+  expect((document.querySelector('input[type="date"]') as HTMLInputElement).value).toBe('2031-05-06');
+});

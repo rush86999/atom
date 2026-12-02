@@ -1,0 +1,52 @@
+{
+  "source": "aef8ec86abca",
+  "provenance": "Selected unchanged actual request/response values from the retained failed browser run; full private originals retained",
+  "original_request": {
+    "title": "Recovered original task",
+    "description": "",
+    "dueDate": "2031-05-06T00:00:00.000Z",
+    "priority": "medium",
+    "status": "todo",
+    "project": null,
+    "tags": [],
+    "estimatedHours": 0,
+    "color": "#3182CE",
+    "operation_id": "agent:task-create:48c20fbe-cefb-458a-841e-9abcfbf20eca",
+    "expected_actor_id": "task-browser-owner",
+    "expected_tenant_id": "browser-tenant",
+    "expected_workspace_id": "browser-workspace"
+  },
+  "reconcile_response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "task": {
+        "id": "26f114c0-fdec-517a-91aa-bdccd136c651",
+        "title": "Recovered original task",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "actualHours": 0,
+        "color": "#3182CE",
+        "metadata": {},
+        "createdAt": "2026-12-02T02:43:58",
+        "updatedAt": "2026-12-02T02:43:58"
+      },
+      "verification": {
+        "status": "already_applied",
+        "effect": "committed",
+        "audit_id": "agent:task-create:48c20fbe-cefb-458a-841e-9abcfbf20eca",
+        "replay": "do_not_repeat"
+      },
+      "operation_id": "agent:task-create:48c20fbe-cefb-458a-841e-9abcfbf20eca",
+      "audit_id": "agent:task-create:48c20fbe-cefb-458a-841e-9abcfbf20eca"
+    }
+  },
+  "actual_task_rows": 1,
+  "actual_task_receipt_rows": 1,
+  "result": "UI remained unconfirmed after an actual fresh backend process despite200/already_applied; offsetless dueDate differed from original UTC instant"
+}
