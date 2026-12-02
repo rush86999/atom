@@ -1,0 +1,225 @@
+{
+  "phase": "passed",
+  "source_prefix": "97f8740a8dde",
+  "scope": "Current-source single-database logical SQL recovery and canonical authenticated API readback in controlled test mode",
+  "app_complete": false,
+  "public_readbacks": [
+    {
+      "phase": "restored-api-first",
+      "login": 200,
+      "same_principal_scope": true,
+      "same_canvas": true,
+      "same_never_rules": true,
+      "unauthenticated": 401
+    },
+    {
+      "phase": "restored-api-second",
+      "login": 200,
+      "same_principal_scope": true,
+      "same_canvas": true,
+      "same_never_rules": true,
+      "unauthenticated": 401
+    }
+  ],
+  "process_pids": [
+    2613,
+    35879,
+    35922
+  ],
+  "container": {
+    "name": "atom-pg-restore-46978657166-1",
+    "image": "postgres:15",
+    "loopback_only": true,
+    "memory_bytes": 536870912,
+    "nano_cpus": 1000000000,
+    "credential_origin": "runtime generated; private process/container environment, not Git or proof artifacts",
+    "storage": "owned tmpfs only"
+  },
+  "source_identity": {
+    "database": "atom_restore_source",
+    "version": "15.20 (Debian 15.20-1.pgdg13+1)",
+    "schema": "public",
+    "encoding": "UTF8",
+    "collation": "en_US.utf8",
+    "ctype": "en_US.utf8",
+    "locale_provider": "c"
+  },
+  "snapshot_component_equal": {
+    "schema_catalog_comparison": true,
+    "tables": true,
+    "heads": true,
+    "schema_catalog_sha256": true,
+    "sequence_state_sha256": true,
+    "catalog_objects": true
+  },
+  "raw_schema_deparse_equal": false,
+  "status_check_truth": {
+    "atom_restore_source": [
+      {
+        "status": "pending",
+        "verdict": true
+      },
+      {
+        "status": "running",
+        "verdict": true
+      },
+      {
+        "status": "completed",
+        "verdict": true
+      },
+      {
+        "status": "failed",
+        "verdict": true
+      },
+      {
+        "status": "interrupted",
+        "verdict": true
+      },
+      {
+        "status": "invalid",
+        "verdict": false
+      },
+      {
+        "status": "PENDING",
+        "verdict": false
+      },
+      {
+        "status": "pending ",
+        "verdict": false
+      },
+      {
+        "status": " pending",
+        "verdict": false
+      },
+      {
+        "status": "pending\n",
+        "verdict": false
+      },
+      {
+        "status": "",
+        "verdict": false
+      },
+      {
+        "status": null,
+        "verdict": null
+      }
+    ],
+    "atom_restore_target": [
+      {
+        "status": "pending",
+        "verdict": true
+      },
+      {
+        "status": "running",
+        "verdict": true
+      },
+      {
+        "status": "completed",
+        "verdict": true
+      },
+      {
+        "status": "failed",
+        "verdict": true
+      },
+      {
+        "status": "interrupted",
+        "verdict": true
+      },
+      {
+        "status": "invalid",
+        "verdict": false
+      },
+      {
+        "status": "PENDING",
+        "verdict": false
+      },
+      {
+        "status": "pending ",
+        "verdict": false
+      },
+      {
+        "status": " pending",
+        "verdict": false
+      },
+      {
+        "status": "pending\n",
+        "verdict": false
+      },
+      {
+        "status": "",
+        "verdict": false
+      },
+      {
+        "status": null,
+        "verdict": null
+      }
+    ]
+  },
+  "changed_check_stays_distinct": true,
+  "sql_tables": 383,
+  "migration_heads": [
+    "20260820_experience_marketplace",
+    "20260821_turn_facts_source_attribution",
+    "20260822_org_actions",
+    "20260902_wikiskill_adaptation",
+    "20261117_dataset_entry_lineage",
+    "20261121_canvas_grade_runs",
+    "c1e2a454c6e9"
+  ],
+  "canonical_sql_snapshot_equal": true,
+  "schema_catalog_hash_format": "postgresql15_check_reparse_v1",
+  "source_unchanged_during_dump": true,
+  "archive_bytes": 1311643,
+  "archive_sha256": "[hex-prefix:7a166ddee824]",
+  "target_empty_before_restore": true,
+  "python_guard_loaded_api_pids": [
+    2613,
+    35879,
+    35922
+  ],
+  "canonical_auth_override": false,
+  "model_inference_requested_by_harness": false,
+  "provider_transport_counter": "not instrumented; no provider/model action requested; Python external networking denied",
+  "auth_bookkeeping": "Normal source registration and restored logins write auth/session/audit bookkeeping after the exact restore comparison.",
+  "limits": [
+    "Controlled existing startup test gate; not ordinary production boot or browser proof.",
+    "Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.",
+    "SQL logical recovery only: external files/vectors, roles/ACLs/extensions/PITR/container restart/multiworker/soak are not certified.",
+    "Synthetic archive remains private on disposable runner; no user backup was read."
+  ],
+  "owned_container_cleanup": "removed_and_absent",
+  "last_stage": "restored-api-second",
+  "catalog_roundtrip_diagnostics": {
+    "atom_restore_source": {
+      "raw_schema_catalog_sha256": "[hex-prefix:24e301ee09ea]",
+      "check_reconstructions": [
+        {
+          "object_key": [
+            "canvas_grade_runs",
+            "ck_canvas_grade_runs_status"
+          ],
+          "parse_rounds": 2,
+          "changed_rendering": true,
+          "raw_definition_sha256": "[hex-prefix:9544137de76c]",
+          "canonical_definition_sha256": "[hex-prefix:89c57c13d604]"
+        }
+      ]
+    },
+    "atom_restore_target": {
+      "raw_schema_catalog_sha256": "[hex-prefix:4d509928acec]",
+      "check_reconstructions": [
+        {
+          "object_key": [
+            "canvas_grade_runs",
+            "ck_canvas_grade_runs_status"
+          ],
+          "parse_rounds": 1,
+          "changed_rendering": false,
+          "raw_definition_sha256": "[hex-prefix:89c57c13d604]",
+          "canonical_definition_sha256": "[hex-prefix:89c57c13d604]"
+        }
+      ]
+    }
+  },
+  "blocked_python_network_attempts": 0
+}

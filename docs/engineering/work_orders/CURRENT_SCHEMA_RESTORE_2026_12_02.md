@@ -1,5 +1,10 @@
 # Current-schema PostgreSQL logical restore qualification
 
+## Executed positive — delivery review still pending
+
+Source97f8740a8/run46978657166 passed on hosted PostgreSQL15.20/Python3.11:383table counts/content hashes and the declared canonical schema/heads/sequences match,12status inputs agree, the changed CHECK stays distinct, and two fresh restored canonical API login/readback processes pass. Source public state remains unchanged; owned container cleanup is verified. Full raw artifacts remain retained. [Current proof and limits](../POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md). The following candidate/preparation sections are historical; fresh final delivery gates/review remain pending, not self-accepted.
+
+
 ## Current candidate — PostgreSQL CHECK reconstruction, not yet qualified
 
 The ab704fc06 diagnostic isolated the sole mismatch to the Canvas grading status CHECK. All383 table data digests,5,102column objects,1,700indexes, all migration heads/sequences and the other1,079constraint objects match. Reconstructed expressions from the public five-status model declaration match the actual full definition digests: the source casts a constant varchar array to text[], while the restored form casts each constant to text. Original negative snapshots remain retained.
