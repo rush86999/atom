@@ -368,3 +368,61 @@ def test_missing_pdf_fallback_dependency_is_not_stored_as_source(
     before = _storage_snapshot(exported)
     response = _post(exported, payload, "parser-unavailable.pdf", "application/pdf")
     _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+def test_pdf_blank_leading_page_does_not_hide_later_source_text(
+        exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    actual = "This text follows a genuinely empty first PDF page."
+    response = _post(exported, _real_pdf_bytes([None, actual]), "blank-first.pdf", "application/pdf")
+    assert response.status_code == 200, response.text
+    opened = _read(exported, response.json()["id"])
+    assert actual in opened["content"]
+    assert "extraction budget reached" not in opened["content"]
+
+
+def test_docx_empty_paragraph_is_not_source_evidence(exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    before = _storage_snapshot(exported)
+    response = _post(exported, _docx_bytes(""), "empty-paragraph.docx")
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+def test_docx_empty_leading_paragraph_does_not_hide_later_source_text(
+        exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    document = Document()
+    document.add_paragraph("")
+    actual = "This paragraph follows an intentionally empty paragraph."
+    document.add_paragraph(actual)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    response = _post(exported, buffer.getvalue(), "blank-first.docx")
+    assert response.status_code == 200, response.text
+    opened = _read(exported, response.json()["id"])
+    assert actual in opened["content"]
+    assert "extraction budget reached" not in opened["content"]
+
+
+def test_csv_empty_record_is_not_source_evidence(exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    before = _storage_snapshot(exported)
+    response = _post(exported, b"\n", "empty-record.csv", "text/csv")
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+def test_csv_empty_leading_record_does_not_hide_later_source_text(
+        exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    monkeypatch.setattr("core.sheet_dataset_service.sheet_datasets_enabled", lambda: False)
+    response = _post(exported, b"\nLabel,Value\nItem,42\n", "blank-first.csv", "text/csv")
+    assert response.status_code == 200, response.text
+    opened = _read(exported, response.json()["id"])
+    assert "Label | Value" in opened["content"]
+    assert "Item | 42" in opened["content"]
+    assert "extraction budget reached" not in opened["content"]
