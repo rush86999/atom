@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-02T05:50:42.118526+00:00",
+  "phase": "passed",
+  "source_hashes_match_process_proof_and_active_regression": true,
+  "source_hashes": {
+    "backend/core/student_learning_service.py": "sha256-prefix:016f6e053f20",
+    "backend/core/conversation_learning.py": "sha256-prefix:3da873701b26"
+  },
+  "provenance": "Additional post-run source fingerprint check, not a regenerated run log"
+}

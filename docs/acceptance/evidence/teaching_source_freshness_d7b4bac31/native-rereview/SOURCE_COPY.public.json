@@ -1,0 +1,9 @@
+{
+  "source": "/private/tmp/atom-native-teaching-process-boundary-20261202/world",
+  "destination": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/world",
+  "members": {
+    "learn.db": "sha256-prefix:1d0bd470bd38"
+  },
+  "source_idle": true,
+  "all_bytes_equal": true
+}

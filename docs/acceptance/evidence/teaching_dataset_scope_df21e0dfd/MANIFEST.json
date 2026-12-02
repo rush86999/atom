@@ -1,0 +1,252 @@
+{
+  "schema": 1,
+  "source_refs": [
+    {
+      "commit_prefix": "84425fd9fd00",
+      "path": ".github/workflows/ci.yml",
+      "blob_prefix": "7d755abc945e"
+    },
+    {
+      "commit_prefix": "84425fd9fd00",
+      "path": "backend/tests/fixtures/ci_backend_additions.json",
+      "blob_prefix": "da7b9096442f"
+    },
+    {
+      "commit_prefix": "84425fd9fd00",
+      "path": "backend/tests/fixtures/ci_backend_core_extra.json",
+      "blob_prefix": "5b121f1841ff"
+    },
+    {
+      "commit_prefix": "84425fd9fd00",
+      "path": "backend/tests/fixtures/ci_backend_layout_v2.json",
+      "blob_prefix": "24a59e8c0272"
+    },
+    {
+      "commit_prefix": "df21e0dfd361",
+      "path": "backend/core/student_learning_service.py",
+      "blob_prefix": "0ffd2556c1cf"
+    },
+    {
+      "commit_prefix": "45f0a5318d15",
+      "path": "backend/core/conversation_learning.py",
+      "blob_prefix": "8a39964407f5"
+    },
+    {
+      "commit_prefix": "45f0a5318d15",
+      "path": "backend/core/models.py",
+      "blob_prefix": "b2070fe4994a"
+    },
+    {
+      "commit_prefix": "03ada33ab08f",
+      "path": "backend/tests/test_teaching_dataset_scope_probe.py",
+      "blob_prefix": "c7c1066efb79"
+    },
+    {
+      "commit_prefix": "03ada33ab08f",
+      "path": "backend/tests/test_legacy_promoted_scope.py",
+      "blob_prefix": "d76975561d2c"
+    },
+    {
+      "commit_prefix": "03ada33ab08f",
+      "path": "backend/tests/test_teaching_scope_provenance_contract.py",
+      "blob_prefix": "a16abc38d1eb"
+    },
+    {
+      "commit_prefix": "03ada33ab08f",
+      "path": "backend/tests/test_shared_lesson_reference_freshness.py",
+      "blob_prefix": "b899a2419da7"
+    },
+    {
+      "commit_prefix": "03ada33ab08f",
+      "path": "backend/tests/test_native_lesson_source_freshness.py",
+      "blob_prefix": "046a99e8daab"
+    },
+    {
+      "commit_prefix": "03ada33ab08f",
+      "path": "backend/tests/test_ci_backend_lane_contract.py",
+      "blob_prefix": "fe2cc9c63900"
+    },
+    {
+      "commit_prefix": "03ada33ab08f",
+      "path": ".github/scripts/teaching_scope_compare.py",
+      "blob_prefix": "69b819953be5"
+    },
+    {
+      "commit_prefix": "03ada33ab08f",
+      "path": ".github/workflows/teaching-scope-repair.yml",
+      "blob_prefix": "7e2bfa82c546"
+    },
+    {
+      "commit_prefix": "ec6de51e628b",
+      "path": ".github/workflows/teaching-scope-diagnostic.yml",
+      "blob_prefix": "a3355da1cf9a"
+    },
+    {
+      "commit_prefix": "554b46272143",
+      "path": "backend/core/conversation_learning.py",
+      "blob_prefix": "71899bc968f0"
+    },
+    {
+      "commit_prefix": "eaae1b26b1c4",
+      "path": ".github/workflows/teaching-scope-python314.yml",
+      "blob_prefix": "f1c63122fa4d"
+    },
+    {
+      "commit_prefix": "2ce186853414",
+      "path": ".github/workflows/teaching-scope-python314.yml",
+      "blob_prefix": "e10cbd374cbc"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "PROVENANCE.json",
+      "blob_prefix": "9847e620d04d"
+    },
+    {
+      "path": "PYTHON314_RETRY_SETUP.public.json",
+      "blob_prefix": "06f45e20a19e"
+    },
+    {
+      "path": "PYTHON314_SETUP.public.json",
+      "blob_prefix": "8bf61282f98c"
+    },
+    {
+      "path": "README.md",
+      "blob_prefix": "b0280f044bd7"
+    },
+    {
+      "path": "VERIFICATION_311.public.json",
+      "blob_prefix": "dca3f38c573f"
+    },
+    {
+      "path": "WHITESPACE_EXCEPTIONS.json",
+      "blob_prefix": "5f02557a330d"
+    },
+    {
+      "path": "ci-registration/fixed.xml",
+      "blob_prefix": "d88a163b6880"
+    },
+    {
+      "path": "ci-registration/negative.xml",
+      "blob_prefix": "2c5cb514b43c"
+    },
+    {
+      "path": "extended-311/affected/COMPARISON.json",
+      "blob_prefix": "24909b7b225a"
+    },
+    {
+      "path": "extended-311/affected/RESULTS.public.json",
+      "blob_prefix": "eb002073f8be"
+    },
+    {
+      "path": "extended-311/affected/baseline/learning_readers/command.json",
+      "blob_prefix": "941ba9e8306a"
+    },
+    {
+      "path": "extended-311/affected/baseline/learning_readers/junit.xml",
+      "blob_prefix": "a815b2eb6ed2"
+    },
+    {
+      "path": "extended-311/affected/baseline/learning_readers/pytest.log",
+      "blob_prefix": "a021299100b8"
+    },
+    {
+      "path": "extended-311/affected/baseline/learning_review_routes/command.json",
+      "blob_prefix": "ed5313ba7b8b"
+    },
+    {
+      "path": "extended-311/affected/baseline/learning_review_routes/junit.xml",
+      "blob_prefix": "c46c919cd9d0"
+    },
+    {
+      "path": "extended-311/affected/baseline/learning_review_routes/pytest.log",
+      "blob_prefix": "e5f3cd0761d0"
+    },
+    {
+      "path": "extended-311/affected/baseline/native_source/command.json",
+      "blob_prefix": "0e59b3105e58"
+    },
+    {
+      "path": "extended-311/affected/baseline/native_source/junit.xml",
+      "blob_prefix": "d59d443f8bde"
+    },
+    {
+      "path": "extended-311/affected/baseline/native_source/pytest.log",
+      "blob_prefix": "c0566c1aa399"
+    },
+    {
+      "path": "extended-311/affected/candidate/learning_readers/command.json",
+      "blob_prefix": "2d92bccf2b17"
+    },
+    {
+      "path": "extended-311/affected/candidate/learning_readers/junit.xml",
+      "blob_prefix": "fba99b1cfe04"
+    },
+    {
+      "path": "extended-311/affected/candidate/learning_readers/pytest.log",
+      "blob_prefix": "98d53ce06b79"
+    },
+    {
+      "path": "extended-311/affected/candidate/learning_review_routes/command.json",
+      "blob_prefix": "6a037af1c10a"
+    },
+    {
+      "path": "extended-311/affected/candidate/learning_review_routes/junit.xml",
+      "blob_prefix": "71e7d3e0fa65"
+    },
+    {
+      "path": "extended-311/affected/candidate/learning_review_routes/pytest.log",
+      "blob_prefix": "23f155bb6c7a"
+    },
+    {
+      "path": "extended-311/affected/candidate/native_source/command.json",
+      "blob_prefix": "78b467f0fead"
+    },
+    {
+      "path": "extended-311/affected/candidate/native_source/junit.xml",
+      "blob_prefix": "1401b4d8462e"
+    },
+    {
+      "path": "extended-311/affected/candidate/native_source/pytest.log",
+      "blob_prefix": "3df748092f43"
+    },
+    {
+      "path": "extended-311/junit.xml",
+      "blob_prefix": "5e99b9a11e7f"
+    },
+    {
+      "path": "extended-311/pytest.log",
+      "blob_prefix": "b6b9fd8c5e26"
+    },
+    {
+      "path": "first-focused/junit.xml",
+      "blob_prefix": "1e803119676b"
+    },
+    {
+      "path": "first-focused/pytest.log",
+      "blob_prefix": "4bd8f4fa25b4"
+    },
+    {
+      "path": "postflight_checks.py",
+      "blob_prefix": "dd0508734a33"
+    },
+    {
+      "path": "python314-retry-excerpt.log",
+      "blob_prefix": "ee8cc6be50a9"
+    },
+    {
+      "path": "python314-setup-excerpt.log",
+      "blob_prefix": "094b413eea6c"
+    },
+    {
+      "path": "scope-baseline/junit.xml",
+      "blob_prefix": "dba4dcee3fbb"
+    },
+    {
+      "path": "scope-baseline/pytest.log",
+      "blob_prefix": "456c525abee6"
+    }
+  ],
+  "prefixes": "Git object locators; independently resolve full objects, not truncation-based proof.",
+  "app_complete": false
+}

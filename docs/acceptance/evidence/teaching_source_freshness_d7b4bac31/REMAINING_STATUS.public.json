@@ -1,0 +1,26 @@
+{
+  "phase": "complete",
+  "world": "/Volumes/Seagate Portable Drive/atom-acceptance-worlds/root-final-teaching-freshness-remaining-20261202-a2",
+  "results": {
+    "3.14-review_remaining": {
+      "exit_code": 0,
+      "source_unchanged": true
+    },
+    "3.14-native_source": {
+      "exit_code": 0,
+      "source_unchanged": true
+    }
+  },
+  "source_hashes": {
+    "backend/core/conversation_learning.py": "sha256-prefix:3da873701b26",
+    "backend/tests/test_native_lesson_source_freshness.py": "sha256-prefix:c8332cf0c417",
+    "backend/core/student_learning_service.py": "sha256-prefix:016f6e053f20",
+    "backend/tests/test_shared_lesson_reference_freshness.py": "sha256-prefix:754701311d12",
+    ".github/workflows/ci.yml": "sha256-prefix:fd5b73fd06c9",
+    "backend/tests/fixtures/ci_backend_additions.json": "sha256-prefix:89fec0bb4fd7",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "sha256-prefix:f67bf1da7ab2",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "sha256-prefix:487483f2c52d"
+  },
+  "source_unchanged": true,
+  "scope": "Public promotion/scratch SQLite and controlled consumers; no live model quality or served browser claim"
+}

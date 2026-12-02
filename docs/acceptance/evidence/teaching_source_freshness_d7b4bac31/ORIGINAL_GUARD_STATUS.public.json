@@ -1,0 +1,39 @@
+{
+  "phase": "stopped_by_guard",
+  "reason": "30_minute_test_limit",
+  "free_bytes": 11631894528,
+  "elapsed_seconds": 1800.1519968751818,
+  "version": "3.14",
+  "cohort": "learning_review_routes",
+  "world": "/Volumes/Seagate Portable Drive/atom-acceptance-worlds/root-final-teaching-freshness-20261202-a1",
+  "source_hashes": {
+    "backend/core/conversation_learning.py": "sha256-prefix:3da873701b26",
+    "backend/tests/test_native_lesson_source_freshness.py": "sha256-prefix:c8332cf0c417",
+    "backend/core/student_learning_service.py": "sha256-prefix:016f6e053f20",
+    "backend/tests/test_shared_lesson_reference_freshness.py": "sha256-prefix:754701311d12",
+    ".github/workflows/ci.yml": "sha256-prefix:fd5b73fd06c9",
+    "backend/tests/fixtures/ci_backend_additions.json": "sha256-prefix:89fec0bb4fd7",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "sha256-prefix:f67bf1da7ab2",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "sha256-prefix:487483f2c52d"
+  },
+  "source_unchanged": true,
+  "owned_worker_terminal": true,
+  "results": {
+    "3.11-learning_readers": {
+      "exit_code": 1,
+      "source_unchanged": true
+    },
+    "3.11-learning_review_routes": {
+      "exit_code": 0,
+      "source_unchanged": true
+    },
+    "3.11-native_source": {
+      "exit_code": 0,
+      "source_unchanged": true
+    },
+    "3.14-learning_readers": {
+      "exit_code": 1,
+      "source_unchanged": true
+    }
+  }
+}

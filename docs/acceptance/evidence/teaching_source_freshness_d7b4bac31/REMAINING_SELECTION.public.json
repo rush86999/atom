@@ -1,0 +1,34 @@
+{
+  "phase": "remaining_selected",
+  "source_hashes": {
+    "backend/core/conversation_learning.py": "sha256-prefix:3da873701b26",
+    "backend/tests/test_native_lesson_source_freshness.py": "sha256-prefix:c8332cf0c417",
+    "backend/core/student_learning_service.py": "sha256-prefix:016f6e053f20",
+    "backend/tests/test_shared_lesson_reference_freshness.py": "sha256-prefix:754701311d12",
+    ".github/workflows/ci.yml": "sha256-prefix:fd5b73fd06c9",
+    "backend/tests/fixtures/ci_backend_additions.json": "sha256-prefix:89fec0bb4fd7",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "sha256-prefix:f67bf1da7ab2",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "sha256-prefix:487483f2c52d"
+  },
+  "completed_review_cases": 173,
+  "remaining_review_cases": 14,
+  "remaining_review_nodeids": [
+    "backend/tests/test_conversation_learning_authority_consumers.py::test_native_source_invalidation_claims_current_principal[disabled]",
+    "backend/tests/test_conversation_learning_authority_consumers.py::test_native_source_invalidation_claims_current_principal[target]",
+    "backend/tests/test_conversation_learning_proposal_peer.py::test_committed_peer_proposal_is_preserved[False]",
+    "backend/tests/test_conversation_learning_proposal_peer.py::test_committed_peer_proposal_is_preserved[True]",
+    "backend/tests/test_conversation_learning_proposal_peer.py::test_overlapping_sqlite_requests_use_real_durable_guard[False]",
+    "backend/tests/test_conversation_learning_proposal_peer.py::test_overlapping_sqlite_requests_use_real_durable_guard[True]",
+    "backend/tests/test_conversation_learning_proposal_faults.py::test_lost_proposal_commit_recovers_original_intent_without_post[False]",
+    "backend/tests/test_conversation_learning_proposal_faults.py::test_lost_proposal_commit_recovers_original_intent_without_post[True]",
+    "backend/tests/test_conversation_learning_proposal_faults.py::test_original_intent_read_and_replay_require_current_authority[change0]",
+    "backend/tests/test_conversation_learning_proposal_faults.py::test_original_intent_read_and_replay_require_current_authority[change1]",
+    "backend/tests/test_conversation_learning_proposal_faults.py::test_original_intent_read_and_replay_require_current_authority[change2]",
+    "backend/tests/test_conversation_learning_proposal_faults.py::test_unique_intent_conflict_rolls_back_without_raw_sql",
+    "backend/tests/test_conversation_learning_proposal_faults.py::test_missing_current_state_is_unknown_not_recreation",
+    "backend/tests/test_conversation_learning_latest_projection.py::test_public_candidate_list_keeps_latest_terminal_state_after_long_history"
+  ],
+  "native_source_cohort": "Never started in original3.14run; new full29case cohort required",
+  "completed_outcomes_equal_exact_311_prefix": true,
+  "scope": "Explicit segmented completion; not a full uninterrupted process. Original guard/status/log/world preserved unchanged."
+}

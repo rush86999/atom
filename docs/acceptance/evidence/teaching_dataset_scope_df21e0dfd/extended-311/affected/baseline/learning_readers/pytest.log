@@ -1,0 +1,224 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /home/runner/work/_temp/teaching-scope-baseline-checkout/backend
+configfile: ../../../../../../dev/null
+asyncio: mode=Mode.STRICT
+collecting ... collected 129 items
+
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[current-agent-1] PASSED [  0%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[current-sibling-reader] PASSED [  1%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[changed-agent-1] PASSED [  2%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[changed-sibling-reader] PASSED [  3%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[inactive-agent-1] PASSED [  3%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[inactive-sibling-reader] PASSED [  4%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[deleted-agent-1] PASSED [  5%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[deleted-sibling-reader] PASSED [  6%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[review_required-agent-1] PASSED [  6%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[review_required-sibling-reader] PASSED [  7%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[agent-1] PASSED [  8%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[sibling-reader] PASSED [  9%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_stale_sibling_cannot_hide_current_same_id_on_another_agent PASSED [ 10%]
+backend/tests/test_shared_lesson_reference_freshness.py::test_current_guidance_stays_workspace_scoped_and_retrieval_does_not_rewrite_history PASSED [ 10%]
+backend/tests/core/test_student_learning_service.py::TestTeacherPathway::test_teacher_lesson_boosts_confidence_and_logs PASSED [ 11%]
+backend/tests/core/test_student_learning_service.py::TestTeacherPathway::test_teaching_cannot_cross_learning_ceiling PASSED [ 12%]
+backend/tests/core/test_student_learning_service.py::TestTeacherPathway::test_non_student_agents_do_not_learn PASSED [ 13%]
+backend/tests/core/test_student_learning_service.py::TestTeacherPathway::test_missing_student_returns_error PASSED [ 13%]
+backend/tests/core/test_student_learning_service.py::TestObservationPathway::test_observation_boost_is_smaller PASSED [ 14%]
+backend/tests/core/test_student_learning_service.py::TestObservationPathway::test_both_pathways_recorded PASSED [ 15%]
+backend/tests/core/test_student_learning_service.py::TestObservationPathway::test_observe_workspace_absorbs_approvals_and_runs PASSED [ 16%]
+backend/tests/core/test_student_learning_service.py::TestTeachGovernance::test_teach_student_allowed_at_every_maturity[student] PASSED [ 17%]
+backend/tests/core/test_student_learning_service.py::TestTeachGovernance::test_teach_student_allowed_at_every_maturity[intern] PASSED [ 17%]
+backend/tests/core/test_student_learning_service.py::TestTeachGovernance::test_teach_student_allowed_at_every_maturity[supervised] PASSED [ 18%]
+backend/tests/core/test_student_learning_service.py::TestTeachGovernance::test_teach_student_allowed_at_every_maturity[autonomous] PASSED [ 19%]
+backend/tests/core/test_student_learning_service.py::TestTeachGovernance::test_suggest_still_requires_intern PASSED [ 20%]
+backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_returns_teacher_lessons_newest_first PASSED [ 20%]
+backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_lessons_survive_graduation PASSED [ 21%]
+backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_human_correction_observations_count_but_plain_events_do_not PASSED [ 22%]
+backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_query_relevance_orders_lessons PASSED [ 23%]
+backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_missing_agent_returns_empty PASSED [ 24%]
+backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_corrupt_configuration_returns_empty PASSED [ 24%]
+backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_format_block_frames_permanence_and_caps_length FAILED [ 25%]
+backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_format_block_empty_without_lessons PASSED [ 26%]
+backend/tests/core/test_student_learning_service.py::TestUserStyleLesson::test_learn_user_style_creates_permanent_entry PASSED [ 27%]
+backend/tests/core/test_student_learning_service.py::TestUserStyleLesson::test_learn_user_style_refreshes_instead_of_accumulating PASSED [ 27%]
+backend/tests/core/test_student_learning_service.py::TestUserStyleLesson::test_user_style_renders_in_work_time_block PASSED [ 28%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_build_canvas_context_snapshots_name_type_digest PASSED [ 29%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_build_canvas_context_fault_isolated PASSED [ 30%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_teacher_lesson_stores_canvas_context PASSED [ 31%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_standing_lesson_stores_canvas_context PASSED [ 31%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_query_matches_canvas_name_not_just_lesson_text PASSED [ 32%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_format_block_renders_canvas_reference PASSED [ 33%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_format_block_without_canvas_stays_clean PASSED [ 34%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_canvas_digest_strips_html_and_bounds PASSED [ 34%]
+backend/tests/core/test_student_learning_service.py::TestCanvasContextLessons::test_lessons_without_canvas_key_unchanged PASSED [ 35%]
+backend/tests/core/test_student_learning_service.py::TestTeachingCircuit::test_teacher_lesson_records_mastery_exposure PASSED [ 36%]
+backend/tests/core/test_student_learning_service.py::TestTeachingCircuit::test_mastery_failure_never_breaks_lesson_intake PASSED [ 37%]
+backend/tests/core/test_student_learning_service.py::TestTeachingCircuit::test_canvas_correction_becomes_permanent_work_time_lesson PASSED [ 37%]
+backend/tests/core/test_student_learning_service.py::TestTeachingCircuit::test_teacher_lesson_invalidates_governance_cache PASSED [ 38%]
+backend/tests/core/test_student_learning_service.py::TestTeachingCircuit::test_canvas_correction_invalidates_governance_cache PASSED [ 39%]
+backend/tests/core/test_generic_agent_worktime_lessons.py::test_react_prompt_includes_taught_lessons PASSED [ 40%]
+backend/tests/core/test_generic_agent_worktime_lessons.py::test_react_prompt_without_lessons_stays_clean PASSED [ 41%]
+backend/tests/core/test_generic_agent_worktime_lessons.py::test_react_prompt_lessons_render_survives_failure PASSED [ 41%]
+backend/tests/core/test_generic_agent_worktime_lessons.py::test_format_block_shared_with_runtime PASSED [ 42%]
+backend/tests/test_lesson_scope.py::TestLessonScope::test_global_lesson_applies_everywhere PASSED [ 43%]
+backend/tests/test_lesson_scope.py::TestLessonScope::test_goal_scoped_lesson_applies_only_to_its_goal PASSED [ 44%]
+backend/tests/test_lesson_scope.py::TestLessonScope::test_goal_scoped_lesson_rides_alongside_global_ones PASSED [ 44%]
+backend/tests/test_lesson_scope.py::TestLessonScope::test_pre_scope_rows_read_as_global PASSED [ 45%]
+backend/tests/test_lesson_scope.py::TestScopeDedup::test_same_rule_different_goals_is_not_a_duplicate PASSED [ 46%]
+backend/tests/test_lesson_scope.py::TestScopeDedup::test_repeat_of_the_same_goal_lesson_is_a_duplicate PASSED [ 47%]
+backend/tests/test_lesson_scope.py::TestScopeDedup::test_a_global_rule_covers_a_goal_scoped_repeat PASSED [ 48%]
+backend/tests/test_lesson_scope.py::TestScopeDedup::test_goal_scoped_repeat_is_covered_by_an_existing_global_rule PASSED [ 48%]
+backend/tests/test_lesson_scope.py::TestLessonDisplayAndGoalRunRetrieval::test_list_agent_lessons_reports_scope PASSED [ 49%]
+backend/tests/test_lesson_scope.py::TestLessonDisplayAndGoalRunRetrieval::test_goal_run_router_sees_its_goal_lessons_and_not_another_goals PASSED [ 50%]
+backend/tests/test_lesson_scope.py::TestGoalContextResolution::test_run_gives_its_goal_and_title PASSED [ 51%]
+backend/tests/test_lesson_scope.py::TestGoalContextResolution::test_unknown_run_resolves_to_nothing PASSED [ 51%]
+backend/tests/test_lesson_scope.py::TestGoalContextResolution::test_only_live_goals_are_inference_candidates PASSED [ 52%]
+backend/tests/test_lesson_scope.py::TestGoalContextResolution::test_no_live_goals_means_no_candidates PASSED [ 53%]
+backend/tests/test_lesson_scope.py::TestLessonGoalInference::test_confident_match_scopes_to_that_goal PASSED [ 54%]
+backend/tests/test_lesson_scope.py::TestLessonGoalInference::test_low_confidence_is_left_general PASSED [ 55%]
+backend/tests/test_lesson_scope.py::TestLessonGoalInference::test_null_goal_is_left_general PASSED [ 55%]
+backend/tests/test_lesson_scope.py::TestLessonGoalInference::test_a_goal_we_never_offered_is_ignored PASSED [ 56%]
+backend/tests/test_lesson_scope.py::TestLessonGoalInference::test_no_candidates_or_no_llm_never_calls_out PASSED [ 57%]
+backend/tests/test_lesson_scope.py::TestLessonGoalInference::test_a_provider_failure_is_swallowed PASSED [ 58%]
+backend/tests/test_lesson_scope.py::TestTeachWithGoalScope::test_teaching_with_a_goal_records_that_scope PASSED [ 58%]
+backend/tests/test_lesson_scope.py::TestTeachWithGoalScope::test_inferred_scope_says_so_and_offers_the_way_out PASSED [ 59%]
+backend/tests/test_lesson_scope.py::TestTeachWithGoalScope::test_no_goal_keeps_the_lesson_global PASSED [ 60%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointService::test_edit_teacher_lesson_text_and_topic PASSED [ 61%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointService::test_edit_does_not_touch_other_entries_or_confidence PASSED [ 62%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointService::test_edit_observation_edits_the_summary PASSED [ 62%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointService::test_topic_is_not_editable_on_observations PASSED [ 63%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointService::test_legacy_entry_resolves_by_position_then_by_minted_id PASSED [ 64%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointService::test_unknown_point_and_unknown_agent_report_not_found PASSED [ 65%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointService::test_edit_reaches_work_time_lesson_injection PASSED [ 65%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointService::test_delete_removes_only_the_targeted_entry PASSED [ 66%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_read_payload_exposes_stable_ids FAILED [ 67%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_supervisor_edit_is_reflected_in_the_journal FAILED [ 68%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_member_may_edit_but_not_delete PASSED [ 68%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_supervisor_delete_removes_the_point PASSED [ 69%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_foreign_tenant_agent_404s PASSED [ 70%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_url_encoded_handle_resolves PASSED [ 71%]
+backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_unknown_point_404s_and_empty_patch_400s PASSED [ 72%]
+backend/tests/test_artifact_teaching_context.py::test_equivalent_context_renamed_fields_transfer PASSED [ 72%]
+backend/tests/test_artifact_teaching_context.py::test_similar_topic_wrong_location_does_not_spread PASSED [ 73%]
+backend/tests/test_artifact_teaching_context.py::test_missing_qualification_needs_targeted_context PASSED [ 74%]
+backend/tests/test_artifact_teaching_context.py::test_scoped_exception_overrides_only_inside_scope PASSED [ 75%]
+backend/tests/test_artifact_teaching_context.py::test_workspace_context_does_not_leak PASSED [ 75%]
+backend/tests/test_artifact_teaching_context.py::test_changed_source_version_is_stale PASSED [ 76%]
+backend/tests/test_artifact_teaching_context.py::test_equal_specificity_conflict_is_surfaced PASSED [ 77%]
+backend/tests/test_artifact_teaching_context.py::test_explicit_replacement_removes_older_lesson PASSED [ 78%]
+backend/tests/test_artifact_teaching_context.py::test_effective_period_excludes_outside_dates PASSED [ 79%]
+backend/tests/test_artifact_teaching_context.py::test_field_mapping_exact_rename_and_sheet_ambiguity PASSED [ 79%]
+backend/tests/test_artifact_teaching_context.py::test_document_teaching_reorders_sections_and_columns PASSED [ 80%]
+backend/tests/test_artifact_teaching_context.py::test_email_teaching_sets_protocol_and_rejects_internal_term PASSED [ 81%]
+backend/tests/test_artifact_teaching_context.py::test_presentation_teaching_reorders_slides PASSED [ 82%]
+backend/tests/test_artifact_teaching_context.py::test_long_instruction_keeps_trailing_exception PASSED [ 82%]
+backend/tests/test_artifact_teaching_context.py::test_update_revision_preserves_unrelated_agent PASSED [ 83%]
+backend/tests/test_artifact_teaching_context.py::test_mapping_only_lesson_resolves_and_confirmation_updates_it PASSED [ 84%]
+backend/tests/test_artifact_teaching_context.py::test_teach_correct_different_task_and_restart_journey PASSED [ 85%]
+backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_own_lessons_only_when_workspace_recall_off PASSED [ 86%]
+backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_sibling_lesson_is_reachable FAILED [ 86%]
+backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_sibling_entries_are_marked_for_attribution FAILED [ 87%]
+backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_own_lesson_wins_a_relevance_tie PASSED [ 88%]
+backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_ranking_happens_before_the_limit FAILED [ 89%]
+backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_goal_scoped_sibling_lessons_stay_scoped PASSED [ 89%]
+backend/tests/test_workspace_lesson_recall.py::TestLessonBlockRendering::test_sibling_lessons_are_labelled FAILED [ 90%]
+backend/tests/test_workspace_lesson_recall.py::TestLessonBlockRendering::test_block_is_empty_for_no_lessons PASSED [ 91%]
+backend/tests/test_workspace_lesson_recall.py::TestMidMessageTeachingCapture::test_mid_message_directive_is_detected PASSED [ 92%]
+backend/tests/test_workspace_lesson_recall.py::TestMidMessageTeachingCapture::test_questions_and_chatter_are_not_lessons[should I always CC the lead on quotes?] PASSED [ 93%]
+backend/tests/test_workspace_lesson_recall.py::TestMidMessageTeachingCapture::test_questions_and_chatter_are_not_lessons[what is the list price?] PASSED [ 93%]
+backend/tests/test_workspace_lesson_recall.py::TestMidMessageTeachingCapture::test_questions_and_chatter_are_not_lessons[never mind, that is fine] PASSED [ 94%]
+backend/tests/test_workspace_lesson_recall.py::TestMidMessageTeachingCapture::test_detection_never_writes PASSED [ 95%]
+backend/tests/test_workspace_lesson_recall.py::TestLessonCompleteness::test_elaboration_is_carried PASSED [ 96%]
+backend/tests/test_workspace_lesson_recall.py::TestLessonCompleteness::test_a_new_directive_starts_a_new_lesson PASSED [ 96%]
+backend/tests/test_workspace_lesson_recall.py::TestLessonCompleteness::test_length_bound_still_applies PASSED [ 97%]
+backend/tests/test_ci_backend_lane_contract.py::test_every_existing_backend_command_environment_and_setup_is_preserved PASSED [ 98%]
+backend/tests/test_ci_backend_lane_contract.py::test_lineage_ownership_is_single_lane PASSED [ 99%]
+backend/tests/test_ci_backend_lane_contract.py::test_required_backend_check_waits_for_all_lanes_even_on_failure PASSED [100%]
+
+=================================== FAILURES ===================================
+___ TestWorkTimeLessons.test_format_block_frames_permanence_and_caps_length ____
+backend/tests/core/test_student_learning_service.py:247: in test_format_block_frames_permanence_and_caps_length
+    assert "…" in block
+E   assert '…' in "TRAINING LESSONS — PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [tone] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n2. [email] Sign with the client's name"
+_________ TestTeachingPointRoutes.test_read_payload_exposes_stable_ids _________
+backend/tests/test_teaching_point_editing.py:237: in test_read_payload_exposes_stable_ids
+    points = _read_context(supervisor_client, agent)
+backend/tests/test_teaching_point_editing.py:110: in _read_context
+    assert resp.status_code == 200
+E   assert 404 == 200
+E    +  where 404 = <Response [404 Not Found]>.status_code
+___ TestTeachingPointRoutes.test_supervisor_edit_is_reflected_in_the_journal ___
+backend/tests/test_teaching_point_editing.py:251: in test_supervisor_edit_is_reflected_in_the_journal
+    points = _read_context(supervisor_client, agent, db=db_session)
+backend/tests/test_teaching_point_editing.py:110: in _read_context
+    assert resp.status_code == 200
+E   assert 404 == 200
+E    +  where 404 = <Response [404 Not Found]>.status_code
+______________ TestSiblingRecall.test_sibling_lesson_is_reachable ______________
+backend/tests/test_workspace_lesson_recall.py:93: in test_sibling_lesson_is_reachable
+    assert "depreciate the NEW list price" in texts, (
+E   AssertionError: a pricing rule taught to another agent must reach this one — the operator does not choose which agent answers
+E   assert 'depreciate the NEW list price' in 'always CC the lead on quotes'
+______ TestSiblingRecall.test_sibling_entries_are_marked_for_attribution _______
+backend/tests/test_workspace_lesson_recall.py:102: in test_sibling_entries_are_marked_for_attribution
+    assert sibling and sibling[0].get("_source_agent_id") == "sales"
+E   assert ([])
+___________ TestSiblingRecall.test_ranking_happens_before_the_limit ____________
+backend/tests/test_workspace_lesson_recall.py:125: in test_ranking_happens_before_the_limit
+    assert "depreciated" in got[0]["lesson"], (
+E   AssertionError: scoring must run over ALL candidates, not the first `limit`
+E   assert 'depreciated' in 'always CC the lead on quotes'
+__________ TestLessonBlockRendering.test_sibling_lessons_are_labelled __________
+backend/tests/test_workspace_lesson_recall.py:157: in test_sibling_lessons_are_labelled
+    assert "DIFFERENT agent in this workspace" in block
+E   AssertionError: assert 'DIFFERENT agent in this workspace' in 'TRAINING LESSONS — PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [email] always CC the lead on quotes'
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[current-agent-1]
+  /home/runner/work/_temp/teaching-scope-baseline-checkout/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+tests/core/test_student_learning_service.py: 32 warnings
+tests/test_lesson_scope.py: 17 warnings
+tests/test_teaching_point_editing.py: 15 warnings
+tests/test_artifact_teaching_context.py: 12 warnings
+  /home/runner/work/_temp/teaching-scope-baseline-checkout/backend/tests/conftest.py:559: SAWarning: Cannot correctly sort tables; there are unresolvable cycles between tables "agent_divisions, agent_registry, canvases, mini_apps", which is usually caused by mutually dependent foreign key constraints.  Foreign key constraints involving these tables will not be considered; this warning may raise an error in a future release.
+    for table in reversed(_all_models_base.metadata.sorted_tables):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/teaching-scope-results/affected/baseline/learning_readers/junit.xml -
+============================= slowest 10 durations =============================
+4.14s setup    tests/test_shared_lesson_reference_freshness.py::test_stale_sibling_cannot_hide_current_same_id_on_another_agent
+2.80s setup    tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[current-agent-1]
+2.39s setup    tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[changed-sibling-reader]
+2.21s setup    tests/test_shared_lesson_reference_freshness.py::test_current_guidance_stays_workspace_scoped_and_retrieval_does_not_rewrite_history
+2.14s setup    tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[changed-agent-1]
+2.07s setup    tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[review_required-sibling-reader]
+1.95s setup    tests/test_shared_lesson_reference_freshness.py::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[sibling-reader]
+1.94s setup    tests/test_shared_lesson_reference_freshness.py::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[agent-1]
+1.90s setup    tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[inactive-sibling-reader]
+1.88s setup    tests/test_shared_lesson_reference_freshness.py::test_public_promoted_reference_is_current_for_every_reader[deleted-sibling-reader]
+=========================== short test summary info ============================
+FAILED backend/tests/core/test_student_learning_service.py::TestWorkTimeLessons::test_format_block_frames_permanence_and_caps_length - assert '…' in "TRAINING LESSONS — PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [tone] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n2. [email] Sign with the client's name"
+FAILED backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_read_payload_exposes_stable_ids - assert 404 == 200
+ +  where 404 = <Response [404 Not Found]>.status_code
+FAILED backend/tests/test_teaching_point_editing.py::TestTeachingPointRoutes::test_supervisor_edit_is_reflected_in_the_journal - assert 404 == 200
+ +  where 404 = <Response [404 Not Found]>.status_code
+FAILED backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_sibling_lesson_is_reachable - AssertionError: a pricing rule taught to another agent must reach this one — the operator does not choose which agent answers
+assert 'depreciate the NEW list price' in 'always CC the lead on quotes'
+FAILED backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_sibling_entries_are_marked_for_attribution - assert ([])
+FAILED backend/tests/test_workspace_lesson_recall.py::TestSiblingRecall::test_ranking_happens_before_the_limit - AssertionError: scoring must run over ALL candidates, not the first `limit`
+assert 'depreciated' in 'always CC the lead on quotes'
+FAILED backend/tests/test_workspace_lesson_recall.py::TestLessonBlockRendering::test_sibling_lessons_are_labelled - AssertionError: assert 'DIFFERENT agent in this workspace' in 'TRAINING LESSONS — PERMANENT INSTRUCTIONS you were taught by your supervisor/mentor. This is standing guidance for ALL your work (it does not expire): apply it to the current task, match the preferences it describes, and never contradict it unless the user explicitly overrides it in this conversation:\n1. [email] always CC the lead on quotes'
+================= 7 failed, 122 passed, 80 warnings in 36.77s ==================

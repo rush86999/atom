@@ -1,0 +1,37 @@
+{
+  "at": "2026-12-02T10:45:23.274294+00:00",
+  "raw_artifacts": "scope-baseline and first-focused logs/XML, all extended-311 logs/XML/command vectors, and CI registration XML are exact copied bytes. Original hosted full source revisions and RESULTS.json stay private; public revisions are tagged12prefix derivatives.",
+  "public_derivatives": {
+    "extended-311/affected/RESULTS.public.json": "Exactly6 full source revision values replaced by tagged12prefixes; other content unchanged.",
+    "VERIFICATION_311.public.json": "Derived result summary with disclosed scopes.",
+    "PYTHON314_SETUP.public.json": "Derived zero-test setup classification; private absolute log path removed.",
+    "python314-setup-excerpt.log": "Selected original full lines only; not a whole log or test result.",
+    "PYTHON314_RETRY_SETUP.public.json": "Derived zero-test native-build classification, not a teaching-runtime result.",
+    "python314-retry-excerpt.log": "Selected original complete compiler/build-error lines, not the whole raw log."
+  },
+  "hosted_sources": {
+    "baseline": {
+      "run": 46856261501,
+      "executed_source_prefix": "ec6de51e628b",
+      "runtime_equivalent_to_prefix": "45f0a5318d15"
+    },
+    "first_focused": {
+      "run": 46857329908,
+      "executed_source_prefix": "df21e0dfd361"
+    },
+    "extended": {
+      "run": 46858520931,
+      "executed_source_prefix": "03ada33ab08f"
+    }
+  },
+  "source_equivalence": "Normal main delivery84425fd9f has identical teaching runtime and3new test files to extended03ada. It adds accepted main and additive production CI registration; diagnostic helpers remain on original branches.",
+  "original_runner_DB_snapshots_retained": false,
+  "negative_registration": "Original1failure/2pass XML and exact working configs retained privately; fixed3/3 is a metadata-only test, not an application run.",
+  "scope": "Mounted public API fixture with synthetic principal override and real SQLite readers. No canonical auth/browser/model/provider/postgres/multiworker or complete teaching/employee/autonomy qualification.",
+  "app_complete": false,
+  "python314_attempts": {
+    "missing_headers": 46863020890,
+    "headers_then_native_build_failure": 46863998080,
+    "tests_each": 0
+  }
+}

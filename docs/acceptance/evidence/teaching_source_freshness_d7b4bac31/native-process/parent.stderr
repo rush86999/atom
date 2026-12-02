@@ -1,0 +1,6 @@
+🧪 pytest detected: honoring explicit non-dev test DB (sqlite:////private/tmp/atom-native-teaching-process-boundary-20261202/startup.db)
+Traceback (most recent call last):
+  File "/private/tmp/atom-native-teaching-process-boundary-20261202/run.py", line 31, in <module>
+    current=read('current');assert current['pid']!=os.getpid();assert current['rows']['own']['ids']==[lesson] and current['rows']['sibling']['ids']==[lesson] and current['rows']['foreign_workspace']['ids']==[]
+                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

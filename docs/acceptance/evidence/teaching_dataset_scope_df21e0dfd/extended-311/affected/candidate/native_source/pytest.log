@@ -1,0 +1,68 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /home/runner/work/atom/atom/backend
+configfile: ../../../../../../dev/null
+asyncio: mode=Mode.STRICT
+collecting ... collected 29 items
+
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[none-own] PASSED [  3%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[none-sibling] PASSED [  6%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[message_edit-own] PASSED [ 10%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[message_edit-sibling] PASSED [ 13%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[message_delete-own] PASSED [ 17%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[message_delete-sibling] PASSED [ 20%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[session_owner-own] PASSED [ 24%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[session_owner-sibling] PASSED [ 27%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[owner_inactive-own] PASSED [ 31%]
+backend/tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[owner_inactive-sibling] PASSED [ 34%]
+backend/tests/test_native_lesson_source_freshness.py::test_revision_check_reads_sql_without_replacing_cached_source PASSED [ 37%]
+backend/tests/test_native_lesson_source_freshness.py::test_revision_check_does_not_flush_or_commit_caller_edit PASSED [ 41%]
+backend/tests/test_native_lesson_source_freshness.py::test_unavailable_native_source_withholds_only_bound_entry PASSED [ 44%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_native_positive_email_positive_and_typed_evidence PASSED [ 48%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_typed_collision_twins_and_unknown_kind PASSED [ 51%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_foreign_inactive_and_deleted_native PASSED [ 55%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_assistant_not_authority_and_native_stale_confirm_promote PASSED [ 58%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_same_workspace_peer_cannot_read_or_reject_private_candidate PASSED [ 62%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_same_workspace_peer_cannot_list_or_mutate_private_candidate PASSED [ 65%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_missing_native_owner_fails_closed_for_owner_too PASSED [ 68%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_native_boundaries_truthful_total_and_last_at PASSED [ 72%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_user_role_alone_is_not_authored_authority PASSED [ 75%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_genuine_unquoted_user_message_with_empty_excerpt_is_authority PASSED [ 79%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_normal_native_chat_create_derives_bounded_authority_excerpt PASSED [ 82%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_automatic_authority_excerpt_cannot_expand_permissions PASSED [ 86%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_automatic_authority_excerpt_excludes_quoted_tail PASSED [ 89%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_native_reorder_invalidates_stale_review PASSED [ 93%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_native_reorder_uses_actual_role_order PASSED [ 96%]
+backend/tests/api/test_conversation_learning_native_chat.py::test_restart_readback_preserves_source_identity PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[none-own]
+  /home/runner/work/atom/atom/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/teaching-scope-results/affected/candidate/native_source/junit.xml -
+============================= slowest 10 durations =============================
+2.78s call     tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[owner_inactive-sibling]
+2.68s setup    tests/api/test_conversation_learning_native_chat.py::test_foreign_inactive_and_deleted_native
+2.60s setup    tests/api/test_conversation_learning_native_chat.py::test_native_reorder_invalidates_stale_review
+2.51s call     tests/test_native_lesson_source_freshness.py::test_native_source_current_at_worktime[owner_inactive-own]
+2.45s setup    tests/api/test_conversation_learning_native_chat.py::test_normal_native_chat_create_derives_bounded_authority_excerpt
+2.39s setup    tests/api/test_conversation_learning_native_chat.py::test_automatic_authority_excerpt_cannot_expand_permissions
+2.32s setup    tests/api/test_conversation_learning_native_chat.py::test_restart_readback_preserves_source_identity
+2.05s setup    tests/api/test_conversation_learning_native_chat.py::test_automatic_authority_excerpt_excludes_quoted_tail
+2.02s call     tests/test_native_lesson_source_freshness.py::test_revision_check_does_not_flush_or_commit_caller_edit
+1.97s setup    tests/api/test_conversation_learning_native_chat.py::test_same_workspace_peer_cannot_list_or_mutate_private_candidate
+======================= 29 passed, 4 warnings in 58.34s ========================
