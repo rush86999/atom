@@ -1,0 +1,38 @@
+{
+  "source": "916241331fc2",
+  "joint_results": {
+    "3.11": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 133,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": []
+    },
+    "3.14": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 133,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": []
+    }
+  },
+  "scope": "133 distinct controls each interpreter:77 Project API controls,53 graduation/validator controls,3 CI preservation controls. Controlled auth/SQLite and optional memory dependencies; not a whole-app or live quality qualification.",
+  "frontend_reuse": {
+    "qualified_source": "e0350f183ad2",
+    "entire_frontend_exact_to": "9f3da07d3aa7",
+    "frontend_job_dictionary_exact": true,
+    "tests": 139,
+    "suites": 8,
+    "proxy_controls": 15,
+    "typescript_exit_code": 0,
+    "packet": "project_original_save_consumer_e0350f183"
+  },
+  "served_browser_qualified": false,
+  "app_complete": false
+}

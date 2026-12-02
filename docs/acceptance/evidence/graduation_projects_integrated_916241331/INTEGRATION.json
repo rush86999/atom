@@ -1,0 +1,11 @@
+{
+  "main": "90e765721f36",
+  "main_tree_matches_predecessor_integration": true,
+  "prior_main_integration": "9bd1aefb4dd8",
+  "project_predecessor": "9f3da07d3aa7",
+  "graduation_predecessor": "394f8caa790b",
+  "main_history_join": "2b557faa2",
+  "history_join_resolution": "One duplicate goal-map hunk; entire resolved tree exactly matched prior project successor. No runtime changes introduced by main-history join.",
+  "merge_method": "Normal ort merges; no force push, history rewrite, merge-ours strategy, schema, permission/profile broadening or deployment.",
+  "predecessor_PRs": "Submitted branches/heads retained. Original integration predecessors1101/1102/1103/1104/1106 remain OPEN; automatic review rejected1101 closure, no workaround attempted. Their content is in main via1107, not individually merged."
+}
