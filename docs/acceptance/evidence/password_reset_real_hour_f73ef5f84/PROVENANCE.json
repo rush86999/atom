@@ -1,0 +1,32 @@
+{
+  "INITIAL.public.json": {
+    "origin": "/private/tmp/atom-real-hour-password-reset-v2-20261202/initial.json",
+    "transform": "Explicit derived public JSON: long source/digest identifiers replaced by tagged12character prefixes; original remains private; no result/timing fields changed."
+  },
+  "FINISH.public.json": {
+    "origin": "/private/tmp/atom-real-hour-password-reset-v2-20261202/finish.json",
+    "transform": "Explicit derived public JSON: long source/digest identifiers replaced by tagged12character prefixes; original remains private; no result/timing fields changed."
+  },
+  "INDEPENDENT_POSTFLIGHT.public.json": {
+    "origin": "/private/tmp/atom-agent-cli/real-hour-password-reset-postflight-20261202/STATUS.json",
+    "transform": "Explicit derived public JSON: long source/digest identifiers replaced by tagged12character prefixes; original remains private; no result/timing fields changed."
+  },
+  "NEAR_EXPIRY.json": {
+    "origin": "/private/tmp/atom-real-hour-password-reset-v2-20261202/near_expiry.json",
+    "transform": "none; exact original bytes"
+  },
+  "SETUP_FAILURE.public.json": {
+    "origin": "/private/tmp/atom-real-hour-password-reset-20261202/HARNESS_CLASSIFICATION.json",
+    "transform": "Explicit derived public JSON: long source/digest identifiers replaced by tagged12character prefixes; original remains private; no result/timing fields changed."
+  },
+  "worker.py": {
+    "origin": "/private/tmp/atom-real-hour-password-reset-v2-20261202/worker.py",
+    "transform": "Derived reproduction harness, NOT exact executed bytes: source root is explicit environment input; unique12character Git ref is resolved to the original full commit at runtime; source identity report uses that resolved value; supervisor forwards only that extra variable. Clock, API/SQL assertions, permissions, SMTP doubles and waits unchanged.",
+    "private_original_sha256_prefix": "6c640a80cce1"
+  },
+  "supervisor.py": {
+    "origin": "/private/tmp/atom-real-hour-password-reset-v2-20261202/supervisor.py",
+    "transform": "Derived reproduction harness, NOT exact executed bytes: source root is explicit environment input; unique12character Git ref is resolved to the original full commit at runtime; source identity report uses that resolved value; supervisor forwards only that extra variable. Clock, API/SQL assertions, permissions, SMTP doubles and waits unchanged.",
+    "private_original_sha256_prefix": "e2105ffd1b6f"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "phase": "issued",
+  "pid": 46247,
+  "expiry_utc": "2026-12-02T07:19:18.899947+00:00",
+  "request_before_utc": "2026-12-02T06:19:18.892347+00:00",
+  "request_after_utc": "2026-12-02T06:19:18.901715+00:00",
+  "issued_monotonic": 4507281.647916792,
+  "initial_verify_valid": true,
+  "token_hashed_at_rest": true,
+  "source_hashes": {
+    "backend/core/auth_endpoints.py": "sha256-prefix:adbe116311da",
+    "backend/core/auth.py": "sha256-prefix:af2701e37da9",
+    "backend/core/auth_2fa_write_service.py": "sha256-prefix:9c8249df80b0",
+    "backend/core/security/auth_rate_limit.py": "sha256-prefix:11389f3d3efc",
+    "backend/core/security/rbac.py": "sha256-prefix:09c87b426c93",
+    "backend/core/database.py": "sha256-prefix:6eb5b065fa64",
+    "backend/core/models.py": "sha256-prefix:8f87e780f461",
+    "backend/core/email_utils.py": "sha256-prefix:e8ac15946daf",
+    "backend/api/auth_routes.py": "sha256-prefix:4843df4139da",
+    "backend/core/lazy_integration_registry.py": "sha256-prefix:98464346c6b1",
+    "backend/accounting/models.py": "sha256-prefix:39439807d69b",
+    "backend/sales/models.py": "sha256-prefix:902a3897c59e"
+  },
+  "source": "git-prefix:f73ef5f845f1",
+  "auth": "Canonical registry-loaded auth plus mobile router; scratch SQL get_db override only; SMTP readiness/delivery and app URL doubled; no actual email or external network"
+}

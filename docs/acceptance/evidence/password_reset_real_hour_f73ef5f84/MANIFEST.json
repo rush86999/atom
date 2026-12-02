@@ -1,0 +1,32 @@
+{
+  "executed_source": "f73ef5f845f1",
+  "source_git_blob_prefixes": {
+    "backend/core/auth_endpoints.py": "b422b9d78cc7",
+    "backend/core/auth.py": "ef631b77b266",
+    "backend/core/auth_2fa_write_service.py": "efa53fa23866",
+    "backend/core/security/auth_rate_limit.py": "cd2138eaf6c9",
+    "backend/core/security/rbac.py": "84765acf3f66",
+    "backend/core/database.py": "0d719c1fcf7d",
+    "backend/core/models.py": "b2070fe4994a",
+    "backend/core/email_utils.py": "851e857140f7",
+    "backend/api/auth_routes.py": "bc9b42ccf8f9",
+    "backend/core/lazy_integration_registry.py": "aa55651d3112",
+    "backend/accounting/models.py": "4a6c6cc2de94",
+    "backend/sales/models.py": "64ae56a6440d"
+  },
+  "artifact_git_blob_prefixes": {
+    "worker.py": "5e92cd632a73",
+    "SQL_READBACK.json": "a07d48a89443",
+    "SOURCE_EQUIVALENCE.public.json": "460b32208f34",
+    "PROVENANCE.json": "15c8e845b796",
+    "INDEPENDENT_POSTFLIGHT.public.json": "6a6348182176",
+    "supervisor.py": "eb3578b9c47a",
+    "INITIAL.public.json": "cf3e736b885c",
+    "FINISH.public.json": "66e4c7d28575",
+    "README.md": "7793aeb243d7",
+    "SETUP_FAILURE.public.json": "e50de8826a36",
+    "NEAR_EXPIRY.json": "959f2c72b6f1",
+    "postflight_checks.py": "264b7171d423"
+  },
+  "app_complete": false
+}

@@ -1,0 +1,32 @@
+{
+  "source": "6ef982574a5d",
+  "baseline": {
+    "python": "3.11",
+    "passed": 5,
+    "failed": 3
+  },
+  "fixed": {
+    "3.11": {
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0
+    },
+    "3.14": {
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "ci_preservation": {
+    "passed": 692,
+    "failed": 0
+  },
+  "original_ci_registration_negative": {
+    "passed": 690,
+    "failed": 2,
+    "cause": "Missing new step in order_reference; fixed without altering original job dictionaries."
+  },
+  "source_unchanged": true,
+  "scope": "Actual mounted audit route/SQLite; principal dependency and optional memory/POMDP doubled. Stored strings already worked; retained enum case repaired. No canonical-auth/browser/promotion/model/full-goal acceptance.",
+  "app_complete": false
+}

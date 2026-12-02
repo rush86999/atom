@@ -1,0 +1,7 @@
+{
+  "phase": "failed_before_schema_or_issuance",
+  "reason": "Frozen sparse checkout omitted middleware import needed by canonical router; no source defect, database, token or elapsed-time trial created",
+  "token_issued": false,
+  "world_db_created": false,
+  "originals_retained": true
+}

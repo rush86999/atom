@@ -1,0 +1,63 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.14.7, pytest-9.0.2, pluggy-1.6.0 -- /usr/local/opt/python@3.14/bin/python3.14
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 22 items
+
+../../../dev::test_public_audit_current_tier_is_not_empty[stored-string] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [  4%]
+../../../dev::test_public_audit_current_tier_is_not_empty[cached-enum] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [  9%]
+../../../dev::test_recent_limit_and_order_preserve_scope_and_other_tiers[workspace] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 13%]
+../../../dev::test_recent_limit_and_order_preserve_scope_and_other_tiers[tenant] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 18%]
+../../../dev::test_audit_missing_or_foreign_target_is_not_disclosed[workspace] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 22%]
+../../../dev::test_audit_missing_or_foreign_target_is_not_disclosed[tenant] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 27%]
+../../../dev::test_audit_missing_or_foreign_target_is_not_disclosed[missing] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 31%]
+../../../dev::test_empty_current_tier_remains_empty_without_promoting <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 36%]
+../../../dev::test_audit_route_checks_target_workspace[workspace] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_evidence_scope.py PASSED [ 40%]
+../../../dev::test_audit_route_checks_target_workspace[tenant] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_evidence_scope.py PASSED [ 45%]
+../../../dev::test_audit_route_checks_target_workspace[None] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_evidence_scope.py PASSED [ 50%]
+../../../dev::test_audit_route_does_not_include_peer_workspace_episode <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_evidence_scope.py PASSED [ 54%]
+../../../dev::test_personal_audit_preserves_existing_default_aliases[None] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_evidence_scope.py PASSED [ 59%]
+../../../dev::test_personal_audit_preserves_existing_default_aliases[] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_evidence_scope.py PASSED [ 63%]
+../../../dev::test_personal_audit_preserves_existing_default_aliases[default] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_evidence_scope.py PASSED [ 68%]
+../../../dev::test_persisted_episode_segments_are_checked_without_grade_writes[Public status note-False] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_recorded_validation_contract.py PASSED [ 72%]
+../../../dev::test_persisted_episode_segments_are_checked_without_grade_writes[Contact person@example.invalid-True] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_recorded_validation_contract.py PASSED [ 77%]
+../../../dev::test_source_provenance_does_not_invent_payment_approval <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_recorded_validation_contract.py PASSED [ 81%]
+../../../dev::test_empty_episode_has_explicit_zero_coverage_and_no_credit <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_recorded_validation_contract.py PASSED [ 86%]
+../../../dev::test_missing_episode_remains_a_refusal <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_recorded_validation_contract.py PASSED [ 90%]
+../../../dev::test_native_action_contract_and_input_material_are_preserved <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_recorded_validation_contract.py PASSED [ 95%]
+../../../dev::test_skipped_null_record_does_not_inflate_checked_coverage <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_recorded_validation_contract.py PASSED [100%]
+
+=============================== warnings summary ===============================
+backend/core/graphrag_engine.py:203
+  /private/tmp/atom-graduation-audit-recent-20261202/backend/core/graphrag_engine.py:203: SyntaxWarning: "\%" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\%"? A raw string is also an option.
+    Escaped pattern where % and _ are escaped to \%
+
+backend/api/episode_routes.py:417
+  /private/tmp/atom-graduation-audit-recent-20261202/backend/api/episode_routes.py:417: DeprecationWarning: `regex` has been deprecated, please use `pattern` instead
+    canvas_context_detail: str = Query("summary", regex="^(summary|standard|full)$"),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/atom-graduation-audit-route-fixed-20261202/3.14-focused/junit.xml -
+============================= slowest 20 durations =============================
+23.13s setup    ::test_persisted_episode_segments_are_checked_without_grade_writes[Public status note-False]
+18.71s setup    ::test_recent_limit_and_order_preserve_scope_and_other_tiers[tenant]
+17.79s setup    ::test_empty_episode_has_explicit_zero_coverage_and_no_credit
+14.15s setup    ::test_personal_audit_preserves_existing_default_aliases[None]
+13.07s setup    ::test_audit_route_does_not_include_peer_workspace_episode
+10.81s setup    ::test_personal_audit_preserves_existing_default_aliases[default]
+8.75s setup    ::test_audit_missing_or_foreign_target_is_not_disclosed[tenant]
+8.64s setup    ::test_persisted_episode_segments_are_checked_without_grade_writes[Contact person@example.invalid-True]
+7.95s setup    ::test_source_provenance_does_not_invent_payment_approval
+7.78s setup    ::test_recent_limit_and_order_preserve_scope_and_other_tiers[workspace]
+7.60s setup    ::test_audit_route_checks_target_workspace[None]
+7.58s setup    ::test_personal_audit_preserves_existing_default_aliases[]
+7.43s setup    ::test_empty_current_tier_remains_empty_without_promoting
+6.93s setup    ::test_missing_episode_remains_a_refusal
+6.30s setup    ::test_public_audit_current_tier_is_not_empty[stored-string]
+6.25s setup    ::test_public_audit_current_tier_is_not_empty[cached-enum]
+5.88s setup    ::test_audit_missing_or_foreign_target_is_not_disclosed[workspace]
+5.68s setup    ::test_audit_missing_or_foreign_target_is_not_disclosed[missing]
+5.02s setup    ::test_audit_route_checks_target_workspace[tenant]
+4.26s setup    ::test_audit_route_checks_target_workspace[workspace]
+================== 22 passed, 2 warnings in 202.14s (0:03:22) ==================

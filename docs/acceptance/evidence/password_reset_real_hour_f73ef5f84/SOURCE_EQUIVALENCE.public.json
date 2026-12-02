@@ -1,0 +1,14 @@
+{
+  "headRefOid": "git-prefix:f73ef5f845f1",
+  "mergeCommit": {
+    "oid": "git-prefix:0f1b4d81f560"
+  },
+  "mergedAt": "2026-12-02T06:22:35Z",
+  "state": "MERGED",
+  "url": "https://github.com/rush86999/atom/pull/1115",
+  "tested_tree": "git-prefix:48f0b2f19965",
+  "merge_tree": "git-prefix:48f0b2f19965",
+  "whole_tree_equals_tested_head": true,
+  "review_only_admin_authorization_used": true,
+  "required_checks_waived": false
+}
