@@ -1546,6 +1546,20 @@ jobs:
         run: |
           python -m pytest tests/test_teaching_dataset_scope_probe.py tests/test_legacy_promoted_scope.py tests/test_teaching_scope_provenance_contract.py -q --tb=short --timeout=300 --timeout-method=thread
 
+      - name: Run original assignment launch and request-cancellation controls
+        env:
+          TESTING: "1"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/assignment_launch_ci.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/assignment_launch_ci"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "testing"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -q --tb=short
+
   backend-oracle:
     runs-on: ubuntu-latest
     defaults:
@@ -2059,7 +2073,7 @@ jobs:
         run: npx jest tests/pages/settings-index.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --no-coverage
       - name: Assignment source-answer regression tests
         # The source event owns continuation; the UI must not advance again.
-        run: npx jest components/assignments/__tests__/AssignmentPanel.test.tsx --runInBand --no-coverage
+        run: npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx --runInBand --no-coverage
       - name: Agents release-surface regression tests
         # Core profile must not advertise deferred Marketplace/Automations.
         run: npx jest tests/pages/agents-index.test.tsx components/Agents/__tests__/AgentLaunchGuide.test.tsx components/Agents/__tests__/EmployeeOnboardingGuide.test.tsx components/Agents/__tests__/GuidedAgentCreator.test.tsx --runInBand --no-coverage

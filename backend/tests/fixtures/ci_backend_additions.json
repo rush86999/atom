@@ -946,5 +946,20 @@
       "ENVIRONMENT": "development"
     },
     "run": "python -m pytest tests/test_teaching_dataset_scope_probe.py tests/test_legacy_promoted_scope.py tests/test_teaching_scope_provenance_contract.py -q --tb=short --timeout=300 --timeout-method=thread\n"
+  },
+  {
+    "name": "Run original assignment launch and request-cancellation controls",
+    "env": {
+      "TESTING": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/assignment_launch_ci.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/assignment_launch_ci",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "testing",
+      "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1"
+    },
+    "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -q --tb=short\n"
   }
 ]
