@@ -120,7 +120,8 @@
       "Run verified skill package creation and retained deletion controls",
       "Run shared teaching source-freshness controls",
       "Run reviewed dataset scope and legacy-provenance controls",
-      "Run original assignment launch and request-cancellation controls"
+      "Run original assignment launch and request-cancellation controls",
+      "Run original employee preparation and dispatch-proof controls"
     ],
     "backend-oracle": [
       "Run shared ORACLE registry verification controls"
