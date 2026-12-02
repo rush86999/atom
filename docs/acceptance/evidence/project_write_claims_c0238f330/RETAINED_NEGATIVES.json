@@ -1,0 +1,26 @@
+{
+  "executed_source": "394f8caa790b",
+  "project_runtime_identical_to_integration": "9bd1aefb4dd8",
+  "cases": [
+    {
+      "name": "test_unchanged_actor_can_create",
+      "outcome": "passed"
+    },
+    {
+      "name": "test_actor_deactivated_after_resolution_cannot_write[create]",
+      "outcome": "failed"
+    },
+    {
+      "name": "test_actor_deactivated_after_resolution_cannot_write[update]",
+      "outcome": "failed"
+    },
+    {
+      "name": "test_peer_project_change_after_lookup_is_preserved",
+      "outcome": "failed"
+    }
+  ],
+  "retained_raw": "/private/tmp/project-write-authority-negative-20261202",
+  "scope": "Existing real mounted-router/in-memory SQLite fixture, controlled authenticated actor dependency; deterministic peer hooks. No live app DB/provider.",
+  "initial_successor": "4 passed; same exact original probes",
+  "retained_initial_regressions": "40 passed on3.11; superseded by final44 on both interpreters"
+}
