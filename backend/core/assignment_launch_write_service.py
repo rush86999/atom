@@ -43,6 +43,25 @@ def _material(db, run_id, actor):
             'workspace_id': row.workspace_id, 'tenant_id': row.tenant_id, 'frame': frame}
 
 
+def _cancelled_material(db, run_id, actor, request_digest):
+    goal_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "assignment-goal:" + run_id))
+    if db.get(GoalRun, run_id) is not None or db.get(GoalObjective, goal_id) is not None:
+        return None
+    return {'run_id': run_id, 'actor_id': actor['id'],
+            'workspace_id': actor['workspace_id'], 'tenant_id': actor['tenant_id'],
+            'request_digest': request_digest, 'original_request_cancelled': True}
+
+
+def current_launch_scope(db, actor_user):
+    actor = decisions._resolve_actor(db, actor_user, minimum_role=UserRole.GUEST,
+                                     authority_label='authenticated assignment reader')
+    if not actor.get('ok'):
+        refusal = decisions._actor_refusal(actor)
+        raise HTTPException(status_code=int(refusal.get('http_status') or 403), detail=refusal)
+    return {'actor_id': actor['id'], 'workspace_id': actor['workspace_id'],
+            'tenant_id': actor['tenant_id']}
+
+
 def original_launch_allows_execution(run_id, session_factory):
     """Fresh admission proof for the ordinary executor and startup recovery.
 
@@ -93,7 +112,7 @@ def original_launch_allows_execution(run_id, session_factory):
 
 
 async def admit_original_launch(db, *, actor_user, key, payload, prepare,
-                                executor_factory, read_only=False):
+                                executor_factory, read_only=False, cancel_only=False, expected_scope=None):
     """Atomically stage goal/run/plan and receipt, or inspect the original.
 
     The original payload is captured before preparation can fill derived fields.
@@ -120,6 +139,15 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
                                      authority_label='authenticated assignment writer')
     if not actor.get('ok'):
         return finish(decisions._actor_refusal(actor))
+    if expected_scope is not None:
+        fields = {'actor_id', 'workspace_id', 'tenant_id'}
+        if (not isinstance(expected_scope, dict) or set(expected_scope) != fields
+                or not all(isinstance(expected_scope[x], str) and expected_scope[x] for x in fields)):
+            return finish(decisions._refused('Original assignment scope is malformed',
+                http_status=422, error_code='VALIDATION_ERROR'))
+        if any(expected_scope[name] != actor['id' if name == 'actor_id' else name] for name in fields):
+            return finish(decisions._refused('Original assignment scope changed',
+                http_status=403, error_code='AUTHORITY_CHANGED'))
     action = 'assignment_launch'
     base = {'operation_id': operation_id, 'schema': decisions.REVIEW_SCHEMA,
             'action': action, 'event_type': AuditEventType.UPDATE.value,
@@ -141,14 +169,23 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
                     or expected.get('target_workspace_id') != current['workspace_id']
                     or expected.get('target_tenant_id') != current['tenant_id']):
                 return None
-            state = _material(fresh, run_id, current)
+            cancelled = expected.get('result_status') == 'cancelled'
+            if expected.get('result_status') not in ('present', 'cancelled'):
+                return None
+            if cancelled != (expected['extra'].get('original_request_cancelled') is True):
+                return None
+            state = (_cancelled_material(fresh, run_id, current, base['request_digest'])
+                     if cancelled else _material(fresh, run_id, current))
             if state is None or decisions._state_digest(
                     {'state': state, 'decision': expected['extra']}) != expected['result_digest']:
                 return None
+            common = {'run_id': run_id, 'actor_id': actor['id'],
+                      'workspace_id': actor['workspace_id'], 'tenant_id': actor['tenant_id']}
+            if cancelled:
+                return {**common, 'cancelled': True, 'original_effect': 'none'}
             frame = state['frame']
-            return {'run_id': run_id, 'plan_revision': frame['plan_revision'],
-                    'teaching_revision': frame['teaching_revision'],
-                    'workspace_id': actor['workspace_id'], 'tenant_id': actor['tenant_id']}
+            return {**common, 'plan_revision': frame['plan_revision'],
+                    'teaching_revision': frame['teaching_revision']}
 
     def check(expected):
         return verified_data(expected) is not None
@@ -170,45 +207,56 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
     if read_only:
         return decisions._effect_unknown(operation_id, run_id)
     try:
-        principal = db.query(User).filter(User.id == actor['id']).populate_existing().one()
-        plan, _employee_id = await prepare(principal)
-        if (plan.get('workspace_id') != actor['workspace_id']
-                or plan.get('tenant_id') != actor['tenant_id']):
-            db.rollback()
-            return finish(decisions._conflict('Assignment preparation scope changed', code='AUTHORITY_CHANGED'))
+        plan = None
+        if not cancel_only:
+            principal = db.query(User).filter(User.id == actor['id']).populate_existing().one()
+            plan, _employee_id = await prepare(principal)
+            if (plan.get('workspace_id') != actor['workspace_id']
+                    or plan.get('tenant_id') != actor['tenant_id']):
+                db.rollback()
+                return finish(decisions._conflict('Assignment preparation scope changed', code='AUTHORITY_CHANGED'))
         if not decisions._claim_actor(db, actor):
             db.rollback()
             return finish(decisions._conflict('Assignment authority changed', code='AUTHORITY_CHANGED'))
-        # A competitor may have committed while this writer waited for the actor.
+        # Admission and cancellation contend for the SAME original receipt.
         if db.get(AuditLog, operation_id) is not None:
             db.rollback()
             return finish(replay() or decisions._effect_unknown(operation_id, run_id))
-        executor = executor_factory(actor)
-        frame = {'operation_id': operation_id, 'request_digest': base['request_digest'],
-                 'actor_id': actor['id'], 'plan_revision': plan.get('plan_revision'),
-                 'teaching_revision': (plan.get('teaching_snapshot') or {}).get('revision')}
-        conversation = payload.get('conversation_id') or 'assignment-launch-' + run_id
-        executor.lifecycle.stage_assignment_creation(
-            db, run_id=run_id, actor_id=actor['id'], conversation_id=conversation,
-            objective_text=payload['objective'], assignment=plan, launch_frame=frame)
+        if _cancelled_material(db, run_id, actor, base['request_digest']) is None:
+            db.rollback()
+            return decisions._effect_unknown(operation_id, run_id)
         extra = {'actor_workspace_id': actor['raw_workspace_id'],
                  'actor_tenant_id': actor['raw_tenant_id'], 'actor_status': actor['status'],
                  'actor_role': actor['role']}
-        state = _material(db, run_id, actor)
+        common = {'run_id': run_id, 'actor_id': actor['id'],
+                  'workspace_id': actor['workspace_id'], 'tenant_id': actor['tenant_id']}
+        if cancel_only:
+            extra['original_request_cancelled'] = True
+            state = _cancelled_material(db, run_id, actor, base['request_digest'])
+            success = {**common, 'cancelled': True, 'original_effect': 'none'}
+        else:
+            executor = executor_factory(actor)
+            frame = {'operation_id': operation_id, 'request_digest': base['request_digest'],
+                     'actor_id': actor['id'], 'plan_revision': plan.get('plan_revision'),
+                     'teaching_revision': (plan.get('teaching_snapshot') or {}).get('revision')}
+            conversation = payload.get('conversation_id') or 'assignment-launch-' + run_id
+            executor.lifecycle.stage_assignment_creation(
+                db, run_id=run_id, actor_id=actor['id'], conversation_id=conversation,
+                objective_text=payload['objective'], assignment=plan, launch_frame=frame)
+            state = _material(db, run_id, actor)
+            success = {**common, 'plan_revision': frame['plan_revision'],
+                       'teaching_revision': frame['teaching_revision']}
         if state is None:
             raise ValueError('Staged assignment scope mismatch')
         expected = {**base, 'target_tenant_id': actor['tenant_id'],
                     'target_workspace_id': actor['workspace_id'], 'tenant_id': actor['tenant_id'],
                     'actor_role': actor['role'], 'agent_name': 'Assignment launch',
-                    'prior_status': 'absent', 'result_status': 'present',
+                    'prior_status': 'absent', 'result_status': 'cancelled' if cancel_only else 'present',
                     'prior_digest': decisions._state_digest(None),
                     'result_digest': decisions._state_digest({'state': state, 'decision': extra}),
                     'resource': 'assignment:' + run_id, 'extra': extra}
         audit = decisions._audit_row(expected=expected, actor=actor)
-        audit.description = 'Original assignment admission recorded'
-        success = {'run_id': run_id, 'plan_revision': frame['plan_revision'],
-                   'teaching_revision': frame['teaching_revision'],
-                    'workspace_id': actor['workspace_id'], 'tenant_id': actor['tenant_id']}
+        audit.description = 'Original assignment request cancellation recorded' if cancel_only else 'Original assignment admission recorded'
     except HTTPException:
         db.rollback()
         raise

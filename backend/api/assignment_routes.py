@@ -197,6 +197,7 @@ class AssignmentStart(BaseModel):
     objective: str
     #: Optional opaque original-launch identity; omission retains legacy launches.
     idempotency_key: Optional[Any] = None
+    original_scope: Optional[Any] = None
     conversation_id: Optional[str] = None
     agent_id: Optional[str] = None
     employee_id: Optional[str] = None
@@ -1349,6 +1350,14 @@ def _resolve_assignment_graduation_route(
     }
 
 
+@router.get("/launch-scope")
+def assignment_launch_scope(
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    from core.assignment_launch_write_service import current_launch_scope
+    return {"scope": current_launch_scope(db, current_user)}
+
+
 @router.post("")
 async def start_assignment(
     body: AssignmentStart,
@@ -1395,29 +1404,47 @@ async def reconcile_assignment_launch(
     return await _original_assignment_launch(body, current_user, db, read_only=True)
 
 
-async def _original_assignment_launch(body, current_user, db, *, read_only=False):
+@router.post("/cancel-launch")
+async def cancel_assignment_launch_request(
+    body: AssignmentStart, current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    """Seal the original request or return its already-committed task; never undo work."""
+    if body.idempotency_key is None:
+        raise HTTPException(status_code=422, detail="Original idempotency_key is required")
+    return await _original_assignment_launch(body, current_user, db, cancel_only=True)
+
+
+async def _original_assignment_launch(body, current_user, db, *, read_only=False, cancel_only=False):
     from core.assignment_launch_write_service import admit_original_launch
 
-    payload = body.model_dump(exclude={"idempotency_key"})
+    payload = body.model_dump(exclude={"idempotency_key", "original_scope"})
 
     async def prepare(principal):
         return await _prepare_assignment(body.model_copy(deep=True), principal, db)
 
     result = await admit_original_launch(
         db, actor_user=current_user, key=body.idempotency_key, payload=payload,
-        prepare=prepare, executor_factory=_executor, read_only=read_only)
+        prepare=prepare, executor_factory=_executor, read_only=read_only,
+        cancel_only=cancel_only, expected_scope=body.original_scope)
     if result.get("status") not in ("verified", "already_applied"):
         raise HTTPException(status_code=int(result.get("http_status") or 503), detail=result)
     data = result["data"]
+    identity = {"request_id": body.idempotency_key, "actor_id": data["actor_id"],
+                "workspace_id": data["workspace_id"], "tenant_id": data["tenant_id"]}
+    if data.get("cancelled") is True:
+        return {"status": "cancelled", "cancelled": True, "original_effect": "none", "run_id": None,
+                "launch_identity": identity, "launch_operation_id": data["operation_id"],
+                "launch_verification": {**data["verification"], "effect_scope": "request_cancellation"}}
     executor = _executor(data)
     # A receipt replay is inspection, including cancelled/terminal/planned work.
     # Existing startup recovery owns a crash before the initial dispatch.
     status = (await executor.execute(data["run_id"], max_steps=12)
-              if result["status"] == "verified" and not read_only
+              if result["status"] == "verified" and not read_only and not cancel_only
               else executor.status(data["run_id"]))
     return {"run_id": data["run_id"], "assignment": status,
             "plan_revision": data["plan_revision"], "teaching_revision": data["teaching_revision"],
-            "launch_verification": data["verification"], "launch_operation_id": data["operation_id"]}
+            "launch_verification": data["verification"], "launch_operation_id": data["operation_id"],
+            "launch_identity": identity}
 
 
 async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Session):
