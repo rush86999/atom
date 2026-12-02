@@ -186,11 +186,14 @@ export function AssignmentPanel({
     try {
       const rows = await listAssignments();
       setSummaries(rows);
-      if (!selected && rows.length) setSelected(rows[0].run_id);
+      // Selecting the first row must not change this callback's identity:
+      // the initialization effect also restores the pending submission, and
+      // rerunning it can unmount a recovery button during a user's click.
+      setSelected((current) => current || rows[0]?.run_id || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load assignments");
     }
-  }, [selected]);
+  }, []);
 
   const refreshDetail = useCallback(async (runId: string) => {
     try {
