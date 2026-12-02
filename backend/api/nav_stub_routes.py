@@ -368,9 +368,11 @@ async def list_projects(
         from core.models import UserTask
         from service_delivery.models import Project
 
+        current_user = _project_actor(db, current_user)
+        workspace_id = _current_workspace_id(db, current_user)
         projects = (
             db.query(Project)
-            .filter(Project.workspace_id == _current_workspace_id(db, current_user))
+            .filter(Project.workspace_id == workspace_id)
             .order_by(Project.created_at.desc())
             .all()
         )
@@ -387,6 +389,7 @@ async def list_projects(
                 tasks_by_project.setdefault(str(task.project_id), []).append(task)
 
         return {
+            "scope": {"actor_id": str(current_user.id), "tenant_id": str(resolve_tenant_id(current_user)), "workspace_id": workspace_id},
             "projects": [
                 _project_payload(
                     project, tasks_by_project.get(str(project.id), [])
@@ -459,6 +462,13 @@ async def _prepare_project_update(
 
     if project is None:
         raise router.not_found_error("Project", project_id)
+
+    if "expected_project" in payload:
+        current = _project_payload(project)
+        quote = {key: current[key] for key in ("id", "name", "description", "color")}
+        if not isinstance(payload["expected_project"], dict) or payload["expected_project"] != quote:
+            db.rollback()
+            raise router.conflict_error("Project changed since it was opened; refresh before editing")
 
     name = _project_name(payload.get("name")) if "name" in payload else None
     description = (
@@ -560,6 +570,30 @@ async def update_project(
     return _project_operation_response(await write_project_operation(
         db, actor_user=current_user, payload=payload, kind="update", project_id=project_id,
         prepare=prepare, serialize=_project_operation_data))
+
+
+@router.post("/api/v1/projects/operations/{operation_id}/reconcile")
+async def reconcile_project_operation(
+    operation_id: str,
+    payload: Dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Read the exact original receipt/target without submitting a target write."""
+    from core.project_write_service import write_project_operation
+    kind = payload.get("kind")
+    request = payload.get("request")
+    project_id = payload.get("project_id")
+    if (kind not in ("create", "update") or not isinstance(request, dict)
+            or (kind == "update" and (not isinstance(project_id, str) or not project_id))
+            or (request.get("operation_id") not in (None, operation_id))):
+        _fail_validation("Original project operation material is required")
+    async def forbidden(identity):
+        raise AssertionError("Read-only project reconciliation cannot prepare a write")
+    return _project_operation_response(await write_project_operation(
+        db, actor_user=current_user, payload={**request, "operation_id": operation_id},
+        kind=kind, project_id=project_id, prepare=forbidden,
+        serialize=_project_operation_data, read_only=True))
 
 
 # ============================================================================

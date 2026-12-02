@@ -1,6 +1,8 @@
 import { authFetch } from "@/lib/auth-headers";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import TaskManagement, { Task, Project, normalizeTask, normalizeProject } from "./shared/TaskManagement";
+import { beginProjectIntent, finishProjectIntent, readProjectIntent, runProjectIntent,
+  projectScope, projectQuote, ProjectScope, ProjectIntent, ProjectQuote } from '@/lib/project-write-intent';
 import { useToast } from "@/components/ui/use-toast";
 
 const TaskManagementWrapper: React.FC = () => {
@@ -9,6 +11,11 @@ const TaskManagementWrapper: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { toast } = useToast();
+  const [scope, setScope] = useState<ProjectScope | null>(null);
+  const [pendingProject, setPendingProject] = useState<ProjectIntent | null>(null);
+  const [projectRecoveryError, setProjectRecoveryError] = useState<string | null>(null);
+  const [recoveringProject, setRecoveringProject] = useState(false);
+  const projectQuotes = useRef(new Map<string, ProjectQuote>());
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -46,6 +53,13 @@ const TaskManagementWrapper: React.FC = () => {
         const projectsData = await projectsRes.json();
         if (!Array.isArray(projectsData?.projects)) throw new Error("Invalid project collection");
 
+        const currentScope = projectScope(projectsData.scope);
+        projectQuotes.current = new Map<string, ProjectQuote>(projectsData.projects.map((value: unknown): [string, ProjectQuote] => {
+          const quote = projectQuote(value); return [quote.id, quote];
+        }));
+        setScope(currentScope);
+        try { setPendingProject(readProjectIntent(currentScope)); setProjectRecoveryError(null); }
+        catch { setProjectRecoveryError('The previous project save cannot be inspected. Do not start another save.'); }
         const parsedTasks = tasksData.tasks.map(normalizeTask);
 
         const parsedProjects = projectsData.projects.map((p: Project) => normalizeProject({
@@ -133,30 +147,58 @@ const TaskManagementWrapper: React.FC = () => {
     return true;
   };
 
-  const handleCreateProject = async (project: Project): Promise<Project> => {
-    const response = await authFetch("/api/v1/projects", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(project),
-    });
-    if (!response.ok) throw new Error("Project creation was not confirmed");
-    const data = await response.json();
-    const saved = normalizeProject(data.project);
-    setProjects(previous => [...previous, saved]);
+  const acceptProject = (value: unknown): Project => {
+    const quote = projectQuote(value);
+    projectQuotes.current.set(quote.id, quote);
+    const saved = normalizeProject(value as Project);
+    setProjects(previous => [...previous.filter(project => project.id !== saved.id), saved]);
     return saved;
   };
 
-  const handleUpdateProject = async (projectId: string, updates: Partial<Project>): Promise<Project> => {
-    const response = await authFetch(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updates),
-    });
-    if (!response.ok) throw new Error("Project update was not confirmed");
-    const data = await response.json();
-    const saved = normalizeProject(data.project);
-    if (saved.id !== projectId) throw new Error("Project result does not match the request");
-    setProjects(previous => previous.map(project => project.id === projectId ? saved : project));
+  const submitProject = async (kind: 'create' | 'update', projectId: string | null, values: unknown): Promise<Project> => {
+    if (!scope) throw new Error('Current project access is unavailable');
+    const intent = beginProjectIntent(scope, kind, projectId, values);
+    setPendingProject(intent);
+    const value = await runProjectIntent(intent);
+    const saved = acceptProject(value);
+    finishProjectIntent(intent);
+    setPendingProject(null); setProjectRecoveryError(null);
     return saved;
+  };
+
+  const handleCreateProject = (project: Project): Promise<Project> => submitProject('create', null, project);
+  const handleUpdateProject = (projectId: string, updates: Partial<Project>): Promise<Project> => {
+    const quote = projectQuotes.current.get(projectId);
+    if (!quote) throw new Error('Refresh the project before editing');
+    return submitProject('update', projectId, { ...updates, expected_project: quote });
+  };
+
+  const recoverProject = async (inspectOnly: boolean): Promise<void> => {
+    if (!pendingProject || recoveringProject) return;
+    setRecoveringProject(true); setProjectRecoveryError(null);
+    try {
+      const value = await runProjectIntent(pendingProject, inspectOnly);
+      acceptProject(value);
+      finishProjectIntent(pendingProject);
+      setPendingProject(null);
+      toast({ title: 'Original project save confirmed' });
+    } catch {
+      setProjectRecoveryError('The original save is still unconfirmed. No replacement save was started.');
+    } finally { setRecoveringProject(false); }
   };
 
   return (
+    <>
+    {(pendingProject || projectRecoveryError) && (
+      <div role="status" className="mx-4 my-3 rounded border p-3">
+        <p>A previous project save needs confirmation. Check it before starting another project save.</p>
+        {projectRecoveryError && <p>{projectRecoveryError}</p>}
+        {pendingProject && <div className="mt-2 flex gap-3">
+          <button type="button" disabled={recoveringProject} onClick={() => void recoverProject(true)}>Check original project save</button>
+          <button type="button" disabled={recoveringProject} onClick={() => void recoverProject(false)}>Retry original save</button>
+        </div>}
+      </div>
+    )}
     <TaskManagement
       showNavigation={true}
       compactView={false}
@@ -168,6 +210,7 @@ const TaskManagementWrapper: React.FC = () => {
       onProjectCreate={handleCreateProject}
       onProjectUpdate={handleUpdateProject}
     />
+    </>
   );
 };
 

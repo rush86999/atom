@@ -38,7 +38,7 @@ def _material(db, identity, actor):
 
 
 async def write_project_operation(db, *, actor_user, payload, kind,
-                                  prepare, serialize, project_id=None):
+                                  prepare, serialize, project_id=None, read_only=False):
     if decisions.caller_work_pending(db) or caller_has_orm_writes(db):
         return decisions._not_applied('Finish caller-owned work before changing a project')
     actor = decisions._resolve_actor(
@@ -46,6 +46,15 @@ async def write_project_operation(db, *, actor_user, payload, kind,
         authority_label='authenticated project writer')
     if not actor.get('ok'):
         return decisions._actor_refusal(actor)
+    for field, actual in (('expected_actor_id', actor['id']),
+                          ('expected_workspace_id', actor['workspace_id']),
+                          ('expected_tenant_id', actor['tenant_id'])):
+        if field in payload and payload[field] != actual:
+            return decisions._refused('Original project scope does not match the current account',
+                                      http_status=403, error_code='AUTHORITY_CHANGED')
+    if read_only and not str(payload.get('operation_id') or '').strip():
+        return decisions._refused('Original operation_id is required', http_status=422,
+                                  error_code='VALIDATION_ERROR')
     if payload.get('operation_id') is not None and not isinstance(payload['operation_id'], str):
         return decisions._refused('operation_id must be a string', http_status=422,
                                   error_code='VALIDATION_ERROR')
@@ -99,6 +108,8 @@ async def write_project_operation(db, *, actor_user, payload, kind,
         success_data=data, authority_check=authority, resource_check=resource)
     if replay is not None:
         return replay
+    if read_only:
+        return decisions._effect_unknown(operation_id, identity)
     # Claim the same principal that supplied the receipt identity before prepare
     # can flush a target; preparations retain their existing exact actor guard.
     if not decisions._claim_actor(db, actor):
@@ -136,7 +147,9 @@ async def write_project_operation(db, *, actor_user, payload, kind,
         success = serialize(db, row, actor['id'])
         if kind == 'update' and getattr(row, '_web_write_no_change', False):
             db.rollback()  # Only guarded no-op claims; no receipt for no change.
-            return decisions._no_change(success, 'Project already has these values')
+            outcome = decisions._no_change(success, 'Project already has these values')
+            outcome['data'].update(operation_id=operation_id, audit_id=None)
+            return outcome
         audit = decisions._audit_row(expected=expected, actor=actor)
         audit.description = 'Project write recorded'
     except HTTPException:

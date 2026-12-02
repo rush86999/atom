@@ -524,3 +524,71 @@ def test_project_replay_refuses_tampered_receipt(world,tamper):
     assert retry.status_code==503,retry.text
     assert retry.json()['verification']['effect']=='committed'
     assert _project_operation_counts(sessions)==(1,1)
+
+
+def test_project_list_declares_authoritative_personal_scope(world):
+    client,_=world
+    assert client.get('/api/v1/projects').json()['scope']=={'actor_id':'web-owner','workspace_id':'web-workspace','tenant_id':'web-tenant'}
+
+
+@pytest.mark.parametrize('field', ['expected_actor_id','expected_workspace_id','expected_tenant_id'])
+def test_project_intent_foreign_scope_is_a_pre_effect_refusal(world,field):
+    client,sessions=world
+    result=client.post('/api/v1/projects',json={'name':'Forbidden','operation_id':'foreign-intent',field:'foreign'})
+    assert result.status_code==403,result.text
+    assert result.json()['verification']['effect']=='none'
+    assert _project_operation_counts(sessions)==(0,0)
+
+
+def test_read_only_project_reconciliation_never_creates_missing_original(world,monkeypatch):
+    client,sessions=world
+    def forbidden(*a,**k):raise AssertionError('Read-only recovery tried a write claim')
+    monkeypatch.setattr(project_decisions,'_claim_actor',forbidden)
+    result=client.post('/api/v1/projects/operations/missing-original/reconcile',json={'kind':'create','request':{'name':'Never submitted'}})
+    assert result.status_code==503,result.text
+    assert result.json()['verification']['effect']=='unknown'
+    assert _project_operation_counts(sessions)==(0,0)
+
+
+def test_read_only_project_reconciliation_returns_exact_original(world,monkeypatch):
+    client,sessions=world
+    request={'name':'Original','operation_id':'inspect-original','expected_actor_id':'web-owner','expected_workspace_id':'web-workspace','expected_tenant_id':'web-tenant'}
+    first=client.post('/api/v1/projects',json=request);assert first.status_code==200,first.text
+    def forbidden(*a,**k):raise AssertionError('Read-only recovery tried a write claim')
+    monkeypatch.setattr(project_decisions,'_claim_actor',forbidden)
+    result=client.post('/api/v1/projects/operations/'+first.json()['operation_id']+'/reconcile',json={'kind':'create','request':{**request,'operation_id':first.json()['operation_id']}})
+    assert result.status_code==200,result.text
+    assert result.json()['project']['id']==first.json()['project']['id']
+    assert result.json()['verification']['status']=='already_applied'
+    assert _project_operation_counts(sessions)==(1,1)
+
+
+@pytest.mark.parametrize('prior_no_change',[False,True])
+def test_delayed_project_intent_preserves_peer_change_since_open(world,prior_no_change):
+    client,sessions=world
+    original=client.post('/api/v1/projects',json={'name':'Original'}).json()['project']
+    quote={key:original[key] for key in ['id','name','description','color']}
+    payload={'name':'Original' if prior_no_change else 'Requested','operation_id':'delayed-quote','expected_project':quote}
+    if prior_no_change:
+        first=client.put('/api/v1/projects/'+original['id'],json=payload)
+        assert first.status_code==200 and first.json()['verification']['effect']=='none',first.text
+    with sessions() as db:db.get(Project,original['id']).name='Peer winner';db.commit()
+    retry=client.put('/api/v1/projects/'+original['id'],json=payload)
+    assert retry.status_code==409,retry.text
+    with sessions() as db:assert db.get(Project,original['id']).name=='Peer winner'
+    assert _project_operation_counts(sessions)==(1,1)
+
+
+def test_read_only_project_update_recovery_matches_original_request(world,monkeypatch):
+    client,sessions=world
+    original=client.post('/api/v1/projects',json={'name':'Original'}).json()['project']
+    quote={key:original[key] for key in ['id','name','description','color']}
+    payload={'name':'Updated','operation_id':'quoted-update','expected_project':quote}
+    first=client.put('/api/v1/projects/'+original['id'],json=payload);assert first.status_code==200,first.text
+    def forbidden(*a,**k):raise AssertionError('Read-only recovery claimed a write')
+    monkeypatch.setattr(project_decisions,'_claim_actor',forbidden)
+    result=client.post('/api/v1/projects/operations/'+first.json()['operation_id']+'/reconcile',json={'kind':'update','project_id':original['id'],'request':{**payload,'operation_id':first.json()['operation_id']}})
+    assert result.status_code==200,result.text
+    assert result.json()['verification']['status']=='already_applied'
+    assert result.json()['project']['name']=='Updated'
+    assert _project_operation_counts(sessions)==(1,2)
