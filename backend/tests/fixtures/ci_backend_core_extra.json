@@ -60,6 +60,7 @@
     "Run current-authority atomic feedback and original-intent recovery controls",
     "Run versioned reviewed skill decision recovery controls",
     "Run verified skill package creation and retained deletion controls",
-    "Run shared teaching source-freshness controls"
+    "Run shared teaching source-freshness controls",
+    "Run reviewed dataset scope and legacy-provenance controls"
   ]
 }
