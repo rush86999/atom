@@ -1,0 +1,35 @@
+{
+  "source": "6f8ab3b072f3",
+  "contract": "New optional operation-id protocol; baseline capability gap, not a regression of a documented prior guarantee.",
+  "cases": [
+    {
+      "name": "test_distinct_operations_can_create_distinct_projects",
+      "outcome": "passed"
+    },
+    {
+      "name": "test_same_operation_reconciles_original_project",
+      "outcome": "failed"
+    },
+    {
+      "name": "test_changed_material_cannot_reuse_original_operation",
+      "outcome": "failed"
+    }
+  ],
+  "retained_raw": "/private/tmp/project-operation-replay-negative-20261202",
+  "original_probe_successor": "3 passed; exact original probe",
+  "preflights": [
+    {
+      "run": "/private/tmp/project-operation-protocol311-20261202",
+      "result": "55 passed3.11"
+    },
+    {
+      "run": "/private/tmp/project-operation-protocol-final-preflight311-20261202",
+      "result": "63 passed3.11"
+    },
+    {
+      "run": "/private/tmp/project-operation-late-receipt311-20261202",
+      "result": "68 passed3.11"
+    }
+  ],
+  "disk_guard_refusal": "The first protocol runner stopped before starting pytest below10GiB; not a product/test failure. After four inactive trees were verified on portable archive, a separate run proceeded above12GiB."
+}
