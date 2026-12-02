@@ -1,0 +1,27 @@
+{
+  "source": "d80d83e1936a",
+  "byte_identical_artifacts": {
+    "verify_reference.py": "/private/tmp/atom-agent-cli/verify-graduation-reference-20261202.py",
+    "training-graduation-flow.svg": "/private/tmp/atom-graduation-diagram-render-20261202/training-graduation-flow.svg",
+    "training-graduation-flow.png": "/private/tmp/atom-graduation-diagram-render-20261202/training-graduation-flow.png",
+    "diagram.mmd": "/private/tmp/atom-graduation-diagram-render-20261202/diagram.mmd",
+    "FINAL_SOURCE_VERIFICATION.json": "/private/tmp/atom-graduation-guide-semantic-audit-20261202/FINAL_SOURCE_VERIFICATION.json"
+  },
+  "derived_json": {
+    "ORIGINAL_FINDINGS.public.json": {
+      "original_private_path": "/private/tmp/atom-graduation-guide-semantic-audit-20261202/FINDINGS.json",
+      "transform": "JSON reserialization; exact 40/64-character hex identifiers shortened to explicitly navigational12-character prefixes; other fields retained."
+    },
+    "RENDER_REVIEWED.public.json": {
+      "original_private_path": "/private/tmp/atom-graduation-diagram-render-20261202/RENDER_REVIEWED.json",
+      "transform": "JSON reserialization; exact 40/64-character hex identifiers shortened to explicitly navigational12-character prefixes; other fields retained."
+    },
+    "DIAGRAM_SOURCE_IDENTITY.public.json": {
+      "original_private_path": "/private/tmp/atom-graduation-diagram-render-20261202/SOURCE_IDENTITY.json",
+      "transform": "JSON reserialization; exact 40/64-character hex identifiers shortened to explicitly navigational12-character prefixes; other fields retained."
+    }
+  },
+  "diagram_source_still_identical_at_new_document_commit": true,
+  "originals_retained": true,
+  "limits": "Source-only verifier and one previously rendered unchanged diagram; not all-documentation or app acceptance."
+}

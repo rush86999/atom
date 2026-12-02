@@ -1,0 +1,43 @@
+{
+  "at": "2026-12-02T08:19:55.731953+00:00",
+  "head": "63fe8a99777f",
+  "document": "docs/agents/graduation.md",
+  "issues": [
+    {
+      "type": "python_compile_failure",
+      "line": 1132,
+      "message": "'await' outside async function",
+      "snippet_start": 1122
+    },
+    {
+      "type": "python_compile_failure",
+      "line": 1242,
+      "message": "':' expected after dictionary key",
+      "snippet_start": 1233
+    },
+    {
+      "type": "unmapped_episode_constructor_fields",
+      "line": 950,
+      "unknown": [
+        "title",
+        "description",
+        "human_edits"
+      ],
+      "authoritative_model": "Episode aliases AgentEpisode in core/models.py"
+    },
+    {
+      "type": "unmapped_episode_constructor_fields",
+      "line": 1108,
+      "unknown": [
+        "title",
+        "metadata"
+      ],
+      "authoritative_model": "Episode aliases AgentEpisode in core/models.py"
+    }
+  ],
+  "limits": [
+    "Static compiler/model-column evidence only; does not execute guide examples or alter runtime",
+    "Illustrative domain scenarios are not supported regulatory products",
+    "Guide correction is separate from frozen PR1118; no source mutation or CI restart"
+  ]
+}

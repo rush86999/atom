@@ -1,0 +1,27 @@
+{
+  "documentation_source": "d80d83e1936a",
+  "source_git_blob_prefixes": {
+    "docs/agents/graduation.md": "371b9a31224e",
+    "docs/agents/TRAINING_AND_GRADUATION.md": "232df57a6ae3",
+    "docs/engineering/GRADUATION_REFERENCE_ACCURACY_2026_12_02.md": "f7b3494f707e",
+    "backend/core/models.py": "b2070fe4994a",
+    "backend/core/episode_service.py": "aa83191a015d",
+    "backend/core/agent_graduation_service.py": "d6278d2f212a",
+    "backend/core/governance/policy_engine.py": "626e149a0513",
+    "backend/core/governance/dynamic_governance.py": "136f8a0b1544"
+  },
+  "artifact_git_blob_prefixes": {
+    "DIAGRAM_SOURCE_IDENTITY.public.json": "a83dcf27fa58",
+    "FINAL_SOURCE_VERIFICATION.json": "975a909ae89c",
+    "ORIGINAL_FINDINGS.public.json": "f63d813ffbd0",
+    "PROVENANCE.json": "5aad68f54eb3",
+    "README.md": "f9a7fc63a39c",
+    "RENDER_REVIEWED.public.json": "eb2d4a48723a",
+    "diagram.mmd": "2bbaab3983d6",
+    "postflight_checks.py": "756a3fc71f8c",
+    "training-graduation-flow.png": "d52346a8387c",
+    "training-graduation-flow.svg": "a0aad5847a81",
+    "verify_reference.py": "c2a042a1410e"
+  },
+  "app_complete": false
+}
