@@ -32,7 +32,6 @@ import {
   cancelAssignment,
   correctAssignmentMapping,
   createAssignment,
-  createEmployeeAssignment,
   downloadAssignmentDeliverable,
   getAssignment,
   listAssignmentAgents,
@@ -289,7 +288,7 @@ export function AssignmentPanel({
     setBusy(true);
     setError(null);
     try {
-      if (!startDraft.employeeDecides && (!launchReady || pendingLaunch)) {
+      if (!launchReady || pendingLaunch) {
         throw new Error("Check the original submission before starting another guided task.");
       }
       const chosenSources = startDraft.employeeDecides
@@ -334,7 +333,7 @@ export function AssignmentPanel({
         ...(taskScope.trim() ? { task_scope: taskScope.trim() } : {}),
       };
       if (startDraft.employeeDecides) {
-        const result = await createEmployeeAssignment({
+        const payload = {
           objective: startDraft.objective,
           agent_id: selectedAgentId || agentId || undefined,
           sources: sourceRefs,
@@ -351,7 +350,17 @@ export function AssignmentPanel({
               : undefined,
           budget: {max_steps: 20},
           use_model: true,
-        });
+        };
+        const scope = await currentLaunchScope();
+        const intent = beginLaunchIntent(scope, payload, "employee_objective");
+        setPendingLaunch(intent);
+        const result = await runLaunchIntent(intent, "submit");
+        finishLaunchIntent(intent);
+        setPendingLaunch(null);
+        if (result.cancelled === true) {
+          setNotice("The original submission was discarded. No task was started.");
+          return;
+        }
         setStartDraft({
           objective: "",
           deliverableKind: "document",
@@ -959,7 +968,7 @@ export function AssignmentPanel({
           size="sm"
           disabled={
             busy ||
-            (!startDraft.employeeDecides && (!launchReady || pendingLaunch !== null)) ||
+            (!launchReady || pendingLaunch !== null) ||
             !startDraft.objective.trim() ||
             (!startDraft.discover && !startDraft.employeeDecides
               && !selectedSource) ||

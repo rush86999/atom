@@ -165,6 +165,8 @@ class InvoiceCommitmentWrite(BaseModel):
 
 class EmployeeObjectiveStart(BaseModel):
     objective: str
+    idempotency_key: Optional[Any] = None
+    original_scope: Optional[Any] = None
     conversation_id: Optional[str] = None
     agent_id: Optional[str] = None
     employee_id: Optional[str] = None
@@ -2578,12 +2580,99 @@ async def start_employee_objective(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Start useful employee work from an objective, without a supplied plan.
+    """Start employee work; an optional key retains the exact original."""
+    if body.idempotency_key is not None:
+        return await _original_employee_objective(body, current_user, db)
+    prepared = await _prepare_employee_objective(body, current_user, db)
+    plan, employee_id = prepared["plan"], prepared["employee_id"]
+    workspace_id, tenant_id = plan["workspace_id"], plan["tenant_id"]
+    executor = _executor({
+        "workspace_id": workspace_id,
+        "tenant_id": tenant_id,
+    })
+    record = executor.create_assignment(
+        body.conversation_id or f"chat-assignment-{uuid.uuid4().hex[:12]}",
+        body.objective,
+        assignment=plan,
+        employee_id=employee_id,
+        workspace_id=workspace_id,
+        tenant_id=tenant_id,
+        entities=[],
+        requested_fields=[],
+    )
+    return await _finish_employee_objective(executor, record, prepared)
 
-    The reasoning consumer may choose authorized read-only evidence work or
-    one targeted business clarification. The existing assignment planner
-    compiles the proposal and AssignmentExecutor remains the sole driver.
-    """
+
+@router.post("/from-objective/reconcile-launch")
+async def reconcile_employee_launch(body: EmployeeObjectiveStart,
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return await _original_employee_objective(body, current_user, db, read_only=True)
+
+
+@router.post("/from-objective/cancel-launch")
+async def cancel_employee_launch(body: EmployeeObjectiveStart,
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return await _original_employee_objective(body, current_user, db, cancel_only=True)
+
+
+async def _original_employee_objective(body, current_user, db, *, read_only=False, cancel_only=False):
+    from core.assignment_launch_write_service import admit_original_launch
+    from core.employee_launch_preparation import prepare_original
+    from core import agent_decision_write_service as decisions
+
+    if body.idempotency_key is None:
+        raise HTTPException(422, detail="Original idempotency_key is required")
+    payload = {**body.model_dump(exclude={"idempotency_key", "original_scope"}),
+               "launch_kind": "employee_objective"}
+    operation_id = 'assignment-launch:' + str(uuid.uuid5(uuid.NAMESPACE_URL,
+        decisions._canonical([str(current_user.id), body.idempotency_key])))
+    warm = {}
+
+    async def prepare(principal):
+        value = await prepare_original(db, principal=principal,
+            operation_id=operation_id, payload=payload,
+            prepare=lambda actor: _prepare_employee_objective(body.model_copy(deep=True), actor, db))
+        warm.update(value)
+        plan = value["plan"]
+        metadata = {k: value[k] for k in ("proposal", "proposal_result", "clarification", "provider_model")}
+        plan.setdefault("provenance", {})["original_employee_proposal"] = metadata
+        return plan, value["employee_id"]
+
+    result = await admit_original_launch(db, actor_user=current_user,
+        key=body.idempotency_key, payload=payload, prepare=prepare,
+        executor_factory=_executor, read_only=read_only, cancel_only=cancel_only,
+        expected_scope=body.original_scope)
+    if result.get("status") not in ("verified", "already_applied"):
+        raise HTTPException(int(result.get("http_status") or 503), detail=result)
+    data = result["data"]
+    proof = {"launch_kind": "employee_objective", "launch_operation_id": data["operation_id"],
+        "launch_identity": {"request_id": body.idempotency_key, "actor_id": data["actor_id"],
+            "workspace_id": data["workspace_id"], "tenant_id": data["tenant_id"]},
+        "launch_verification": data["verification"]}
+    if data.get("cancelled") is True:
+        return {**proof, "status": "cancelled", "cancelled": True,
+            "original_effect": "none", "run_id": None,
+            "preparation_effect": "not_certified_by_task_cancellation",
+            "launch_verification": {**proof["launch_verification"], "effect_scope": "request_cancellation"}}
+    executor = _executor(data)
+    record = executor.lifecycle.get_task(data["run_id"]) or {}
+    plan = record.get("assignment") or {}
+    metadata = (plan.get("provenance") or {}).get("original_employee_proposal")
+    if not isinstance(metadata, dict):
+        raise HTTPException(503, detail="Original employee preparation is unverified")
+    prepared = {**metadata, "plan": plan}
+    if result["status"] == "verified" and not read_only and not cancel_only:
+        prepared["llm"] = warm.get("llm")
+        if body.use_model and prepared["llm"] is None:
+            prepared["llm"] = _employee_llm(current_user, db)
+        response = await _finish_employee_objective(executor, {"run_id": data["run_id"]}, prepared)
+    else:
+        response = _employee_objective_response(executor, data["run_id"], prepared)
+    return {**response, **proof}
+
+
+async def _prepare_employee_objective(body, current_user, db):
+    """Existing proposal/compiler path; no task creation or executor dispatch."""
     if not str(body.objective or "").strip():
         raise HTTPException(status_code=422, detail="objective is required")
     workspace_id = current_user.workspace_id or "default"
@@ -2780,20 +2869,17 @@ async def start_employee_objective(
         "verifier": "employee_result",
         "scope": {"workspace_id": workspace_id},
     })
-    executor = _executor({
-        "workspace_id": workspace_id,
-        "tenant_id": tenant_id,
-    })
-    record = executor.create_assignment(
-        body.conversation_id or f"chat-assignment-{uuid.uuid4().hex[:12]}",
-        body.objective,
-        assignment=plan,
-        employee_id=employee.id,
-        workspace_id=workspace_id,
-        tenant_id=tenant_id,
-        entities=[],
-        requested_fields=[],
-    )
+    return {"plan": plan, "employee_id": employee.id, "proposal": proposal,
+            "proposal_result": proposal_result, "clarification": clarification,
+            "llm": llm, "provider_model": provider_model}
+
+
+async def _finish_employee_objective(executor, record, prepared):
+    plan, proposal = prepared["plan"], prepared["proposal"]
+    proposal_result, clarification = prepared["proposal_result"], prepared["clarification"]
+    llm, provider_model = prepared["llm"], prepared["provider_model"]
+    if isinstance(provider_model, list):
+        provider_model = tuple(provider_model)
     run_id = record["run_id"]
     _record_employee_routing(
         executor, run_id, proposal_result.get("routing"),
@@ -2836,6 +2922,17 @@ async def start_employee_objective(
                 extra_features={
                     "attempt_id": proposal_result.get("attempt_id"),
                 })
+    return _employee_objective_response(executor, run_id, prepared,
+        status=status, adaptive_rounds=adaptive_rounds)
+
+
+def _employee_objective_response(executor, run_id, prepared, *, status=None, adaptive_rounds=None):
+    plan, proposal = prepared["plan"], prepared["proposal"]
+    proposal_result = prepared["proposal_result"]
+    if status is None:
+        status = executor.status(run_id)
+    if adaptive_rounds is None:
+        adaptive_rounds = []
     current = executor.lifecycle.get_task(run_id) or {}
     from core.task_lifecycle import open_unresolved_questions
     employee_routing = _latest_employee_routing(executor, run_id)

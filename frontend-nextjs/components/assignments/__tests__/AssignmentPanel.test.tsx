@@ -36,7 +36,7 @@ import { apiClient } from "@/lib/api-client";
 import { beginLaunchIntent, readLaunchIntent } from "@/lib/assignment-launch-intent";
 jest.mock("@/lib/api-client", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
 const launchScope = { actor_id: "owner-1", tenant_id: "tenant-1", workspace_id: "ws-1" };
-function launchResult(request: any) {
+function launchResult(request: any): any {
   return { data: { run_id: "run-1", assignment: { status: "planned" },
     launch_identity: { request_id: request.idempotency_key, ...launchScope },
     launch_operation_id: "assignment-launch:original",
@@ -376,9 +376,9 @@ test("uncertain non-provider step keeps manual reconciliation", async () => {
 
 
 test("employee-decides starts objective-only work without a supplied DAG", async () => {
-  (createEmployeeAssignment as jest.Mock).mockResolvedValue({
-    run_id: "run-2",
-    assignment: detail,
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request); result.data.launch_kind = "employee_objective";
+    return result;
   });
   render(<AssignmentPanel />);
   await screen.findByTestId("assignment-start");
@@ -393,14 +393,15 @@ test("employee-decides starts objective-only work without a supplied DAG", async
   });
   fireEvent.click(screen.getByTestId("assignment-start-button"));
 
-  await waitFor(() => expect(createEmployeeAssignment).toHaveBeenCalledWith(
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
     expect.objectContaining({
       objective: "Prepare a delivery answer for the customer",
       source_scope: { query: "commercial notes" },
       authorized_actions: ["retrieve", "calculate"],
       requested_output: "document",
       use_model: true,
-    }),
+    }), { timeout: 300000, retry: false }
   ));
 });
 
