@@ -325,3 +325,69 @@ def test_owner_nonowner_and_missing_ids_stay_404(race_store):
         "/api/autonomy/never-rules/does-not-exist",
         json={"name": "missing", "match": STALE_MATCH},
     ).status_code == 404
+
+
+@pytest.mark.parametrize("peer_action", ["enable", "replace", "delete", "change_owner"])
+def test_delete_claim_preserves_peer_winner(race_store, peer_action):
+    Session, db, engine = race_store
+    rule = ap.create_never_rule(db, "u1", name="Original", match=STALE_MATCH, enabled=False)
+    fired = []
+    def peer_before_delete(conn, cursor, statement, parameters, context, executemany):
+        if fired or not statement.lstrip().upper().startswith("DELETE FROM ACTION_AUTONOMY_RULES"):
+            return
+        fired.append(True)
+        with Session() as peer:
+            row = peer.query(ActionAutonomyRule).filter_by(id=rule["id"]).one()
+            if peer_action == "delete":
+                peer.delete(row)
+            else:
+                row.revision = 2
+                row.name = "Peer policy"
+                row.enabled = True
+                if peer_action == "replace": row.match_json = PEER_MATCH
+                if peer_action == "change_owner": row.user_id = "u2"
+            peer.commit()
+    event.listen(engine, "before_cursor_execute", peer_before_delete)
+    expected = ap.NeverRuleNotFound if peer_action in ("delete", "change_owner") else ap.NeverRuleConflict
+    try:
+        with pytest.raises(expected):
+            ap.delete_never_rule(db, "u1", rule["id"], expected_revision=1)
+    finally:
+        event.remove(engine, "before_cursor_execute", peer_before_delete)
+    assert fired == [True]
+    with Session() as fresh:
+        winner = fresh.query(ActionAutonomyRule).filter_by(id=rule["id"]).first()
+        if peer_action == "delete":
+            assert winner is None
+        else:
+            assert winner.revision == 2 and winner.enabled is True
+            assert winner.name == "Peer policy"
+            assert winner.user_id == ("u2" if peer_action == "change_owner" else "u1")
+            if peer_action == "replace": assert winner.match_json == PEER_MATCH
+
+
+def test_mounted_delete_refuses_stale_displayed_revision(race_store):
+    Session, db, engine = race_store
+    rule = ap.create_never_rule(db, "u1", name="Current", match=PEER_MATCH)
+    with Session() as peer:
+        current = peer.query(ActionAutonomyRule).filter_by(id=rule["id"]).one()
+        current.revision = 2
+        peer.commit()
+    from api.autonomy_routes import router
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: db
+    actor = SimpleNamespace(id="u1", workspace_id=None, tenant_id=None)
+    app.dependency_overrides[get_current_user] = lambda: actor
+    client = TestClient(app)
+    response = client.delete(f"/api/autonomy/never-rules/{rule['id']}", params={"expected_revision": 1})
+    assert response.status_code == 409
+    assert response.json() == {"detail":"rule_revision_conflict", "current_revision":2}
+    assert _durable(Session, rule["id"]).revision == 2
+    actor.id = "u2"
+    assert client.delete(f"/api/autonomy/never-rules/{rule['id']}", params={"expected_revision": 2}).status_code == 404
+    assert _durable(Session, rule["id"]).user_id == "u1"
+    actor.id = "u1"
+    assert client.delete(f"/api/autonomy/never-rules/{rule['id']}", params={"expected_revision": 2}).status_code == 200
+    with Session() as fresh:
+        assert fresh.query(ActionAutonomyRule).filter_by(id=rule["id"]).first() is None

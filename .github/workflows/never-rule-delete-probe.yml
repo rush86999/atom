@@ -1,4 +1,4 @@
-name: Never-autonomous rule delete race probe
+name: Never-autonomous rule deletion repair diagnostic
 on:
   workflow_dispatch:
   push:
@@ -38,9 +38,44 @@ jobs:
           DATABASE_URL: sqlite:///${{ runner.temp }}/never-rule-probe/base.db
           ATOM_DATA_DIR: ${{ runner.temp }}/never-rule-probe/data
         run: python -m pytest tests/test_never_rule_delete_original_probe.py -q --tb=short --timeout=120 --junitxml="${RUNNER_TEMP}/never-rule-probe/result.xml"
+      - name: Existing never-autonomous matching, ownership, review and write-fence files
+        working-directory: backend
+        run: |
+          for cohort in rules task_scope rule_write_fences review_authority entry_identity entry_profile_isolation; do
+            DATABASE_URL="sqlite:///${RUNNER_TEMP}/never-rule-probe/${cohort}.db" \
+              ATOM_DATA_DIR="${RUNNER_TEMP}/never-rule-probe/data" \
+              python -m pytest "tests/test_never_autonomous_${cohort}.py" -q --tb=short --timeout=300 --junitxml="${RUNNER_TEMP}/never-rule-probe/${cohort}.xml" || exit $?
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: never-rule-delete-original-probe
-          path: ${{ runner.temp }}/never-rule-probe/result.xml
+          name: never-rule-delete-repair-backend
+          path: ${{ runner.temp }}/never-rule-probe/*.xml
+          retention-days: 30
+
+  panel-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend-nextjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend-nextjs/package-lock.json
+      - run: npm ci
+      - name: Complete AutonomyPanel suite
+        run: |
+          mkdir -p "${RUNNER_TEMP}/never-rule-ui"
+          npx jest components/canvas/__tests__/AutonomyPanel.test.tsx --runInBand --no-coverage --watchman=false --json --outputFile="${RUNNER_TEMP}/never-rule-ui/jest.json"
+      - name: TypeScript
+        run: npx tsc --noEmit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: never-rule-delete-panel
+          path: ${{ runner.temp }}/never-rule-ui/jest.json
           retention-days: 30
