@@ -1,0 +1,34 @@
+{
+  "executed_source": "6ef982574a5d",
+  "source_git_blob_prefixes": {
+    "backend/core/agent_graduation_service.py": "d6278d2f212a",
+    "backend/core/models.py": "b2070fe4994a",
+    "backend/api/episode_routes.py": "5cffc3af22ab",
+    "backend/tests/test_graduation_audit_recent_episodes.py": "0cf56399e48c",
+    "backend/tests/test_graduation_readiness_tenant_scoping.py": "db455443502e",
+    "backend/tests/test_graduation_evidence_scope.py": "9a06982ada63",
+    "backend/tests/test_graduation_recorded_validation_contract.py": "5a29b5a9c2df",
+    ".github/workflows/ci.yml": "0dfbb00f9f00",
+    "backend/tests/fixtures/ci_backend_additions.json": "76589ee23bd1",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "e8c75cd1d9a3",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "2363512ebbbf",
+    "docs/agents/graduation.md": "c8f9d0e78f92",
+    "docs/engineering/work_orders/GRADUATION_AUDIT_RECENT_EPISODES_2026_12_02.md": "803fc2867f6f"
+  },
+  "artifact_git_blob_prefixes": {
+    "PROVENANCE.json": "7fe1cd74be3f",
+    "README.md": "0e405cf8c48b",
+    "REPRODUCTION.md": "01230d751904",
+    "VERIFICATION.json": "6c18d538833f",
+    "baseline/junit.xml": "8a6016b97d59",
+    "baseline/pytest.log": "40c0911f583d",
+    "ci-preservation.xml": "ed997cc00b17",
+    "ci-registration-negative.xml": "92e2cb3a4c2c",
+    "fixed/3.11/junit.xml": "917590e2c37c",
+    "fixed/3.11/pytest.log": "8dd4a147a7bc",
+    "fixed/3.14/junit.xml": "3a68d695a074",
+    "fixed/3.14/pytest.log": "643b0a587b9a",
+    "postflight_checks.py": "293334579715"
+  },
+  "app_complete": false
+}

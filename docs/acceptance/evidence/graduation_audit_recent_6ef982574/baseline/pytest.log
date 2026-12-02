@@ -1,0 +1,150 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.11.16, pytest-8.4.2, pluggy-1.6.0 -- /usr/local/opt/python@3.11/bin/python3.11
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT
+collecting ... collected 8 items
+
+../../../dev::test_public_audit_current_tier_is_not_empty[stored-string] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 12%]
+../../../dev::test_public_audit_current_tier_is_not_empty[cached-enum] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py FAILED [ 25%]
+../../../dev::test_recent_limit_and_order_preserve_scope_and_other_tiers[workspace] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py FAILED [ 37%]
+../../../dev::test_recent_limit_and_order_preserve_scope_and_other_tiers[tenant] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py FAILED [ 50%]
+../../../dev::test_audit_missing_or_foreign_target_is_not_disclosed[workspace] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 62%]
+../../../dev::test_audit_missing_or_foreign_target_is_not_disclosed[tenant] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 75%]
+../../../dev::test_audit_missing_or_foreign_target_is_not_disclosed[missing] <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [ 87%]
+../../../dev::test_empty_current_tier_remains_empty_without_promoting <- ../private/tmp/atom-graduation-audit-recent-20261202/backend/tests/test_graduation_audit_recent_episodes.py PASSED [100%]
+
+=================================== FAILURES ===================================
+___________ test_public_audit_current_tier_is_not_empty[cached-enum] ___________
+backend/tests/test_graduation_audit_recent_episodes.py:41: in test_public_audit_current_tier_is_not_empty
+    assert [e["id"] for e in body["recent_episodes"]]==["current-evidence"]
+E   AssertionError: assert [] == ['current-evidence']
+E     
+E     Right contains one more item: 'current-evidence'
+E     
+E     Full diff:
+E     + []
+E     - [
+E     -     'current-evidence',
+E     - ]
+____ test_recent_limit_and_order_preserve_scope_and_other_tiers[workspace] _____
+backend/tests/test_graduation_audit_recent_episodes.py:61: in test_recent_limit_and_order_preserve_scope_and_other_tiers
+    assert [e["id"] for e in body["recent_episodes"]]==[f"current-{i:02}" for i in range(11,1,-1)]
+E   AssertionError: assert [] == ['current-11', 'current-10', 'current-09', 'current-08', 'current-07', 'current-06', 'current-05', 'current-04', 'current-03', 'current-02']
+E     
+E     Right contains 10 more items, first extra item: 'current-11'
+E     
+E     Full diff:
+E     + []
+E     - [
+E     -     'current-11',
+E     -     'current-10',
+E     -     'current-09',
+E     -     'current-08',
+E     -     'current-07',
+E     -     'current-06',
+E     -     'current-05',
+E     -     'current-04',
+E     -     'current-03',
+E     -     'current-02',
+E     - ]
+______ test_recent_limit_and_order_preserve_scope_and_other_tiers[tenant] ______
+backend/tests/test_graduation_audit_recent_episodes.py:61: in test_recent_limit_and_order_preserve_scope_and_other_tiers
+    assert [e["id"] for e in body["recent_episodes"]]==[f"current-{i:02}" for i in range(11,1,-1)]
+E   AssertionError: assert [] == ['current-11', 'current-10', 'current-09', 'current-08', 'current-07', 'current-06', 'current-05', 'current-04', 'current-03', 'current-02']
+E     
+E     Right contains 10 more items, first extra item: 'current-11'
+E     
+E     Full diff:
+E     + []
+E     - [
+E     -     'current-11',
+E     -     'current-10',
+E     -     'current-09',
+E     -     'current-08',
+E     -     'current-07',
+E     -     'current-06',
+E     -     'current-05',
+E     -     'current-04',
+E     -     'current-03',
+E     -     'current-02',
+E     - ]
+=============================== warnings summary ===============================
+backend/core/graphrag_engine.py:196
+  /private/tmp/atom-graduation-audit-recent-20261202/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+backend/api/episode_routes.py:417
+  /private/tmp/atom-graduation-audit-recent-20261202/backend/api/episode_routes.py:417: FastAPIDeprecationWarning: `regex` has been deprecated, please use `pattern` instead
+    canvas_context_detail: str = Query("summary", regex="^(summary|standard|full)$"),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /private/tmp/atom-graduation-audit-route-baseline-a4-20261202/3.11-focused/junit.xml -
+============================= slowest 20 durations =============================
+16.79s setup    ::test_recent_limit_and_order_preserve_scope_and_other_tiers[tenant]
+11.04s setup    ::test_public_audit_current_tier_is_not_empty[stored-string]
+9.46s setup    ::test_audit_missing_or_foreign_target_is_not_disclosed[workspace]
+9.14s setup    ::test_public_audit_current_tier_is_not_empty[cached-enum]
+8.94s setup    ::test_recent_limit_and_order_preserve_scope_and_other_tiers[workspace]
+6.82s setup    ::test_audit_missing_or_foreign_target_is_not_disclosed[tenant]
+5.66s setup    ::test_audit_missing_or_foreign_target_is_not_disclosed[missing]
+5.05s setup    ::test_empty_current_tier_remains_empty_without_promoting
+0.18s call     ::test_public_audit_current_tier_is_not_empty[stored-string]
+0.11s call     ::test_recent_limit_and_order_preserve_scope_and_other_tiers[workspace]
+0.08s call     ::test_empty_current_tier_remains_empty_without_promoting
+0.07s call     ::test_public_audit_current_tier_is_not_empty[cached-enum]
+0.07s call     ::test_audit_missing_or_foreign_target_is_not_disclosed[tenant]
+0.04s call     ::test_recent_limit_and_order_preserve_scope_and_other_tiers[tenant]
+0.03s call     ::test_audit_missing_or_foreign_target_is_not_disclosed[workspace]
+0.03s call     ::test_audit_missing_or_foreign_target_is_not_disclosed[missing]
+0.00s teardown ::test_public_audit_current_tier_is_not_empty[cached-enum]
+0.00s teardown ::test_empty_current_tier_remains_empty_without_promoting
+0.00s teardown ::test_public_audit_current_tier_is_not_empty[stored-string]
+0.00s teardown ::test_recent_limit_and_order_preserve_scope_and_other_tiers[workspace]
+=========================== short test summary info ============================
+FAILED ../../../dev::test_public_audit_current_tier_is_not_empty[cached-enum] - AssertionError: assert [] == ['current-evidence']
+  
+  Right contains one more item: 'current-evidence'
+  
+  Full diff:
+  + []
+  - [
+  -     'current-evidence',
+  - ]
+FAILED ../../../dev::test_recent_limit_and_order_preserve_scope_and_other_tiers[workspace] - AssertionError: assert [] == ['current-11', 'current-10', 'current-09', 'current-08', 'current-07', 'current-06', 'current-05', 'current-04', 'current-03', 'current-02']
+  
+  Right contains 10 more items, first extra item: 'current-11'
+  
+  Full diff:
+  + []
+  - [
+  -     'current-11',
+  -     'current-10',
+  -     'current-09',
+  -     'current-08',
+  -     'current-07',
+  -     'current-06',
+  -     'current-05',
+  -     'current-04',
+  -     'current-03',
+  -     'current-02',
+  - ]
+FAILED ../../../dev::test_recent_limit_and_order_preserve_scope_and_other_tiers[tenant] - AssertionError: assert [] == ['current-11', 'current-10', 'current-09', 'current-08', 'current-07', 'current-06', 'current-05', 'current-04', 'current-03', 'current-02']
+  
+  Right contains 10 more items, first extra item: 'current-11'
+  
+  Full diff:
+  + []
+  - [
+  -     'current-11',
+  -     'current-10',
+  -     'current-09',
+  -     'current-08',
+  -     'current-07',
+  -     'current-06',
+  -     'current-05',
+  -     'current-04',
+  -     'current-03',
+  -     'current-02',
+  - ]
+============== 3 failed, 5 passed, 2 warnings in 76.86s (0:01:16) ==============
