@@ -1,8 +1,25 @@
 # Architecture Diagrams - Citation & JIT Fact Provision Systems
 
+> **Reference scope (2026-12-02):** This page retains a historical component/design
+> map. It is not a verified request trace, a promise that every integration is
+> enabled, or production qualification. Atom's current app is single-tenant;
+> workspace/user scope and compatibility tenant fields still matter. Dependency
+> versions come from [package.json](../../frontend-nextjs/package.json), not a
+> fixed version label in this drawing. Local state uses SQLite by default and
+> embedded file-backed stores; configured PostgreSQL and optional WebSocket
+> pub-sub have separate operational requirements.
+>
+> Use the [current API reference](../architecture/API_REFERENCE.md),
+> [graduation reference](../agents/graduation.md),
+> [verified workflows](../demo/VERIFIED_WORKFLOWS.md), and
+> [goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md) for current boundaries.
+> Registration of a service or retrieval of a lesson does not prove successful
+> live operation, learning transfer or unrestricted autonomy. Promotion follows
+> the current qualification/policy path, including explicit owner exceptions.
+
 **Version**: 1.0
 **Last Updated**: February 6, 2026
-**Status**: Production Ready
+**Status**: Historical design/reference; capabilities qualified separately
 
 ---
 
@@ -12,11 +29,11 @@ This document provides visual architecture diagrams for Atom's **Citation System
 
 ## Unified Platform Mapping
 
-This diagram provides the top-level architectural context for the entire ATOM Agent OS, mapping the flow from user interfaces to the intelligence tier and persistence layer.
+This diagram provides the top-level architectural context for the entire ATOM Agent OS, grouping interface, intelligence and persistence components. The arrows are a historical design map, not proof of current end-to-end wiring.
 
 ```mermaid
 graph TB
-    subgraph UI ["🎨 Frontend Layer (Next.js 14)"]
+    subgraph UI ["🎨 Frontend Layer (Next.js web)"]
         Canvas["Interactive Canvas UI<br/>(Real-time State)"]
         Dashboard["Admin Dashboard<br/>(BYOK/Analytics)"]
         Chat["Agent Chat Interface"]
@@ -36,13 +53,13 @@ graph TB
 
     subgraph LLM ["🧠 LLM & Intelligence Tier"]
         LLMService["LLMService<br/>(Cognitive Entry Point)"]
-        BYOK["BYOKHandler<br/>(Tenant Isolation)"]
+        BYOK["BYOKHandler<br/>(Scoped provider credentials)"]
         Tiering["Cognitive Tiering<br/>(5-Tier Logic)"]
         LearnRouter["Learning Router<br/>(Re-ranks BPC, flag-gated)"]
 
         subgraph Evolution ["🧬 Self-Evolution & Learning Loop"]
             Reflection["ReflectionPool<br/>(Mistake Storage / Critique)"]
-            Graduation["GraduationService<br/>(Performance Review / Promotion)"]
+            Graduation["Governed graduation review<br/>(Readiness and authorized promotion)"]
         end
     end
 
@@ -59,9 +76,9 @@ graph TB
     end
 
     subgraph Persistence ["💾 Persistence Layer"]
-        Postgres["PostgreSQL / Neon<br/>(System State / Maturity Auth)"]
+        Postgres["SQLAlchemy state<br/>(SQLite default / configured PostgreSQL)"]
         LanceDB["LanceDB<br/>(Mistake Memory / RAG)"]
-        Redis["Redis / Upstash<br/>(Queue / Collab Bus)"]
+        Redis["Optional Redis / Valkey<br/>(WebSocket pub-sub)"]
     end
 
     %% Wiring
@@ -74,17 +91,17 @@ graph TB
     BackgroundRunner -- "Scheduled Autonomous Task" --> LLMService
     
     %% THE GRADUATION TRIGGERS (DUAL-PATH)
-    LLMService -- "Event Trigger: Post-Task Success" --> Graduation
-    BackgroundRunner -- "Periodic Trigger: System Review" --> Graduation
+    LLMService -. "Recorded work evidence" .-> Graduation
+    BackgroundRunner -. "Proposed periodic review" .-> Graduation
     
-    %% THE LEARNING LOOP (MINIMAX M2.7)
+    %% REVIEWED LEARNING CONCEPTS
     LLMService -- "1. Record Mistake / Critique" --> Reflection
     Reflection -- "2. Persist to Mistake Memory" --> LanceDB
-    LLMService -- "3. Learning Retrieval (Mistake Correction)" --> LanceDB
+    LLMService -- "3. Candidate guidance retrieval" --> LanceDB
     
     %% THE GRADUATION LOGIC
-    Graduation -- "1. Analyze Streaks" --> LanceDB
-    Graduation -- "2. Promote Skill / Update Config" --> Postgres
+    Graduation -- "1. Read scoped episode evidence" --> Postgres
+    Graduation -- "2. Authorized maturity change" --> Postgres
     
     %% Standard Connections
     Orchestrator --> LLMService
@@ -99,8 +116,7 @@ graph TB
     %% Data Wiring
     Router --> Postgres
     LLMService --> BYOK
-    WS --> Redis
-    BackgroundRunner --> Redis
+    WS -. optional pub-sub .-> Redis
     Core_Integrations --> Postgres
 ```
 

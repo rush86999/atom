@@ -1,0 +1,50 @@
+{
+  "diagrams": [
+    {
+      "file": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "line": 293,
+      "file_blob_prefix": "8ef584ed16a4",
+      "graph_blob_prefix": "684d26e3a7fa",
+      "render_id": 1,
+      "exact_render_graph_matches_final_source": true,
+      "render_input_file_blob_prefix": "8ef584ed16a4"
+    },
+    {
+      "file": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "line": 406,
+      "file_blob_prefix": "8ef584ed16a4",
+      "graph_blob_prefix": "7ce487f9de6b",
+      "render_id": 2,
+      "exact_render_graph_matches_final_source": true,
+      "render_input_file_blob_prefix": "8ef584ed16a4"
+    },
+    {
+      "file": "docs/platform/architecture.md",
+      "line": 28,
+      "file_blob_prefix": "6a7de08da6c0",
+      "graph_blob_prefix": "c583e7a598c5",
+      "render_id": 3,
+      "exact_render_graph_matches_final_source": true,
+      "render_input_file_blob_prefix": "6a7de08da6c0"
+    },
+    {
+      "file": "docs/reference/ARCHITECTURE_DIAGRAMS.md",
+      "line": 34,
+      "file_blob_prefix": "72a90a85da68",
+      "graph_blob_prefix": "4a860fc4efaa",
+      "render_id": 4,
+      "exact_render_graph_matches_final_source": true,
+      "render_input_file_blob_prefix": "72a90a85da68"
+    },
+    {
+      "file": "docs/testing/PROPERTY_TEST_DECISION_TREE.md",
+      "line": 42,
+      "file_blob_prefix": "da86d3d5ae27",
+      "graph_blob_prefix": "637b9dadab2c",
+      "render_id": 5,
+      "exact_render_graph_matches_final_source": true,
+      "render_input_file_blob_prefix": "dc4f439eacd4"
+    }
+  ],
+  "note": "Final prose-only edits changed the testing document blob after rendering; all5 exact rendered graph blocks were independently matched against final candidate source. No render was regenerated to change historical evidence."
+}
