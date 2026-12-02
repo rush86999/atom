@@ -286,13 +286,17 @@ def test_current_version_patch_cannot_adopt_work_after_cancellation(route_env, t
 
 
 def test_virtual_three_day_information_wait_preserves_active_budget(route_env, tmp_path, monkeypatch):
+    import time
+    from datetime import datetime
     import api.assignment_routes as routes
     body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
     body["budget"] = {"max_wall_seconds": 30}
     # Persisted ISO timestamps have microsecond precision. Start the virtual
-    # clock on an exact second so duplicate waits cannot accrue a discarded
-    # fractional-microsecond tail. Keep exact budget equality below.
-    clock = [1_700_000_000.0]
+    # clock on an exact CURRENT second so it agrees with persisted task start
+    # times and duplicate waits cannot accrue a discarded sub-microsecond tail.
+    # A historical epoch would make active elapsed time clamp to zero.
+    clock = [float(int(time.time()))]
+    initial_clock = clock[0]
     original_factory = routes._executor
     def executor_for_clock(run):
         executor = original_factory(run)
@@ -311,7 +315,9 @@ def test_virtual_three_day_information_wait_preserves_active_budget(route_env, t
     record = route_env["lifecycle"].get_task(run_id)
     assert len(record["assignment"]["steps"]) == 1
     assert record["assignment"]["steps"][0]["status"] == "applied"
-    paused = record["assignment"]["budget"]["paused_seconds"]
+    budget = record["assignment"]["budget"]
+    assert abs(datetime.fromisoformat(budget["started_at"]).timestamp() - initial_clock) < 30
+    paused = budget["paused_seconds"]
     assert paused >= 72 * 3600 - 1
     duplicate = route_env["client"].post(f"/api/assignments/{run_id}/sources", json=arrival)
     assert duplicate.status_code == 200 and duplicate.json()["status"] == "already_present", duplicate.text
