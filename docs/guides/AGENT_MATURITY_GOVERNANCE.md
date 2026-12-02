@@ -182,7 +182,7 @@ ATOM_SANDBOX_EGRESS_ENABLED=false   # Opt-in network isolation
 - [Agent Graduation](../agents/graduation.md) — Promotion criteria
 - [Sandbox Layer](../architecture/SANDBOX_LAYER.md) — Real security boundary
 - [Trust vs Sandbox](../security/TRUST_VS_SANDBOX.md) — Conceptual foundation
-- [Execution Sandbox Gate](../core/sandbox_gate.py) — Code reference
+- [Execution Sandbox Gate](../../backend/core/sandbox_gate.py) — Code reference
 
 ---
 

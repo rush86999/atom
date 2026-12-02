@@ -1,0 +1,29 @@
+{
+  "at": "2026-12-02T11:51:26.562754+00:00",
+  "basis": "3b2cea4ec790",
+  "scope": "Operations-guide migration subsection correction; not full migration/runtime qualification",
+  "source_paths": [
+    "backend/alembic/versions/",
+    "backend/scripts/initialize_postgres.py",
+    "docs/operations/postgresql-production.md"
+  ],
+  "static_graph": {
+    "revision_records": 171,
+    "heads": 7,
+    "missing_parents": 0,
+    "duplicate_ids": 0
+  },
+  "corrected": [
+    "ambiguous singular migration target",
+    "offline SQL generation presented as guaranteed dry run",
+    "unqualified relative downgrade and restore into occupied target",
+    "version/table count/health presented as sufficient integrity proof"
+  ],
+  "official_sources": [
+    "https://alembic.sqlalchemy.org/en/latest/branches.html",
+    "https://alembic.sqlalchemy.org/en/latest/offline.html"
+  ],
+  "commands_executed": 0,
+  "databases_opened": 0,
+  "full_goal_complete": false
+}
