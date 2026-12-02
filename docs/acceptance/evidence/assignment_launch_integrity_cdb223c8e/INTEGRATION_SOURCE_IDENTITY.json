@@ -1,0 +1,14 @@
+{
+  "executed_commit": "8dbe8ea9f3cf",
+  "tree": "0ad89a71a346",
+  "parents": [
+    "97d431526043",
+    "cdb223c8e0a8"
+  ],
+  "runtime_file_equivalence": "All non-documentation files identical to tested PR head cdb223c8e; integration differs only in3documentation files.",
+  "integration_documentation_delta": [
+    "docs/engineering/OLLAMA_REFERENCE_ACCURACY_2026_12_02.json",
+    "docs/getting_started/INSTALLATION.md",
+    "docs/getting_started/run-with-ollama.md"
+  ]
+}
