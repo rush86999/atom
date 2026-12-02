@@ -1,0 +1,11 @@
+flowchart LR
+  R[Authenticated request and original operation] --> A[Current User and Canvas or Agent scope]
+  A --> C[Claim exact authority, source and prior material]
+  C --> T[SQL target, audit and sealed original receipt]
+  T --> V[Fresh result readback]
+  V --> S[Verified or already applied]
+  T --> U[Unavailable confirmation: retain original]
+  T --> F[Correction follow-through reservation]
+  F --> D[Original dispatch admission and marker]
+  D --> M[Separate model transport]
+  M --> J[Journal and sealed child proof]
