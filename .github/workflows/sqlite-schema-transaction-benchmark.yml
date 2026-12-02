@@ -1,0 +1,45 @@
+name: SQLite full-schema transaction benchmark
+on:
+  push:
+    branches: [codex/sqlite-schema-transaction-benchmark-20261202]
+permissions:
+  contents: read
+jobs:
+  same-runner-schema-comparison:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install unchanged backend requirements
+        working-directory: backend
+        run: python -m pip install -r requirements.txt
+      - name: Compare full schemas without changing durability
+        env:
+          TESTING: '1'
+          SECRET_KEY: 'ci-test-secret-key'
+          ENVIRONMENT: testing
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -o pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/schema-benchmark-bootstrap.db"
+          export ATOM_DATA_DIR="$RUNNER_TEMP/schema-benchmark-data"
+          export ATOM_LANCEDB_PATH="$RUNNER_TEMP/schema-benchmark-lance"
+          export LANCEDB_URI="$ATOM_LANCEDB_PATH"
+          python .github/scripts/sqlite_schema_transaction_benchmark.py 2>&1 | tee "$RUNNER_TEMP/schema-benchmark.log"
+      - name: Retain all timing and schema evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlite-full-schema-comparison-python311
+          path: |
+            ${{ runner.temp }}/schema-benchmark.log
+            ${{ runner.temp }}/sqlite-schema-benchmark/*.json
+          if-no-files-found: warn
+          retention-days: 30
