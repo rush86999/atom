@@ -1629,9 +1629,10 @@ def compile_employee_proposal(
                 "arguments": dict(read.get("arguments") or {}),
                 "requires": list(read.get("requires") or []),
             })
-    if not selected_sources:
-        # The existing planner requires an authorized source even for an
-        # action read; use the context's first source as the declared scope.
+    if not selected_sources and (reads or not normalized.get("clarification")):
+        # Preserve the existing action-read scope fallback. A question-only
+        # proposal selects no read: its authorized handles are retained by
+        # the caller separately from executable source selection.
         first = (context.get("sources") or [None])[0]
         if first:
             source = source_ids.get(str(first.get("source_id") or ""))

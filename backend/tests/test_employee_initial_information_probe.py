@@ -12,6 +12,25 @@ from tests.test_assignment_routes import route_env
 
 def _request(env, tmp_path, monkeypatch, *, with_source, keyed=True):
     calls = {'proposals': 0}
+    # Temporary isolated diagnostic: observe only exception type/site inside
+    # the admission owner. Never expose raw exceptions through the public API.
+    import core.assignment_launch_write_service as launch_owner
+    original_admission = launch_owner.admit_original_launch
+    async def traced_admission(*args, **kwargs):
+        import sys
+        previous = sys.gettrace()
+        def trace(frame, event, value):
+            if frame.f_code.co_filename.endswith("assignment_launch_write_service.py"):
+                if event == "exception":
+                    print("ADMISSION_DIAGNOSTIC", value[0].__name__, frame.f_code.co_name, frame.f_lineno)
+                return trace
+            return None
+        sys.settrace(trace)
+        try:
+            return await original_admission(*args, **kwargs)
+        finally:
+            sys.settrace(previous)
+    monkeypatch.setattr(launch_owner, "admit_original_launch", traced_admission)
     async def proposal(_context, **_kwargs):
         calls['proposals'] += 1
         return {'proposal': {'proposal_kind': 'clarification',
