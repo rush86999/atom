@@ -65,6 +65,20 @@ print('offline guard controls passed')
         self.assertEqual(summarize('untrusted-tool', 1, b'unknown secret')['categories'], [])
         self.assertEqual(summarize('untrusted-tool', 1, b'unknown secret')['tool'], 'other')
 
+    def test_catalog_diagnostics_keep_definitions_private_and_stable(self):
+        import runpy
+        fingerprint = runpy.run_path(str(ROOT/'scripts/acceptance/current_schema_pg_restore.py'))['catalog_fingerprints']
+        a = {'object_key':['fixture','one'], 'attributes':{'not_null':True}, 'definition':'private-default-marker', 'extra':'discard-me'}
+        b = {'object_key':['fixture','two'], 'attributes':{}, 'definition':None}
+        result = fingerprint([a,b])
+        self.assertEqual(result, fingerprint([b,a]))
+        encoded = json.dumps(result)
+        self.assertNotIn('private-default-marker', encoded)
+        self.assertNotIn('discard-me', encoded)
+        changed = dict(a, definition='different-private-marker')
+        self.assertNotEqual(fingerprint([a]), fingerprint([changed]))
+        self.assertNotEqual(fingerprint([b]), fingerprint([dict(b, definition='')]))
+
     def test_main_harness_refuses_non_hosted_before_creating_paths(self):
         result=subprocess.run([sys.executable,str(ROOT/'scripts/acceptance/current_schema_pg_restore.py')],
             env={'PATH':os.environ['PATH'],'GITHUB_ACTIONS':'false','PYTHONDONTWRITEBYTECODE':'1'},capture_output=True,text=True,timeout=10)

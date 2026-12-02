@@ -77,3 +77,10 @@ No successful database qualification is inferred from that scanner repair.
 
 Additional primary references: [Docker run environment inheritance](https://docs.docker.com/reference/cli/docker/container/run/#env)
 and the [official PostgreSQL image](https://raw.githubusercontent.com/docker-library/docs/master/postgres/README.md).
+
+
+## Measured current-schema negative
+
+Run46963705632 at0075dd049 failed exact SQL snapshot comparison:383source/383restored public tables have identical row counts/content hashes; migration heads and sequence state match. The combined schema-catalog fingerprint differs. The owned container was removed and verified absent. Original snapshots/result remain retained, so this is not a restore qualification or a data-loss claim.
+
+The next diagnostic adds deterministic per-object columns/indexes/constraints fingerprints and typed catalog attributes. Raw defaults and index/constraint definitions remain private; the original strict combined fingerprint comparison stays enforced. Five offline admission/guard/privacy controls pass. Read the actual object differences before changing a comparison or choosing a product repair. No local PostgreSQL/API/app world was run.

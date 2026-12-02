@@ -54,6 +54,16 @@ def command_failure_summary(tool, returncode, stderr):
         'categories': sorted(key for key, phrase in signatures.items() if phrase in text)}
 
 
+
+def catalog_fingerprints(rows):
+    """Retain object identity/typed catalog attributes, never raw definitions."""
+    result = [{"object_key": row["object_key"], "attributes": row["attributes"],
+        "definition_sha256": hashlib.sha256(json.dumps(row["definition"],
+            ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()}
+        for row in rows]
+    return sorted(result, key=lambda row: (json.dumps(row["object_key"]), row["definition_sha256"]))
+
+
 def main():
     global STAGE
     require(os.environ.get('GITHUB_ACTIONS') == 'true', 'Hosted GitHub runner required')
@@ -105,9 +115,18 @@ def main():
         indexes = sql(database, "SELECT tablename,indexname,indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY tablename,indexname;")
         constraints = sql(database, "SELECT c.relname,k.conname,pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' ORDER BY c.relname,k.conname;")
         sequences = sql(database, "SELECT sequencename,data_type,start_value,min_value,max_value,increment_by,cycle,cache_size,last_value FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename;")
+        # Extra structural diagnostics keep literal default/index/constraint
+        # definitions private; the original strict combined hash remains below.
+        def objects(query):
+            rows = sql(database, query).splitlines()
+            return catalog_fingerprints([json.loads(row) for row in rows])
+        columns = objects("SELECT json_build_object('object_key',json_build_array(c.relname,a.attname),'attributes',json_build_object('type',format_type(a.atttypid,a.atttypmod),'not_null',a.attnotnull,'generated',a.attgenerated),'definition',pg_get_expr(d.adbin,d.adrelid)) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE n.nspname='public' AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped;")
+        index_objects = objects("SELECT json_build_object('object_key',json_build_array(tablename,indexname),'attributes',json_build_object(),'definition',indexdef) FROM pg_indexes WHERE schemaname='public';")
+        constraint_objects = objects("SELECT json_build_object('object_key',json_build_array(c.relname,k.conname),'attributes',json_build_object('type',k.contype,'validated',k.convalidated,'deferrable',k.condeferrable,'deferred',k.condeferred),'definition',pg_get_constraintdef(k.oid)) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public';")
         heads = sql(database, 'SELECT version_num FROM public.alembic_version ORDER BY version_num;').splitlines()
         return {'tables': tables, 'heads': heads, 'schema_catalog_sha256': hashlib.sha256((structure+indexes+constraints).encode()).hexdigest(),
-                'sequence_state_sha256': hashlib.sha256(sequences.encode()).hexdigest()}
+                'sequence_state_sha256': hashlib.sha256(sequences.encode()).hexdigest(),
+                'catalog_objects': {'columns': columns, 'indexes': index_objects, 'constraints': constraint_objects}}
     secret = secrets.token_urlsafe(48)
     password = 'Restore-' + secrets.token_hex(16) + '!9'
     email = 'restore-qualification@example.com'
