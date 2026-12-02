@@ -27,7 +27,7 @@ predicate** — so agents decide when they're done against a `definition_of_done
 
 | Flag | Default | Gates |
 |---|---|---|
-| `ATOM_OBJECTIVE_LOOP_ENABLED` | **false** | Whether `execute()` resolves an Objective from context; off → loop uses `max_steps` exactly (parity) |
+| `ATOM_OBJECTIVE_LOOP_ENABLED` | **true** | Whether `execute()` resolves an Objective from context; off → loop uses `max_steps` exactly (parity) |
 
 ## The `Objective` model
 

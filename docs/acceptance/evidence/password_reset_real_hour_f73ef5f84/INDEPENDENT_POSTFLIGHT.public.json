@@ -1,0 +1,23 @@
+{
+  "phase": "qualified_real_hour_boundary",
+  "at": "2026-12-02T07:19:45.320789+00:00",
+  "model_calls": 0,
+  "new_api_calls": 0,
+  "source_writes": 0,
+  "app_complete": false,
+  "source": "git-prefix:f73ef5f845f1",
+  "elapsed_seconds": 3610.0105930408463,
+  "seconds_before_expiry": 36.650738,
+  "seconds_after_expiry": 9.958286,
+  "distinct_phase_pids": [
+    46247,
+    51900,
+    52101
+  ],
+  "expired_attempt_no_effect": true,
+  "fresh_positive": true,
+  "duplicate_refused": true,
+  "current_account_scope_preserved": true,
+  "source_unchanged": true,
+  "scope": "Actual elapsed-hour public auth handlers with controlled SMTP and scratch SQL; not browser, real mail, full-main boot or whole-auth acceptance"
+}

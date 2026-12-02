@@ -1,0 +1,32 @@
+{
+  "at": "2026-12-02T08:31:07.755175+00:00",
+  "source": "9d77b7399de1",
+  "objective_flag_source_blob": "246e6529bf6b",
+  "actual_pure_module_executed": true,
+  "results": {
+    "unset": true,
+    "false": false,
+    "0": false,
+    "true": true,
+    "1": true
+  },
+  "findings": [
+    {
+      "path": "docs/architecture/AGENT_ENVIRONMENT.md",
+      "problem": "Overview says default ON; feature-flag table says false; actual function defaults True."
+    },
+    {
+      "path": "docs/INDEX.md",
+      "problem": "BYOK Integration / Multi-provider LLM setup links to the Community Skills Integration Guide, not provider setup. Local file existence did not catch semantic mismatch."
+    }
+  ],
+  "scope": "Feature-flag helper and document title/content comparison only; no agent loop, app, database/provider call or all-docs acceptance.",
+  "provenance": "Derived JSON from the actual retained source-only helper execution and document content review; identifiers shortened to navigational12-character prefixes. Full original report retained privately.",
+  "base_main": "0f1b4d81f560",
+  "helper_blob_identical_at_base_main": true,
+  "corrections": {
+    "objective_flag_table": "default true; false/0 remain the documented kill switch",
+    "index": "BYOK Provider Setup now targets existing LLM Providers Guide; pricing/catalogue not newly qualified"
+  },
+  "app_complete": false
+}

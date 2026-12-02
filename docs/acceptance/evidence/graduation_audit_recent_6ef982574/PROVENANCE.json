@@ -1,0 +1,54 @@
+{
+  "raw_artifacts": {
+    "baseline/pytest.log": {
+      "original_private_path": "/private/tmp/atom-graduation-audit-route-baseline-a4-20261202/3.11-focused/pytest.log",
+      "byte_identical": true
+    },
+    "baseline/junit.xml": {
+      "original_private_path": "/private/tmp/atom-graduation-audit-route-baseline-a4-20261202/3.11-focused/junit.xml",
+      "byte_identical": true
+    },
+    "ci-registration-negative.xml": {
+      "original_private_path": "/private/tmp/atom-graduation-audit-ci-preservation-20261202.xml",
+      "byte_identical": true
+    },
+    "ci-preservation.xml": {
+      "original_private_path": "/private/tmp/atom-graduation-audit-ci-preservation-fixed-20261202.xml",
+      "byte_identical": true
+    },
+    "fixed/3.11/pytest.log": {
+      "original_private_path": "/private/tmp/atom-graduation-audit-route-fixed-20261202/3.11-focused/pytest.log",
+      "byte_identical": true
+    },
+    "fixed/3.11/junit.xml": {
+      "original_private_path": "/private/tmp/atom-graduation-audit-route-fixed-20261202/3.11-focused/junit.xml",
+      "byte_identical": true
+    },
+    "fixed/3.14/pytest.log": {
+      "original_private_path": "/private/tmp/atom-graduation-audit-route-fixed-20261202/3.14-focused/pytest.log",
+      "byte_identical": true
+    },
+    "fixed/3.14/junit.xml": {
+      "original_private_path": "/private/tmp/atom-graduation-audit-route-fixed-20261202/3.14-focused/junit.xml",
+      "byte_identical": true
+    }
+  },
+  "setup_failures": [
+    {
+      "path": "/private/tmp/atom-graduation-audit-route-baseline-20261202",
+      "cause": "Restricted drive identity read; guard refused before world creation.",
+      "tests_run": 0
+    },
+    {
+      "path": "/private/tmp/atom-graduation-audit-route-baseline-a2-20261202",
+      "cause": "Minimal checkout omitted services package.",
+      "tests_run": 0
+    },
+    {
+      "path": "/private/tmp/atom-graduation-audit-route-baseline-a3-20261202",
+      "cause": "Minimal checkout omitted analytics package.",
+      "tests_run": 0
+    }
+  ],
+  "derived_json": "VERIFICATION and manifest summarize retained records; raw logs/XML copied unchanged. Full private source hashes and original worlds retained."
+}

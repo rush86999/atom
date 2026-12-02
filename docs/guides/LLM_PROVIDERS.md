@@ -1,375 +1,176 @@
-# LLM Providers Guide — Complete Setup & Comparison
+# LLM provider setup and routing reference
 
-> **Quick decision**: 
-> - **Free local** → [Ollama](../getting_started/run-with-ollama.md) (no API key, runs on your hardware)
-> - **Lowest cost cloud** → [OpenCode Go](OPENCODE_GO_PROVIDER.md) (subscription, ~90% savings)
-> - **Best quality** → OpenAI / Anthropic (pay-per-token, highest capability)
-> - **Model variety** → OpenRouter (unified gateway, 100+ models)
-> - **Specialized** → DeepSeek (code/reasoning), Gemini (long context), GLM (Chinese)
+Atom can use configured local or hosted model routes. A provider account, an API
+credential, a discovered model and permission to serve this request are separate
+requirements. Configuring a key does not qualify every model or guarantee task
+quality, cost, context length or uninterrupted service.
 
----
+This reference was checked against repository declarations and official provider
+documentation on December 2, 2026. Model lists, prices, subscription allowances
+and endpoint support change; use the current official pages below rather than a
+fixed model ranking or a universal savings percentage.
 
-## Provider Comparison Matrix
+## Choose an account and endpoint
 
-| Provider | Cost Model | Best For | Context | Tools | Vision | Reasoning | Setup |
-|----------|------------|----------|---------|-------|--------|-----------|-------|
-| **Ollama** | Free (hardware) | Privacy, offline, dev | 8K–128K | ✅ | ❌ | ❌ | `OLLAMA_BASE_URL` |
-| **OpenCode Go** | Subscription ($/mo) | High volume, code | 200K | ✅ | ❌ | ✅ | `OPENCODE_API_KEY` |
-| **OpenAI** | Pay-per-token | General, quality | 128K–1M | ✅ | ✅ | ✅ | `OPENAI_API_KEY` |
-| **Anthropic** | Pay-per-token | Reasoning, safety | 200K | ✅ | ✅ | ✅ | `ANTHROPIC_API_KEY` |
-| **DeepSeek** | Pay-per-token | Code, math, reasoning | 64K | ✅ | ❌ | ✅ | `DEEPSEEK_API_KEY` |
-| **Gemini** | Pay-per-token | Long context, multimodal | 2M | ✅ | ✅ | ✅ | `GOOGLE_API_KEY` |
-| **OpenRouter** | Pay-per-token | Model variety | Varies | ✅ | Varies | Varies | `OPENROUTER_API_KEY` |
-| **GLM** | Pay-per-token | Chinese, reasoning | 128K | ✅ | ❌ | ✅ | `GLM_API_KEY` |
-| **MiniMax** | Pay-per-token | Long context | 200K+ | ✅ | ❌ | ❌ | `MINIMAX_API_KEY` |
+| Route family | Configuration name declared in Atom | Official setup reference |
+|---|---|---|
+| Local Ollama | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | [Ollama local FAQ](https://docs.ollama.com/faq) |
+| OpenCode gateway | `OPENCODE_API_KEY` | [OpenCode Go access, limits and endpoints](https://opencode.ai/docs/console/go/) |
+| OpenAI | `OPENAI_API_KEY` | [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart) |
+| Anthropic | `ANTHROPIC_API_KEY` | [Claude API introduction](https://platform.claude.com/docs/en/intro) |
+| DeepSeek | `DEEPSEEK_API_KEY` | [DeepSeek API setup](https://api-docs.deepseek.com/) |
+| Google Gemini | `GOOGLE_API_KEY` | [Gemini API setup](https://aistudio.google.com/docs/get-started) |
+| OpenRouter | `OPENROUTER_API_KEY` | [OpenRouter quickstart](https://openrouter.ai/docs/quickstart) |
+| Zhipu GLM | `GLM_API_KEY` | Check the account/endpoint distinction below |
+| MiniMax | `MINIMAX_API_KEY` | [MiniMax API prerequisites](https://platform.minimax.io/docs/guides/quickstart-preparation) |
 
----
+These are configuration declarations, not live-provider qualifications or an
+exhaustive provider catalogue. Tool calling, vision, reasoning and usable
+context depend on the actual model/endpoint and Atom's current routing metadata.
+A provider-wide checkmark is not sufficient evidence for those capabilities.
 
-## Quick Setup by Provider
+### Local Ollama
 
-### Ollama (Free Local) — Recommended First
+Install Ollama using its official instructions and choose a locally supported
+model that fits the machine's disk and memory. Downloading several large models
+is not a prerequisite for configuring Atom. The [local setup guide](../getting_started/run-with-ollama.md)
+is a separate operator reference; this document does not repeat an installation
+or certify a particular model's quality.
 
-```bash
-# 1. Install Ollama
-curl -fsSL https://ollama.ai/install.sh | sh
+Example configuration, after the chosen model is installed:
 
-# 2. Pull a model
-ollama pull llama3:8b        # 4.7GB, general
-ollama pull deepseek-coder:6.7b  # 3.8GB, code
-ollama pull gemma2:9b        # 5.4GB, strong reasoning
-
-# 3. Configure Atom (backend/.env)
+```dotenv
 OLLAMA_BASE_URL=http://localhost:11434/v1
-OLLAMA_MODEL=llama3:8b
-ATOM_LOCAL_ONLY=true         # Blocks all cloud providers
-
-# 4. Restart backend
-```
-
-**Pros**: Zero cost, total privacy, no rate limits, works offline  
-**Cons**: Needs GPU/RAM, slower than cloud, limited model quality
-
-> 📖 Full guide: [Run with Ollama](../getting_started/run-with-ollama.md)
-
----
-
-### OpenCode Go (Low-Cost Cloud) — Best Value for Production
-
-```bash
-# 1. Get key from https://opencode.ai
-# 2. Configure (backend/.env)
-OPENCODE_API_KEY=sk-opencode-...
-OPENCODE_RPM=60              # Adjust to your plan
-OPENCODE_TPM=2000000
-OPENCODE_MAX_CONTEXT=200000
-
-# 3. Restart backend
-```
-
-**Pros**: ~90% cheaper than direct APIs, 200K context, code-specialized models  
-**Cons**: Requires subscription, fewer model choices
-
-> 📖 Full guide: [OpenCode Go Provider](OPENCODE_GO_PROVIDER.md)
-
----
-
-### OpenAI (Best General Quality)
-
-```bash
-# 1. Get key from https://platform.openai.com/api-keys
-# 2. Configure (backend/.env)
-OPENAI_API_KEY=sk-...
-# Optional: override default model
-MODEL_NAME=gpt-4o-mini
-```
-
-**Models available**: `gpt-4o`, `gpt-4o-mini`, `gpt-4-turbo`, `gpt-3.5-turbo`  
-**Pros**: Highest quality, best tool use, reliable  
-**Cons**: Most expensive, rate limits on lower tiers
-
----
-
-### Anthropic (Best Reasoning & Safety)
-
-```bash
-# 1. Get key from https://console.anthropic.com/
-# 2. Configure (backend/.env)
-ANTHROPIC_API_KEY=sk-ant-...
-```
-
-**Models available**: `claude-3-5-sonnet-20241022`, `claude-3-5-haiku-20241022`, `claude-3-opus-20240229`  
-**Pros**: Best reasoning, constitutional AI, large context  
-**Cons**: Expensive, stricter rate limits
-
----
-
-### DeepSeek (Best for Code/Reasoning)
-
-```bash
-# 1. Get key from https://platform.deepseek.com/
-# 2. Configure (backend/.env)
-DEEPSEEK_API_KEY=...
-```
-
-**Models**: `deepseek-chat` (V3), `deepseek-reasoner` (R1)  
-**Pros**: Excellent code/reasoning, cheaper than OpenAI/Anthropic  
-**Cons**: No vision, smaller context (64K)
-
----
-
-### Google Gemini (Best Long Context)
-
-```bash
-# 1. Get key from https://aistudio.google.com/app/apikey
-# 2. Configure (backend/.env)
-GOOGLE_API_KEY=...
-```
-
-**Models**: `gemini-1.5-pro` (2M context), `gemini-1.5-flash` (1M context)  
-**Pros**: Massive context, multimodal, competitive pricing  
-**Cons**: Tool use less reliable, newer API
-
----
-
-### OpenRouter (Model Variety Gateway)
-
-```bash
-# 1. Get key from https://openrouter.ai/keys
-# 2. Configure (backend/.env)
-OPENROUTER_API_KEY=...
-OPENROUTER_RPM=50            # Conservative defaults
-OPENROUTER_TPM=1000000
-OPENROUTER_MAX_CONTEXT=200000
-```
-
-**Pros**: 100+ models via single key, automatic fallbacks  
-**Cons**: Shared rate limits, markup on token prices
-
----
-
-## Routing: How Atom Chooses Providers
-
-Atom uses **BPC (Best Provider Candidate)** ranking. For each request:
-
-```
-1. Classify complexity → SIMPLE / MODERATE / COMPLEX / ADVANCED
-2. Filter providers by:
-   - Has valid API key configured
-   - Supports required features (tools, vision, reasoning)
-   - Context window ≥ request needs
-3. Score each candidate:
-   value = cost_score × quality_score × latency_score × headroom_factor
-4. Top-ranked wins (fallback chain on failure)
-```
-
-### Force a Provider/Tier Per Request
-
-```bash
-# Force budget tier (prefers OpenCode Go, Ollama, cheap models)
-curl -X POST http://localhost:8001/api/agent/route \
-  -H "x-atom-tier: budget" \
-  -d '{"request": "..."}'
-
-# Force specific model
-curl -X POST http://localhost:8001/api/agent/route \
-  -H "x-atom-model: gpt-4o" \
-  -d '{"request": "..."}'
-
-# Force cognitive tier (routes to appropriate provider)
-curl -X POST http://localhost:8001/api/agent/route \
-  -H "x-atom-tier: reasoning" \
-  -d '{"request": "Complex math problem"}'
-```
-
-> 📖 Details: [Routing Strategies](../reference/ROUTING_STRATEGIES.md) | [Routing Headers](../reference/ROUTING_HEADERS.md)
-
----
-
-## Cost Optimization Strategies
-
-### 1. Tier-Based Routing (Automatic)
-
-Set `ATOM_GATEWAY_PREFER_COST=true` (default) to bias toward cheaper providers for simple tasks.
-
-### 2. Cognitive Tiers
-
-| Tier | Use Case | Typical Provider |
-|------|----------|------------------|
-| `budget` | Chat, classification | OpenCode Go, Ollama |
-| `balanced` | General tasks | DeepSeek, GPT-4o-mini |
-| `reasoning` | Math, logic | DeepSeek-R1, Claude |
-| `coding` | Code gen/debug | DeepSeek-Coder, Kimi |
-| `premium` | Critical quality | GPT-4o, Opus |
-
-### 3. Daily/Monthly Budgets
-
-```bash
-# backend/.env
-ATOM_DAILY_BUDGET=10.00      # $10/day hard cap
-ATOM_MONTHLY_BUDGET=200.00   # $200/month hard cap
-```
-
-### 4. Model-Specific Routing
-
-```bash
-# Cheap model for simple, expensive for complex
-# Automatic via complexity classification
-```
-
----
-
-## Troubleshooting Provider Issues
-
-| Issue | Diagnosis | Fix |
-|-------|-----------|-----|
-| "No providers configured" | No API keys set | Add at least one key to `backend/.env` |
-| "All providers failed" | All keys invalid/rate-limited | Check keys, wait for reset, add fallbacks |
-| Wrong model chosen | Complexity misclassified | Use `x-atom-tier` or `x-atom-model` header |
-| High costs | Premium models winning | Set `ATOM_GATEWAY_PREFER_COST=true`, check budgets |
-| Slow responses | Provider latency | Check `/api/llm/providers/health`, adjust routing |
-| Context errors | Request > provider limit | Use Gemini (2M) or reduce input |
-
-### Debug Commands
-
-```bash
-# List configured providers
-curl http://localhost:8001/api/llm/providers
-
-# Check provider health + rate limits
-curl http://localhost:8001/api/llm/providers/health
-
-# See routing decision for a request
-curl -X POST http://localhost:8001/api/agent/route \
-  -H "Content-Type: application/json" \
-  -d '{"request": "Your test prompt"}' | jq '{provider, model, tier, complexity}'
-
-# View rate tracker (OpenCode Go, OpenRouter)
-curl http://localhost:8001/api/debug/rate-tracker
-```
-
----
-
-## Environment Variables Summary
-
-Add to `backend/.env`:
-
-```bash
-# === OPTIONAL: set at least ONE to enable LLM features ===
-OPENAI_API_KEY=sk-...
-# ANTHROPIC_API_KEY=sk-ant-...
-# DEEPSEEK_API_KEY=...
-# GOOGLE_API_KEY=...
-# GLM_API_KEY=...
-# MINIMAX_API_KEY=...
-# OPENROUTER_API_KEY=...
-# OPENCODE_API_KEY=sk-opencode-...
-# OLLAMA_BASE_URL=http://localhost:11434/v1  # For local
-
-# === OPTIONAL: Routing behavior ===
-ATOM_GATEWAY_PREFER_COST=true        # Cost-aware routing (default: true)
-ATOM_GATEWAY_ENABLED=true            # Enable /v1/* gateway (default: true)
-ATOM_LEARNING_ROUTER=false           # Learning router (default: false)
-MODEL_NAME=gpt-3.5-turbo             # Default model fallback
-MAX_TOKENS=2048                      # Default max tokens
-TEMPERATURE=0.7                      # Default temperature
-
-# === OPTIONAL: OpenCode Go tuning ===
-OPENCODE_RPM=60
-OPENCODE_TPM=2000000
-OPENCODE_MAX_CONTEXT=200000
-
-# === OPTIONAL: OpenRouter tuning ===
-OPENROUTER_RPM=50
-OPENROUTER_TPM=1000000
-OPENROUTER_MAX_CONTEXT=200000
-
-# === OPTIONAL: Budgets ===
-ATOM_DAILY_BUDGET=10.00
-ATOM_MONTHLY_BUDGET=200.00
-
-# === OPTIONAL: Local-only mode ===
-ATOM_LOCAL_ONLY=false                # true = block ALL cloud providers
-```
-
----
-
-## Recommended Configurations
-
-### Development (Free)
-```bash
-OLLAMA_BASE_URL=http://localhost:11434/v1
-OLLAMA_MODEL=llama3:8b
+OLLAMA_MODEL=your-installed-local-model
 ATOM_LOCAL_ONLY=true
 ```
 
-### Production - Cost Optimized
-```bash
-OPENCODE_API_KEY=sk-opencode-...      # Primary
-DEEPSEEK_API_KEY=...                  # Fallback for reasoning
-OPENAI_API_KEY=sk-...                 # Fallback for quality
-ATOM_GATEWAY_PREFER_COST=true
-ATOM_DAILY_BUDGET=20.00
+`ATOM_LOCAL_ONLY` requests Atom's local-only routing admission. Confirm that the
+selected endpoint and model actually run locally: a local daemon's cloud
+features have their own settings. A loopback URL alone is not proof that no
+other process sends data to a cloud service. Local inference still consumes
+hardware, memory, disk and electricity; it is not a universal zero-cost or
+unlimited-performance promise.
+
+### OpenCode Go and other subscriptions
+
+OpenCode documents model-specific access, usage limits, privacy settings and
+endpoints. Consult the [current Go documentation](https://opencode.ai/docs/console/go/)
+for the account you are using. A model appearing in a catalogue does not imply
+that every subscription or API key can serve it. No fixed savings percentage,
+unlimited usage or permanently available free model is promised here.
+
+Atom's `OPENCODE_RPM`, `OPENCODE_TPM` and `OPENCODE_MAX_CONTEXT` are local routing
+configuration inputs. They do not raise the provider's allowance or establish
+that every served model has the same context window. Use the supported gateway
+configuration and current admitted catalogue; do not change eligibility to hide
+an authorization or unsupported-model failure.
+
+### GLM account and endpoint distinction
+
+The inspected `glm` route in Atom targets
+`https://open.bigmodel.cn/api/paas/v4`. Z.AI's
+[API quickstart](https://docs.z.ai/guides/overview/quick-start) distinguishes
+standard API access from a dedicated Coding Plan endpoint. A ZCode desktop/CLI
+login is not automatically the credential consumed by Atom's `GLM_API_KEY`
+route. Verify the exact account entitlement, credential type and supported
+endpoint before expecting that route to work; this reference does not certify
+ZCode subscription reuse or configure a new endpoint on the user's behalf.
+
+## Configure Atom
+
+Use the provider settings exposed by your supported product profile, or the
+installation's private configuration mechanism. Set only the selected
+provider's credential variables; never put real keys in repository examples,
+logs or acceptance evidence. Existing local credential storage and operator
+policy remain authoritative; an environment edit need not replace a saved key.
+
+For example, an operator selecting the OpenAI API route can set the following
+in their private installation configuration, replacing the placeholder locally:
+
+```dotenv
+OPENAI_API_KEY=replace-with-your-private-api-key
 ```
 
-### Production - Quality Optimized
-```bash
-OPENAI_API_KEY=sk-...                 # Primary
-ANTHROPIC_API_KEY=sk-ant-...          # Reasoning fallback
-DEEPSEEK_API_KEY=...                  # Code fallback
-GOOGLE_API_KEY=...                    # Long context fallback
-ATOM_DAILY_BUDGET=100.00
-```
+Select one supported credential source; the other route families use the names
+in the table above. Do not install every provider or paste placeholder values
+as if they were working credentials.
 
-### Enterprise - Maximum Coverage
-```bash
-# All providers configured
-OPENAI_API_KEY=...
-ANTHROPIC_API_KEY=...
-DEEPSEEK_API_KEY=...
-GOOGLE_API_KEY=...
-GLM_API_KEY=...
-MINIMAX_API_KEY=...
-OPENROUTER_API_KEY=...
-OPENCODE_API_KEY=...
-OLLAMA_BASE_URL=http://localhost:11434/v1  # Local fallback
-ATOM_LEARNING_ROUTER=true             # Enable learning router
-ATOM_GATEWAY_BUDGET_ALERTS=true       # Spend alerts
-```
+Restart the owned backend through the documented operator procedure after a
+configuration change. A running process may retain the previous configuration.
+The repository's [restart script](../../scripts/restart_backend.sh) snapshots the
+existing development database; do not restart another operator's world from a
+copied example.
 
----
+Use a model currently admitted for the required features and request size.
+Do not copy an old model id or choose a larger provider context as a workaround
+for missing routing evidence. An application request can also be refused by a
+current permission, profile, provider-policy, strict-pin or budget boundary.
 
-## FAQ
+## Inspect configuration before inference
 
-**Q: Can I use multiple providers simultaneously?**  
-A: Yes. Atom routes each request to the best provider. All configured providers participate in BPC ranking.
+The current declarations in [BYOK routes](../../backend/api/byok_routes.py)
+include these authenticated reads:
 
-**Q: How do I know which provider was used?**  
-A: Response includes `provider` and `model` fields. Check `/api/llm/providers/health` for stats.
+| Read | What it establishes |
+|---|---|
+| `GET /api/ai/providers` | Configured provider status for the current scope |
+| `GET /api/ai/providers/{provider_id}` | One declared provider's current status |
+| `GET /api/v1/byok/health` | Key-management router health; not a live credential/model test |
 
-**Q: What if a provider fails mid-request?**  
-A: Automatic fallback to next-ranked provider. Streaming requests retry transparently.
+A listed provider or key-present indicator is not a successful generation, a
+cost measurement or a task-quality result. This source review does not certify
+all routes as mounted in every release profile. The former guide's generic
+unauthenticated debug/routing commands are not a substitute for the supported
+current surface and are omitted here.
 
-**Q: Does OpenCode Go work with the LLM Gateway (`/v1/*`)?**  
-A: Yes. Gateway keys (`atom_sk_*`) route through the same BPC layer.
+If the operator authorizes inference, use a small known-input task in the
+supported UI, inspect the actual served provider/model and compare the output
+with the expected result. That is a separate live check with its own usage;
+this documentation edit performs none.
 
-**Q: How do I add a custom provider?**  
-A: Add to `PROVIDER_TIERS` and `COST_EFFICIENT_MODELS` in `byok_handler.py`, implement client init.
+## Routing, interruption and cost
 
-**Q: Can I use Azure OpenAI / AWS Bedrock?**  
-A: Not natively. Use OpenRouter (supports both) or implement custom provider.
+The shared [BYOK handler](../../backend/core/llm/byok_handler.py) resolves eligible
+routes under current provider policy, catalogue/capability evidence, local-only
+admission, pins, context and request controls. Configured providers do not all
+participate automatically. Ranking is an implementation policy, not a guarantee
+that the cheapest or highest-quality model always wins.
 
----
+A fallback may be unavailable or refused. In particular, after visible streaming
+content has been yielded, the request's shared retry state prevents another
+generation attempt from duplicating the visible answer. A partial interrupted
+answer is not a completed result; do not advertise seamless retry after content
+has already reached the user.
 
-## Related Documentation
+Use the supported budget controls and inspect actual account usage. A configured
+routing preference or a local rate/context estimate is not a provider billing
+cap. This guide does not promise a hard daily/monthly limit from unverified
+environment-variable examples, or a fixed cost/latency improvement. Any live
+cost or quality claim needs its own measured, authorized qualification.
 
-- [OpenCode Go Provider](OPENCODE_GO_PROVIDER.md) — Deep dive
-- [Run with Ollama](../getting_started/run-with-ollama.md) — Local setup
-- [Routing Strategies](../reference/ROUTING_STRATEGIES.md) — BPC, fusion, cascade
-- [Routing Headers](../reference/ROUTING_HEADERS.md) — Per-request control
-- [Cognitive Tier System](../architecture/COGNITIVE_TIER_SYSTEM.md) — 5-tier routing
-- [Learning LLM Router](../architecture/LEARNING_LLM_ROUTER.md) — Feedback-based re-ranking
-- [Environment Variables](../reference/ENVIRONMENT_VARIABLES.md) — Complete reference
+## Troubleshooting
 
----
+| Symptom | Check before changing configuration |
+|---|---|
+| No eligible route | Credential source, supported endpoint, current discovery, profile and provider policy |
+| Authorization or quota refusal | The exact account/key's current entitlement and limits; do not keep retrying a paid call blindly |
+| Context/capability refusal | The selected model's admitted evidence and actual input size, rather than a provider-wide maximum |
+| Unexpected served route | Actual response provenance or the request's retained evidence; a configured preference is not proof of service |
+| Interrupted stream | Retain the partial/interruption state; a second automatic generation must not duplicate visible content |
+| Changed key appears unused | Saved-key precedence and whether the owned backend has reloaded configuration |
 
-*Last Updated: August 2026*
+## Developer references and qualification limits
+
+- [Provider declarations](../../backend/api/byok_routes.py)
+- [Shared runtime handler](../../backend/core/llm/byok_handler.py)
+- [Local rate/context declarations](../../backend/core/llm/provider_rate_limits.py)
+- [OpenCode catalogue source and pricing provenance](../../backend/core/llm/opencode_catalog.py)
+- [Routing strategies](../reference/ROUTING_STRATEGIES.md) and
+  [routing headers](../reference/ROUTING_HEADERS.md) are separate references;
+  they do not waive the current route's authentication, pins or policy.
+
+The official links were researched; no model was downloaded, credential tested,
+provider invoked, budget spent or external message sent to qualify this edit.
+The app's live model quality, broad provider compatibility and complete
+reference-accuracy goals remain separately open.

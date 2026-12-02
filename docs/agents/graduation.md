@@ -987,20 +987,33 @@ else:
 
 ### What's in the Audit Trail?
 
+The public read is `GET /api/episodes/graduation/audit/{agent_id}`. It uses
+the authenticated user's current tenant/workspace scope; a missing or foreign
+agent returns 404. Internal service callers must supply that same authorized
+scope. `total_episodes` and the maturity counts include scoped history, while
+`recent_episodes` contains at most ten newest entries from the agent's current
+maturity. An empty current-tier list does not mean there is no older evidence.
+This read neither promotes an agent nor certifies regulatory compliance.
+
+The following is illustrative data, not a captured qualification result.
+
 ```python
-audit = await service.get_graduation_audit_trail(agent_id="agent_123")
+audit = await service.get_graduation_audit_trail(
+    agent_id="agent_123", tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
+)
 
 # Returns:
 {
     "agent_id": "agent_123",
     "agent_name": "Tax Calculation Agent",
-    "current_maturity": "INTERN",
+    "current_maturity": "intern",
     "total_episodes": 45,
     "total_interventions": 8,
     "avg_constitutional_score": 0.87,
     "episodes_by_maturity": {
-        "STUDENT": 15,
-        "INTERN": 30
+        "student": 15,
+        "intern": 30
     },
     "recent_episodes": [
         {
@@ -1019,13 +1032,17 @@ audit = await service.get_graduation_audit_trail(agent_id="agent_123")
 
 ```python
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
-# Generate compliance report
-audit = await service.get_graduation_audit_trail(agent_id="agent_123")
+# Export the scoped recorded evidence; this is not a compliance certificate.
+agent_id = "agent_123"
+audit = await service.get_graduation_audit_trail(
+    agent_id=agent_id, tenant_id=authorized_tenant_id,
+    workspace_id=authorized_workspace_id,
+)
 
 report = {
-    "generated_at": datetime.now().isoformat(),
+    "generated_at": datetime.now(timezone.utc).isoformat(),
     "agent_info": {
         "id": audit["agent_id"],
         "name": audit["agent_name"],
@@ -1041,7 +1058,7 @@ report = {
 }
 
 # Save to file
-with open(f"graduation_audit_{agent_id}_{datetime.now().date()}.json", "w") as f:
+with open(f"graduation_audit_{agent_id}_{datetime.now(timezone.utc).date()}.json", "w") as f:
     json.dump(report, f, indent=2)
 
 print(f"Audit trail saved: {f.name}")

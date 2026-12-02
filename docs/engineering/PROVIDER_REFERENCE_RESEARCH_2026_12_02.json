@@ -1,0 +1,46 @@
+{
+  "at": "2026-12-02T08:40:24.880658+00:00",
+  "basis": "Repository source plus official documentation retrieved2026-12-02; no live provider qualification.",
+  "base": "ba0179226cf3",
+  "source_git_blob_prefixes": {
+    "backend/api/byok_routes.py": "45d69f1c4a3a",
+    "backend/core/llm/byok_handler.py": "e6f45e3d841a",
+    "backend/core/byok_endpoints.py": "9a572d452eaa",
+    "backend/core/llm/provider_rate_limits.py": "484fede6d7cd",
+    "backend/core/llm/opencode_catalog.py": "c58d80355116"
+  },
+  "official_sources": [
+    "https://opencode.ai/docs/console/go/",
+    "https://docs.ollama.com/faq",
+    "https://docs.z.ai/guides/overview/quick-start",
+    "https://developers.openai.com/api/docs/quickstart",
+    "https://platform.claude.com/docs/en/intro",
+    "https://api-docs.deepseek.com/",
+    "https://aistudio.google.com/docs/get-started",
+    "https://openrouter.ai/docs/quickstart",
+    "https://platform.minimax.io/docs/guides/quickstart-preparation"
+  ],
+  "removed_unqualified_examples": [
+    "Universal90percent savings and best-provider quality rankings",
+    "Fixed historical model lists and provider-wide feature/context promises",
+    "Unauthenticated generic inference/debug commands",
+    "Unverified daily/monthly environment billing-cap claims",
+    "Transparent streaming retry after visible partial content"
+  ],
+  "added_boundaries": [
+    "Subscription credential/endpoint and per-model entitlement distinct from configured key",
+    "Local rate/context estimates distinct from provider allowance",
+    "Current declared authenticated reads distinct from live service/quality",
+    "GLM BigModel configured endpoint is not automatically a ZCode login or Z.AI Coding Plan endpoint",
+    "No no-cloud guarantee inferred solely from loopback endpoint"
+  ],
+  "app_complete": false,
+  "source_validation": {
+    "local_file_links": 10,
+    "configuration_names_checked": 14,
+    "authenticated_route_declarations_checked": 3,
+    "inference_calls": 0,
+    "scope": "Source declarations and references only; no boot/OpenAPI/live provider/model/cost quality claim.",
+    "prior_checker_setup_failure": "First Git-object link check did not normalize ../ segments; corrected checker, not a document/source defect."
+  }
+}
