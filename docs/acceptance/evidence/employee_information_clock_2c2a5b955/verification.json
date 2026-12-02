@@ -1,0 +1,51 @@
+{
+  "executed_source_prefix": "2c2a5b955ad9",
+  "run": 46989752541,
+  "job": 143853183843,
+  "python": "3.11",
+  "passed": 34,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "same_original795_case_identities": true,
+  "test_correction": "Current whole-second virtual clock plus task-start alignment assertion; original exact duplicate paused_seconds equality retained. Fixed historical epoch predecessors are not used as budget qualification.",
+  "runtime_changes_from795": [],
+  "frontend_tree_identical_to795": true,
+  "process_twins": {
+    "no-source": {
+      "phase": "passed",
+      "distinct_pids": [
+        2516,
+        2524,
+        2533,
+        2550
+      ],
+      "same_task_and_question": true,
+      "controlled_proposals": 0,
+      "actual_model_calls": 0,
+      "read_only_inspection_writes": [],
+      "startup_added_work": false
+    },
+    "with-source": {
+      "phase": "passed",
+      "distinct_pids": [
+        2562,
+        2569,
+        2573,
+        2575
+      ],
+      "same_task_and_question": true,
+      "controlled_proposals": 1,
+      "actual_model_calls": 0,
+      "read_only_inspection_writes": [],
+      "startup_added_work": false
+    }
+  },
+  "limits": [
+    "Backend controlled auth/SQLite/proposal/process qualification only. No new frontend/browser/affected/main17 pass claimed by this packet.",
+    "Virtual72hours is not the protected real48hour trial. No live model/provider or unfamiliar-domain competence.",
+    "Source795 browser/frontend/affected evidence remains historical, with runtime identity checked; no new campaign or combined test result fabricated.",
+    "Parent acceptance, actual main integration, all17 trusted checks and final review remain required."
+  ],
+  "app_complete": false
+}
