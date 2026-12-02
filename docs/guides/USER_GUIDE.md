@@ -27,7 +27,7 @@ Atom is a **self-hosted AI agent workforce** — a team of governed, sandboxed a
 ### First Time Setup
 
 1. **Deploy Atom**
-   - **Quick local**: `git clone && make setup && make backend` (see [Quick Start](getting_started/quick-start.md))
+   - **Quick local**: `git clone && make setup && make backend` (see [Quick Start](../getting_started/quick-start.md))
    - **Docker**: `docker compose -f docker-compose-personal.yml up -d --build`
    - **DigitalOcean 1-click**: [Deploy →](https://cloud.digitalocean.com/apps/new?repo=https://github.com/rush86999/atom/tree/main&config=deploy/digitalocean/app.yaml)
 
@@ -115,7 +115,7 @@ When an agent run is missing information, it pauses and asks — the Agents page
 - Versioned copy-on-install: publishing snapshots a credential-stripped blueprint; installs are fresh instances
 - **Per-instance user↔agent chat** — talk to the agent about *this specific app instance*
 
-[Mini-Apps User Guide →](guides/MINI_APPS_GUIDE.md)
+[Mini-Apps User Guide →](MINI_APPS_GUIDE.md)
 
 ### 🔌 46+ Business Integrations
 
@@ -134,7 +134,7 @@ When an agent run is missing information, it pauses and asks — the Agents page
 
 Each integration supports OAuth 2.0 with encrypted token storage (Fernet), auto-refresh, and webhook verification.
 
-[Third-Party Integrations Guide →](integrations/THIRD_PARTY_INTEGRATIONS.md)
+[Third-Party Integrations Guide →](../integrations/THIRD_PARTY_INTEGRATIONS.md)
 
 ### 🧠 Memory & Intelligence
 
@@ -157,7 +157,7 @@ Each integration supports OAuth 2.0 with encrypted token storage (Fernet), auto-
 | **Data-Taint Tracking** | Restricted data observed in a run blocks external outbound actions |
 | **External MCP Client** | Connect to arbitrary external MCP servers (Cloudflare portals) |
 
-[Security Architecture →](docs/architecture/CLOUDFLARE_OS_SECURITY.md)
+[Security Architecture →](../architecture/CLOUDFLARE_OS_SECURITY.md)
 
 ---
 
@@ -217,11 +217,11 @@ Each integration supports OAuth 2.0 with encrypted token storage (Fernet), auto-
 | **Port in use** | Use different `--port`; update `NEXT_PUBLIC_API_URL` |
 | **ModuleNotFoundError (backend.api)** | Run uvicorn from repo root with `PYTHONPATH=$PWD:$PWD/backend` |
 
-[Full Troubleshooting →](getting_started/TROUBLESHOOTING.md)
+[Full Troubleshooting →](../getting_started/TROUBLESHOOTING.md)
 
 ### Getting Help
 
-1. **Documentation** — [Docs Index](INDEX.md) | [Architecture](architecture/README.md)
+1. **Documentation** — [Docs Index](../INDEX.md) | [Architecture](../architecture/README.md)
 2. **GitHub Issues** — [Report bugs](https://github.com/rush86999/atom/issues)
 3. **Discussions** — [GitHub Discussions](https://github.com/rush86999/atom/discussions)
 4. **Marketplace** — [atomagentos.com](https://atomagentos.com)
@@ -232,18 +232,18 @@ Each integration supports OAuth 2.0 with encrypted token storage (Fernet), auto-
 
 | Topic | Link |
 |-------|------|
-| **Quick Start** | [getting_started/quick-start.md](getting_started/quick-start.md) |
-| **Installation Options** | [getting_started/INSTALLATION.md](getting_started/INSTALLATION.md) |
-| **LLM Providers** | [guides/LLM_PROVIDERS.md](guides/LLM_PROVIDERS.md) |
-| **Agent Governance** | [guides/AGENT_MATURITY_GOVERNANCE.md](guides/AGENT_MATURITY_GOVERNANCE.md) |
-| **Memory Systems** | [guides/MEMORY_SYSTEMS.md](guides/MEMORY_SYSTEMS.md) |
-| **Execution Sandbox** | [guides/EXECUTION_SANDBOX.md](guides/EXECUTION_SANDBOX.md) |
-| **Mini-Apps** | [guides/MINI_APPS_GUIDE.md](guides/MINI_APPS_GUIDE.md) |
-| **Office Automation** | [guides/ATOM_OFFICE_AUTOMATION_GUIDE.md](guides/ATOM_OFFICE_AUTOMATION_GUIDE.md) |
-| **Third-Party Integrations** | [integrations/THIRD_PARTY_INTEGRATIONS.md](integrations/THIRD_PARTY_INTEGRATIONS.md) |
-| **API Reference** | [api/OVERVIEW.md](api/OVERVIEW.md) |
-| **Environment Variables** | [reference/ENVIRONMENT_VARIABLES.md](reference/ENVIRONMENT_VARIABLES.md) |
+| **Quick Start** | [getting_started/quick-start.md](../getting_started/quick-start.md) |
+| **Installation Options** | [getting_started/INSTALLATION.md](../getting_started/INSTALLATION.md) |
+| **LLM Providers** | [guides/LLM_PROVIDERS.md](LLM_PROVIDERS.md) |
+| **Agent Governance** | [guides/AGENT_MATURITY_GOVERNANCE.md](AGENT_MATURITY_GOVERNANCE.md) |
+| **Memory Systems** | [guides/MEMORY_SYSTEMS.md](MEMORY_SYSTEMS.md) |
+| **Execution Sandbox** | [guides/EXECUTION_SANDBOX.md](EXECUTION_SANDBOX.md) |
+| **Mini-Apps** | [guides/MINI_APPS_GUIDE.md](MINI_APPS_GUIDE.md) |
+| **Office Automation** | [guides/ATOM_OFFICE_AUTOMATION_GUIDE.md](ATOM_OFFICE_AUTOMATION_GUIDE.md) |
+| **Third-Party Integrations** | [integrations/THIRD_PARTY_INTEGRATIONS.md](../integrations/THIRD_PARTY_INTEGRATIONS.md) |
+| **API Reference** | [api/OVERVIEW.md](../api/OVERVIEW.md) |
+| **Environment Variables** | [reference/ENVIRONMENT_VARIABLES.md](../reference/ENVIRONMENT_VARIABLES.md) |
 
 ---
 
-**Atom is constantly evolving.** We welcome your feedback and contributions — see [CONTRIBUTING.md](../CONTRIBUTING.md).
+**Atom is constantly evolving.** We welcome your feedback and contributions — see [CONTRIBUTING.md](../../CONTRIBUTING.md).

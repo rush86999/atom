@@ -623,7 +623,7 @@ GET /api/v1/auto-dev/evolutions/{evolution_id}
 ### Learn More
 - **[Agent Graduation Guide](../agents/graduation.md)** - Promote agents to unlock Auto-Dev
 - **[Episodic Memory](../intelligence/episodic-memory.md)** - Understanding episodes and learning
-- **[Python Packages Security](../security/python-packages.md)** - Container security and sandbox architecture
+- **[Python Packages Security](../security/packages.md)** - Container security and sandbox architecture
 
 ### Explore
 - **[Evolution Strategies](#best-practices)** - Advanced evolution techniques (see Best Practices above)

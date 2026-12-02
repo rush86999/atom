@@ -1,0 +1,216 @@
+{
+  "at": "2026-12-02T11:47:55.539597+00:00",
+  "basis": "3b2cea4ec790",
+  "scope": "Correct confirmed inline navigation destinations only; no runtime, command, architecture or guide-content qualification",
+  "documents_scanned": 78,
+  "local_links_checked": 497,
+  "corrected_links": [
+    {
+      "file": "docs/guides/AGENT_MATURITY_GOVERNANCE.md",
+      "line_before": 185,
+      "old_target": "../core/sandbox_gate.py",
+      "new_target": "../../backend/core/sandbox_gate.py"
+    },
+    {
+      "file": "docs/guides/AUTO_DEV_USER_GUIDE.md",
+      "line_before": 626,
+      "old_target": "../security/python-packages.md",
+      "new_target": "../security/packages.md"
+    },
+    {
+      "file": "docs/guides/EXECUTION_SANDBOX.md",
+      "line_before": 298,
+      "old_target": "../core/sandbox_policy.py",
+      "new_target": "../../backend/core/sandbox_policy.py"
+    },
+    {
+      "file": "docs/guides/EXECUTION_SANDBOX.md",
+      "line_before": 299,
+      "old_target": "../core/sandbox_gate.py",
+      "new_target": "../../backend/core/sandbox_gate.py"
+    },
+    {
+      "file": "docs/guides/EXECUTION_SANDBOX.md",
+      "line_before": 300,
+      "old_target": "../core/sandbox_fs.py",
+      "new_target": "../../backend/core/sandbox_fs.py"
+    },
+    {
+      "file": "docs/guides/EXECUTION_SANDBOX.md",
+      "line_before": 301,
+      "old_target": "../core/sandbox_tripwire.py",
+      "new_target": "../../backend/core/sandbox_tripwire.py"
+    },
+    {
+      "file": "docs/guides/EXECUTION_SANDBOX.md",
+      "line_before": 302,
+      "old_target": "../core/sandbox_caps.py",
+      "new_target": "../../backend/core/sandbox_caps.py"
+    },
+    {
+      "file": "docs/guides/EXECUTION_SANDBOX.md",
+      "line_before": 303,
+      "old_target": "../core/sandbox_runtime/",
+      "new_target": "../../backend/core/sandbox_runtime/"
+    },
+    {
+      "file": "docs/guides/EXECUTION_SANDBOX.md",
+      "line_before": 304,
+      "old_target": "../core/provenance.py",
+      "new_target": "../../backend/core/provenance.py"
+    },
+    {
+      "file": "docs/guides/EXECUTION_SANDBOX.md",
+      "line_before": 305,
+      "old_target": "../core/llm/action_judge.py",
+      "new_target": "../../backend/core/llm/action_judge.py"
+    },
+    {
+      "file": "docs/guides/MEMORY_SYSTEMS.md",
+      "line_before": 281,
+      "old_target": "../tools/memory_tool.py",
+      "new_target": "../../backend/tools/memory_tool.py"
+    },
+    {
+      "file": "docs/guides/QUEEN_AGENT_USER_GUIDE.md",
+      "line_before": 654,
+      "old_target": "../../ATOM_ENHANCEMENT_PLAN.md",
+      "new_target": "../../archive/root_files/ATOM_ENHANCEMENT_PLAN.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 30,
+      "old_target": "getting_started/quick-start.md",
+      "new_target": "../getting_started/quick-start.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 118,
+      "old_target": "guides/MINI_APPS_GUIDE.md",
+      "new_target": "MINI_APPS_GUIDE.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 137,
+      "old_target": "integrations/THIRD_PARTY_INTEGRATIONS.md",
+      "new_target": "../integrations/THIRD_PARTY_INTEGRATIONS.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 160,
+      "old_target": "docs/architecture/CLOUDFLARE_OS_SECURITY.md",
+      "new_target": "../architecture/CLOUDFLARE_OS_SECURITY.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 220,
+      "old_target": "getting_started/TROUBLESHOOTING.md",
+      "new_target": "../getting_started/TROUBLESHOOTING.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 224,
+      "old_target": "INDEX.md",
+      "new_target": "../INDEX.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 224,
+      "old_target": "architecture/README.md",
+      "new_target": "../architecture/README.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 235,
+      "old_target": "getting_started/quick-start.md",
+      "new_target": "../getting_started/quick-start.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 236,
+      "old_target": "getting_started/INSTALLATION.md",
+      "new_target": "../getting_started/INSTALLATION.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 237,
+      "old_target": "guides/LLM_PROVIDERS.md",
+      "new_target": "LLM_PROVIDERS.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 238,
+      "old_target": "guides/AGENT_MATURITY_GOVERNANCE.md",
+      "new_target": "AGENT_MATURITY_GOVERNANCE.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 239,
+      "old_target": "guides/MEMORY_SYSTEMS.md",
+      "new_target": "MEMORY_SYSTEMS.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 240,
+      "old_target": "guides/EXECUTION_SANDBOX.md",
+      "new_target": "EXECUTION_SANDBOX.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 241,
+      "old_target": "guides/MINI_APPS_GUIDE.md",
+      "new_target": "MINI_APPS_GUIDE.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 242,
+      "old_target": "guides/ATOM_OFFICE_AUTOMATION_GUIDE.md",
+      "new_target": "ATOM_OFFICE_AUTOMATION_GUIDE.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 243,
+      "old_target": "integrations/THIRD_PARTY_INTEGRATIONS.md",
+      "new_target": "../integrations/THIRD_PARTY_INTEGRATIONS.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 244,
+      "old_target": "api/OVERVIEW.md",
+      "new_target": "../api/OVERVIEW.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 245,
+      "old_target": "reference/ENVIRONMENT_VARIABLES.md",
+      "new_target": "../reference/ENVIRONMENT_VARIABLES.md"
+    },
+    {
+      "file": "docs/guides/USER_GUIDE.md",
+      "line_before": 249,
+      "old_target": "../CONTRIBUTING.md",
+      "new_target": "../../CONTRIBUTING.md"
+    },
+    {
+      "file": "docs/operations/MONITORING_SETUP.md",
+      "line_before": 11,
+      "old_target": "://kuberneteseecs-configuration",
+      "new_target": "#kuberneteseecs-configuration"
+    },
+    {
+      "file": "docs/operations/task-queue.md",
+      "line_before": 592,
+      "old_target": "../backend/core/task_queue.py",
+      "new_target": "../../backend/core/task_queue.py"
+    }
+  ],
+  "monitoring_anchor": "Existing Kubernetes/ECS Configuration heading; existing neighboring ToC anchor convention preserved",
+  "historical_target": "Archived enhancement plan explicitly labeled historical",
+  "app_complete": false,
+  "candidate_recheck": {
+    "documents": 78,
+    "local_file_links": 496,
+    "missing_tracked_targets": 0,
+    "scope": "same inline Markdown subset; anchors/content/rendering not certified"
+  }
+}
