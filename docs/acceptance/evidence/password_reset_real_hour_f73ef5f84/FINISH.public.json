@@ -1,0 +1,29 @@
+{
+  "phase": "expired_refused_fresh_positive_passed",
+  "pid": 52101,
+  "at": "2026-12-02T07:19:28.858233+00:00",
+  "elapsed_monotonic_seconds": 3610.0105930408463,
+  "expired_verify_valid": false,
+  "expired_reset_status": 400,
+  "expired_attempt_changed_credential": false,
+  "expired_attempt_consumed_token": false,
+  "fresh_reset_verified": true,
+  "duplicate_fresh_status": 400,
+  "user_rows": 1,
+  "reset_token_rows": 2,
+  "source_hashes": {
+    "backend/core/auth_endpoints.py": "sha256-prefix:adbe116311da",
+    "backend/core/auth.py": "sha256-prefix:af2701e37da9",
+    "backend/core/auth_2fa_write_service.py": "sha256-prefix:9c8249df80b0",
+    "backend/core/security/auth_rate_limit.py": "sha256-prefix:11389f3d3efc",
+    "backend/core/security/rbac.py": "sha256-prefix:09c87b426c93",
+    "backend/core/database.py": "sha256-prefix:6eb5b065fa64",
+    "backend/core/models.py": "sha256-prefix:8f87e780f461",
+    "backend/core/email_utils.py": "sha256-prefix:e8ac15946daf",
+    "backend/api/auth_routes.py": "sha256-prefix:4843df4139da",
+    "backend/core/lazy_integration_registry.py": "sha256-prefix:98464346c6b1",
+    "backend/accounting/models.py": "sha256-prefix:39439807d69b",
+    "backend/sales/models.py": "sha256-prefix:902a3897c59e"
+  },
+  "scope": "Actual elapsed-time public auth handlers, controlled SMTP and scratch SQL; no browser, live mail, full-main boot, whole-auth or whole-goal claim"
+}

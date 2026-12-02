@@ -1,0 +1,38 @@
+{
+  "provenance": "Independent post-run readonly SQL; token material/password hashes/emails excluded",
+  "users": [
+    {
+      "id": "hour-user",
+      "role": "member",
+      "status": "active",
+      "is_active": 1,
+      "workspace_id": "hour-workspace",
+      "tenant_id": "hour-tenant"
+    }
+  ],
+  "tokens": [
+    {
+      "id": "3b37cc8f-f16d-4727-bf22-fa2e95bb092a",
+      "user_id": "hour-user",
+      "tenant_id": "hour-tenant",
+      "expires_at": "2026-12-02 07:19:18.899947",
+      "used": 1,
+      "used_at": "2026-12-02 07:19:29.782970"
+    },
+    {
+      "id": "073aa983-99a0-4e6d-9825-5a70407f6d95",
+      "user_id": "hour-user",
+      "tenant_id": "hour-tenant",
+      "expires_at": "2026-12-02 08:19:29.340298",
+      "used": 1,
+      "used_at": "2026-12-02 07:19:29.782113"
+    }
+  ],
+  "counts": {
+    "users": 1,
+    "workspaces": 1,
+    "tenants": 1,
+    "password_reset_tokens": 2
+  },
+  "note": "Both rows are used after the fresh positive invalidates other outstanding links. The expired-attempt no-effect assertion was captured before that positive."
+}
