@@ -1,0 +1,133 @@
+name: Assignment original-launch repair diagnostic
+on:
+  push:
+    branches: [codex/assignment-launch-original-repair-20261202]
+permissions:
+  contents: read
+jobs:
+  public-api-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install unchanged backend dependencies
+        working-directory: backend
+        run: python -m pip install -r requirements.txt
+      - name: Exercise original-launch and separate-intent controls
+        working-directory: backend
+        env:
+          TESTING: '1'
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+          SECRET_KEY: 'ci-test-secret-key'
+          ENVIRONMENT: testing
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -o pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/assignment-launch-bootstrap.db"
+          export ATOM_DATA_DIR="$RUNNER_TEMP/assignment-launch-data"
+          export ATOM_LANCEDB_PATH="$RUNNER_TEMP/assignment-launch-lance"
+          export LANCEDB_URI="$ATOM_LANCEDB_PATH"
+          export ATOM_OFFICE_DIR="$RUNNER_TEMP/assignment-launch-office"
+          mkdir -p "$RUNNER_TEMP/assignment-launch-results"
+          export ATOM_ASSIGNMENT_PROCESS_EVIDENCE_DIR="$RUNNER_TEMP/assignment-launch-results/process"
+          git rev-parse HEAD > "$RUNNER_TEMP/assignment-launch-results/executed-source.txt"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_initial_material_probe.py tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -vv --tb=short --durations=10 --basetemp "$RUNNER_TEMP/assignment-launch-unit" --junitxml "$RUNNER_TEMP/assignment-launch-results/junit.xml" 2>&1 | tee "$RUNNER_TEMP/assignment-launch-results/pytest.log"
+      - name: Compare identical affected cohorts against current main
+        env:
+          TESTING: '1'
+          SECRET_KEY: 'ci-test-secret-key'
+          ENVIRONMENT: testing
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: python .github/scripts/assignment_launch_compare.py
+      - name: Preserve failures and positive twins
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: assignment-launch-repair-python311
+          path: ${{ runner.temp }}/assignment-launch-results/
+          if-no-files-found: warn
+          retention-days: 30
+
+  guided-browser-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend-nextjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend-nextjs/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Original submission browser-state controls
+        run: npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
+      - name: Type-check the integrated guided panel
+        run: npx tsc --noEmit
+
+  guided-served-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TESTING: '1'
+      ENVIRONMENT: testing
+      SECRET_KEY: ci-test-secret-key
+      ATOM_ASSIGNMENT_LAUNCH_BROWSER: '1'
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend-nextjs/package-lock.json
+      - name: Install unchanged backend and browser dependencies on hosted runner
+        working-directory: backend
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install chromium
+      - name: Install unchanged frontend dependencies on hosted runner
+        working-directory: frontend-nextjs
+        run: npm ci --ignore-scripts
+      - name: Real page response-loss and reload recovery
+        working-directory: backend
+        run: |
+          set -o pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/assignment-browser-bootstrap.db"
+          export ATOM_DATA_DIR="$RUNNER_TEMP/assignment-browser-data"
+          export ATOM_LANCEDB_PATH="$RUNNER_TEMP/assignment-browser-lance"
+          export LANCEDB_URI="$ATOM_LANCEDB_PATH"
+          mkdir -p "$RUNNER_TEMP/assignment-browser-evidence"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_browser_recovery.py -vv --tb=short --basetemp "$RUNNER_TEMP/assignment-browser" --junitxml "$RUNNER_TEMP/assignment-browser-evidence/junit.xml" 2>&1 | tee "$RUNNER_TEMP/assignment-browser-evidence/pytest.log"
+      - name: Retain bounded browser evidence without databases or session material
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: assignment-launch-served-browser-python311
+          path: |
+            ${{ runner.temp }}/assignment-browser-evidence/
+            ${{ runner.temp }}/assignment-browser/**/lost-original.png
+            ${{ runner.temp }}/assignment-browser/**/recovered-original.png
+            ${{ runner.temp }}/assignment-browser/**/browser-result.json
+          if-no-files-found: warn
+          retention-days: 30

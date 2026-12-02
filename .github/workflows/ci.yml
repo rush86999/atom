@@ -1546,6 +1546,20 @@ jobs:
         run: |
           python -m pytest tests/test_teaching_dataset_scope_probe.py tests/test_legacy_promoted_scope.py tests/test_teaching_scope_provenance_contract.py -q --tb=short --timeout=300 --timeout-method=thread
 
+      - name: Run original assignment launch and request-cancellation controls
+        env:
+          TESTING: "1"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/assignment_launch_ci.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/assignment_launch_ci"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "testing"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_initial_material_probe.py tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -q --tb=short
+
   backend-oracle:
     runs-on: ubuntu-latest
     defaults:
@@ -1964,6 +1978,41 @@ jobs:
           python -m pytest tests/test_journey_role_ui.py -q --tb=short \
             || echo "::warning::role-UI journey had failures (non-gating)"
 
+      - name: Original guided assignment served response-loss recovery
+        timeout-minutes: 10
+        working-directory: backend
+        env:
+          TESTING: "1"
+          ENVIRONMENT: testing
+          SECRET_KEY: ci-test-secret-key
+          ATOM_ASSIGNMENT_LAUNCH_BROWSER: "1"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          set -o pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/assignment-required-browser-bootstrap.db"
+          export ATOM_DATA_DIR="$RUNNER_TEMP/assignment-required-browser-data"
+          export ATOM_LANCEDB_PATH="$RUNNER_TEMP/assignment-required-browser-lance"
+          export LANCEDB_URI="$ATOM_LANCEDB_PATH"
+          mkdir -p "$RUNNER_TEMP/assignment-required-browser-evidence"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_browser_recovery.py -q --tb=short --basetemp "$RUNNER_TEMP/assignment-required-browser" --junitxml "$RUNNER_TEMP/assignment-required-browser-evidence/junit.xml" 2>&1 | tee "$RUNNER_TEMP/assignment-required-browser-evidence/pytest.log"
+
+      - name: Retain original assignment browser proof without sessions or databases
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: required-assignment-original-browser
+          path: |
+            ${{ runner.temp }}/assignment-required-browser-evidence/
+            ${{ runner.temp }}/assignment-required-browser/**/lost-original.png
+            ${{ runner.temp }}/assignment-required-browser/**/recovered-original.png
+            ${{ runner.temp }}/assignment-required-browser/**/browser-result.json
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Dump server logs on failure
         # The startup health checks only print the server log if the server
         # never became healthy. If it died *mid-run* (the common flake), that
@@ -2059,7 +2108,7 @@ jobs:
         run: npx jest tests/pages/settings-index.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --no-coverage
       - name: Assignment source-answer regression tests
         # The source event owns continuation; the UI must not advance again.
-        run: npx jest components/assignments/__tests__/AssignmentPanel.test.tsx --runInBand --no-coverage
+        run: npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx --runInBand --no-coverage
       - name: Agents release-surface regression tests
         # Core profile must not advertise deferred Marketplace/Automations.
         run: npx jest tests/pages/agents-index.test.tsx components/Agents/__tests__/AgentLaunchGuide.test.tsx components/Agents/__tests__/EmployeeOnboardingGuide.test.tsx components/Agents/__tests__/GuidedAgentCreator.test.tsx --runInBand --no-coverage

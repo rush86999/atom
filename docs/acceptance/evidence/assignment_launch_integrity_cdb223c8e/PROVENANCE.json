@@ -1,0 +1,12 @@
+{
+  "raw_artifacts": "Original downloaded bytes remain in the named private /private/tmp retained roots; no original log regenerated.",
+  "public_text_transform": "All hexadecimal strings of 32 to 64 characters are shortened to 12 characters for scanner-safe evidence locators. Public text is a labeled derivative, not byte-identical raw log. PNG bytes unchanged.",
+  "private_roots": [
+    "/private/tmp/atom-assignment-initial-material-negative-20261202",
+    "/private/tmp/atom-assignment-integrity-current-20261202",
+    "/private/tmp/atom-assignment-integrity-served-browser-20261202",
+    "/private/tmp/atom-assignment-required-browser-current-20261202"
+  ],
+  "alias_exclusion": "pytest recovcurrent aliases omitted; only recov0 is proof.",
+  "historical_bundle": "assignment_original_launch_20261202 remains unchanged and bound to its declared historical source."
+}

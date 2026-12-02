@@ -1,0 +1,181 @@
+{
+  "files": {
+    "baseline/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "baseline/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "baseline/VERIFICATION.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 2,
+      "otherwise_original_bytes": false
+    },
+    "cancellation/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/COMPARISON.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/RESULTS.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 6,
+      "otherwise_original_bytes": false
+    },
+    "cancellation/process/RESULT.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/process/inspect.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 1,
+      "otherwise_original_bytes": false
+    },
+    "cancellation/process/recover.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 2,
+      "otherwise_original_bytes": false
+    },
+    "cancellation/process/second_boot.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/process/stop_after_admission.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/routes/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/routes/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/routes/command.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/executor_plan/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/executor_plan/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/executor_plan/command.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/lifecycle/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/lifecycle/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/baseline/lifecycle/command.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/routes/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/routes/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/routes/command.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/executor_plan/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/executor_plan/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/executor_plan/command.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/lifecycle/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/lifecycle/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "cancellation/affected/candidate/lifecycle/command.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "browser/pytest.log": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "browser/junit.xml": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "browser/browser-result.json": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 1,
+      "otherwise_original_bytes": false
+    },
+    "browser/lost-original.png": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    },
+    "browser/recovered-original.png": {
+      "provenance": "retained hosted artifact; public copy",
+      "hash_shortening_count": 0,
+      "otherwise_original_bytes": true
+    }
+  },
+  "originals": "Original byte copies retained privately; no original was regenerated or overwritten. Only long Git/content hashes shortened in public text to avoid known scanner false positives. No credentials or business data used.",
+  "alias_note": "pytest current-path duplicates excluded; one browser campaign."
+}

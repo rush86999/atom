@@ -1,0 +1,5 @@
+🧪 pytest detected: honoring explicit non-dev test DB (sqlite:////home/runner/work/_temp/assignment-launch-bootstrap.db)
+Notification service failed (type=goal_run_achieved user=lead-1): (sqlite3.OperationalError) no such table: notifications
+[SQL: INSERT INTO notifications (id, user_id, workspace_id, tenant_id, title, message, type, metadata_json, read, read_at, action_url, action_label, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING created_at]
+[parameters: ('80c8f0fa-eff9-4333-9d35-35c6bee72a99', 'lead-1', 'ws-1', 'tenant-1', 'Goal achieved (agent)', 'The run reached its goal after 0 steps and 0 replans. Distill it into a playbook draft from the run page so the whole role learns from it.', 'info', '{"notification_type": "goal_run_achieved", "goal_run_id": "0a89d34b-c25d-537b-917b-bdf20491b71c"}', 0, None, '/goal-runs/0a89d34b-c25d-537b-917b-bdf20491b71c', 'Open goal run', None)]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)

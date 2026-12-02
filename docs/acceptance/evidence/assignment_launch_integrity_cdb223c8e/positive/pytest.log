@@ -1,0 +1,77 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT
+collecting ... collected 50 items
+
+../../../../../../dev/::test_changed_initial_plan_cannot_certify_original_admission[objective] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_initial_material_probe.py PASSED [  2%]
+../../../../../../dev/::test_changed_initial_plan_cannot_certify_original_admission[authorized_actions] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_initial_material_probe.py PASSED [  4%]
+../../../../../../dev/::test_changed_initial_plan_cannot_certify_original_admission[task_version] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_initial_material_probe.py PASSED [  6%]
+../../../../../../dev/::test_corrupted_initial_material_cannot_be_blessed_by_lifecycle_writer <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_initial_material_probe.py PASSED [  8%]
+../../../../../../dev/::test_peer_edit_between_seal_and_write_is_preserved <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_initial_material_probe.py PASSED [ 10%]
+../../../../../../dev/::test_requested_same_original_identity_reuses_one_run <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_retry_probe.py PASSED [ 12%]
+../../../../../../dev/::test_requested_original_identity_cannot_change_material <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_retry_probe.py PASSED [ 14%]
+../../../../../../dev/::test_different_original_identities_allow_deliberately_separate_work <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_retry_probe.py PASSED [ 16%]
+../../../../../../dev/::test_legacy_no_identity_does_not_collapse_equal_objectives <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_retry_probe.py PASSED [ 18%]
+../../../../../../dev/::test_one_goal_run_and_receipt_are_retained_on_replay <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 20%]
+../../../../../../dev/::test_original_identity_is_not_coerced[] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 22%]
+../../../../../../dev/::test_original_identity_is_not_coerced[3] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 24%]
+../../../../../../dev/::test_original_identity_is_not_coerced[True] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 26%]
+../../../../../../dev/::test_original_identity_is_not_coerced[key3] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 28%]
+../../../../../../dev/::test_original_identity_is_not_coerced[key4] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 30%]
+../../../../../../dev/::test_original_identity_is_not_coerced[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 32%]
+../../../../../../dev/::test_opaque_key_whitespace_is_not_normalized <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 34%]
+../../../../../../dev/::test_missing_original_inspection_never_prepares_or_writes <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 36%]
+../../../../../../dev/::test_original_inspection_does_not_recompile_missing_source <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 38%]
+../../../../../../dev/::test_commit_integrity_failure_rolls_back_all_admission_rows <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 40%]
+../../../../../../dev/::test_lost_commit_confirmation_reconciles_original_without_dispatch <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 42%]
+../../../../../../dev/::test_postcommit_readback_failure_is_committed_unverified <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 44%]
+../../../../../../dev/::test_authority_change_after_preparation_refuses_before_admission <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 46%]
+../../../../../../dev/::test_deactivated_actor_cannot_replay_original <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 48%]
+../../../../../../dev/::test_caller_pending_edit_is_preserved_without_admission <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 50%]
+../../../../../../dev/::test_deleted_original_cannot_be_recreated_by_retry <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 52%]
+../../../../../../dev/::test_scope_reassignment_cannot_create_another_original <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 54%]
+../../../../../../dev/::test_signing_key_change_does_not_allocate_a_new_launch <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 56%]
+../../../../../../dev/::test_preparation_cannot_attach_plan_in_another_scope[workspace_id] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 58%]
+../../../../../../dev/::test_preparation_cannot_attach_plan_in_another_scope[tenant_id] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 60%]
+../../../../../../dev/::test_executor_and_recovery_hold_unverified_original[missing_audit] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 62%]
+../../../../../../dev/::test_executor_and_recovery_hold_unverified_original[changed_audit] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 64%]
+../../../../../../dev/::test_executor_and_recovery_hold_unverified_original[missing_frame] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 66%]
+../../../../../../dev/::test_executor_and_recovery_hold_unverified_original[deactivated_actor] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 68%]
+../../../../../../dev/::test_cancelled_original_replay_does_not_dispatch_or_resurrect <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 70%]
+../../../../../../dev/::test_independent_session_duplicate_requests_create_one_original <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_receipt_contract.py PASSED [ 72%]
+../../../../../../dev/::test_exited_original_is_inspected_then_existing_boot_owner_completes_once <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_process_recovery.py PASSED [ 74%]
+../../../../../../dev/::test_fresh_launch_scope_comes_from_current_principal <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 76%]
+../../../../../../dev/::test_original_scope_cannot_move_to_current_account[actor_id] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 78%]
+../../../../../../dev/::test_original_scope_cannot_move_to_current_account[workspace_id] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 80%]
+../../../../../../dev/::test_original_scope_cannot_move_to_current_account[tenant_id] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 82%]
+../../../../../../dev/::test_cancellation_seals_same_slot_against_late_original <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 84%]
+../../../../../../dev/::test_request_cancellation_preserves_already_committed_task <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 86%]
+../../../../../../dev/::test_lost_cancellation_confirmation_is_original_only_recoverable <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 88%]
+../../../../../../dev/::test_damaged_cancellation_is_not_replaced_or_claimed_success <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 90%]
+../../../../../../dev/::test_cancellation_wins_before_inflight_original_claim <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 92%]
+../../../../../../dev/::test_committed_original_wins_while_first_dispatch_is_pending <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 94%]
+../../../../../../dev/::test_deleted_committed_target_is_not_reclassified_as_cancelled <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 96%]
+../../../../../../dev/::test_cancellation_current_authority_is_claimed_before_receipt[role] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [ 98%]
+../../../../../../dev/::test_cancellation_current_authority_is_claimed_before_receipt[inactive] <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_request_cancellation.py PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/assignment-launch-results/junit.xml -
+============================= slowest 10 durations =============================
+17.02s call     ::test_exited_original_is_inspected_then_existing_boot_owner_completes_once
+10.64s setup    ::test_requested_original_identity_cannot_change_material
+8.97s setup    ::test_original_scope_cannot_move_to_current_account[actor_id]
+7.49s setup    ::test_fresh_launch_scope_comes_from_current_principal
+7.03s setup    ::test_scope_reassignment_cannot_create_another_original
+6.96s setup    ::test_caller_pending_edit_is_preserved_without_admission
+6.79s setup    ::test_original_identity_is_not_coerced[]
+6.53s setup    ::test_preparation_cannot_attach_plan_in_another_scope[tenant_id]
+6.25s setup    ::test_original_identity_is_not_coerced[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+6.06s setup    ::test_exited_original_is_inspected_then_existing_boot_owner_completes_once
+================== 50 passed, 1 warning in 272.88s (0:04:32) ===================

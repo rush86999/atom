@@ -1268,6 +1268,65 @@ class TaskLifecycle:
 
     # ------------------------------------------------------------ creation
 
+    def stage_assignment_creation(
+        self, db, *, run_id: str, actor_id: str, conversation_id: str,
+        objective_text: str, assignment: Dict[str, Any], launch_frame: Dict[str, Any],
+    ):
+        """Stage one original task/plan in the receipt owner's transaction.
+
+        No commit, rollback, dispatch or new engine. Uses the same task revision,
+        assignment validation and GoalRun projection as ordinary creation.
+        The caller must bind current authority and commit its receipt atomically.
+        """
+        from core.models import GoalObjective, GoalRun
+        from core.assignment_plan import validate_assignment
+        from core.assignment_executor import assignment_run_projection
+
+        validate_assignment(assignment)
+        if str(assignment.get("objective") or "").strip() != str(objective_text or "").strip():
+            raise TaskLifecycleError("assignment objective mismatch")
+        plan = copy.deepcopy(assignment)
+        plan["provenance"] = {**dict(plan.get("provenance") or {}),
+                              "run_id": run_id, "conversation_id": conversation_id}
+        revision = new_task_revision(
+            objective_text=objective_text,
+            authorized_actions=list(plan.get("authorized_actions") or []),
+            completion_criteria=list(plan.get("completion_criteria") or []),
+            provenance={**dict(plan.get("provenance") or {}),
+                        "assignment_id": plan.get("assignment_id"),
+                        "teaching_revision": (plan.get("teaching_snapshot") or {}).get("revision")},
+        )
+        goal_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "assignment-goal:" + run_id))
+        goal = GoalObjective(
+            id=goal_id, tenant_id=self.runs.tenant_id, workspace_id=self.runs.workspace_id,
+            title=_bounded_text(objective_text, 500).strip(), description="",
+            criteria=list(plan.get("completion_criteria") or []), key_results=[],
+            metadata_json={}, owner_id=actor_id, source="chat",
+        )
+        frame = {**launch_frame, "goal_id": goal_id, "assignment_id": plan["assignment_id"]}
+        now = _utc_now_iso()
+        run = GoalRun(
+            id=run_id, goal_id=goal_id, tenant_id=self.runs.tenant_id,
+            workspace_id=self.runs.workspace_id, created_by=actor_id,
+            status="active", supervision_mode="shadow",
+            plan=assignment_run_projection(plan),
+            parameters={"task_lifecycle": {"task_version": 1, "task_revision": revision,
+                        "operations": [], "conversation_id": conversation_id, "assignment": plan},
+                        "original_assignment_launch": frame},
+            decision_log=[{"ts": now, "kind": "task_created", "rationale": _bounded_text(objective_text, 500), "revision": 1},
+                          {"ts": now, "kind": "assignment", "rationale": "assignment planned",
+                           "assignment_id": plan["assignment_id"], "state": plan["status"],
+                           "plan_revision": plan.get("plan_revision")},
+                          {"ts": now, "kind": "original_assignment_launch",
+                           "operation_id": frame["operation_id"]}],
+            material_revision=1,
+        )
+        db.add(goal)
+        db.flush()
+        db.add(run)
+        db.flush()
+        return run
+
     @_guarded
     def create_task(
         self,
@@ -1326,7 +1385,7 @@ class TaskLifecycle:
         revision = lifecycle.get("task_revision")
         if not revision:
             return None
-        return {
+        record = {
             "run_id": run_id,
             "task_revision": revision,
             "operations": list(lifecycle.get("operations") or []),
@@ -1336,6 +1395,13 @@ class TaskLifecycle:
             "run_status": run.get("status"),
             "task_version": lifecycle.get("task_version") or 1,
         }
+        log = run.get("decision_log")
+        has_launch_marker = isinstance(log, list) and any(
+            isinstance(item, dict) and item.get("kind") == "original_assignment_launch"
+            for item in log)
+        if "original_assignment_launch" in (run.get("parameters") or {}) or has_launch_marker:
+            record["_original_launch_required"] = True
+        return record
 
     def find_active_task(self, conversation_id: str) -> Optional[Dict[str, Any]]:
         """Latest non-terminal run bound to a conversation, or None."""
@@ -1490,7 +1556,7 @@ class TaskLifecycle:
         Returns True iff exactly one row matched (version unchanged)."""
         from datetime import datetime, timezone
 
-        from sqlalchemy import or_
+        from sqlalchemy import or_, cast, Text
 
         from core.models import GoalRun
 
@@ -1503,15 +1569,28 @@ class TaskLifecycle:
             from core.database import get_db_session as factory
         workspace_id = getattr(self.runs, "workspace_id", None)
         with factory() as session:
-            row = session.query(GoalRun).filter(
+            snapshot = session.query(GoalRun, cast(GoalRun.parameters, Text)).filter(
                 GoalRun.id == run_id).first()
-            if row is None:
+            if snapshot is None:
                 return False
+            row, raw_parameters = snapshot
             log = list(row.decision_log or [])
             entry = {"ts": datetime.now(timezone.utc).isoformat()}
             entry.update(decision or {})
             log.append(entry)
             params = dict(row.parameters or {})
+            original_launch = 'original_assignment_launch' in params or any(
+                isinstance(item, dict) and item.get('kind') == 'original_assignment_launch'
+                for item in log)
+            if original_launch:
+                from core.assignment_launch_write_service import (
+                    original_task_material_matches, original_task_progress_seal)
+                # Never bless a peer edit by sealing a successor of corrupted
+                # material. Legacy tasks follow their existing path unchanged.
+                if not original_task_material_matches(row):
+                    return False
+                params['original_assignment_progress'] = original_task_progress_seal(
+                    run_id, params['original_assignment_launch'], lifecycle)
             params[_LIFECYCLE_KEY] = lifecycle
             version_col = (
                 GoalRun.parameters[_LIFECYCLE_KEY][
@@ -1522,6 +1601,8 @@ class TaskLifecycle:
                 # Rows predating the counter read as version 1.
                 conditions.append(version_col.is_(None))
             filters = [GoalRun.id == run_id, or_(*conditions)]
+            if original_launch:
+                filters.append(cast(GoalRun.parameters, Text) == raw_parameters)
             if workspace_id:
                 filters.append(GoalRun.workspace_id == workspace_id)
             updated = session.query(GoalRun).filter(*filters).update(

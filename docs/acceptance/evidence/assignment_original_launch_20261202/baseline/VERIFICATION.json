@@ -1,0 +1,28 @@
+{
+  "at": "2026-12-02T12:01:54.572821+00:00",
+  "run": 46876119692,
+  "job": 143442620349,
+  "artifact": 15601001652,
+  "executed_source": "c8f0604675d5[hash shortened]",
+  "runtime_identical_main": "3b2cea4ec790[hash shortened]",
+  "cases": 4,
+  "passed": 2,
+  "failed": [
+    "test_requested_same_original_identity_reuses_one_run",
+    "test_requested_original_identity_cannot_change_material"
+  ],
+  "classification": "Actual API/SQLite desired additive original-launch contract gap; not environment or published-field regression",
+  "observed": [
+    "same key and original material created two run IDs and two GoalRun rows",
+    "same key changed objective returned200 with two GoalRun rows",
+    "distinct keys and legacy omitted key each intentionally created distinct runs"
+  ],
+  "scope": "actual mounted router with synthetic principal override, local source/presentation, no outbound step or model",
+  "not_proven": [
+    "canonical authentication/browser",
+    "crash/concurrency/restart recovery",
+    "live delivery exactly-once",
+    "original remote database retained"
+  ],
+  "app_complete": false
+}

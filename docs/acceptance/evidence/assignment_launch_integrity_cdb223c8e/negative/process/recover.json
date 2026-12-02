@@ -1,0 +1,232 @@
+{
+  "phase": "recover",
+  "pid": 2600,
+  "result": {
+    "recovered": [
+      {
+        "run_id": "0a89d34b-c25d-537b-917b-bdf20491b71c",
+        "assignment": {
+          "assignment_id": "asg-a28373973e074c3f",
+          "objective": "Prepare a source-backed eligibility presentation",
+          "employee_id": "lead-1",
+          "workspace_id": "ws-1",
+          "plan_revision": 1,
+          "status": "completed",
+          "teaching_revision": "untrained",
+          "teaching_fingerprint": "22b2fb452366",
+          "teaching_history": [],
+          "effective_lesson_ids": [],
+          "mappings": [],
+          "mapping_history": [],
+          "business_requirements": [],
+          "deliverables": [
+            {
+              "deliverable_id": "del-deliverable-1",
+              "kind": "presentation",
+              "description": "Eligibility deck",
+              "required": true,
+              "step_id": "deliverable-1",
+              "status": "applied",
+              "artifact_revision": "3965db171c7183b7",
+              "artifact_path": "/home/runner/work/_temp/assignment-launch-unit/test_exited_original_is_inspec0/ws-1/lead-1/draft-1ab12493a2f9/eligibility-deck-fd1086c4.pptx",
+              "sha256": "3965db171c71"
+            }
+          ],
+          "sources": [
+            {
+              "kind": "document",
+              "binding": {
+                "resource_id": "fixture:launch-source.txt",
+                "document_id": null,
+                "dataset_name": null,
+                "source": null,
+                "source_kind": null,
+                "external_id": null,
+                "original_file_name": "launch-source.txt",
+                "representation": "file",
+                "source_version": "8be19cb9a84d",
+                "sheet": null,
+                "columns": [],
+                "numeric_columns": [],
+                "row_count": null,
+                "coverage": {
+                  "known": true,
+                  "truncated": false,
+                  "controlled_fixture": true
+                },
+                "access_scope": {
+                  "user_id": "lead-1",
+                  "workspace_id": "ws-1",
+                  "tenant_id": "tenant-1"
+                },
+                "workspace_id": "ws-1",
+                "tenant_id": "tenant-1",
+                "internal_fixture": true
+              },
+              "path": "/home/runner/work/_temp/assignment-launch-unit/test_exited_original_is_inspec0/launch-source.txt",
+              "internal_fixture": true
+            }
+          ],
+          "authorized_actions": [
+            "present",
+            "retrieve"
+          ],
+          "standing_authority": null,
+          "budget": {
+            "max_steps": 10,
+            "max_attempts_per_step": 3,
+            "max_wall_seconds": 900.0,
+            "max_cost_usd": 0.0,
+            "deadline": null,
+            "cost_mode": "hard",
+            "soft_limit_authorized_by": null,
+            "reserved_cost_usd": 0.0,
+            "cost_reservations": [],
+            "cost_overrun_usd": 0.0,
+            "cost_violation": null,
+            "soft_limit_exceeded": false,
+            "steps_started": 2,
+            "started_at": "2026-12-02T13:41:07.174093+00:00",
+            "elapsed_seconds": 0.0,
+            "paused_seconds": 0.0,
+            "waiting_since": null,
+            "wait_credits": {},
+            "wait_credits_schema": 1,
+            "active_wait": null,
+            "cost_usd": 0.0,
+            "idle_ledger_schema": 2,
+            "idle_intervals": {},
+            "working_seconds": 1.846,
+            "wall_seconds": 1.846
+          },
+          "steps": [
+            {
+              "step_id": "source-1",
+              "title": "Read launch-source.txt",
+              "operation_type": "retrieve",
+              "adapter": "document.read",
+              "depends_on": [],
+              "required": true,
+              "effect": "read_only",
+              "status": "applied",
+              "recovery_class": "terminal",
+              "operation_id": "17acca1f-2395-4062-80fc-b3a0cba7f61f",
+              "attempts": 0,
+              "result_summary": "read 33 characters from launch-source.txt",
+              "result_value": null,
+              "result_unit": null,
+              "readiness": null,
+              "result_measure": null,
+              "prior_result_count": 0,
+              "artifact_revision": null,
+              "gap_ids": [],
+              "waiting": {},
+              "external_response": {},
+              "approval_request": {},
+              "standing_authority_receipt": {},
+              "failure": {}
+            },
+            {
+              "step_id": "deliverable-1",
+              "title": "Render Eligibility deck",
+              "operation_type": "present",
+              "adapter": "artifact.presentation",
+              "depends_on": [
+                "source-1"
+              ],
+              "required": true,
+              "effect": "local",
+              "status": "applied",
+              "recovery_class": "terminal",
+              "operation_id": "57a98948-61ab-4c82-8bf5-4b80cf83026e",
+              "attempts": 0,
+              "result_summary": "rendered eligibility-deck-fd1086c4.pptx",
+              "result_value": null,
+              "result_unit": null,
+              "readiness": null,
+              "result_measure": null,
+              "prior_result_count": 0,
+              "artifact_revision": "3965db171c7183b7",
+              "gap_ids": [],
+              "waiting": {},
+              "external_response": {},
+              "approval_request": {},
+              "standing_authority_receipt": {},
+              "failure": {}
+            }
+          ],
+          "created_at": "2026-12-02T13:41:00.820568+00:00",
+          "updated_at": "2026-12-02T13:41:08.998464+00:00",
+          "completed_at": "2026-12-02T13:41:08.998471+00:00",
+          "progress": {
+            "total_steps": 2,
+            "required_steps": 2,
+            "completed_steps": 2,
+            "waiting_steps": 0,
+            "failed_steps": 0,
+            "uncertain_steps": 0,
+            "open_gap_count": 0
+          }
+        },
+        "open_gaps": [],
+        "operations": [
+          {
+            "operation_id": "17acca1f-2395-4062-80fc-b3a0cba7f61f",
+            "step_id": "source-1",
+            "type": "retrieve",
+            "status": "applied",
+            "needs_reconciliation": false,
+            "outlook_verification_available": false,
+            "approval": {},
+            "uncertainty_reason": null,
+            "remote_id": null,
+            "provider_ref": null,
+            "result_summary": "read 33 characters from launch-source.txt"
+          },
+          {
+            "operation_id": "57a98948-61ab-4c82-8bf5-4b80cf83026e",
+            "step_id": "deliverable-1",
+            "type": "present",
+            "status": "applied",
+            "needs_reconciliation": false,
+            "outlook_verification_available": false,
+            "approval": {},
+            "uncertainty_reason": null,
+            "remote_id": null,
+            "provider_ref": null,
+            "result_summary": "rendered eligibility-deck-fd1086c4.pptx"
+          }
+        ]
+      }
+    ]
+  },
+  "executions": [
+    "0a89d34b-c25d-537b-917b-bdf20491b71c"
+  ],
+  "writes": [
+    "UPDATE",
+    "UPDATE",
+    "INSERT",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "INSERT",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE"
+  ],
+  "external_network_attempts": []
+}
