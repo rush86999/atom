@@ -77,6 +77,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Both original-submission modes and mounted panel controls
         run: npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
+      - name: Repeat only the observed intermittent discard control without retrying failures
+        run: |
+          set -e
+          for sample in 1 2 3 4 5; do
+            npx jest components/assignments/__tests__/AssignmentPanel.test.tsx --testNamePattern="uncertain discard keeps the original" --runInBand --ci
+          done
       - name: Type-check the integrated submission surface
         run: npx tsc --noEmit
 

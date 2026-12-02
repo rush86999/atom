@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
+import userEvent from "@testing-library/user-event";
 
 jest.mock("@/lib/assignment-api", () => ({
   __esModule: true,
@@ -548,8 +549,16 @@ test("lost guided response survives remount and Check original never posts anoth
 test("uncertain discard keeps the original and blocks a replacement", async () => {
   const intent = beginLaunchIntent(launchScope, { objective: "Keep this task", sources: [], deliverables: [] });
   (apiClient.post as jest.Mock).mockRejectedValue(new Error("cancellation unknown"));
+  const user = userEvent.setup();
   render(<AssignmentPanel />);
-  fireEvent.click(await screen.findByText("Discard pending submission"));
+  const discard = await screen.findByRole("button", { name: "Discard pending submission" });
+  await waitFor(() => expect(discard).toBeEnabled());
+  await user.click(discard);
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/cancel-launch",
+    expect.objectContaining({ idempotency_key: intent.requestId, original_scope: launchScope }),
+    { timeout: 60000, retry: false },
+  ));
   await screen.findByText("cancellation unknown");
   expect(readLaunchIntent(launchScope)).toEqual(intent);
   expect((apiClient.post as jest.Mock).mock.calls[0][0]).toBe("/api/assignments/cancel-launch");
