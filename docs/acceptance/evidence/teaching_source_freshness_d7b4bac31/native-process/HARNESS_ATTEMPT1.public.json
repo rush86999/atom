@@ -1,0 +1,4 @@
+{
+  "phase": "assertion_failed_after_current_read",
+  "reason": "Foreign twin mistakenly called the original authorized agent with a foreign workspace hint; this internal helper is not a caller authorization boundary. Own/sibling current recall passed. No source edit or candidate GET occurred. Correct twin uses an actual foreign-workspace reader; retain original stdout/stderr and resume same promoted world without reseed."
+}

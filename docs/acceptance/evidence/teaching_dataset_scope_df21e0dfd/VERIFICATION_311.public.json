@@ -1,0 +1,31 @@
+{
+  "at": "2026-12-02T10:39:57.192208+00:00",
+  "run": 46858520931,
+  "executed_source_prefix": "03ada33ab08f5",
+  "focused": {
+    "tests": 57,
+    "passed": 57,
+    "failed": 0,
+    "skipped": 0
+  },
+  "affected": {
+    "baseline": {
+      "tests": 345,
+      "passed": 338,
+      "failed": 7
+    },
+    "candidate": {
+      "tests": 345,
+      "passed": 338,
+      "failed": 7
+    },
+    "case_ids_identical": true,
+    "failure_ids_identical": true,
+    "source_baseline_prefix": "45f0a5318d15",
+    "scope": "Selected family baseline, not whole main; three cohorts per source on same hosted Python3.11 runner."
+  },
+  "public_derivative": "Only RESULTS.public.json replaces6full source revision strings with tagged12prefixes. Original RESULTS.json and executed-source.txt retained private. Logs/JUnit/command vectors byte-identical.",
+  "remote_SQLite_snapshots_retained": false,
+  "application_boundary": "Mounted public-promotion fixture with synthetic principal override; not canonical auth/browser/provider/model qualification.",
+  "app_complete": false
+}

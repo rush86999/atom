@@ -1,0 +1,4 @@
+public-fixture-scope-repair	Install existing backend dependencies	2026-12-02T10:37:46.8094558Z       Building lxml version 5.4.0.
+public-fixture-scope-repair	Install existing backend dependencies	2026-12-02T10:37:46.8094854Z       Building without Cython.
+public-fixture-scope-repair	Install existing backend dependencies	2026-12-02T10:37:46.8095338Z       Error: Please make sure the libxml2 and libxslt development packages are installed.
+public-fixture-scope-repair	Install existing backend dependencies	2026-12-02T10:37:46.8097600Z ERROR: Failed to build 'lxml' when getting requirements to build wheel

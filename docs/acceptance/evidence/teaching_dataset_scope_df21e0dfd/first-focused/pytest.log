@@ -1,0 +1,62 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT
+collecting ... collected 35 items
+
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[current-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py PASSED [  2%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[current-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py PASSED [  5%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py PASSED [  8%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py PASSED [ 11%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py PASSED [ 14%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py PASSED [ 17%]
+../../../../../../dev/::test_original_promoted_journal_without_scope_copies_keeps_valid_guidance[agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_legacy_promoted_scope.py PASSED [ 20%]
+../../../../../../dev/::test_original_promoted_journal_without_scope_copies_keeps_valid_guidance[sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_legacy_promoted_scope.py PASSED [ 22%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[current-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 25%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[current-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 28%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[changed-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 31%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[changed-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 34%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[inactive-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 37%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[inactive-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 40%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[deleted-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 42%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[deleted-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 45%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[review_required-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 48%]
+../../../../../../dev/::test_public_promoted_reference_is_current_for_every_reader[review_required-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 51%]
+../../../../../../dev/::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 54%]
+../../../../../../dev/::test_reference_read_failure_excludes_bound_guidance_but_preserves_unbound[sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 57%]
+../../../../../../dev/::test_stale_sibling_cannot_hide_current_same_id_on_another_agent <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 60%]
+../../../../../../dev/::test_current_guidance_stays_workspace_scoped_and_retrieval_does_not_rewrite_history <- ../home/runner/work/atom/atom/backend/tests/test_shared_lesson_reference_freshness.py PASSED [ 62%]
+../../../../../../dev/::test_native_source_current_at_worktime[none-own] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 65%]
+../../../../../../dev/::test_native_source_current_at_worktime[none-sibling] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 68%]
+../../../../../../dev/::test_native_source_current_at_worktime[message_edit-own] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 71%]
+../../../../../../dev/::test_native_source_current_at_worktime[message_edit-sibling] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 74%]
+../../../../../../dev/::test_native_source_current_at_worktime[message_delete-own] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 77%]
+../../../../../../dev/::test_native_source_current_at_worktime[message_delete-sibling] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 80%]
+../../../../../../dev/::test_native_source_current_at_worktime[session_owner-own] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 82%]
+../../../../../../dev/::test_native_source_current_at_worktime[session_owner-sibling] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 85%]
+../../../../../../dev/::test_native_source_current_at_worktime[owner_inactive-own] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 88%]
+../../../../../../dev/::test_native_source_current_at_worktime[owner_inactive-sibling] <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 91%]
+../../../../../../dev/::test_revision_check_reads_sql_without_replacing_cached_source <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 94%]
+../../../../../../dev/::test_revision_check_does_not_flush_or_commit_caller_edit <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [ 97%]
+../../../../../../dev/::test_unavailable_native_source_withholds_only_bound_entry <- ../home/runner/work/atom/atom/backend/tests/test_native_lesson_source_freshness.py PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/teaching-scope-results/junit.xml -
+============================= slowest 10 durations =============================
+4.42s setup    ::test_reviewed_dataset_scope_stays_current_without_panel_get[current-agent-1]
+3.19s setup    ::test_public_promoted_reference_is_current_for_every_reader[deleted-sibling-reader]
+2.09s call     ::test_revision_check_does_not_flush_or_commit_caller_edit
+2.06s setup    ::test_public_promoted_reference_is_current_for_every_reader[review_required-agent-1]
+1.96s call     ::test_native_source_current_at_worktime[none-sibling]
+1.96s call     ::test_native_source_current_at_worktime[message_edit-sibling]
+1.95s call     ::test_native_source_current_at_worktime[session_owner-sibling]
+1.95s call     ::test_native_source_current_at_worktime[message_delete-sibling]
+1.95s call     ::test_native_source_current_at_worktime[owner_inactive-sibling]
+1.94s setup    ::test_public_promoted_reference_is_current_for_every_reader[changed-agent-1]
+=================== 35 passed, 1 warning in 72.22s (0:01:12) ===================

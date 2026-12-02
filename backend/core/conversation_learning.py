@@ -3554,6 +3554,55 @@ def list_native_chat_threads(
     return out
 
 
+def native_chat_source_is_current(
+    db: Session, *, owner_id: str, thread_id: str, workspace_id: str,
+    tenant_id: str, source_revision: str, message_limit: int = 200,
+) -> bool:
+    """Read the existing native revision without review writes or ORM refresh.
+
+    Scalar columns avoid a cached ORM identity certifying an old source and
+    avoid replacing the caller's pending object edits. This is a source check,
+    not permission to execute a task or a transfer of the owner's authority.
+    """
+    from core.models import ChatMessage, ChatSession, User, UserRole
+    from core.security.rbac import role_level
+
+    if not all((owner_id, thread_id, workspace_id, tenant_id, source_revision)):
+        return False
+    with db.no_autoflush:
+        owner = db.query(
+            User.workspace_id, User.tenant_id, User.status,
+            User.is_active, User.role,
+        ).filter(User.id == owner_id).first()
+        if (owner is None or not owner.is_active
+                or str(owner.status or "").strip().lower() != "active"
+                or role_level(owner.role) < role_level(UserRole.MEMBER)
+                or str(owner.workspace_id or "default") != workspace_id
+                or str(owner.tenant_id or "default") != tenant_id):
+            return False
+        session = db.query(ChatSession.id).filter(
+            ChatSession.id == thread_id, ChatSession.user_id == owner_id,
+        ).first()
+        if session is None:
+            return False
+        rows = db.query(
+            ChatMessage.id, ChatMessage.role, ChatMessage.content,
+        ).filter(ChatMessage.conversation_id == thread_id).order_by(
+            ChatMessage.created_at.asc(), ChatMessage.id.asc(),
+        ).limit(message_limit + 1).all()
+        if not rows or len(rows) > message_limit:
+            return False
+        messages = [MessageEvidence(
+            message_id=str(row.id), source_kind=SOURCE_KIND_NATIVE_CHAT,
+            role=str(row.role or "").strip().lower(),
+            body=str(row.content or ""),
+        ) for row in rows]
+        return _source_revision(
+            SOURCE_KIND_NATIVE_CHAT, thread_id, owner_id,
+            workspace_id, tenant_id, messages,
+        ) == source_revision
+
+
 def collect_native_chat_thread_evidence(
     db: Session,
     user: Any,

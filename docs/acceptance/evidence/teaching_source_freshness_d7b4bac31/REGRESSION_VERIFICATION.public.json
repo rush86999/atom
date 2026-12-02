@@ -1,0 +1,38 @@
+{
+  "phase": "staged_for_root_review",
+  "at": "2026-12-02T07:05:01.611471+00:00",
+  "model_calls": 0,
+  "commits": 0,
+  "pushes": 0,
+  "merges": 0,
+  "counts": {
+    "3.11": {
+      "cases": 345,
+      "passed": 338,
+      "failed": 7,
+      "all_failures_match_selected_original_reader": true,
+      "process_scope": "three cohorts in three invocations"
+    },
+    "3.14": {
+      "cases": 345,
+      "passed": 338,
+      "failed": 7,
+      "all_failures_match_selected_original_reader": true,
+      "process_scope": "three cohorts in four invocations; review173completed+14remaining; no fabricated combined JUnit"
+    }
+  },
+  "source_hashes": {
+    "backend/core/conversation_learning.py": "sha256-prefix:3da873701b26",
+    "backend/tests/test_native_lesson_source_freshness.py": "sha256-prefix:c8332cf0c417",
+    "backend/core/student_learning_service.py": "sha256-prefix:016f6e053f20",
+    "backend/tests/test_shared_lesson_reference_freshness.py": "sha256-prefix:754701311d12",
+    ".github/workflows/ci.yml": "sha256-prefix:fd5b73fd06c9",
+    "backend/tests/fixtures/ci_backend_additions.json": "sha256-prefix:89fec0bb4fd7",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "sha256-prefix:f67bf1da7ab2",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "sha256-prefix:487483f2c52d"
+  },
+  "source_commit": "not frozen",
+  "source_unchanged": true,
+  "original_review_prefix_and_remaining_match_all187_311_outcomes": true,
+  "app_complete": false
+}

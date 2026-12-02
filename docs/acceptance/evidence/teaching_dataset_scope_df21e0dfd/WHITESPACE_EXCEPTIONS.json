@@ -1,0 +1,6 @@
+{
+  "paths": [
+    "docs/acceptance/evidence/teaching_dataset_scope_df21e0dfd/ci-registration/negative.xml"
+  ],
+  "reason": "Only exact copied raw log/XML formatting; preserve original bytes. Source/docs and every other packet file remain checked. No broad extension or directory exemption."
+}

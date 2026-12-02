@@ -1,0 +1,238 @@
+{
+  "regression/3.11-learning_readers/junit.xml": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.11-learning_readers/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.11-learning_readers/pytest.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.11-learning_readers/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.11-learning_review_routes/junit.xml": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.11-learning_review_routes/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.11-learning_review_routes/pytest.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.11-learning_review_routes/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.11-native_source/junit.xml": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.11-native_source/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.11-native_source/pytest.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.11-native_source/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "focused/3.11/pytest.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/focused-3.11/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "focused/3.11/junit.xml": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/focused-3.11/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.14-learning_readers/junit.xml": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.14-learning_readers/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.14-learning_readers/pytest.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.14-learning_readers/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.14-learning_review_routes/partial-before-guard.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.14-learning_review_routes/partial-before-guard.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.14-learning_review_routes/remaining.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.14-learning_review_routes/remaining.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.14-learning_review_routes/remaining.xml": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.14-learning_review_routes/remaining.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.14-native_source/junit.xml": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.14-native_source/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "regression/3.14-native_source/pytest.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/3.14-native_source/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "focused/3.14/pytest.log": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/focused-3.14/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "focused/3.14/junit.xml": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/focused-3.14/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "dataset-baseline/pytest.log": {
+    "original": "/private/tmp/atom-shared-lesson-freshness-baseline2-20261202/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "dataset-baseline/junit.xml": {
+    "original": "/private/tmp/atom-shared-lesson-freshness-baseline2-20261202/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-baseline/pytest.log": {
+    "original": "/private/tmp/atom-native-teaching-freshness-contract-20261202/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-baseline/junit.xml": {
+    "original": "/private/tmp/atom-native-teaching-freshness-contract-20261202/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "selected-original-baseline/3.11/pytest.log": {
+    "original": "/private/tmp/atom-shared-lessons-seven-baseline-verbose-20261202/3.11/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "selected-original-baseline/3.11/junit.xml": {
+    "original": "/private/tmp/atom-shared-lessons-seven-baseline-verbose-20261202/3.11/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "selected-original-baseline/3.14/pytest.log": {
+    "original": "/private/tmp/atom-shared-lessons-seven-baseline-verbose-20261202/3.14/pytest.log",
+    "transformation": "none; exact retained bytes"
+  },
+  "selected-original-baseline/3.14/junit.xml": {
+    "original": "/private/tmp/atom-shared-lessons-seven-baseline-verbose-20261202/3.14/junit.xml",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/VERIFICATION.public.json": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/VERIFICATION.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-process/INDEPENDENT_SQL_JOIN.public.json": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/INDEPENDENT_SQL_JOIN.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-process/HARNESS_ATTEMPT1.public.json": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/HARNESS_ATTEMPT1.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-process/run.py": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/run.py",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/reader.py": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/reader.py",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/reader_v2.py": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/reader_v2.py",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/resume.py": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/resume.py",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/parent.stdout": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/parent.stdout",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/parent.stderr": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/parent.stderr",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/resume.stdout.public.json": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/resume.stdout",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-process/resume.stderr": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/resume.stderr",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/current.stdout.public.json": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/current.stdout",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-process/current.stderr": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/current.stderr",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/current_v2.stdout.public.json": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/current_v2.stdout",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-process/current_v2.stderr": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/current_v2.stderr",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-process/changed_v2.stdout.public.json": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/changed_v2.stdout",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-process/changed_v2.stderr": {
+    "original": "/private/tmp/atom-native-teaching-process-boundary-20261202/changed_v2.stderr",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-rereview/VERIFICATION.public.json": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/VERIFICATION.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-rereview/SOURCE_COPY.public.json": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/SOURCE_COPY.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-rereview/SOURCE_AFTER_READBACK.public.json": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/SOURCE_AFTER_READBACK.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-rereview/run.py": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/run.py",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-rereview/reader_v2.py": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/reader_v2.py",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-rereview/parent.stdout.public.json": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/parent.stdout",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-rereview/parent.stderr": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/parent.stderr",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-rereview/reader.stdout.public.json": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/reader.stdout",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "native-rereview/reader.stderr": {
+    "original": "/private/tmp/atom-native-teaching-rereview-boundary-20261202/reader.stderr",
+    "transformation": "none; exact retained bytes"
+  },
+  "REGRESSION_VERIFICATION.public.json": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/STATUS.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "ORIGINAL_GUARD_STATUS.public.json": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/ORIGINAL_GUARD_STATUS.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "REMAINING_STATUS.public.json": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/REMAINING_STATUS.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "REMAINING_SELECTION.public.json": {
+    "original": "/private/tmp/atom-final-teaching-freshness-packet-stage-segmented-20261202/REMAINING_SELECTION.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  },
+  "TEACHING_FLOW_DIAGRAM_PARSE.json": {
+    "original": "/private/tmp/atom-agent-cli/TEACHING_FLOW_DIAGRAM_PARSE_20261202.json",
+    "transformation": "none; exact retained bytes"
+  },
+  "native-baseline/executed_probes.py": {
+    "original": "/private/tmp/atom-native-teaching-freshness-contract-20261202/test_native_source_freshness.py",
+    "transformation": "none; exact retained bytes"
+  },
+  "dataset-baseline/executed_probes.py": {
+    "original": "/private/tmp/atom-shared-lesson-freshness-baseline2-20261202/BASELINE_PROBES_RETAINED.py",
+    "transformation": "none; exact retained bytes"
+  },
+  "dataset-baseline/PROBE_RECOVERY.public.json": {
+    "original": "/private/tmp/atom-shared-lesson-freshness-baseline2-20261202/SOURCE_RECOVERY_PROVENANCE.json",
+    "transformation": "Derived public JSON; full40/64hex values shortened with explicit git-prefix/sha256-prefix labels; full original retained privately. No result fields or counts changed."
+  }
+}

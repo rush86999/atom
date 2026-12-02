@@ -1,0 +1,19 @@
+{
+  "matched": true,
+  "comparison": {
+    "learning_readers": {
+      "same_case_ids": true,
+      "same_failure_ids": true
+    },
+    "learning_review_routes": {
+      "same_case_ids": true,
+      "same_failure_ids": true
+    },
+    "native_source": {
+      "same_case_ids": true,
+      "same_failure_ids": true
+    }
+  },
+  "zero_failure_claim": false,
+  "scope": "Identical selected baseline/candidate case and failure IDs in this hosted Python3.11 environment; not whole app or model quality."
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="3" time="0.692" timestamp="2026-12-02T05:32:29.362426-05:00" hostname="MacBook-Pro.local"><testcase classname="" name="test_every_existing_backend_command_environment_and_setup_is_preserved" time="0.077"><failure message="AssertionError: assert ['extra shard... extra order'] == []&#10;  &#10;  Left contains one more item: 'extra shards do not preserve the declared extra order'&#10;  Use -v to get more diff">backend/tests/test_ci_backend_lane_contract.py:347: in test_every_existing_backend_command_environment_and_setup_is_preserved
+    assert _layout_violations(jobs) == []
+E   AssertionError: assert ['extra shard... extra order'] == []
+E     
+E     Left contains one more item: 'extra shards do not preserve the declared extra order'
+E     Use -v to get more diff</failure></testcase><testcase classname="" name="test_lineage_ownership_is_single_lane" time="0.069" /><testcase classname="" name="test_required_backend_check_waits_for_all_lanes_even_on_failure" time="0.157" /></testsuite></testsuites>

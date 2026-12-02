@@ -1,0 +1,3 @@
+public-fixture-scope-repair	Install existing backend dependencies	2026-12-02T10:45:00.0599494Z   error: subprocess-exited-with-error
+public-fixture-scope-repair	Install existing backend dependencies	2026-12-02T10:45:00.0655544Z       src/lxml/etree.c:28111:49: error: passing argument 1 of ‘__pyx_f_4lxml_5etree__fixThreadDictPtr’ from incompatible pointer type [-Wincompatible-pointer-types]
+public-fixture-scope-repair	Install existing backend dependencies	2026-12-02T10:45:00.0668159Z   ERROR: Failed building wheel for lxml
