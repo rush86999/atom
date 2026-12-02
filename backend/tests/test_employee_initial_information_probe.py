@@ -219,3 +219,52 @@ def test_cancelled_initial_wait_rejects_late_source_without_new_work(route_env, 
     assert late.status_code == 409, late.text
     assert route_env["lifecycle"].get_task(run_id) == before
     assert route_env["calls"]["send"] == 0
+
+
+def test_cancel_wins_during_source_answer_preparation(route_env, tmp_path, monkeypatch):
+    body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+    created = route_env["client"].post("/api/assignments/from-objective", json=body)
+    assert created.status_code == 200, created.text
+    run_id = created.json()["run_id"]
+    source = tmp_path / "cancel-during-source.txt"
+    source.write_text("Authorized source, withdrawn task.\n")
+    import core.assignment_planner as planner
+    original = planner._source_step
+    def cancel_before_patch(resolved, index):
+        step = original(resolved, index)
+        route_env["executor"].cancel(run_id, reason="peer cancellation won", cancelled_by="lead-1")
+        return step
+    monkeypatch.setattr(planner, "_source_step", cancel_before_patch)
+    response = route_env["client"].post(f"/api/assignments/{run_id}/sources", json={"source": {"kind": "document", "path": str(source)}})
+    assert response.status_code == 409, response.text
+    record = route_env["lifecycle"].get_task(run_id)
+    assert record["assignment"]["status"] == "cancelled"
+    assert record["assignment"]["steps"] == []
+    assert record["operations"] == []
+    assert route_env["calls"]["send"] == 0
+
+
+def test_current_version_patch_cannot_adopt_work_after_cancellation(route_env, tmp_path, monkeypatch):
+    body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+    created = route_env["client"].post("/api/assignments/from-objective", json=body)
+    assert created.status_code == 200, created.text
+    run_id = created.json()["run_id"]
+    route_env["executor"].cancel(run_id, reason="owner withdrew", cancelled_by="lead-1")
+    before = route_env["lifecycle"].get_task(run_id)
+    source = tmp_path / "late-current-version.txt"
+    source.write_text("A fresh version number cannot override cancellation.\n")
+    from core.assignment_resources import resolve_assignment_source
+    from core.assignment_planner import _source_step
+    from core.employee_patch import apply_plan_patch, PlanPatchError
+    resolved = resolve_assignment_source(route_env["db"], route_env["users"]["lead"],
+        {"kind": "document", "path": str(source)}, allow_internal=True)
+    raw = _source_step(resolved, 1)
+    step = {k: raw[k] for k in ("step_id", "title", "operation_type", "adapter", "depends_on", "inputs", "effect", "requires", "required") if raw.get(k) is not None}
+    patch = {"patch_id": "late-source-current-version", "base_task_version": before["task_version"],
+        "base_plan_revision": before["assignment"]["plan_revision"], "reason": "late information",
+        "observations": [{"kind": "authorized_source_added", "resource_id": resolved["resource_id"]}],
+        "invalidate_steps": [], "remove_steps": [], "add_steps": [step], "update_steps": [], "add_facts": [], "set_requires": {}}
+    with pytest.raises(PlanPatchError, match="cancelled"):
+        apply_plan_patch(route_env["lifecycle"], run_id, patch, rationale="late source")
+    assert route_env["lifecycle"].get_task(run_id) == before
+    assert route_env["calls"]["send"] == 0

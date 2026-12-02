@@ -3330,6 +3330,11 @@ async def add_assignment_source(
     """
     run = _scoped_run(run_id, current_user)
     executor = _executor(run)
+    record = executor.lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    if (str(assignment.get("status") or "") == "cancelled"
+            or str((record.get("task_revision") or {}).get("authorization") or "") == "cancelled"):
+        raise HTTPException(status_code=409, detail="A cancelled assignment cannot accept a source answer")
     allow_internal = os.getenv(
         "ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS") == "1"
     try:
@@ -3340,8 +3345,6 @@ async def add_assignment_source(
         raise HTTPException(
             status_code=exc.status,
             detail={"error": exc.code, "message": str(exc)}) from exc
-    record = executor.lifecycle.get_task(run_id) or {}
-    assignment = record.get("assignment") or {}
     was_completed = str(assignment.get("status") or "") == "completed"
     # A real change is a different version of the business source this job
     # already depended on: either the same resource id, or the same named
