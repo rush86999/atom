@@ -1,0 +1,65 @@
+{
+  "at": "2026-12-02T14:14:53.059649+00:00",
+  "mermaid": "11.14.0",
+  "browser": "158.0.8127.88",
+  "temporary_browser_closed": true,
+  "external_page_requests": 0,
+  "diagrams": [
+    {
+      "id": 1,
+      "path": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "geometry": {
+        "naturalWidth": 2443.5625,
+        "naturalHeight": 237.21875,
+        "scale": 1
+      },
+      "visual": "Actual PNG inspected; readable at full size, no clipped nodes. Architecture maps dense and not certified for narrow/mobile layout."
+    },
+    {
+      "id": 2,
+      "path": "docs/deployment/DEPLOYMENT_GUIDE.md",
+      "geometry": {
+        "naturalWidth": 2299.109375,
+        "naturalHeight": 316.46484375,
+        "scale": 1
+      },
+      "visual": "Actual PNG inspected; readable at full size, no clipped nodes. Architecture maps dense and not certified for narrow/mobile layout."
+    },
+    {
+      "id": 3,
+      "path": "docs/platform/architecture.md",
+      "geometry": {
+        "naturalWidth": 2744.7109375,
+        "naturalHeight": 2158,
+        "scale": 1
+      },
+      "visual": "Actual PNG inspected; readable at full size, no clipped nodes. Architecture maps dense and not certified for narrow/mobile layout."
+    },
+    {
+      "id": 4,
+      "path": "docs/reference/ARCHITECTURE_DIAGRAMS.md",
+      "geometry": {
+        "naturalWidth": 3240.828125,
+        "naturalHeight": 2158,
+        "scale": 0.9256893251628393
+      },
+      "visual": "Actual PNG inspected; readable at full size, no clipped nodes. Architecture maps dense and not certified for narrow/mobile layout."
+    },
+    {
+      "id": 5,
+      "path": "docs/testing/PROPERTY_TEST_DECISION_TREE.md",
+      "geometry": {
+        "naturalWidth": 896,
+        "naturalHeight": 1511.015625,
+        "scale": 1
+      },
+      "visual": "Actual PNG inspected; readable at full size, no clipped nodes. Architecture maps dense and not certified for narrow/mobile layout."
+    }
+  ],
+  "specific_corrections": [
+    "Staging failure/recovery cannot converge to successful Deployment Complete.",
+    "Production recovery is configured, not a claimed automatic deployment feature.",
+    "Testing choices have readable separate edges and distinguish real integration/browser boundaries."
+  ],
+  "limits": "Syntax/render and scoped source corrections only; no complete implementation mapping, deployment or whole-DOCS acceptance."
+}

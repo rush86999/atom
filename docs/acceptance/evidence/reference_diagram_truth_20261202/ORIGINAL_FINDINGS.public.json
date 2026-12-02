@@ -1,0 +1,41 @@
+{
+  "at": "2026-12-02T14:04:44.217638+00:00",
+  "source": "b2e17be6e6d6[hash shortened]",
+  "source_blob_prefixes": {
+    "docs/deployment/DEPLOYMENT_GUIDE.md": "587c09ad4919",
+    "docs/platform/architecture.md": "619f41235abf",
+    "docs/reference/ARCHITECTURE_DIAGRAMS.md": "cd9a7e3d484d",
+    "docs/testing/PROPERTY_TEST_DECISION_TREE.md": "377cc3ed4b59",
+    "frontend-nextjs/package.json": "ae03fffd8a4d",
+    ".github/workflows/ci.yml": "7d755abc945e",
+    ".github/workflows/docker.yml": "c3cb994fec92"
+  },
+  "observed_next_dependency": "16.2.2",
+  "named_deploy_workflow_files": [],
+  "confirmed_document_findings": [
+    "Deployment staging graph routes rollback to successful Deployment Complete.",
+    "Guide says push main triggers deployment while no named deployment workflow exists; current CI/docker source must determine actual publication boundary.",
+    "Architecture pages hardcode Next.js14; dependency declaration differs.",
+    "Architecture-diagrams header claims Production Ready without current qualification.",
+    "Testing graph labels overlap and integration points are sent to unit tests; tests must prove their stated boundary."
+  ],
+  "prepared_repair_scope": [
+    "Label deployment content historical design/template and link current setup/operator guidance; do not invent working deployment automation.",
+    "Separate unsuccessful deployment/recovery from successful rollout.",
+    "Correct framework and storage/profile descriptions against declared sources; describe diagrams as component mapping rather than qualification of every depicted connection.",
+    "Make testing diagram readable and distinguish unit, real integration/API, browser journeys and generated invariants."
+  ],
+  "required_validation": [
+    "Trace current CI/docker trigger/publish behavior and deployment helper existence.",
+    "Read adjacent architecture/testing prose and source consumers before changes.",
+    "Render only changed diagram blocks again; inspect images.",
+    "Freeze original and corrected source-bound evidence; required checks and independent review before merge."
+  ],
+  "scope_limits": "Source review and visual triage only; no deployment, installations, runtime/model quality or whole-docs completion.",
+  "app_complete": false,
+  "workflow_source_readback": {
+    "docker": "Builds atom:test with push:false and load:true, then local-container smoke checks; no registry publish or staging/production deployment in this workflow.",
+    "ci": "Current CI/docker source search has no kubectl, staging/production deploy or rollout command. This is repository workflow scope, not a claim about unrelated external automation.",
+    "commands_executed": "Read source only; no Docker/build/registry/deployment commands executed."
+  }
+}
