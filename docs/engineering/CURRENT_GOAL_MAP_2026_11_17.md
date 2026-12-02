@@ -1184,3 +1184,16 @@ The reproduced legacy-auth Learning dead end is repaired by reusing the existing
 ### November 30 reviewed-skill merge and Learning integration
 
 Reviewed-skill decision PR1088 merged as129a91fd9 after17 exact-head checks and final source/evidence review; post-merge main CI is tracked separately. Learning PR1089 priorf568 completed17 checks, then required a normal merge of that new main. Its8 product files are unchanged and additive CI registration passes67 controls; fresh integration-head CI/review remains required. These are bounded learning/review deliveries, not graduation or whole-app completion.
+
+## Dataset teaching scope and legacy promotion (December2 addendum)
+
+The [scoped teaching successor](TEACHING_DATASET_SCOPE_AND_LEGACY_2026_12_02.md)
+repairs a confirmed4failure/2pass source-movement probe while preserving original
+promotion journals. Runtime source is df21e0dfd; the expanded hosted source
+03ada33ab passed57focused controls. Its selected345case family comparison has
+338passed/7failed on both sides with identical case/failure IDs, not a whole-main
+comparison. New scope-runtime behavior is measured on Python3.11; two3.14
+attempts ran zero tests after dependency setup failures. No pins were relaxed.
+This delivery remains pending fresh17checks and final review. It does not close
+unfamiliar-model learning transfer, employee quality, all platform/database
+coverage or the whole app. The original143claims/18goals remain intact.

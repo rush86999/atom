@@ -1,0 +1,79 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT
+collecting ... collected 6 items
+
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[current-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py PASSED [ 16%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[current-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py PASSED [ 33%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py FAILED [ 50%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py FAILED [ 66%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-agent-1] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py FAILED [ 83%]
+../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-sibling-reader] <- ../home/runner/work/atom/atom/backend/tests/test_teaching_dataset_scope_probe.py FAILED [100%]
+
+=================================== FAILURES ===================================
+_ test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-agent-1] _
+tests/test_teaching_dataset_scope_probe.py:31: in test_reviewed_dataset_scope_stays_current_without_panel_get
+    assert recalled is (change=='current'), {'change':change,'reader':reader,'canonical_source_visible':visible,'lesson_recalled':recalled,'version_changed':False,'candidate_get_called':False}
+E   AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'workspace', 'lesson_recalled': True, ...}
+E   assert True is ('workspace' == 'current'
+E     - current
+E     + workspace)
+_ test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-sibling-reader] _
+tests/test_teaching_dataset_scope_probe.py:31: in test_reviewed_dataset_scope_stays_current_without_panel_get
+    assert recalled is (change=='current'), {'change':change,'reader':reader,'canonical_source_visible':visible,'lesson_recalled':recalled,'version_changed':False,'candidate_get_called':False}
+E   AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'workspace', 'lesson_recalled': True, ...}
+E   assert True is ('workspace' == 'current'
+E     - current
+E     + workspace)
+_ test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-agent-1] __
+tests/test_teaching_dataset_scope_probe.py:31: in test_reviewed_dataset_scope_stays_current_without_panel_get
+    assert recalled is (change=='current'), {'change':change,'reader':reader,'canonical_source_visible':visible,'lesson_recalled':recalled,'version_changed':False,'candidate_get_called':False}
+E   AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'tenant', 'lesson_recalled': True, ...}
+E   assert True is ('tenant' == 'current'
+E     - current
+E     + tenant)
+_ test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-sibling-reader] _
+tests/test_teaching_dataset_scope_probe.py:31: in test_reviewed_dataset_scope_stays_current_without_panel_get
+    assert recalled is (change=='current'), {'change':change,'reader':reader,'canonical_source_visible':visible,'lesson_recalled':recalled,'version_changed':False,'candidate_get_called':False}
+E   AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'tenant', 'lesson_recalled': True, ...}
+E   assert True is ('tenant' == 'current'
+E     - current
+E     + tenant)
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/teaching-scope-results/junit.xml -
+============================= slowest 10 durations =============================
+7.51s setup    ::test_reviewed_dataset_scope_stays_current_without_panel_get[current-agent-1]
+3.02s setup    ::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-sibling-reader]
+2.91s setup    ::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-sibling-reader]
+2.75s setup    ::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-agent-1]
+2.73s setup    ::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-agent-1]
+2.70s setup    ::test_reviewed_dataset_scope_stays_current_without_panel_get[current-sibling-reader]
+0.10s call     ::test_reviewed_dataset_scope_stays_current_without_panel_get[current-agent-1]
+0.09s call     ::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-sibling-reader]
+0.08s call     ::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-agent-1]
+0.07s call     ::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-agent-1]
+=========================== short test summary info ============================
+FAILED ../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-agent-1] - AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'workspace', 'lesson_recalled': True, ...}
+assert True is ('workspace' == 'current'
+  - current
+  + workspace)
+FAILED ../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[workspace-sibling-reader] - AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'workspace', 'lesson_recalled': True, ...}
+assert True is ('workspace' == 'current'
+  - current
+  + workspace)
+FAILED ../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-agent-1] - AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'tenant', 'lesson_recalled': True, ...}
+assert True is ('tenant' == 'current'
+  - current
+  + tenant)
+FAILED ../../../../../../dev/::test_reviewed_dataset_scope_stays_current_without_panel_get[tenant-sibling-reader] - AssertionError: {'candidate_get_called': False, 'canonical_source_visible': False, 'change': 'tenant', 'lesson_recalled': True, ...}
+assert True is ('tenant' == 'current'
+  - current
+  + tenant)
+=================== 4 failed, 2 passed, 1 warning in 24.09s ====================

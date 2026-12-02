@@ -1,0 +1,15 @@
+{
+  "at": "2026-12-02T10:49:50.340183+00:00",
+  "run": 46863998080,
+  "executed_workflow_source_prefix": "2ce186853414",
+  "phase": "native_dependency_build_failed",
+  "failed_step": "Install existing backend dependencies",
+  "native_headers_step": "success",
+  "package": "lxml5.4.0 under unchanged lxml<6 constraint",
+  "tests_executed": 0,
+  "runtime_result": "not_evaluated",
+  "dependency_pins_changed": false,
+  "retry_result": "Original missing-header cause addressed; native compilation then failed. No application test was collected.",
+  "evidence": "Selected original compiler/build error lines in python314-retry-excerpt.log; complete original failed-job log and run metadata retained privately.",
+  "app_complete": false
+}
