@@ -1,0 +1,8 @@
+{
+  "phase": "near_expiry_valid",
+  "pid": 51900,
+  "at": "2026-12-02T07:18:42.249209+00:00",
+  "seconds_before_expiry": 37.132684,
+  "elapsed_monotonic_seconds": 3563.401424624957,
+  "verify_valid": true
+}
