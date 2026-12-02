@@ -220,3 +220,11 @@ commit or rollback; only their caller may decide when to finish them.
 This successor still requires final exact-source hosted and served-browser
 qualification. SQLite controlled probes do not establish PostgreSQL/multi-worker,
 all chat operation receipts, all tasks, or whole-app ORACLE completion.
+
+Task due-date values use UTC consistently: offset inputs are normalized before
+storage, naive stored datetimes use the existing UTC convention, and API/chat
+serialization retains an explicit UTC offset. The day picker and displayed task
+calendar day both use that UTC date, avoiding a previous-day label in negative
+timezones. Existing rows are not migrated or rewritten; an already-lost historical
+input offset cannot be reconstructed. This does not change created/updated
+timestamp formatting or introduce a general application timezone policy.

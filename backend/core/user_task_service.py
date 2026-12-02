@@ -206,9 +206,10 @@ def _parse_due(value: Any) -> Optional[datetime]:
     if value in (None, ""):
         return None
     if isinstance(value, datetime):
-        return value
+        return UserTask.canonical_due_date(value)
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return UserTask.canonical_due_date(
+            datetime.fromisoformat(str(value).replace("Z", "+00:00")))
     except (TypeError, ValueError):
         raise TaskValidationError("dueDate must be an ISO date or null")
 

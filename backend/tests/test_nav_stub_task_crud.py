@@ -356,3 +356,19 @@ def test_task_delete_replay_never_deletes_recreated_identity(task_client):
     assert replay.status_code==503 and replay.json()['status']=='committed_unverified'
     assert db.get(UserTask,identity).title=='Peer replacement'
     assert db.query(AuditLog).count()==before
+
+
+@pytest.mark.parametrize('given', ['2031-05-06T00:00:00Z','2031-05-06T03:00:00+03:00',
+                                  '2031-05-05T20:00:00-04:00','2031-05-06T00:00:00'])
+def test_task_due_date_is_one_explicit_utc_instant(task_client, given):
+    from datetime import datetime, timezone
+    from core.models import UserTask
+    client,db=task_client
+    result=client.post('/api/v1/tasks',json={'title':'UTC task','dueDate':given})
+    assert result.status_code==200, result.text
+    task=result.json()['task'];wire=datetime.fromisoformat(task['dueDate'])
+    expected=datetime(2031,5,6,tzinfo=timezone.utc)
+    assert wire.tzinfo is not None and wire==expected
+    row=db.get(UserTask,task['id'])
+    assert row.canonical_due_date(row.due_date)==expected
+    assert row.as_dict()['dueDate']==expected

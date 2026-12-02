@@ -23,6 +23,7 @@ from sqlalchemy import Text, cast, update
 from sqlalchemy.orm import Session
 
 from core.auth import get_current_user, User
+from core.models import UserTask
 from core.base_routes import BaseAPIRouter
 from core.database import get_db
 from core.personal_scope import resolve_tenant_id, resolve_workspace_id
@@ -127,7 +128,7 @@ def _task_payload(task: Any) -> Dict[str, Any]:
         "id": str(task.id),
         "title": task.title,
         "description": task.description,
-        "dueDate": _iso(task.due_date),
+        "dueDate": _iso(UserTask.canonical_due_date(task.due_date)),
         "priority": task.priority,
         "status": task.status,
         "project": task.project_id,
