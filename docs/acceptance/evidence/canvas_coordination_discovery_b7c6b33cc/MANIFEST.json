@@ -1,0 +1,22 @@
+{
+  "executed_source": "b7c6b33ccdfc",
+  "sources": {
+    "backend/core/canvas_coordination_discovery.py": "f44f35364707",
+    "backend/api/agent_coordination_routes.py": "f4c21ffaec26",
+    "backend/tests/test_canvas_coordination_discovery.py": "eef679ff436b",
+    "frontend-nextjs/lib/canvas-coordination-discovery.ts": "a254a1e6b830",
+    "frontend-nextjs/lib/canvas-coordination-intent.ts": "39397e696f6f",
+    "frontend-nextjs/components/canvas/CanvasCoordinationDiscovery.tsx": "b6ab7a30859b",
+    "frontend-nextjs/components/canvas/CanvasCoordinationPanel.tsx": "28d8390985f1",
+    ".github/workflows/ci.yml": "ff89c633849b"
+  },
+  "artifacts": {
+    "browser-checkpoint.json": "2f07e3821fc3",
+    "recovered-wait.png": "65f0dbeb3f9a",
+    "README.md": "f06c9132f317",
+    "durable-result.json": "77f044704da9",
+    "retained-negatives.json": "f335417721c7",
+    "completed-reload.png": "797cec765898",
+    "gates.json": "35b16d3ac8bf"
+  }
+}

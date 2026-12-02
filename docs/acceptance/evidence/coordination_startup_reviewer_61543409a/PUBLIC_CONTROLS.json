@@ -1,0 +1,437 @@
+{
+  "source": "61543409ad2b",
+  "cases": [
+    {
+      "case": "test_startup_recovers_settled_12",
+      "recovery": {
+        "examined": 1,
+        "resumed": 1,
+        "skipped": 0,
+        "refused": 0,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "resumed",
+            "reason": "original_coordination_reconciled",
+            "job_id": "1becdac3-2fde-4edf-afcf-55bb76f2d9af",
+            "execution_id": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+            "action_id": "bf569f9f-a0be-4351-a44a-c8a6c3158f42"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": "completed",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 1
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_13",
+      "recovery": {
+        "examined": 1,
+        "resumed": 1,
+        "skipped": 0,
+        "refused": 0,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "resumed",
+            "reason": "original_coordination_reconciled",
+            "job_id": "ec811c70-bf9b-4935-b9ba-3efa84a6f250",
+            "execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+            "action_id": "3aefab90-6c0a-42d8-ab02-3cd554fa95b0"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": "completed",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 1
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_9",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "reviewer_permission_revoked",
+            "job_id": "edeb6bb6-e2f1-4fc9-9569-3d142dec0378",
+            "execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+            "action_id": "d66d4761-3722-48e2-81a6-c10167104ee4"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": "pending_finalization",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_7",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "job_execution_mismatch",
+            "action_id": "f669e879-6d9e-47b8-a027-b6e2b90cd8ba"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_0",
+      "recovery": {
+        "examined": 1,
+        "resumed": 1,
+        "skipped": 0,
+        "refused": 0,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "resumed",
+            "reason": "original_coordination_reconciled",
+            "job_id": "2353b208-edbc-4afe-bcbd-47b1e7053c06",
+            "execution_id": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+            "action_id": "b8cf7239-ecf1-40eb-ac81-a1a8601e56ef"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": "completed",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 1
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_1",
+      "recovery": {
+        "examined": 1,
+        "resumed": 1,
+        "skipped": 0,
+        "refused": 0,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "resumed",
+            "reason": "original_coordination_reconciled",
+            "job_id": "75c5e727-a47f-468c-bd31-1d25876c949a",
+            "execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+            "action_id": "d30b3391-670f-4638-bc4e-5c63ea42ba12"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": "completed",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 1
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_6",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "job_execution_mismatch",
+            "action_id": "c0e63f3b-4a9f-4cc8-90f9-fb8ded561a2f"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_8",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "reviewer_permission_revoked",
+            "job_id": "87a6be23-f0f3-4fa5-85bc-d53583b4ee2b",
+            "execution_id": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+            "action_id": "48bf4ef4-1f85-4188-ad8c-b5ffacdedead"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": "admitted",
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_11",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "actor_unavailable",
+            "job_id": "a1dc367d-6f2f-45f4-9180-9edc1e6d771a",
+            "execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+            "action_id": "67e011a5-56d3-44d4-b41a-1c246689c5ec"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": "pending_finalization",
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_10",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "actor_unavailable",
+            "job_id": "c65f3109-299a-4dd0-a0e3-1eb2c911cebc",
+            "execution_id": "ae4eb549-f5d5-5ecf-abe5-5801b97da123",
+            "action_id": "f29f0264-cc32-4d27-b7a1-d46762eba6fd"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": "admitted",
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_3",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "actor_unavailable",
+            "action_id": "2bce2499-8aa6-4d2f-935e-fbde32b8270e"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_4",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "original_coordination_unverified",
+            "action_id": "7be0a607-fa53-4768-aaea-0c8089fec732"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_5",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "original_coordination_unverified",
+            "action_id": "b7f55476-8700-4596-a546-ab6bd29c5ced"
+          }
+        ],
+        "pages": 6,
+        "scanned_jobs": 5,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 5,
+        "executions": 5,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2",
+        "a1"
+      ]
+    },
+    {
+      "case": "test_startup_recovers_settled_2",
+      "recovery": {
+        "examined": 1,
+        "resumed": 0,
+        "skipped": 0,
+        "refused": 1,
+        "uncertain": 0,
+        "details": [
+          {
+            "status": "refused",
+            "reason": "actor_unavailable",
+            "action_id": "c2ae37e1-0cc2-4f39-a05f-3ac820daf8c4"
+          }
+        ],
+        "pages": 5,
+        "scanned_jobs": 4,
+        "complete": true
+      },
+      "final_status": null,
+      "counts": {
+        "jobs": 4,
+        "executions": 4,
+        "receipts": 0
+      },
+      "work": [
+        "coord-own2"
+      ]
+    }
+  ],
+  "control": "Every startup test forbids claiming the already-settled wait; positive owner/proxy and current actor/canvas/execution/proxy drift twins"
+}

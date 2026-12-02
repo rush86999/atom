@@ -1,0 +1,51 @@
+{
+  "backend311": {
+    "phase": "complete",
+    "source": "b7c6b33ccdfc446443546b847be75699acebf742",
+    "exit_code": 0,
+    "counts": {
+      "passed": 42,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T20:51:38.289548+00:00"
+  },
+  "backend314": {
+    "phase": "complete",
+    "source": "b7c6b33ccdfc446443546b847be75699acebf742",
+    "exit_code": 0,
+    "counts": {
+      "passed": 39,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T20:51:56.643220+00:00"
+  },
+  "frontend": {
+    "phase": "complete",
+    "source": "b7c6b33ccdfc446443546b847be75699acebf742",
+    "exit_codes": {
+      "jest": 0,
+      "tsc": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T20:51:07.267169+00:00"
+  },
+  "served": {
+    "phase": "complete",
+    "source": "b7c6b33ccdfc446443546b847be75699acebf742",
+    "exit_code": 0,
+    "counts": {
+      "passed": 1,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "source_changes": [],
+    "at": "2026-12-01T21:08:22.927769+00:00"
+  }
+}

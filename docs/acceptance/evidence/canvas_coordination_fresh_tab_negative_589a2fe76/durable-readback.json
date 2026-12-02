@@ -1,0 +1,15 @@
+{
+  "jobs": 1,
+  "executions": 1,
+  "groups": 1,
+  "operation_id": "agent:canvas-coordinate:fresh-tab-existing",
+  "group_status": "claimed",
+  "child_job_status": "waiting",
+  "reasoning_stages": [
+    {
+      "agent_id": "a1",
+      "resumed": false
+    }
+  ],
+  "actual_outputs": []
+}

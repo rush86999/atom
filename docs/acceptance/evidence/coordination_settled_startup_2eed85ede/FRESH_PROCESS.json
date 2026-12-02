@@ -1,0 +1,48 @@
+{
+  "source": "2eed85edeba7",
+  "scope": "New Python interpreter against read-only SQLite-backup copy of retained interrupted last-child state; not a new kill/restart campaign",
+  "generation_forbidden": true,
+  "recovery": {
+    "examined": 1,
+    "resumed": 1,
+    "skipped": 0,
+    "refused": 0,
+    "uncertain": 0,
+    "details": [
+      {
+        "status": "resumed",
+        "reason": "original_coordination_reconciled",
+        "job_id": "4dd58135-1812-4959-9a5f-ab275c795c71",
+        "execution_id": "e9ba4e1c-585d-52bf-a3f1-8ae5c8d9ade4",
+        "action_id": "4be602f0-10e6-43bc-a1b0-7c72d00b8c73"
+      }
+    ],
+    "pages": 6,
+    "scanned_jobs": 5,
+    "complete": true
+  },
+  "repeat": {
+    "examined": 1,
+    "resumed": 0,
+    "skipped": 1,
+    "refused": 0,
+    "uncertain": 0,
+    "details": [
+      {
+        "status": "skipped",
+        "reason": "original_coordination_already_finalized",
+        "action_id": "4be602f0-10e6-43bc-a1b0-7c72d00b8c73"
+      }
+    ],
+    "pages": 6,
+    "scanned_jobs": 5,
+    "complete": true
+  },
+  "final_status": "completed",
+  "counts": {
+    "jobs": 5,
+    "executions": 5,
+    "receipts": 1
+  },
+  "exit_code": 0
+}

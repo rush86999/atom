@@ -1,0 +1,22 @@
+{
+  "source": "0a0fc503fa2d6397f91e4772991f3c63654b88a6",
+  "auth": "synthetic web issuer and backend auth transport; current User row and product authority real",
+  "generation": "controlled reasoning, actual canonical jobs/executions",
+  "posts": [],
+  "fresh_tab": {
+    "url": "http://127.0.0.1:55844/canvas/work-canvas",
+    "intents": [],
+    "text": "Checking your previous tasks\u2026"
+  },
+  "planning_refusal": {
+    "text": "Give your agents a task\n\nUses the attached agents in sequence. Reviews or missing information can pause the original task.\n\nTask failed\n\nCheck original status\n\nPlanning prepares the team. It is separate from the agents\u2019 completed work.\n\nPlanning for Agent One\n\nPlanning: failed\n\nPlanning for Second worker\n\nPlanning: not_started\n\nTeam plan\n\nPlanning: not_started\n\nAgent One: not_started\nSecond worker: not_started\nStart a new task"
+  },
+  "passed": true,
+  "boundaries": [
+    "Synthetic session/auth transport; current authority and original SQL/receipt real",
+    "Feature switch enabled only in isolated fixture",
+    "Real public dynamic planning refusal; zero controlled model transports and business work",
+    "Explicit keyboard opening, no browser coordination POST",
+    "No demonstrated planning information wait, live provider, multi-day, PostgreSQL/multiworker or whole-goal qualification"
+  ]
+}

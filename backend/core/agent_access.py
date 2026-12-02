@@ -76,3 +76,23 @@ def scoped_agent_for_scope(
         .populate_existing()
         .first()
     )
+
+
+def admitted_agent_scope(*, actor_workspace_id, actor_tenant_id, agent):
+    """Freeze effective execution scope without relabelling a shared hire.
+
+    Raw scope remains distinct in decision material; shared registry aliases
+    execute in the admitted actor's scope, matching the ordinary reader.
+    Persist both raw owners so a cold continuation cannot adopt a moved actor.
+    """
+    return {
+        'workspace_id': (str(actor_workspace_id or PERSONAL_WORKSPACE_ID)
+            if agent.workspace_id in (None, '', PERSONAL_WORKSPACE_ID)
+            else str(agent.workspace_id)),
+        'tenant_id': (actor_tenant_id
+            if agent.tenant_id in (None, '', PERSONAL_TENANT_ID) else agent.tenant_id),
+        'actor_workspace_id': actor_workspace_id,
+        'actor_tenant_id': actor_tenant_id,
+        'agent_workspace_id': agent.workspace_id,
+        'agent_tenant_id': agent.tenant_id,
+    }

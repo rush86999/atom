@@ -17,6 +17,7 @@ import { TrainingPanel } from "@/components/canvas/TrainingPanel";
 import { JourneyPanel } from "@/components/canvas/JourneyPanel";
 import { AutonomyPanel } from "@/components/canvas/AutonomyPanel";
 import { AgentAttachModal } from "@/components/canvas/AgentAttachModal";
+import { CanvasCoordinationPanel } from "@/components/canvas/CanvasCoordinationPanel";
 import { CanvasDataSection } from "@/components/canvas/CanvasDataSection";
 import { CanvasCapabilityPanel } from "@/components/canvas/CanvasCapabilityPanel";
 import { ResizableDivider } from "@/components/ui/ResizableDivider";
@@ -1459,6 +1460,10 @@ export default function CanvasDetailPage() {
                                 }}
                                 onLoaded={() => { void loadCanvas(); }}
                             />
+                        )}
+                        {canvasData && agentsLoaded && (
+                            <CanvasCoordinationPanel actorId={feedbackViewerId}
+                                canvasId={canvasId as string} agents={canvasAgents} />
                         )}
                         {canvasData && (
                             <CanvasCapabilityPanel

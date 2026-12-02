@@ -1,0 +1,132 @@
+[
+  {
+    "case": "test_public_dynamic_answer_joi1",
+    "capture": "public-dynamic-answer.json",
+    "answer_http": 200,
+    "final_status": "completed",
+    "work": [
+      "coord-own2",
+      "a1"
+    ],
+    "planning_call_count": 4
+  },
+  {
+    "case": "test_public_dynamic_answer_joi0",
+    "capture": "public-dynamic-answer.json",
+    "answer_http": 200,
+    "final_status": "completed",
+    "work": [
+      "coord-own2",
+      "a1"
+    ],
+    "planning_call_count": 4
+  },
+  {
+    "case": "test_public_answer_replay_reco0",
+    "capture": "accepted-answer-parent-replay.json",
+    "peer_change": null,
+    "replay_http": 200,
+    "final_verification": "verified",
+    "final_status": "completed",
+    "work": [
+      "coord-own2",
+      "a1"
+    ],
+    "planning_call_count": 4
+  },
+  {
+    "case": "test_public_answer_replay_reco1",
+    "capture": "accepted-answer-parent-replay.json",
+    "peer_change": null,
+    "replay_http": 200,
+    "final_verification": "verified",
+    "final_status": "completed",
+    "work": [
+      "coord-own2",
+      "a1"
+    ],
+    "planning_call_count": 4
+  },
+  {
+    "case": "test_public_answer_replay_reco3",
+    "capture": "accepted-answer-parent-replay.json",
+    "peer_change": "actor",
+    "replay_http": 200,
+    "final_verification": "refused",
+    "final_status": null,
+    "work": [
+      "coord-own2",
+      "a1"
+    ],
+    "planning_call_count": 4
+  },
+  {
+    "case": "test_public_answer_replay_reco4",
+    "capture": "accepted-answer-parent-replay.json",
+    "peer_change": "canvas",
+    "replay_http": 200,
+    "final_verification": "committed_unverified",
+    "final_status": null,
+    "work": [
+      "coord-own2"
+    ],
+    "planning_call_count": 4
+  },
+  {
+    "case": "test_public_answer_replay_reco5",
+    "capture": "accepted-answer-parent-replay.json",
+    "peer_change": "canvas",
+    "replay_http": 200,
+    "final_verification": "committed_unverified",
+    "final_status": null,
+    "work": [
+      "coord-own2",
+      "a1"
+    ],
+    "planning_call_count": 4
+  },
+  {
+    "case": "test_public_answer_replay_reco2",
+    "capture": "accepted-answer-parent-replay.json",
+    "peer_change": "actor",
+    "replay_http": 200,
+    "final_verification": "refused",
+    "final_status": null,
+    "work": [
+      "coord-own2"
+    ],
+    "planning_call_count": 4
+  },
+  {
+    "case": "test_proxy_answer_does_not_byp1",
+    "capture": "proxy-parent-response.json",
+    "direct_group_read": 404,
+    "answer_http": 200,
+    "proxy_received_parent": false
+  },
+  {
+    "case": "test_proxy_answer_does_not_byp0",
+    "capture": "proxy-parent-response.json",
+    "direct_group_read": 404,
+    "answer_http": 200,
+    "proxy_received_parent": false
+  },
+  {
+    "case": "test_proxy_permission_decision1",
+    "capture": "proxy-permission-parent-response.json",
+    "direct_group_read": 404,
+    "owner_status": "verified",
+    "work": [
+      "a1"
+    ]
+  },
+  {
+    "case": "test_proxy_permission_decision0",
+    "capture": "proxy-permission-parent-response.json",
+    "direct_group_read": 404,
+    "owner_status": "verified",
+    "work": [
+      "a1"
+    ]
+  }
+]

@@ -1,0 +1,52 @@
+{
+  "source": "589a2fe76f99f24f3ddee78041c7299f0864b4c7",
+  "auth": "synthetic web issuer and backend auth transport; current User row and product authority real",
+  "generation": "controlled reasoning, actual canonical jobs/executions",
+  "fresh_tab": {
+    "url": "http://127.0.0.1:56111/canvas/work-canvas",
+    "intents": [],
+    "text": "Give your agents a task\n\nUses the attached agents in sequence. Reviews or missing information can pause the original task.\n\nTask for attached agents\nStart task"
+  },
+  "original_status": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "coordination_type": "sequential",
+        "task": "Controlled existing canvas team task",
+        "status": "waiting",
+        "success": false,
+        "agent_results": [
+          {
+            "agent_id": "a1",
+            "job_id": "0bd837cf-7be8-4a42-bd7c-14148a126d5a",
+            "execution_id": "f5c51d5d-0b0e-53f1-9b2d-cdd00679d120",
+            "status": "waiting"
+          },
+          {
+            "agent_id": "coord-own2",
+            "status": "not_started"
+          }
+        ],
+        "incomplete_agents": [
+          "a1",
+          "coord-own2"
+        ],
+        "requires_reconciliation": false,
+        "do_not_repeat": false,
+        "canvas_id": "work-canvas",
+        "operation_id": "agent:canvas-coordinate:fresh-tab-existing",
+        "verification": {
+          "status": "verified",
+          "effect": "committed",
+          "replay": "read_only"
+        }
+      },
+      "timestamp": "2026-12-01T20:15:47.247343+00:00",
+      "message": "Original coordination state"
+    }
+  },
+  "posts": [],
+  "passed": false,
+  "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: getByRole('region', { name: 'Canvas team task' }).getByRole('status')\nExpected: \"Task waiting\"\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"to.have.text\" with timeout 15000ms\n  - waiting for getByRole('region', { name: 'Canvas team task' }).getByRole('status')\n"
+}

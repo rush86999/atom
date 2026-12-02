@@ -769,6 +769,45 @@ async def _recover_one_accepted_wait(action_id: str) -> Dict[str, Any]:
         session.close()
 
     binding["action_id"] = str(action_id)
+    if job_status == "success":
+        # The child is already settled: never dispatch its accepted answer
+        # again. Reconcile only its server-bound original parent through the
+        # same exact-child controller used by the public continuation path.
+        resource = payload.get("resource_binding")
+        if not isinstance(resource, dict) or not resource.get("coordination_operation_id"):
+            return {"status": "skipped", "reason": "settled_without_coordination"}
+        from core.canvas_coordination_execution import (
+            continue_after_information_wait, read_original_coordination,
+        )
+        from core.database import engine
+        from sqlalchemy.orm import Session
+        with Session(bind=engine) as parent_db:
+            parent = read_original_coordination(
+                parent_db, user_id=binding["actor_id"],
+                operation_id=resource["coordination_operation_id"],
+            )
+        if (parent.get("status") == "verified"
+                and (parent.get("data") or {}).get("status") == "completed"):
+            return {"status": "skipped", "reason": "original_coordination_already_finalized"}
+        from api.agent_routes import resume_information_wait_action
+        validated = await resume_information_wait_action(
+            str(action_id), approved=True, answer=None,
+            reviewer_id=binding["reviewer_id"], bind=engine,
+            correlation_id=binding["correlation_id"], settled_probe_only=True,
+        )
+        if validated.get("reason") != "job_not_waiting_for_this_answer":
+            return {"status": "refused",
+                    "reason": validated.get("reason") or "settled_answer_unverified",
+                    "job_id": binding["job_id"], "execution_id": binding["execution_id"]}
+        joined = await continue_after_information_wait(
+            bind=engine, actor_id=binding["actor_id"],
+            agent_id=binding["agent_id"], job_id=binding["job_id"],
+            execution_id=binding["execution_id"],
+        )
+        if not isinstance(joined, dict) or joined.get("status") != "verified":
+            return {"status": "refused", "reason": "original_coordination_unverified"}
+        return {"status": "resumed", "reason": "original_coordination_reconciled",
+                "job_id": binding["job_id"], "execution_id": binding["execution_id"]}
     if due:
         expired = expire_waiting_job(
             binding["job_id"], action_id=str(action_id))
@@ -1144,12 +1183,29 @@ def expire_due_information_waits(
     return summary
 
 
+def _accepted_recovery_job_filter():
+    """Active waits plus settled coordination children that can lose a join.
+
+    The text match only narrows discovery; all parsed bindings, accepted wait
+    identities and current authority are checked before the canonical owner
+    controller runs. Ordinary completed-job history is excluded.
+    """
+    from sqlalchemy import and_, or_
+    from core.models import AgentJob
+    return or_(
+        AgentJob.status.in_(tuple(sorted(_WAITING_JOB_STATUSES | _ACTIVE_JOB_STATUSES))),
+        and_(AgentJob.status == "success",
+             AgentJob.result_summary.contains('"coordination_operation_id"')),
+    )
+
+
 def _eligible_accepted_page(
     session, *, after_id: str, batch: int, through_id: Optional[str] = None,
 ) -> tuple:
     """Return ``(eligible_action_ids, last_job_id, exhausted, scanned)`` for one page.
 
-    Pages are keyed on ``AgentJob.id`` rather than an offset, so jobs that settle
+    Pages cover active waits and settled coordination children. They are keyed
+    on ``AgentJob.id`` rather than an offset, so jobs that settle
     while a scan is running cannot shift later rows into a missed window.
     Unanswered/pending jobs are skipped without consuming the accepted-wait
     budget: the scan advances by one page and continues.
@@ -1159,9 +1215,7 @@ def _eligible_accepted_page(
     from sqlalchemy import and_, or_
 
     page_size = max(1, min(int(batch), 100))
-    active_states = tuple(sorted(_WAITING_JOB_STATUSES | _ACTIVE_JOB_STATUSES))
-    query = session.query(AgentJob).filter(
-        AgentJob.status.in_(active_states))
+    query = session.query(AgentJob).filter(_accepted_recovery_job_filter())
     if after_id:
         query = query.filter(AgentJob.id > after_id)
     if through_id is not None:
@@ -1269,10 +1323,10 @@ async def drain_accepted_information_waits(
 ) -> Dict[str, Any]:
     """Drain the finite boot backlog of accepted information waits.
 
-    Starts at the first active job and keyset-pages forward, processing each
+    Starts at the first eligible job and keyset-pages forward, processing each
     page's eligible accepted waits before moving on. Unanswered/pending history
     therefore cannot block a later accepted fact, and a second startup sees no
-    eligible work (the first pass settled or truthfully marked it). Work is
+    resumed work (finalized original parents are explicit skips). Work is
     still bounded per page and yields between pages; it is a one-shot startup
     pass, not a polling daemon or a second engine. ``max_pages`` is an optional
     safety bound for callers/tests; zero means drain the finite active set.
@@ -1293,8 +1347,7 @@ async def drain_accepted_information_waits(
     session = SessionLocal()
     try:
         through_id = session.query(func.max(AgentJob.id)).filter(
-            AgentJob.status.in_(tuple(sorted(
-                _WAITING_JOB_STATUSES | _ACTIVE_JOB_STATUSES)))).scalar()
+            _accepted_recovery_job_filter()).scalar()
     finally:
         session.close()
     if through_id is None:

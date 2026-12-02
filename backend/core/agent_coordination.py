@@ -195,6 +195,15 @@ class MultiAgentCanvasService:
         commit=False prepares SQL only; the caller commits/rolls back and may
         invoke broadcast_agent_join_to_canvas after verified durable readback.
         """
+        result = self.prepare_agent_presence(agent_id, canvas_id, tenant_id, role=role)
+        if result["status"] == "joined" and commit:
+            self.db.commit()
+            await self.broadcast_agent_join_to_canvas(agent_id, canvas_id, tenant_id, role)
+        return result
+
+    def prepare_agent_presence(self, agent_id: str, canvas_id: str, tenant_id: str,
+                               role: str = "collaborator", *, presence_id=None):
+        """Existing presence preparation; never commits or emits a notification."""
         agent = self.db.query(AgentRegistry).filter(
             AgentRegistry.id == agent_id
         ).first()
@@ -219,6 +228,7 @@ class MultiAgentCanvasService:
 
         # Add presence
         presence = AgentCanvasPresence(
+            **({"id": presence_id} if presence_id is not None else {}),
             agent_id=agent_id,
             canvas_id=canvas_id,
             tenant_id=tenant_id,
@@ -228,18 +238,9 @@ class MultiAgentCanvasService:
         )
 
         self.db.add(presence)
-        if commit:
-            self.db.commit()
-            await self.broadcast_agent_join_to_canvas(agent_id, canvas_id, tenant_id, role)
-        else:
-            self.db.flush()
-
-        return {
-            "status": "joined",
-            "agent_id": agent_id,
-            "canvas_id": canvas_id,
-            "role": role
-        }
+        self.db.flush()
+        return {"status": "joined", "agent_id": agent_id,
+                "canvas_id": canvas_id, "role": role}
 
     async def broadcast_agent_join_to_canvas(
         self, agent_id: str, canvas_id: str, tenant_id: str, role: str,
@@ -352,19 +353,88 @@ class MultiAgentCanvasService:
         tenant_id: str,
         task: str,
         required_agents: List[str],
-        coordination_strategy: str = "sequential"
+        coordination_strategy: str = "sequential",
+        *, user_id: Optional[str] = None, operation_id: Optional[str] = None,
     ) -> Dict:
-        """
-        Coordinate multiple agents to complete a task together.
-        """
-        if coordination_strategy == "sequential":
-            return await self._coordinate_sequential(canvas_id, tenant_id, task, required_agents)
-        elif coordination_strategy == "coordinated_strategy":
-            return await self._coordinate_diverse_strategy(canvas_id, tenant_id, task, required_agents)
-        elif coordination_strategy == "dynamic":
-            return await self._coordinate_dynamic(canvas_id, tenant_id, task, required_agents)
+        """Coordinate for a current authenticated actor, including direct callers."""
+        from types import SimpleNamespace
+        from core import agent_decision_write_service as decisions
+        from core.canvas_authority import CanvasAuthorityError
+        from core.canvas_coordination_execution import (
+            CoordinationDecisionError, admit_coordination_plan, coordination_data,
+            execute_original_sequential, read_original_coordination)
+        from services.canvas_context_service import CanvasContextService
+        from core.models import UserRole
+        from core.rbac_service import RBACService, Permission
+        from core.orm_transaction_ownership import caller_has_orm_writes
+        if decisions.caller_work_pending(self.db) or caller_has_orm_writes(self.db):
+            raise CoordinationDecisionError(decisions._not_applied(
+                "Finish caller-owned work before coordination"))
+        actor = decisions._resolve_actor(self.db, SimpleNamespace(id=str(user_id or "")),
+            minimum_role=UserRole.MEMBER, authority_label="Canvas coordination")
+        if not actor.get("ok"):
+            raise CoordinationDecisionError(decisions._actor_refusal(actor))
+        if not RBACService.check_permission(SimpleNamespace(role=actor["role"]), Permission.AGENT_RUN):
+            raise CoordinationDecisionError(decisions._refused(
+                "Current role cannot run agents", http_status=403, error_code="PERMISSION_DENIED"))
+        # Read the real Canvas authority before planning, specialty recruitment,
+        # presence writes or model dispatch. tenant_id is a compatibility hint.
+        authority = CanvasContextService(self.db, tenant_id=actor["tenant_id"])._read_context_authority(
+            str(canvas_id), actor["id"])
+        if tenant_id is not None and str(tenant_id) not in (
+                str(actor["raw_tenant_id"]), str(actor["tenant_id"])):
+            raise CanvasAuthorityError("Coordination scope changed", status_code=403,
+                                       code="AUTHORITY_CHANGED")
+        execution_mode = None
+        if coordination_strategy == "dynamic":
+            try:
+                from core.dytopo_router import DYTOPO_ROUTING_ENABLED
+                enabled = bool(DYTOPO_ROUTING_ENABLED)
+            except Exception as exc:
+                logger.warning("Dynamic router unavailable: error_class=%s", type(exc).__name__)
+                enabled = False
+            if enabled:
+                # A flag change never turns replay of original fallback work
+                # into permission for another planner/model call.
+                original = admit_coordination_plan(self.db, user_id=actor["id"],
+                    canvas_id=canvas_id, task=task, requested_targets=required_agents,
+                    agent_ids=required_agents, strategy="dynamic", operation_id=operation_id,
+                    read_only=True)
+                if original.get("status") in ("verified", "already_applied"):
+                    return coordination_data(read_original_coordination(self.db,
+                        user_id=actor["id"], operation_id=original["operation_id"]))
+                if (original.get("error_code") != "NOT_FOUND"
+                        or original.get("verification", {}).get("effect") != "none"):
+                    raise CoordinationDecisionError(original)
+                # The original plan owns descriptor, topology and work children.
+                # No manager-side bare model/embedding call precedes admission.
+                execution_mode = "governed_dynamic"
+            else:
+                execution_mode = "sequential_fallback"
+        if coordination_strategy in ("sequential", "coordinated_strategy", "dynamic"):
+            decision = admit_coordination_plan(self.db, user_id=actor["id"],
+                canvas_id=canvas_id, task=task, requested_targets=required_agents,
+                agent_ids=(None if coordination_strategy == "coordinated_strategy" else required_agents),
+                strategy=coordination_strategy, operation_id=operation_id,
+                execution_mode=execution_mode)
+            if decision.get("status") not in ("verified", "already_applied"):
+                raise CoordinationDecisionError(decision)
+            identity = decision["operation_id"]
+            if decision["status"] == "already_applied":
+                return coordination_data(read_original_coordination(self.db,
+                    user_id=actor["id"], operation_id=identity))
+            if coordination_strategy == "coordinated_strategy":
+                from core.coordinated_strategy_service import notify_strategy_joins
+                try:
+                    await notify_strategy_joins(self.db, user_id=actor["id"], operation_id=identity)
+                except Exception as exc:
+                    logger.warning("Committed strategy join notification unavailable: error_class=%s", type(exc).__name__)
+            bind = self.db.get_bind()
+            return coordination_data(await execute_original_sequential(user_id=actor["id"],
+                operation_id=identity, db_factory=lambda: Session(bind=bind)))
         else:
-            raise ValueError(f"Coordination strategy {coordination_strategy} not supported yet in upstream.")
+            raise CoordinationDecisionError(decisions._refused(
+                "Unsupported coordination strategy", http_status=422, error_code="VALIDATION_ERROR"))
 
     async def _coordinate_sequential(
         self,
@@ -383,94 +453,12 @@ class MultiAgentCanvasService:
             "required_agents": required_agents
         }
 
-    async def _coordinate_diverse_strategy(
-        self,
-        canvas_id: str,
-        tenant_id: str,
-        task: str,
-        required_specialties: List[str]
-    ) -> Dict:
-        """
-        Initiates a coordinated strategy and recruits diverse specialty partners.
-        """
-        strategy_service = CoordinatedStrategyService(self.db)
-        
-        # 1. Identify initiator (system or first active agent)
-        initiator_id = "system" # Default
-        
-        # 2. Initiate strategy
-        strategy = strategy_service.initiate_strategy(
-            tenant_id=tenant_id,
-            title=f"Strategic Plan: {task[:50]}...",
-            objective=task,
-            initiator_agent_id=initiator_id
-        )
-        
-        # 3. Recruit partners
-        recruited = []
-        for specialty in required_specialties:
-            partner = strategy_service.recruit_diverse_partner(
-                strategy.id, specialty
-            )
-            if partner:
-                await self.add_agent_to_canvas(str(partner.id), canvas_id, tenant_id, role="strategic_partner")
-                recruited.append({"agent_id": str(partner.id), "specialty": specialty})
-                
-        return {
-            "strategy_id": strategy.id,
-            "status": "negotiation_active",
-            "recruited_partners": recruited
-        }
+    async def _coordinate_diverse_strategy(self, canvas_id: str, tenant_id: str,
+        task: str, required_specialties: List[str], *, user_id=None, operation_id=None) -> Dict:
+        """Compatibility wrapper over the same authenticated original-plan entry."""
+        return await self.coordinate_agents(canvas_id, tenant_id, task, required_specialties,
+            coordination_strategy="coordinated_strategy", user_id=user_id, operation_id=operation_id)
 
-    async def _coordinate_dynamic(
-        self,
-        canvas_id: str,
-        tenant_id: str,
-        task: str,
-        required_agents: List[str],
-    ) -> Dict:
-        """DyTopo-guided coordination (single-tenant port).
-
-        Flag-gated via ``DYTOPO_ROUTING_ENABLED``. Falls back to sequential on
-        any error or when the flag is off.
-        """
-        try:
-            from core.dytopo_router import DYTOPO_ROUTING_ENABLED, DyTopoRouter
-            from core.llm_service import LLMService
-        except Exception as exc:
-            logger.debug("dytopo imports failed; falling back to sequential: %s", exc)
-            return await self._coordinate_sequential(canvas_id, tenant_id, task, required_agents)
-
-        if not DYTOPO_ROUTING_ENABLED:
-            return await self._coordinate_sequential(canvas_id, tenant_id, task, required_agents)
-
-        try:
-            specialists = (
-                self.db.query(AgentRegistry).filter(
-                    AgentRegistry.id.in_(required_agents)
-                ).all()
-                if required_agents
-                else []
-            )
-
-            llm = LLMService()
-            router = DyTopoRouter(db=self.db, llm=llm)
-            topology = await router.compute_round_topology(
-                execution_id=f"canvas:{canvas_id}",
-                specialists=specialists,
-                prior_state=None,
-            )
-
-            return {
-                "coordination_type": "dynamic",
-                "task": task,
-                "status": "initiated",
-                "topology": topology,
-                "required_agents": required_agents,
-            }
-        except Exception as exc:
-            logger.debug("dytopo _coordinate_dynamic failed; falling back: %s", exc)
-            return await self._coordinate_sequential(canvas_id, tenant_id, task, required_agents)
 
 
 # WebSocket handler function for agent handoffs

@@ -9,7 +9,8 @@ Provides endpoints for:
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union, Literal
+from pydantic import BaseModel, ConfigDict, StrictStr
 from fastapi import Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 
@@ -172,29 +173,135 @@ async def get_canvas_handoffs(
         message=f'Retrieved {len(items)} handoffs')
 
 
+class CanvasCoordinationInput(BaseModel):
+    """Additive private JSON transport; identity still comes from authentication."""
+    model_config = ConfigDict(extra="forbid")
+    task: StrictStr
+    required_agents: List[StrictStr]
+    coordination_strategy: Literal["sequential", "coordinated_strategy", "dynamic"] = "sequential"
+    operation_id: Optional[StrictStr] = None
+    expected_actor_id: Optional[StrictStr] = None
+
+
 @router.post("/canvas/{canvas_id}/coordinate")
 async def coordinate_agents(
     canvas_id: str,
-    task: str,
-    required_agents: List[str],
-    coordination_strategy: str = Query("sequential", description="Strategy: sequential, coordinated_strategy"),
+    required_agents: Union[List[str], CanvasCoordinationInput],
+    task: Optional[str] = None,
+    coordination_strategy: Optional[str] = Query(None, description="Strategy: sequential, coordinated_strategy, dynamic"),
     user: User = Depends(require_permission(Permission.AGENT_RUN)),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    operation_id: Optional[str] = None,
 ):
     """
     Coordinate multiple agents to complete a task together.
     """
-    service = MultiAgentCanvasService(db)
-    result = await service.coordinate_agents(
-        canvas_id=canvas_id,
-        tenant_id=user.tenant_id,
-        task=task,
-        required_agents=required_agents,
-        coordination_strategy=coordination_strategy
-    )
+    from core.canvas_coordination_execution import CoordinationDecisionError
+    from core.canvas_authority import CanvasAuthorityError
+    from core import agent_decision_write_service as decisions
+    from api.canvas_routes import _canvas_attachment_response
+    _same_coordination_subject(user, current_user)
+    if isinstance(required_agents, CanvasCoordinationInput):
+        body = required_agents
+        if body.expected_actor_id is not None and body.expected_actor_id != str(current_user.id):
+            raise HTTPException(status_code=403, detail="Authenticated user changed")
+        if any(query is not None and query != value for query, value in (
+                (task, body.task), (coordination_strategy, body.coordination_strategy),
+                (operation_id, body.operation_id))):
+            raise HTTPException(status_code=422, detail="Conflicting coordination input")
+        task, coordination_strategy, operation_id = (
+            body.task, body.coordination_strategy, body.operation_id)
+        required_agents = body.required_agents
+    if task is None:
+        raise HTTPException(status_code=422, detail="Task is required")
+    if coordination_strategy is None:
+        coordination_strategy = "sequential"
+    try:
+        result = await MultiAgentCanvasService(db).coordinate_agents(
+            canvas_id=canvas_id, tenant_id=user.tenant_id, task=task,
+            required_agents=required_agents, coordination_strategy=coordination_strategy,
+            user_id=str(current_user.id), operation_id=operation_id)
+    except (CoordinationDecisionError, CanvasAuthorityError) as exc:
+        decision = (exc.decision if isinstance(exc, CoordinationDecisionError)
+            else decisions._refused(str(exc), http_status=exc.status_code, error_code=exc.code))
+        return _canvas_attachment_response(decision, operation_id, "canvas-coordinate",
+            db=db, actor_id=str(current_user.id))
 
     return router.success_response(
         data=result,
-        message="Coordination initiated"
+        message="Coordination state"
     )
+
+
+def _original_coordination_for_canvas(db, *, user_id, canvas_id, operation_id):
+    from core.canvas_coordination_execution import read_original_coordination
+    from core import agent_decision_write_service as decisions
+    try:
+        identity = decisions._operation_id("canvas-coordinate", operation_id)
+    except ValueError:
+        return decisions._refused("Malformed operation id", http_status=422,
+                                  error_code="VALIDATION_ERROR")
+    result = read_original_coordination(db, user_id=user_id, operation_id=identity)
+    if result.get("status") in ("verified", "already_applied"):
+        if result.get("canvas_id") != canvas_id:
+            raise HTTPException(status_code=404, detail="Coordination not found")
+    return result
+
+
+def _coordination_response(db, user_id, operation_id, result):
+    from core.canvas_coordination_execution import coordination_data
+    from api.canvas_routes import _canvas_attachment_response
+    if result.get("status") not in ("verified", "already_applied"):
+        return _canvas_attachment_response(result, operation_id, "canvas-coordinate",
+            db=db, actor_id=user_id)
+    return router.success_response(data=coordination_data(result), message="Original coordination state")
+
+
+@router.get("/canvas/{canvas_id}/coordination/operations")
+async def discover_coordination_operations(canvas_id: str,
+    user: User = Depends(require_permission(Permission.AGENT_VIEW)),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    expected_actor_id: Optional[str] = None, limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0)):
+    """Navigation only: never admit, finalize, dispatch or answer a task."""
+    from core.canvas_coordination_discovery import list_original_coordinations
+    _same_coordination_subject(user, current_user)
+    if expected_actor_id is not None and expected_actor_id != str(current_user.id):
+        raise HTTPException(status_code=403, detail="Authenticated user changed")
+    result = list_original_coordinations(db, user_id=str(current_user.id),
+        canvas_id=canvas_id, limit=limit, offset=offset)
+    if result.get('status') != 'verified':
+        raise HTTPException(status_code=int(result.get('http_status') or 503),
+            detail={'error': result.get('error_code'), 'verification': result.get('verification')})
+    return router.success_response(data=result['data'], message="Original canvas tasks")
+
+
+@router.get("/canvas/{canvas_id}/coordination/operations/{operation_id}")
+async def read_coordination_operation(canvas_id: str, operation_id: str,
+    user: User = Depends(require_permission(Permission.AGENT_VIEW)),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+    expected_actor_id: Optional[str] = None):
+    """Read the original durable group; never admit, finalize or dispatch."""
+    _same_coordination_subject(user, current_user)
+    if expected_actor_id is not None and expected_actor_id != str(current_user.id):
+        raise HTTPException(status_code=403, detail="Authenticated user changed")
+    result = _original_coordination_for_canvas(db, user_id=str(current_user.id),
+        canvas_id=canvas_id, operation_id=operation_id)
+    return _coordination_response(db, str(current_user.id), operation_id, result)
+
+
+@router.post("/canvas/{canvas_id}/coordination/operations/{operation_id}/continue")
+async def continue_coordination_operation(canvas_id: str, operation_id: str,
+    user: User = Depends(require_permission(Permission.AGENT_RUN)),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Explicitly advance only the original group's trusted unstarted work."""
+    from core.canvas_coordination_execution import execute_original_sequential
+    _same_coordination_subject(user, current_user)
+    result = _original_coordination_for_canvas(db, user_id=str(current_user.id),
+        canvas_id=canvas_id, operation_id=operation_id)
+    if result.get("status") == "verified":
+        bind = db.get_bind()
+        result = await execute_original_sequential(user_id=str(current_user.id),
+            operation_id=operation_id, db_factory=lambda: Session(bind=bind))
+    return _coordination_response(db, str(current_user.id), operation_id, result)

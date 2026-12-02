@@ -1,0 +1,68 @@
+{
+  "source": "892b2c4ec47d55b44a361f1bde69c1dc0eff420d",
+  "parent": "0b37a6947f49b6947c74b5bbcddf5bdae879c2e5",
+  "historical_base": "bd8d6019a94b77709d99299afc7814ad121f837c",
+  "source_files": {
+    ".github/workflows/ci.yml": {
+      "git_blob": "1d0931c152725cb334ca655dc2b615eb03e30ef6",
+      "sha256": "2ff858ba23b64a9a0d0d1d5d5e11e12f839a556ea409d090fe28866af27901cc"
+    },
+    "backend/api/agent_coordination_routes.py": {
+      "git_blob": "ccd46c92b46e6e52bffb35db207cb7d22a04d4f5",
+      "sha256": "cc815ad2306a41db209f9f63b960e5f6f781abfb3c317fb54e9394fddd9ad851"
+    },
+    "backend/tests/fixtures/ci_backend_additions.json": {
+      "git_blob": "3bbd312ee9e8cbd041a25dee85dc6cf07ea1e980",
+      "sha256": "1dc229fb4b5f1d7f8714db6c0b939565050fb72493791a850a74c0d14b447206"
+    },
+    "backend/tests/process_support/generic_information_wait_process_worker.py": {
+      "git_blob": "8e47c29e1915eedf200b9b4dbe291e588fce2230",
+      "sha256": "d2f445126474af9455c7c9d7861ec01a1ac540ca4421ccd50dcc89d13b6485d8"
+    },
+    "backend/tests/test_canvas_coordination_json_input.py": {
+      "git_blob": "9866f0f53a142a55397182ebf728bf0d8ff11d93",
+      "sha256": "1214c37560d88180a7b2737b59ecd764898990e6c577463c96e1482d5e576cb1"
+    },
+    "backend/tests/test_canvas_coordination_wait_process.py": {
+      "git_blob": "67848826132ae0db79173c622345ad66fdcbf61d",
+      "sha256": "0549e3ab21bd23774f73f0c09462ea621e36e2e9b59619390bf5d0cc8f96185a"
+    },
+    "frontend-nextjs/components/Agents/AgentJobWaitPanel.tsx": {
+      "git_blob": "092d561b7dbb948b4f3faddd673f8294901817c1",
+      "sha256": "c76a2c320708b32116707ae6e6c7a27e0c8b28531611a1a71cd057183b4bd1a5"
+    },
+    "frontend-nextjs/components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx": {
+      "git_blob": "8874659b0b87ebc3493d892032cfc866f24b67a4",
+      "sha256": "e6e5c0fc7d9f712fb8acf10cb125fdcd42bb9b721638876ce6b9a5f256c2d847"
+    },
+    "frontend-nextjs/components/Agents/__tests__/AgentJobWaitPanel.test.tsx": {
+      "git_blob": "4d969cbcdc68c6477b003f32d651e9eaf3cac22d",
+      "sha256": "312ad7437fec0a71a88fcd93205d27bf966a014c4539e9d0a2dfcf4f0b5c5dba"
+    },
+    "frontend-nextjs/components/canvas/CanvasCoordinationPanel.tsx": {
+      "git_blob": "cf023af40e96bacab387040841cdc392cc36e1ad",
+      "sha256": "09ab4f3c389e0f41076b9272761360d89f7c31171e5aad33f06e27583a944ada"
+    },
+    "frontend-nextjs/components/canvas/__tests__/CanvasCoordinationPanel.test.tsx": {
+      "git_blob": "00d3edb295911011b10e3862bfd17eea34663b64",
+      "sha256": "dd57134e4ac43a119ea6ee0ff8fba5f17e8c82cd3bda08cfd3bb46a99c6cfe7c"
+    },
+    "frontend-nextjs/lib/__tests__/canvas-coordination-intent.test.ts": {
+      "git_blob": "bb1d549d6c6ab5e3f8b3d8b554aa411539c3bdf4",
+      "sha256": "4c307a48093f2f7b7406cfaa77ecbbe0168e14303cc7dd6a6605047937871577"
+    },
+    "frontend-nextjs/lib/canvas-coordination-intent.ts": {
+      "git_blob": "455620154e709c5d2381ff106277454e35c2cebd",
+      "sha256": "6b565bc5561ff97a284381c93bb9531e11eb66f32ccf30b88b3ce5580450d198"
+    },
+    "frontend-nextjs/pages/canvas/[id].tsx": {
+      "git_blob": "38d816f92d199a87acd724f2675179d5736edae4",
+      "sha256": "69cba26d5aa2cea2c77f77fd0a23d7a4058adee58f45118d563ae77e6c73e844"
+    }
+  },
+  "historical_pr": "https://github.com/rush86999/atom/pull/1100",
+  "historical_branch_preserved": "codex/canvas-coordination-web-20261201",
+  "historical_evidence_ref": "892b2c4ec47d55b44a361f1bde69c1dc0eff420d",
+  "new_commit_requires_fresh_checks": true,
+  "app_complete": false
+}

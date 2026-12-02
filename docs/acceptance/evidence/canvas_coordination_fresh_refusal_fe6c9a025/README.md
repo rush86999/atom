@@ -1,0 +1,7 @@
+# Fresh no-effect refusal at the ordinary canvas UI
+
+Served source `fe6c9a025` (compact web successor, executable content identical to frozen `892b2c4ec`). One selected scratch agent is disabled by an independent fixture peer immediately before the original submitted request. Real current-User/target authority refuses with HTTP409 `AGENT_INVALID_STATE`, exact original operation identity, and `verification.status=not_attempted/effect=none`. The existing browser recovery logic displays “The task was not started”, preserves the typed task, releases only that unstarted intent and sends no automatic second request.
+
+The browser/pytest wrapper passes1/1, source hashes unchanged. Screenshot visually inspected. Scratch readback: jobs0/executions0/groups0/model calls0; audits remain2before/2after (the prior attachment receipts), member role unchanged, disabled peer preserved. No target admission receipt is created. The fixture changes only a seeded agent; ordinary production authority is never broadened.
+
+Web issuer/backend authentication transport and memory/model environment are controlled. Real canvas page, SDK credential selection, authenticated service/controller and SQL refusal are used. Only loopback traffic is permitted. No live provider/model/account action, whole-app acceptance, unknown-effect browser campaign, paused reload, real multi-day soak, PostgreSQL/multiworker or deployment is claimed. Original private logs/world/harness remain retained; no earlier negative record was rewritten.

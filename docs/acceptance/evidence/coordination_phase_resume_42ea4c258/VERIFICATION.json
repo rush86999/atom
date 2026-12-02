@@ -1,0 +1,121 @@
+{
+  "final311": {
+    "scope": "current final74",
+    "result": {
+      "phase": "complete",
+      "source": "42ea4c25876a",
+      "exit_code": 0,
+      "counts": {
+        "passed": 74,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "at": "2026-12-01T22:23:32.420175+00:00"
+    },
+    "retained_run": "/private/tmp/coordination-phase-proxy-final311-20261201"
+  },
+  "final314": {
+    "scope": "current final74",
+    "result": {
+      "phase": "complete",
+      "source": "42ea4c25876a",
+      "exit_code": 0,
+      "counts": {
+        "passed": 74,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "at": "2026-12-01T22:28:06.158010+00:00"
+    },
+    "retained_run": "/private/tmp/coordination-phase-proxy-final314-20261201"
+  },
+  "selector_baseline311": {
+    "scope": "earlier narrower source414",
+    "result": {
+      "phase": "complete",
+      "source": "8f64893ad6dc",
+      "exit_code": 0,
+      "counts": {
+        "passed": 414,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "at": "2026-12-01T21:55:18.097481+00:00"
+    },
+    "retained_run": "/private/tmp/coordination-phase-resume-fixed311-20261201"
+  },
+  "selector_targeted314": {
+    "scope": "earlier narrower source31",
+    "result": {
+      "phase": "complete",
+      "source": "8f64893ad6dc",
+      "exit_code": 0,
+      "counts": {
+        "passed": 31,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "at": "2026-12-01T21:54:34.340761+00:00"
+    },
+    "retained_run": "/private/tmp/coordination-phase-resume-targeted314-20261201"
+  },
+  "replay_prior311": {
+    "scope": "prior source70 before proxy privacy repair",
+    "result": {
+      "phase": "complete",
+      "source": "0e89e184b8d0",
+      "exit_code": 0,
+      "counts": {
+        "passed": 70,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "at": "2026-12-01T22:05:42.353509+00:00"
+    },
+    "retained_run": "/private/tmp/coordination-phase-replay-final311-20261201"
+  },
+  "replay_prior314": {
+    "scope": "prior source70 before proxy privacy repair",
+    "result": {
+      "phase": "complete",
+      "source": "0e89e184b8d0",
+      "exit_code": 0,
+      "counts": {
+        "passed": 70,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "at": "2026-12-01T22:09:20.461087+00:00"
+    },
+    "retained_run": "/private/tmp/coordination-phase-replay-final314-20261201"
+  },
+  "interrupted314": {
+    "result": {
+      "phase": "complete",
+      "source": "8f64893ad6dc",
+      "exit_code": 1,
+      "counts": {
+        "passed": 118,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": [],
+      "at": "2026-12-01T21:49:32.594940+00:00"
+    },
+    "tests_complete": false,
+    "classification": "Operator SIGINT for laptop disk priority;118passed/0failures observed; exit1 is not a completed green gate; entire original world archived after full verification"
+  }
+}

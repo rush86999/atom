@@ -1,0 +1,39 @@
+{
+  "source": "61543409ad2b",
+  "tests": {
+    "311": {
+      "source": "61543409ad2b",
+      "counts": {
+        "passed": 57,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "exit_code": 0,
+      "source_changes": [],
+      "retained": "/private/tmp/coordination-startup-reviewer-final311-20261201"
+    },
+    "314": {
+      "source": "61543409ad2b",
+      "counts": {
+        "passed": 57,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "exit_code": 0,
+      "source_changes": [],
+      "retained": "/private/tmp/coordination-startup-reviewer-final314-20261201"
+    }
+  },
+  "app_complete": false,
+  "accepted": false,
+  "controlled_generation": true,
+  "unqualified": [
+    "full main lifespan",
+    "SIGKILL",
+    "live semantic quality",
+    "large history",
+    "PostgreSQL/multi-worker"
+  ]
+}

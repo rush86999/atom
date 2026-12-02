@@ -1,0 +1,21 @@
+{
+  "source": "61543409ad2b",
+  "sources": {
+    "backend/core/information_wait.py": "332f01f483c3",
+    "backend/api/agent_routes.py": "37b88bb86423",
+    "backend/core/canvas_coordination_execution.py": "2a0b783b5147",
+    "backend/tests/test_coordination_startup_settled_join.py": "976c4c3588cd",
+    "backend/tests/test_coordination_phase_resume_replay.py": "340e70d57f9a",
+    "backend/tests/test_coordination_proxy_parent_visibility.py": "f20ec0ab104f",
+    "backend/tests/fixtures/ci_backend_additions.json": "bd50169e60e9",
+    ".github/workflows/ci.yml": "7d232a44df97"
+  },
+  "artifacts": {
+    "PROCESS_TWINS.json": "341706c6db10",
+    "PROXY_BASELINE.json": "c0237ef264d4",
+    "PUBLIC_CONTROLS.json": "b1d7bf37540a",
+    "README.md": "988b87004acf",
+    "VERIFICATION.json": "ec93dd704c27"
+  },
+  "hash_format": "12-character Git blob prefix; full raw hashes and logs retained"
+}

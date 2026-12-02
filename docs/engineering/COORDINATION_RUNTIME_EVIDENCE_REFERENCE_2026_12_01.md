@@ -1,0 +1,11 @@
+# Governed canvas coordination runtime — compact delivery
+
+This submission preserves exactly the 43 runtime/test/CI files from [`bd8d6019a`](https://github.com/rush86999/atom/tree/bd8d6019a94b77709d99299afc7814ad121f837c). The adjacent JSON reference records every source blob and SHA-256. No runtime/test content was reimplemented, relaxed or omitted. Historical source-bound logs, original failure probes and manifests remain pinned in [the original evidence tree](https://github.com/rush86999/atom/tree/bd8d6019a94b77709d99299afc7814ad121f837c/docs/acceptance/evidence) and original PR #1099; its branch is retained without rewriting or deleting history.
+
+The original PR contained 1,556 evidence files and 387 commits. GitGuardian explicitly skipped it because the PR was too large (neutral, not a successful scan). This compact delivery keeps the identical executable change and a small reference packet so a new exact-head security scan can run. New hosted/security checks remain required; no old green status is inherited.
+
+## Behavior and qualification
+
+The existing canonical controller binds current actor/canvas/agent authority, an immutable original coordination plan, original job/execution identities, dependency outputs and durable first-writer receipts. Sequential, strategy and enabled dynamic paths use actual controlled specialist work; planning phases cannot receive business execution credit. Canonical start/finalization and current-material checks preserve peer winners and prevent duplicate work after ambiguity. Original information/review waits retain the same job/execution and feed truthful durable results.
+
+The original exact-head CI coordination selection passed 401 controls in run46721394992/job142907482205. CI checked out merge8bf214eb; its tree equals original sourcebd8d6019a. Other original lanes were still pending at this reference freeze. Historical evidence retains its original per-checkpoint interpreter/controlled-transport scope. This document does not claim real model quality, full-app browser/restart completion, a multi-day soak, PostgreSQL/multiworker qualification or completion of the full 143-claim/18-goal app. Web task controls and newer process-wait proof belong to the separate successor, not this runtime-only delivery. No deployment or live model/provider/account operation was performed.

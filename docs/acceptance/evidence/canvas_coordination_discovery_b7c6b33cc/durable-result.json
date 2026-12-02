@@ -1,0 +1,26 @@
+{
+  "jobs": 2,
+  "executions": 2,
+  "groups": 1,
+  "operation_id": "agent:canvas-coordinate:fresh-tab-existing",
+  "group_status": "completed",
+  "child_job_status": "success",
+  "reasoning_stages": [
+    {
+      "agent_id": "a1",
+      "resumed": false
+    },
+    {
+      "agent_id": "a1",
+      "resumed": true
+    },
+    {
+      "agent_id": "coord-own2",
+      "resumed": false
+    }
+  ],
+  "actual_outputs": [
+    "a1",
+    "coord-own2"
+  ]
+}

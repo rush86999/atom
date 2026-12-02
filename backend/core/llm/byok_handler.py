@@ -15747,7 +15747,9 @@ class BYOKHandler:
         self,
         texts: List[str],
         model: str,
-        provider: str = "openai"
+        provider: str = "openai",
+        *,
+        agent_id: Optional[str] = None,
     ) -> List[List[float]]:
         """
         Generate embeddings for multiple texts in batch using managed clients.
@@ -15768,9 +15770,11 @@ class BYOKHandler:
 
         logger.info(f"Attempting batch embedding with provider: {provider} (model: {model}, count: {len(texts)})")
 
+        # Attribution does not authorize a call or change reservation identity.
+        attribution = {"agent_id": agent_id} if agent_id is not None else {}
         _embed_request_id, _embed_attempt_id, _embed_bound = (
             self._admit_embedding_attempt(
-                provider=provider, model=model, texts=list(texts)))
+                provider=provider, model=model, texts=list(texts), **attribution))
         try:
             if provider == "openai":
                 response = await client.embeddings.create(model=model, input=texts)
@@ -15778,7 +15782,7 @@ class BYOKHandler:
                     provider=provider, model=model, response=response,
                     request_id=_embed_request_id,
                     attempt_id=_embed_attempt_id,
-                    reserved_bound=_embed_bound)
+                    reserved_bound=_embed_bound, **attribution)
                 return [item.embedding for item in response.data]
             elif provider == "cohere":
                 response = await client.embed(texts=texts, model=model, input_type="search_document")
@@ -15786,7 +15790,7 @@ class BYOKHandler:
                     provider=provider, model=model, response=response,
                     request_id=_embed_request_id,
                     attempt_id=_embed_attempt_id,
-                    reserved_bound=_embed_bound)
+                    reserved_bound=_embed_bound, **attribution)
                 return [emb for emb in response.embeddings]
             else:
                 raise ValueError(f"Provider {provider} does not support batch embeddings via BYOKHandler yet.")

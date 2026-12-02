@@ -43,7 +43,7 @@ def _claim_admission_audit(db, audit):
 def _legacy_admission_audit(db, action, job, payload, snapshot):
     """Prove the original reservation before restoring its missing row."""
     from api import agent_routes as routes
-    from core.agent_decision_write_service import _verify_audit, _fingerprint, REVIEW_SCHEMA
+    from core.agent_decision_write_service import _verify_audit, _run_result_digest, REVIEW_SCHEMA
     from core.goal_run_decision_service import canonical_scope_id
     operation_id = str(payload.get('operation_id') or '')
     metadata = routes._admission_receipt_metadata(db.get_bind(), job_id=job.id,
@@ -54,8 +54,10 @@ def _legacy_admission_audit(db, action, job, payload, snapshot):
     extra = metadata.get('extra') or {}
     if not digest or extra.get('parameters_digest') != digest:
         _refuse('legacy_material_unavailable')
-    if metadata.get('result_digest') != _fingerprint(
-            'agent-run', job.agent_id, metadata.get('prior_digest'), job.id, digest):
+    if metadata.get('result_digest') != _run_result_digest(
+            agent_id=job.agent_id, job_id=job.id,
+            prior_digest=metadata.get('prior_digest'), payload=payload,
+            actor_id=action.user_id, operation_id=operation_id):
         _refuse('legacy_admission_refuted')
     for key in ('workspace_id', 'tenant_id'):
         if canonical_scope_id(metadata.get('target_' + key)) != canonical_scope_id(snapshot.get(key)):
@@ -399,6 +401,27 @@ async def resume_task_admission(action_id, *, approved, reviewer_id=None, bind=N
     return await asyncio.shield(child)
 
 
+async def _continue_original_coordination(prepared, bind, status, *, viewer_id=None):
+    """Wake only a server-bound original parent after known child settlement."""
+    payload = (prepared.get('binding') or {}).get('payload') or {}
+    resource = payload.get('resource_binding') if isinstance(payload, dict) else None
+    if status is None or not isinstance(resource, dict) or not resource.get('coordination_operation_id'):
+        return None
+    try:
+        from core.canvas_coordination_execution import (
+            continue_after_information_wait, coordination_result_for_viewer)
+        result = await continue_after_information_wait(bind=bind,
+            actor_id=prepared['actor_id'], agent_id=prepared['agent_id'],
+            job_id=prepared['job_id'], execution_id=prepared['execution_id'])
+        return coordination_result_for_viewer(
+            result, actor_id=prepared['actor_id'], viewer_id=viewer_id)
+    except Exception:
+        # This downstream wake cannot relabel or repeat the settled child.
+        return (dict(status='unavailable', do_not_repeat=True,
+            requires_reconciliation=True)
+            if viewer_id and str(viewer_id)==str(prepared['actor_id']) else None)
+
+
 async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bind=None,
         ownership_signal=None):
     from api import agent_routes as routes
@@ -460,9 +483,16 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             resume_owner=task_identity['claim_owner'], registry_task_id=task_id):
             agent_task_registry.unregister_task(task_id)
             current=routes._job_outcome_projection(prepared['job_id'],bind) or {}
-            return dict(handled=True,resumed=False,status='already_claimed_or_settled',
+            response = dict(handled=True,resumed=False,status='already_claimed_or_settled',
                 job_id=prepared['job_id'],execution_id=prepared['execution_id'],
                 job_status=current.get('job_status'),do_not_repeat=True)
+            if (current.get('job_status') in routes._RESULT_SUCCESS_STATUSES
+                    and not current.get('requires_reconciliation')):
+                coordination = await _continue_original_coordination(
+                    prepared, bind, current['job_status'], viewer_id=reviewer_id)
+                if coordination is not None:
+                    response['coordination'] = coordination
+            return response
         if ownership_signal is not None:
             ready, ownership = ownership_signal
             ownership.update(handled=True, resumed=False, status='scheduled',
@@ -493,11 +523,16 @@ async def _resume_task_admission_owned(action_id,*,approved,reviewer_id=None,bin
             # Announcement is downstream of durable settlement. Failure is
             # observable without rewriting a persisted completion as unknown.
             notification_status='unavailable'
-        return dict(handled=True,resumed=status is not None,kind='agent_job',
+        coordination = await _continue_original_coordination(
+            prepared, bind, status, viewer_id=reviewer_id)
+        response = dict(handled=True,resumed=status is not None,kind='agent_job',
             notification_status=notification_status,
             status='resumed' if status is not None else 'resume_unverified',
             job_id=prepared['job_id'],execution_id=prepared['execution_id'],job_status=status,
             do_not_repeat=True,outcome=effective)
+        if coordination is not None:
+            response['coordination'] = coordination
+        return response
     except AdmissionResumeRefused as exc:
         return dict(handled=True,resumed=False,status='refused',reason=str(exc))
     except Exception as exc:

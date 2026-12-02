@@ -1,0 +1,23 @@
+{
+  "original_missing_discovery": "docs/acceptance/evidence/canvas_coordination_fresh_tab_negative_589a2fe76/",
+  "socket_permission_setup_failure": "/private/tmp/canvas-coordination-discovery-positive-browser1-20261201",
+  "reload_timeout_partial": "/private/tmp/canvas-coordination-discovery-positive-browser2-20261201",
+  "partial_classification": {
+    "source": "b7c6b33ccdfc446443546b847be75699acebf742",
+    "classification": "partial boundary evidence; reload visibility assertion timed out, retained final body includes same question; not full pass",
+    "proved": [
+      "fresh context no locator discovers owned original",
+      "explicit keyboard Open task recovers exact question and minimal original identity",
+      "no coordinate POST",
+      "one original group/job/execution remains waiting"
+    ],
+    "unproved": [
+      "answer submission after reload",
+      "terminal result and completed reload"
+    ],
+    "raw_retained": true,
+    "next": "Inspect cold reload timing before bounded successor; do not change product based only on timeout",
+    "at": "2026-12-01T21:04:11.648838+00:00"
+  },
+  "no_original_artifacts_replaced": true
+}
