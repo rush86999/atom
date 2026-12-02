@@ -405,8 +405,8 @@ async def list_projects(
         _database_failure("Unable to load projects")
 
 
-@router.post("/api/v1/projects")
-async def create_project(
+async def _prepare_project_create(
+    identity: str,
     payload: Dict[str, Any] = Body(...),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -427,23 +427,17 @@ async def create_project(
     workspace_id = _current_workspace_id(db, current_user)
     _claim_project_authority(db, current_user, workspace_id)
     project = Project(
+        id=identity,
         workspace_id=workspace_id,
         name=name,
         description=description,
         metadata_json=metadata,
     )
     db.add(project)
-    _commit_or_fail(db, "Unable to create project")
-    try:
-        db.refresh(project)
-    except Exception:
-        logger.warning("Project refresh failed after create")
-        _database_failure("Unable to create project")
-    return {"success": True, "project": _project_payload(project)}
+    return project, None
 
 
-@router.put("/api/v1/projects/{project_id}")
-async def update_project(
+async def _prepare_project_update(
     project_id: str,
     payload: Dict[str, Any] = Body(...),
     current_user: User = Depends(get_current_user),
@@ -479,9 +473,9 @@ async def update_project(
     )
 
     values = {}
-    if name is not None:
+    if name is not None and name != project.name:
         values["name"] = name
-    if "description" in payload:
+    if "description" in payload and description != project.description:
         values["description"] = description
     if "color" in payload:
         metadata = _project_metadata(project)
@@ -489,7 +483,8 @@ async def update_project(
             metadata.pop("color", None)
         else:
             metadata["color"] = color
-        values["metadata_json"] = metadata or None
+        if (metadata or None) != project.metadata_json:
+            values["metadata_json"] = metadata or None
 
     try:
         tasks = _tasks_for_project(db, str(current_user.id), project.id)
@@ -521,13 +516,50 @@ async def update_project(
     if claimed.rowcount != 1:
         db.rollback()
         raise router.conflict_error("Project changed; no edit was applied")
-    _commit_or_fail(db, "Unable to update project")
-    try:
-        db.refresh(project)
-    except Exception:
-        logger.warning("Project refresh failed after update")
-        _database_failure("Unable to confirm updated project")
-    return {"success": True, "project": _project_payload(project, tasks)}
+    db.expire(project)
+    db.refresh(project)
+    project._web_write_no_change = not values
+    return project, prior
+
+
+def _project_operation_response(result):
+    from fastapi.responses import JSONResponse
+    if result.get("status") in ("verified", "already_applied", "no_change"):
+        return {"success": True, **result["data"]}
+    return JSONResponse(status_code=result.get("http_status", 503), content=result)
+
+
+def _project_operation_data(db, project, user_id):
+    return {"project": _project_payload(project, _tasks_for_project(db, user_id, project.id))}
+
+
+@router.post("/api/v1/projects")
+async def create_project(
+    payload: Dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    from core.project_write_service import write_project_operation
+    async def prepare(identity):
+        return await _prepare_project_create(identity, payload, current_user, db)
+    return _project_operation_response(await write_project_operation(
+        db, actor_user=current_user, payload=payload, kind="create",
+        prepare=prepare, serialize=_project_operation_data))
+
+
+@router.put("/api/v1/projects/{project_id}")
+async def update_project(
+    project_id: str,
+    payload: Dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    from core.project_write_service import write_project_operation
+    async def prepare(identity):
+        return await _prepare_project_update(identity, payload, current_user, db)
+    return _project_operation_response(await write_project_operation(
+        db, actor_user=current_user, payload=payload, kind="update", project_id=project_id,
+        prepare=prepare, serialize=_project_operation_data))
 
 
 # ============================================================================

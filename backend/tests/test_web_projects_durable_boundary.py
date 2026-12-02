@@ -326,3 +326,201 @@ def test_workspace_move_before_claim_preserves_peer_and_refuses_write(world,monk
     with sessions() as db:
         assert db.query(Project).count()==0
         assert db.get(Workspace,'web-workspace').tenant_id=='peer-tenant'
+
+
+# Exact operation framing: original effect and a retry's new effect are distinct.
+from core.models import AuditLog
+from core import agent_decision_write_service as project_decisions
+
+
+def _project_operation_counts(sessions):
+    with sessions() as db:
+        return db.query(Project).count(), db.query(AuditLog).filter(AuditLog.action.in_(['project_create','project_update'])).count()
+
+
+def test_project_create_replay_has_one_target_and_one_receipt(world):
+    client,sessions=world
+    payload={'name':'Replay project','description':'Private project description','operation_id':'create-replay'}
+    first=client.post('/api/v1/projects',json=payload)
+    again=client.post('/api/v1/projects',json=payload)
+    assert first.status_code==again.status_code==200,(first.text,again.text)
+    assert first.json()['project']['id']==again.json()['project']['id']
+    assert again.json()['verification']['status']=='already_applied'
+    assert again.json()['verification']['effect']=='committed'
+    assert first.json()['operation_id']==again.json()['operation_id']
+    assert _project_operation_counts(sessions)==(1,1)
+    with sessions() as db:
+        receipt=db.get(AuditLog,first.json()['audit_id'])
+        assert receipt.resource=='project:'+first.json()['project']['id']
+        assert 'Private project description' not in receipt.metadata_json
+        assert 'Replay project' not in receipt.metadata_json
+
+
+def test_changed_project_request_cannot_reuse_operation(world):
+    client,sessions=world
+    assert client.post('/api/v1/projects',json={'name':'Original','operation_id':'bound-request'}).status_code==200
+    result=client.post('/api/v1/projects',json={'name':'Changed','operation_id':'bound-request'})
+    assert result.status_code==409,result.text
+    assert result.json()['verification']['effect']=='none'
+    assert _project_operation_counts(sessions)==(1,1)
+
+
+@pytest.mark.parametrize('peer_action',['change','delete'])
+def test_replay_never_recreates_or_overwrites_changed_project(world,peer_action):
+    client,sessions=world;payload={'name':'Original','operation_id':'peer-after-commit'}
+    first=client.post('/api/v1/projects',json=payload);identity=first.json()['project']['id']
+    with sessions() as db:
+        row=db.get(Project,identity)
+        if peer_action=='change': row.name='Peer winner'
+        else: db.delete(row)
+        db.commit()
+    replay=client.post('/api/v1/projects',json=payload)
+    assert replay.status_code==503,replay.text
+    assert replay.json()['status']=='committed_unverified'
+    assert replay.json()['verification']['effect']=='committed'
+    with sessions() as db:
+        row=db.get(Project,identity)
+        assert row.name=='Peer winner' if peer_action=='change' else row is None
+    assert _project_operation_counts(sessions)==((1 if peer_action=='change' else 0),1)
+
+
+def test_project_update_replay_preserves_unrelated_financial_writer(world):
+    client,sessions=world
+    identity=client.post('/api/v1/projects',json={'name':'Original'}).json()['project']['id']
+    payload={'name':'Updated','operation_id':'update-replay'}
+    first=client.put('/api/v1/projects/'+identity,json=payload)
+    with sessions() as db:db.get(Project,identity).budget_amount=123;db.commit()
+    replay=client.put('/api/v1/projects/'+identity,json=payload)
+    assert first.status_code==replay.status_code==200,(first.text,replay.text)
+    assert replay.json()['verification']['status']=='already_applied'
+    assert _project_operation_counts(sessions)==(1,2)
+    with sessions() as db:assert db.get(Project,identity).budget_amount==123
+
+
+def test_project_audit_integrity_failure_rolls_back_target(world,monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+    client,sessions=world
+    def fail(self):raise IntegrityError('controlled-statement',{},Exception('private-details'))
+    with monkeypatch.context() as patch:
+        patch.setattr(sessions.class_,'commit',fail)
+        result=client.post('/api/v1/projects',json={'name':'Rolled back','operation_id':'rollback'})
+    assert result.status_code==409,result.text
+    assert result.json()['verification']['effect']=='none'
+    assert 'private-details' not in result.text
+    assert _project_operation_counts(sessions)==(0,0)
+
+
+def test_project_lost_commit_confirmation_reconciles_same_operation(world,monkeypatch):
+    client,sessions=world;payload={'name':'Committed once','operation_id':'lost-confirmation'}
+    original=sessions.class_.commit
+    def lose(self):original(self);raise RuntimeError('private-confirmation-error')
+    with monkeypatch.context() as patch:
+        patch.setattr(sessions.class_,'commit',lose)
+        result=client.post('/api/v1/projects',json=payload)
+    assert result.status_code==503,result.text
+    assert result.json()['verification']['effect']=='unknown'
+    assert result.json()['verification']['replay']=='do_not_repeat'
+    assert 'private-confirmation-error' not in result.text
+    assert _project_operation_counts(sessions)==(1,1)
+    replay=client.post('/api/v1/projects',json=payload)
+    assert replay.status_code==200 and replay.json()['verification']['status']=='already_applied',replay.text
+    assert _project_operation_counts(sessions)==(1,1)
+
+
+def test_project_postcommit_audit_readback_failure_is_committed(world,monkeypatch):
+    client,sessions=world;payload={'name':'Readable later','operation_id':'readback-loss'}
+    with monkeypatch.context() as patch:
+        patch.setattr(project_decisions,'_verify_audit',lambda *a,**k:{'status':'unavailable'})
+        result=client.post('/api/v1/projects',json=payload)
+    assert result.status_code==503,result.text
+    assert result.json()['status']=='committed_unverified'
+    assert result.json()['verification']['effect']=='committed'
+    assert _project_operation_counts(sessions)==(1,1)
+    assert client.post('/api/v1/projects',json=payload).status_code==200
+    assert _project_operation_counts(sessions)==(1,1)
+
+
+def test_project_replay_requires_current_active_principal(world):
+    client,sessions=world;payload={'name':'Private original','operation_id':'revoked-replay'}
+    assert client.post('/api/v1/projects',json=payload).status_code==200
+    with sessions() as db:db.get(User,'web-owner').is_active=False;db.commit()
+    replay=client.post('/api/v1/projects',json=payload)
+    assert replay.status_code==403,replay.text
+    assert 'Private original' not in replay.text
+    assert _project_operation_counts(sessions)==(1,1)
+
+
+@pytest.mark.parametrize('flushed',[False,True])
+def test_project_writer_does_not_commit_or_rollback_caller_work(world,flushed):
+    import asyncio
+    from core.project_write_service import write_project_operation
+    client,sessions=world
+    with sessions() as db:
+        actor=db.get(User,'web-owner')
+        actor.first_name='Caller retained'
+        if flushed:db.flush()
+        async def forbidden(identity):raise AssertionError('caller transaction was touched')
+        result=asyncio.run(write_project_operation(db,actor_user=actor,payload={'name':'Forbidden'},kind='create',prepare=forbidden,serialize=lambda *a:None))
+        assert result['status']=='not_applied' and result['verification']['effect']=='none'
+        assert actor.first_name=='Caller retained'
+        db.commit()
+    with sessions() as db:assert db.get(User,'web-owner').first_name=='Caller retained'
+    assert _project_operation_counts(sessions)==(0,0)
+
+
+@pytest.mark.parametrize('patch',[{}, {'name':'Original'}, {'description':None}, {'color':None}])
+def test_project_no_change_creates_no_update_receipt(world,patch):
+    client,sessions=world
+    identity=client.post('/api/v1/projects',json={'name':'Original'}).json()['project']['id']
+    result=client.put('/api/v1/projects/'+identity,json={**patch,'operation_id':'no-change'})
+    assert result.status_code==200,result.text
+    assert result.json()['verification']['status']=='no_change'
+    assert result.json()['verification']['effect']=='none'
+    assert _project_operation_counts(sessions)==(1,1)
+
+
+@pytest.mark.parametrize('operation_id',[False,123,[],{}])
+def test_non_string_project_operation_is_a_pre_effect_refusal(world,operation_id):
+    client,sessions=world
+    result=client.post('/api/v1/projects',json={'name':'Forbidden','operation_id':operation_id})
+    assert result.status_code==422,result.text
+    assert result.json()['verification']['effect']=='none'
+    assert _project_operation_counts(sessions)==(0,0)
+
+
+@pytest.mark.parametrize('kind',['create','update'])
+def test_project_receipt_visible_after_initial_lookup_reconciles(world,monkeypatch,kind):
+    client,sessions=world
+    identity=client.post('/api/v1/projects',json={'name':'Original'}).json()['project']['id'] if kind=='update' else None
+    path='/api/v1/projects'+('/'+identity if identity else '')
+    payload={'name':'Winner','operation_id':'late-winner'}
+    call=client.post if kind=='create' else client.put
+    first=call(path,json=payload);assert first.status_code==200,first.text
+    counts=_project_operation_counts(sessions)
+    original=project_decisions._replay;seen=[]
+    def missed_first(*args,**kwargs):
+        seen.append(1)
+        return None if len(seen)==1 else original(*args,**kwargs)
+    monkeypatch.setattr(project_decisions,'_replay',missed_first)
+    retry=call(path,json=payload)
+    assert retry.status_code==200,retry.text
+    assert retry.json()['verification']['status']=='already_applied'
+    assert _project_operation_counts(sessions)==counts
+
+
+@pytest.mark.parametrize('tamper',['metadata','resource','result'])
+def test_project_replay_refuses_tampered_receipt(world,tamper):
+    import json
+    client,sessions=world;payload={'name':'Original','operation_id':'tampered-receipt'}
+    first=client.post('/api/v1/projects',json=payload);assert first.status_code==200,first.text
+    with sessions() as db:
+        receipt=db.get(AuditLog,first.json()['audit_id'])
+        if tamper=='metadata':receipt.metadata_json='not-json'
+        elif tamper=='resource':receipt.resource='project:wrong'
+        else:
+            metadata=json.loads(receipt.metadata_json);metadata['result_digest']='not-original';receipt.metadata_json=json.dumps(metadata)
+        db.commit()
+    retry=client.post('/api/v1/projects',json=payload)
+    assert retry.status_code==503,retry.text
+    assert retry.json()['verification']['effect']=='committed'
+    assert _project_operation_counts(sessions)==(1,1)
