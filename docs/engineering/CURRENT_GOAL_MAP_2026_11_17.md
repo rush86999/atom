@@ -17,6 +17,14 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December2 graduation/Project integration merged; task successor remains separate
+
+[PR1111](https://github.com/rush86999/atom/pull/1111) merged as `56bb6847e` after all17 required checks succeeded at exact `65071ae675cf`, with no requested review changes. The entire merged tree equals that tested head. The owner's review-only administrator authorization was used; no CI or repository setting was bypassed or changed, and no deployment occurred. Fresh main CI46798176785 and Docker46798177196 are observed separately and remain pending. The preceding main90e765721 CI46785232395 and Docker46785232365 both completed successfully.
+
+Evidence-only [PR1112](https://github.com/rush86999/atom/pull/1112) retains the actual Project sign-in/reload/fresh-process recovery packet described below. Its normal main join resolved only a duplicate squash-history goal-map hunk and proved the entire evidence tree unchanged before the merge commit. Runtime, screenshots and23source/13artifact references remain identical; no duplicate Project browser run was made. Its final main-target hosted checks are required independently.
+
+The shared task caller-transaction repair [PR1113](https://github.com/rush86999/atom/pull/1113) remains a separate submitted slice. A following task-operation branch at `ac31749c0` has167passing backend/CI controls on each Python version,152frontend tests,17proxy controls and TypeScript0. Earlier actual browser runs at `aef8ec86a` exposed an omitted due-date UTC offset despite HTTP200/already_applied after restart; those failures remain retained. The correction is undergoing its own fresh served-browser qualification and is not accepted or merged. This does not change the original143claims/18goals/app_complete:false or qualify whole-task/whole-app, PostgreSQL/multi-worker/soak or live-model behavior.
+
 ## December2 original project-save served recovery (bounded pass)
 
 At candidate `65071ae675cf` ([#1111](https://github.com/rush86999/atom/pull/1111)), actual Chromium sign-in used canonical scratch password/JWT/current-User checks without an auth dependency override. An actual verified create committed before its browser confirmation was dropped. Reload plus a fresh backend process recovered the same original by read-only inspection, preserving1project/1receipt with no second save. A separate pre-delivery loss then proved missing-original inspection writes nothing; explicit same-identity/material retry created exactly one second project/receipt. Final reload showed both; independent SQLite joins verified actor/scope/operation/resource/target and2projects/2Project receipts,1user/1workspace/1tenant. [Tracked proof, screenshots and limits](../acceptance/evidence/project_save_served_65071ae67/README.md).
