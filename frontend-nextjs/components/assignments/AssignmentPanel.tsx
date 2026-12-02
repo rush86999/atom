@@ -46,6 +46,11 @@ import {
   uploadAssignmentSource,
 } from "@/lib/assignment-api";
 
+import {
+  beginLaunchIntent, currentLaunchScope, finishLaunchIntent, readLaunchIntent,
+  runLaunchIntent, LaunchIntent,
+} from "@/lib/assignment-launch-intent";
+
 function userFacingError(err: unknown, fallback: string): string {
   const anyErr = err as any;
   const raw = anyErr?.response?.data
@@ -161,6 +166,19 @@ export function AssignmentPanel({
     scopeQuery: "",
     employeeDecides: false,
   });
+  const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
+  const [launchReady, setLaunchReady] = useState(false);
+  const refreshLaunch = useCallback(async () => {
+    setLaunchReady(false);
+    setPendingLaunch(null);
+    try {
+      const scope = await currentLaunchScope();
+      setPendingLaunch(readLaunchIntent(scope));
+      setLaunchReady(true);
+    } catch (err) {
+      setError(userFacingError(err, "Original task submission could not be inspected."));
+    }
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -220,6 +238,7 @@ export function AssignmentPanel({
     refreshList();
     refreshSources();
     refreshAgents();
+    refreshLaunch();
     // The NextAuth bridge writes auth_token in an effect. On a first visit
     // immediately after login this page can mount before that write, fetch
     // unauthenticated, and keep showing "No durable assignments yet" until a
@@ -236,12 +255,13 @@ export function AssignmentPanel({
         refreshList();
         refreshSources();
         refreshAgents();
+        refreshLaunch();
       } else if (++tries > 40) {
         window.clearInterval(timer);
       }
     }, 250);
     return () => window.clearInterval(timer);
-  }, [refreshList, refreshSources, refreshAgents]);
+  }, [refreshList, refreshSources, refreshAgents, refreshLaunch]);
 
   useEffect(() => {
     if (selected) refreshDetail(selected);
@@ -269,6 +289,9 @@ export function AssignmentPanel({
     setBusy(true);
     setError(null);
     try {
+      if (!startDraft.employeeDecides && (!launchReady || pendingLaunch)) {
+        throw new Error("Check the original submission before starting another guided task.");
+      }
       const chosenSources = startDraft.employeeDecides
         ? selectedSourceKeys
             .map((key) => sources.find(
@@ -423,7 +446,17 @@ export function AssignmentPanel({
           recipients: grantRecipients,
         };
       }
-      const result = await createAssignment(payload);
+      if (!launchReady) throw new Error("Confirm current task access before submitting.");
+      const scope = await currentLaunchScope();
+      const intent = beginLaunchIntent(scope, payload);
+      setPendingLaunch(intent);
+      const result = await runLaunchIntent(intent, "submit");
+      finishLaunchIntent(intent);
+      setPendingLaunch(null);
+      if (result.cancelled === true) {
+        setNotice("The original submission was discarded. No task was started.");
+        return;
+      }
       setStartDraft({
         objective: "",
         deliverableKind: "document",
@@ -451,6 +484,29 @@ export function AssignmentPanel({
     } finally {
       setBusy(false);
     }
+  };
+
+  const recoverLaunch = async (action: "inspect" | "submit" | "discard") => {
+    if (!pendingLaunch) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const scope = await currentLaunchScope();
+      const current = readLaunchIntent(scope);
+      if (!current || JSON.stringify(current) !== JSON.stringify(pendingLaunch)) {
+        setPendingLaunch(current);
+        throw new Error("Task access changed. Inspect the current account's original submission.");
+      }
+      const result = await runLaunchIntent(current, action);
+      finishLaunchIntent(current); setPendingLaunch(null);
+      if (result.cancelled === true) {
+        setNotice("The original submission was discarded. No task was started.");
+      } else {
+        setSelected(result.run_id);
+        setNotice("The original task was found. No replacement was started.");
+        await refreshList(); await refreshDetail(result.run_id);
+      }
+    } catch (err) { setError(userFacingError(err, "The original submission is still unconfirmed.")); }
+    finally { setBusy(false); }
   };
 
   const downloadArtifact = async (deliverableId: string) => {
@@ -499,6 +555,17 @@ export function AssignmentPanel({
 
   return (
     <div className={`space-y-3 text-xs ${className}`} data-testid="assignment-panel">
+      {pendingLaunch && (
+        <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 space-y-2">
+          <p className="font-medium">An original task submission needs confirmation</p>
+          <p>{String(pendingLaunch.request.objective)}</p>
+          <p>Check it before starting another guided task. Discarding checks whether it already started.</p>
+          <Button disabled={busy} onClick={() => recoverLaunch("inspect")}>Check original submission</Button>
+          <Button disabled={busy} onClick={() => recoverLaunch("submit")}>Retry original submission</Button>
+          <Button disabled={busy} onClick={() => recoverLaunch("discard")}>Discard pending submission</Button>
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <h3 className="font-semibold text-sm">Assignments</h3>
         <Button
