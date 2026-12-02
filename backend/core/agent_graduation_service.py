@@ -1201,17 +1201,22 @@ class AgentGraduationService:
                 "constitutional_score": ep.constitutional_score
             })
 
+        # Use the same stored maturity value for the response and lookup.
+        # A caller-owned ORM identity may still hold AgentStatus.INTERN; its
+        # display string is not the persisted episode key "intern".
+        current_maturity = (agent.status.value if hasattr(agent.status, "value")
+                            else str(agent.status))
         return {
             "agent_id": agent_id,
             "agent_name": agent.name,
-            "current_maturity": agent.status.value if hasattr(agent.status, 'value') else str(agent.status),
+            "current_maturity": current_maturity,
             "total_episodes": total_episodes,
             "total_interventions": total_interventions,
             "avg_constitutional_score": round(avg_constitutional, 3),
             "episodes_by_maturity": {
                 k: len(v) for k, v in by_maturity.items()
             },
-            "recent_episodes": by_maturity.get(str(agent.status), [])[:10]
+            "recent_episodes": by_maturity.get(current_maturity, [])[:10]
         }
 
     # ========================================================================

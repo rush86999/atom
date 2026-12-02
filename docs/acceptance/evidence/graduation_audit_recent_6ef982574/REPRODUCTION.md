@@ -1,0 +1,13 @@
+# Reproduction scope and isolation
+
+Use a fresh checkout of product6ef982574 and an owned new guarded scratch world. The tests are in backend/tests/test_graduation_audit_recent_episodes.py; the adjacent cohort is test_graduation_evidence_scope.py plus test_graduation_recorded_validation_contract.py. Each interpreter ran these same22cases once. Do not reuse or clear any original evidence world.
+
+The original supervisor uses core.world_storage_guard.preflight against the existing out-of-tree backend/config/world_storage.json and takes its shared registry lock before making a unique external-world directory. A missing drive, mismatched identity or bypass is a refusal, not permission to create a local fallback. It refuses heavy tests below10GiB internal free and stops an owned worker after30minutes. No reset clock or active acceptance world is involved.
+
+It starts each interpreter with a clean environment containing only HOME/PATH/TMPDIR/LANG plus TESTING=1, PYTEST_DISABLE_PLUGIN_AUTOLOAD=1, PYTHONDONTWRITEBYTECODE=1, the checkout backend PYTHONPATH, a synthetic SECRET_KEY, and absolute scratch DATABASE_URL/ATOM_DATA_DIR/ATOM_LANCEDB_PATH/LANCEDB_URI/ATOM_OFFICE_DIR values. Never use the development database or a production credential environment. The pytest arguments are -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin, the three selected files, -vv --durations=20 --tb=short, a unique scratch --basetemp and retained --junitxml. The tests override the principal dependency and unrelated memory/POMDP initialization; they do not verify canonical authentication or model behavior.
+
+For the original negative, use base0f1b4d81f with the exact new test file copied from product6ef982574, and select only that file: eight cases, three failures and five passes on3.11. Baseline3.14 is not claimed. Existing scope behavior remains covered by the positive adjacent cohort; no whole-main regression delta is claimed.
+
+The separate CI-preservation run selects backend/tests/test_ci_backend_lane_contract.py with no app imports, -c /dev/null --noconftest -p no:cacheprovider and disabled plugin autoload. It passed692 on3.11. The original two-failure registration run is retained separately; only the missing additive order_reference was corrected.
+
+Read-only packet verification is available by running python3 postflight_checks.py in this packet. This checks retained reports without opening a database, starting the app, invoking a model or repeating the test campaign. Manifests reference source and artifact Git blobs; verify those at the declared source/evidence commits rather than trusting a working tree.
