@@ -410,6 +410,8 @@ def test_docx_empty_leading_paragraph_does_not_hide_later_source_text(
 def test_csv_empty_record_is_not_source_evidence(exported, monkeypatch, tmp_path):
     monkeypatch.setattr(DocumentParser, "_docling_processor", False)
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    # Keep this producer probe off the optional sheet-index background lane.
+    monkeypatch.setattr("core.sheet_dataset_service.sheet_datasets_enabled", lambda: False)
     before = _storage_snapshot(exported)
     response = _post(exported, b"\n", "empty-record.csv", "text/csv")
     _assert_refused_without_side_effects(exported, tmp_path, response, before)
