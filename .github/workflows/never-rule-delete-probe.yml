@@ -15,8 +15,6 @@ jobs:
       PYTHON_DOTENV_DISABLED: "1"
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
-      DATABASE_URL: sqlite:///${{ runner.temp }}/never-rule-probe/base.db
-      ATOM_DATA_DIR: ${{ runner.temp }}/never-rule-probe/data
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,6 +34,9 @@ jobs:
         run: python -m pip install -r backend/requirements.txt
       - name: Original current-main delete race and unchanged positive
         working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///${{ runner.temp }}/never-rule-probe/base.db
+          ATOM_DATA_DIR: ${{ runner.temp }}/never-rule-probe/data
         run: python -m pytest tests/test_never_rule_delete_original_probe.py -q --tb=short --timeout=120 --junitxml="${RUNNER_TEMP}/never-rule-probe/result.xml"
       - uses: actions/upload-artifact@v4
         if: always()
