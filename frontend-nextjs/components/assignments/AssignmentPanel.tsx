@@ -187,11 +187,13 @@ export function AssignmentPanel({
     try {
       const rows = await listAssignments();
       setSummaries(rows);
-      if (!selected && rows.length) setSelected(rows[0].run_id);
+      // Keep initialization stable when the first list row is selected;
+      // recovery controls must remain mounted during a user's click.
+      setSelected((current) => current || rows[0]?.run_id || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load assignments");
     }
-  }, [selected]);
+  }, []);
 
   const refreshDetail = useCallback(async (runId: string) => {
     try {

@@ -1,6 +1,7 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
+import userEvent from "@testing-library/user-event";
 
 jest.mock("@/lib/assignment-api", () => ({
   __esModule: true,
@@ -553,5 +554,27 @@ test("uncertain discard keeps the original and blocks a replacement", async () =
   expect(readLaunchIntent(launchScope)).toEqual(intent);
   expect((apiClient.post as jest.Mock).mock.calls[0][0]).toBe("/api/assignments/cancel-launch");
   expect(screen.getByText("Check original submission")).toBeInTheDocument();
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+});
+
+
+test("first task arrival preserves an in-progress original recovery click", async () => {
+  const intent = beginLaunchIntent(launchScope, { objective: "Keep original during list arrival", sources: [], deliverables: [] });
+  let resolveList!: (rows: any[]) => void;
+  (listAssignments as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { resolveList = resolve; }));
+  (apiClient.post as jest.Mock).mockRejectedValue(new Error("cancellation unknown"));
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  const discard = await screen.findByRole("button", { name: "Discard pending submission" });
+  await user.pointer({ target: discard, keys: "[MouseLeft>]" });
+  await act(async () => {
+    resolveList([{ run_id: "run-1", status: "waiting", assignment: detail.assignment }]);
+  });
+  expect(screen.getByRole("button", { name: "Discard pending submission" })).toBe(discard);
+  await user.pointer({ target: discard, keys: "[/MouseLeft]" });
+  await screen.findByText("cancellation unknown");
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+  expect((apiClient.post as jest.Mock).mock.calls[0][0]).toBe("/api/assignments/cancel-launch");
+  expect(readLaunchIntent(launchScope)).toEqual(intent);
   expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
 });
