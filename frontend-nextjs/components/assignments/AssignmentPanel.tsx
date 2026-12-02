@@ -746,6 +746,12 @@ export function AssignmentPanel({
             )}
           </p>
         ) : null}
+        {startDraft.employeeDecides && !sourcesLoading && !sources.length ? (
+          <p className="text-[10px] text-muted-foreground">
+            You can save the task now. The employee will ask for an authorized
+            source before reading data or preparing a result.
+          </p>
+        ) : null}
         <div className="flex gap-1">
           <select
             value={startDraft.deliverableKind}
@@ -975,8 +981,6 @@ export function AssignmentPanel({
             !startDraft.objective.trim() ||
             (!startDraft.discover && !startDraft.employeeDecides
               && !selectedSource) ||
-            (!startDraft.discover && startDraft.employeeDecides
-              && !selectedSourceKeys.length) ||
             (startDraft.discover && !startDraft.scopeQuery.trim())
           }
           onClick={start}
