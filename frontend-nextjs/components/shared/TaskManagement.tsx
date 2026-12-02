@@ -989,7 +989,7 @@ const TaskManagement: React.FC<TaskManagementProps> = ({
 
   const formatDate = (date: Date | null) => {
     if (!date) return "No due date";
-    return date.toLocaleDateString([], { month: "short", day: "numeric" });
+    return date.toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" });
   };
 
   const getPriorityColor = (priority: string) => {

@@ -1,0 +1,9 @@
+# Reproduction and retained-record checks
+
+Use an isolated checkout of executed sourceac31749c034c and existing dependencies. controlled_runner.py records the actual standalone pytest selection on3.11/3.14, exact frontend CI step, proxy and TypeScript commands. Set its root to that checkout and place the runner in a NEW output directory; it refuses existing per-version outputs and low disk. Never connect an ad-hoc harness to the live development database or overwrite the retained negative.
+
+backend_worker.py,browser.cjs,snapshot.py are exact executed child scripts. The private supervisor used the owner-configured world storage guard/UUID/root/interlock, a shared read-only registry lock, fresh runtime-only secrets, separate owned loopback ports, child PID/source readiness, a same-database backend restart and a10GiB internal-space stop. It remains retained privately rather than claimed as a tracked artifact. Do not start these children without equivalent storage/ownership/network/disk safeguards. The selected Full configuration is test-only; no default-release enablement is implied. Lifespan is off and this is not a full app installation script.
+
+readonly_upgrade_probe.py is the actual fresh-process check of the captured predecessor's receipt; it requires the original private retained environment, copies all available database members with byte verification, opens only the copy using a read-only URI and compares original bytes afterward. It does not publish or replace that environment. SETUP_DISCLOSURES.json identifies the earlier counter/selector/readiness failures honestly.
+
+postflight_checks.py reads tracked event/SQL data and validates their joins independently; it does not re-run a browser or contact a model/provider. The original complete worlds/private logs remain retained on the verified portable world volume. No private archive or environment file is included in this packet.

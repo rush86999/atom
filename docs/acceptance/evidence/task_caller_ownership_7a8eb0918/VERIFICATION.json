@@ -1,0 +1,36 @@
+{
+  "runtime": "7a8eb0918fec",
+  "base": "65071ae675cf",
+  "controlled_auth": true,
+  "sqlite_scratch_only": true,
+  "baseline": {
+    "http": 200,
+    "persisted_unrelated_edit": true,
+    "failed": 1
+  },
+  "results": {
+    "3.11": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 123,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_unchanged": true
+    },
+    "3.14": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 123,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_unchanged": true
+    }
+  },
+  "new_cases": 18,
+  "scope": "Task create/update/delete transaction ownership, adjacent CRUD/chat/idempotency/Project controls. No browser, real-token, task receipt/CAS, PostgreSQL/multi-worker or whole-goal acceptance.",
+  "app_complete": false
+}

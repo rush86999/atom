@@ -1,0 +1,292 @@
+{
+  "provenance": "Exact selected SQL snapshots captured during the actual run by the tracked snapshot.py",
+  "snapshots": {
+    "after_loss": {
+      "tasks": [
+        {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Recovered original task",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "action": "task_create",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        }
+      ],
+      "counts": {
+        "users": 1,
+        "workspaces": 1,
+        "tenants": 1,
+        "service_projects": 0
+      }
+    },
+    "after_recovery": {
+      "tasks": [
+        {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Recovered original task",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "action": "task_create",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        }
+      ],
+      "counts": {
+        "users": 1,
+        "workspaces": 1,
+        "tenants": 1,
+        "service_projects": 0
+      }
+    },
+    "after_missing_check": {
+      "tasks": [
+        {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Recovered original task",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "action": "task_create",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        }
+      ],
+      "counts": {
+        "users": 1,
+        "workspaces": 1,
+        "tenants": 1,
+        "service_projects": 0
+      }
+    },
+    "after_explicit_retry": {
+      "tasks": [
+        {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Recovered original task",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        },
+        {
+          "id": "f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "title": "Explicit original task retry",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "agent:task-create:56abda13-6a5e-41a3-b9af-b3bee62f22b4",
+          "action": "task_create",
+          "resource": "task:f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "action": "task_create",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        }
+      ],
+      "counts": {
+        "users": 1,
+        "workspaces": 1,
+        "tenants": 1,
+        "service_projects": 0
+      }
+    },
+    "after_update_loss": {
+      "tasks": [
+        {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Revised original task",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        },
+        {
+          "id": "f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "title": "Explicit original task retry",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "agent:task-create:56abda13-6a5e-41a3-b9af-b3bee62f22b4",
+          "action": "task_create",
+          "resource": "task:f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "action": "task_create",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-update:50a95196-5df6-4f4d-8f29-ce397cdaf237",
+          "action": "task_update",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        }
+      ],
+      "counts": {
+        "users": 1,
+        "workspaces": 1,
+        "tenants": 1,
+        "service_projects": 0
+      }
+    },
+    "after_update_recovery": {
+      "tasks": [
+        {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Revised original task",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        },
+        {
+          "id": "f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "title": "Explicit original task retry",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "agent:task-create:56abda13-6a5e-41a3-b9af-b3bee62f22b4",
+          "action": "task_create",
+          "resource": "task:f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "action": "task_create",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-update:50a95196-5df6-4f4d-8f29-ce397cdaf237",
+          "action": "task_update",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        }
+      ],
+      "counts": {
+        "users": 1,
+        "workspaces": 1,
+        "tenants": 1,
+        "service_projects": 0
+      }
+    },
+    "after_delete_loss": {
+      "tasks": [
+        {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Revised original task",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "agent:task-create:56abda13-6a5e-41a3-b9af-b3bee62f22b4",
+          "action": "task_create",
+          "resource": "task:f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "action": "task_create",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-delete:df8a3159-af28-4ffd-be90-af90a5b20d14",
+          "action": "task_delete",
+          "resource": "task:f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-update:50a95196-5df6-4f4d-8f29-ce397cdaf237",
+          "action": "task_update",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        }
+      ],
+      "counts": {
+        "users": 1,
+        "workspaces": 1,
+        "tenants": 1,
+        "service_projects": 0
+      }
+    },
+    "final": {
+      "tasks": [
+        {
+          "id": "880280fe-9e3c-524f-981a-37f00a979995",
+          "title": "Revised original task",
+          "user_id": "task-browser-owner",
+          "tenant_id": "browser-tenant",
+          "status": "todo"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "agent:task-create:56abda13-6a5e-41a3-b9af-b3bee62f22b4",
+          "action": "task_create",
+          "resource": "task:f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-create:f6eaedce-01e7-419c-b3c0-5681fc63d3da",
+          "action": "task_create",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-delete:df8a3159-af28-4ffd-be90-af90a5b20d14",
+          "action": "task_delete",
+          "resource": "task:f1cb0219-7942-5da2-94bd-20a9c593a180",
+          "user_id": "task-browser-owner"
+        },
+        {
+          "id": "agent:task-update:50a95196-5df6-4f4d-8f29-ce397cdaf237",
+          "action": "task_update",
+          "resource": "task:880280fe-9e3c-524f-981a-37f00a979995",
+          "user_id": "task-browser-owner"
+        }
+      ],
+      "counts": {
+        "users": 1,
+        "workspaces": 1,
+        "tenants": 1,
+        "service_projects": 0
+      }
+    }
+  }
+}

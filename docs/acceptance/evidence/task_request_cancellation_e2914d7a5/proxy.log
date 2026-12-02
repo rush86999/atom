@@ -1,0 +1,27 @@
+✔ anonymous GET tasks refuses without reading or changing private records (2.689833ms)
+✔ anonymous POST tasks refuses without reading or changing private records (0.2625ms)
+✔ anonymous PUT task refuses without reading or changing private records (0.565334ms)
+✔ anonymous DELETE task refuses without reading or changing private records (0.216625ms)
+✔ anonymous GET projects refuses without reading or changing private records (0.435125ms)
+✔ anonymous POST projects refuses without reading or changing private records (0.376833ms)
+✔ anonymous PUT project refuses without reading or changing private records (0.741666ms)
+✔ authenticated tasks forwards exact request once and preserves backend verdict (2.286ms)
+✔ authenticated task forwards exact request once and preserves backend verdict (2.88175ms)
+✔ authenticated projects forwards exact request once and preserves backend verdict (1.150625ms)
+✔ authenticated project forwards exact request once and preserves backend verdict (0.722917ms)
+✔ mutation confirmation loss returns unknown and never resends (0.612125ms)
+✔ dot-segment record ids cannot change the authoritative target path (0.160334ms)
+✔ anonymous original-project check is refused without local records (0.196292ms)
+✔ original-project check forwards the exact frozen request once and preserves uncertainty (1.633375ms)
+✔ anonymous cancellation refuses before transport (1.83025ms)
+✔ cancellation forwards exact original once and never retries lost confirmation (0.49775ms)
+✔ anonymous original-task check is refused before transport (0.075083ms)
+✔ original-task check forwards exact identity/body once without turning inspection into a write (0.198291ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 471.320708

@@ -1,0 +1,400 @@
+PASS components/shared/__tests__/TaskManagement.test.tsx
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+    console.error
+      Warning: An update to TaskManagement inside a test was not wrapped in act(...).
+      
+      When testing, code that causes React state updates should be wrapped into act(...):
+      
+      act(() => {
+        /* fire events that update state */
+      });
+      /* assert on the output */
+      
+      This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+          at TaskManagement (/private/tmp/atom-project-write-claims-20261202/frontend-nextjs/components/shared/TaskManagement.tsx:635:15)
+
+      967 |
+      968 |   const closeTaskDialog = () => {
+    > 969 |     setIsTaskDialogOpen(false);
+          |     ^
+      970 |     setSelectedTask(null);
+      971 |   };
+      972 |
+
+      at printWarning (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:86:30)
+      at error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:60:7)
+      at warnIfUpdatesNotWrappedWithActDEV (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:27628:9)
+      at scheduleUpdateOnFiber (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:25547:5)
+      at dispatchSetState (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:16708:7)
+      at closeTaskDialog (components/shared/TaskManagement.tsx:969:5)
+      at components/shared/TaskManagement.tsx:262:18
+      at step (components/shared/TaskManagement.tsx:77:23)
+      at Object.next (components/shared/TaskManagement.tsx:58:53)
+      at fulfilled (components/shared/TaskManagement.tsx:49:58)
+
+    console.error
+      Warning: An update to TaskManagement inside a test was not wrapped in act(...).
+      
+      When testing, code that causes React state updates should be wrapped into act(...):
+      
+      act(() => {
+        /* fire events that update state */
+      });
+      /* assert on the output */
+      
+      This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+          at TaskManagement (/private/tmp/atom-project-write-claims-20261202/frontend-nextjs/components/shared/TaskManagement.tsx:635:15)
+
+      968 |   const closeTaskDialog = () => {
+      969 |     setIsTaskDialogOpen(false);
+    > 970 |     setSelectedTask(null);
+          |     ^
+      971 |   };
+      972 |
+      973 |   const closeProjectDialog = () => {
+
+      at printWarning (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:86:30)
+      at error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:60:7)
+      at warnIfUpdatesNotWrappedWithActDEV (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:27628:9)
+      at scheduleUpdateOnFiber (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:25547:5)
+      at dispatchSetState (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:16708:7)
+      at closeTaskDialog (components/shared/TaskManagement.tsx:970:5)
+      at components/shared/TaskManagement.tsx:262:18
+      at step (components/shared/TaskManagement.tsx:77:23)
+      at Object.next (components/shared/TaskManagement.tsx:58:53)
+      at fulfilled (components/shared/TaskManagement.tsx:49:58)
+
+PASS components/__tests__/TaskManagement.test.tsx
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+    console.error
+      Error fetching task/project data
+
+      84 |       }
+      85 |     } catch (error) {
+    > 86 |       console.error("Error fetching task/project data");
+         |               ^
+      87 |       setLoadError("Unable to load tasks and projects. Please try again.");
+      88 |       toast({
+      89 |         title: "Error fetching data",
+
+      at components/TaskManagement.tsx:86:15
+      at step (components/TaskManagement.tsx:77:23)
+      at Object.throw (components/TaskManagement.tsx:58:53)
+      at rejected (components/TaskManagement.tsx:50:65)
+
+    console.error
+      POST /api/v1/projects net::ERR_FAILED
+
+      at FetchInterceptor.error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@mswjs/interceptors/src/interceptors/fetch/index.ts:91:17)
+      at step (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@mswjs/interceptors/lib/interceptors/fetch/index.js:134:17)
+      at Object.next (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@mswjs/interceptors/lib/interceptors/fetch/index.js:83:14)
+      at fulfilled (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@mswjs/interceptors/lib/interceptors/fetch/index.js:42:24)
+
+    console.error
+      POST /api/v1/projects net::ERR_FAILED
+
+      at FetchInterceptor.error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@mswjs/interceptors/src/interceptors/fetch/index.ts:91:17)
+      at step (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@mswjs/interceptors/lib/interceptors/fetch/index.js:134:17)
+      at Object.next (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@mswjs/interceptors/lib/interceptors/fetch/index.js:83:14)
+      at fulfilled (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/@mswjs/interceptors/lib/interceptors/fetch/index.js:42:24)
+
+PASS tests/components/task-mutation-confirmation.test.tsx
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+    console.error
+      Warning: An update to TaskManagement inside a test was not wrapped in act(...).
+      
+      When testing, code that causes React state updates should be wrapped into act(...):
+      
+      act(() => {
+        /* fire events that update state */
+      });
+      /* assert on the output */
+      
+      This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+          at TaskManagement (/private/tmp/atom-project-write-claims-20261202/frontend-nextjs/components/shared/TaskManagement.tsx:635:15)
+
+      653 |   const projects = controlledProjects ?? localProjects;
+      654 |   const setTasks: React.Dispatch<React.SetStateAction<Task[]>> = next => {
+    > 655 |     if (!taskIsControlled) setLocalTasks(next);
+          |                            ^
+      656 |   };
+      657 |   const setProjects: React.Dispatch<React.SetStateAction<Project[]>> = next => {
+      658 |     if (!projectIsControlled) setLocalProjects(next);
+
+      at printWarning (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:86:30)
+      at error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:60:7)
+      at warnIfUpdatesNotWrappedWithActDEV (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:27628:9)
+      at scheduleUpdateOnFiber (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:25547:5)
+      at dispatchSetState (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:16708:7)
+      at setTasks (components/shared/TaskManagement.tsx:655:28)
+      at components/shared/TaskManagement.tsx:727:9
+      at step (components/shared/TaskManagement.tsx:77:23)
+      at Object.next (components/shared/TaskManagement.tsx:58:53)
+      at fulfilled (components/shared/TaskManagement.tsx:49:58)
+
+    console.error
+      Warning: An update to TaskManagement inside a test was not wrapped in act(...).
+      
+      When testing, code that causes React state updates should be wrapped into act(...):
+      
+      act(() => {
+        /* fire events that update state */
+      });
+      /* assert on the output */
+      
+      This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+          at TaskManagement (/private/tmp/atom-project-write-claims-20261202/frontend-nextjs/components/shared/TaskManagement.tsx:635:15)
+
+      656 |   };
+      657 |   const setProjects: React.Dispatch<React.SetStateAction<Project[]>> = next => {
+    > 658 |     if (!projectIsControlled) setLocalProjects(next);
+          |                               ^
+      659 |   };
+      660 |   const [view, setView] = useState<TaskView>({
+      661 |     type: "board",
+
+      at printWarning (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:86:30)
+      at error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:60:7)
+      at warnIfUpdatesNotWrappedWithActDEV (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:27628:9)
+      at scheduleUpdateOnFiber (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:25547:5)
+      at dispatchSetState (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:16708:7)
+      at setProjects (components/shared/TaskManagement.tsx:658:31)
+      at upsertTaskInProjects (components/shared/TaskManagement.tsx:692:5)
+      at components/shared/TaskManagement.tsx:728:9
+      at step (components/shared/TaskManagement.tsx:77:23)
+      at Object.next (components/shared/TaskManagement.tsx:58:53)
+      at fulfilled (components/shared/TaskManagement.tsx:49:58)
+
+    console.error
+      Warning: An update to TaskManagement inside a test was not wrapped in act(...).
+      
+      When testing, code that causes React state updates should be wrapped into act(...):
+      
+      act(() => {
+        /* fire events that update state */
+      });
+      /* assert on the output */
+      
+      This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+          at TaskManagement (/private/tmp/atom-project-write-claims-20261202/frontend-nextjs/components/shared/TaskManagement.tsx:635:15)
+
+      682 |   const endMutation = () => {
+      683 |     mutationInFlight.current = false;
+    > 684 |     setIsMutating(false);
+          |     ^
+      685 |   };
+      686 |
+      687 |   const showMutationFailure = (title: string) => {
+
+      at printWarning (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:86:30)
+      at error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:60:7)
+      at warnIfUpdatesNotWrappedWithActDEV (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:27628:9)
+      at scheduleUpdateOnFiber (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:25547:5)
+      at dispatchSetState (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:16708:7)
+      at endMutation (components/shared/TaskManagement.tsx:684:5)
+      at components/shared/TaskManagement.tsx:754:7
+      at step (components/shared/TaskManagement.tsx:77:23)
+      at Object.next (components/shared/TaskManagement.tsx:58:53)
+      at fulfilled (components/shared/TaskManagement.tsx:49:58)
+
+    console.error
+      Warning: An update to TaskManagement inside a test was not wrapped in act(...).
+      
+      When testing, code that causes React state updates should be wrapped into act(...):
+      
+      act(() => {
+        /* fire events that update state */
+      });
+      /* assert on the output */
+      
+      This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+          at TaskManagement (/private/tmp/atom-project-write-claims-20261202/frontend-nextjs/components/shared/TaskManagement.tsx:635:15)
+
+      656 |   };
+      657 |   const setProjects: React.Dispatch<React.SetStateAction<Project[]>> = next => {
+    > 658 |     if (!projectIsControlled) setLocalProjects(next);
+          |                               ^
+      659 |   };
+      660 |   const [view, setView] = useState<TaskView>({
+      661 |     type: "board",
+
+      at printWarning (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:86:30)
+      at error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:60:7)
+      at warnIfUpdatesNotWrappedWithActDEV (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:27628:9)
+      at scheduleUpdateOnFiber (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:25547:5)
+      at dispatchSetState (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:16708:7)
+      at setProjects (components/shared/TaskManagement.tsx:658:31)
+      at upsertTaskInProjects (components/shared/TaskManagement.tsx:692:5)
+      at components/shared/TaskManagement.tsx:728:9
+      at step (components/shared/TaskManagement.tsx:77:23)
+      at Object.next (components/shared/TaskManagement.tsx:58:53)
+      at fulfilled (components/shared/TaskManagement.tsx:49:58)
+
+    console.error
+      Warning: An update to TaskManagement inside a test was not wrapped in act(...).
+      
+      When testing, code that causes React state updates should be wrapped into act(...):
+      
+      act(() => {
+        /* fire events that update state */
+      });
+      /* assert on the output */
+      
+      This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+          at TaskManagement (/private/tmp/atom-project-write-claims-20261202/frontend-nextjs/components/shared/TaskManagement.tsx:635:15)
+
+      682 |   const endMutation = () => {
+      683 |     mutationInFlight.current = false;
+    > 684 |     setIsMutating(false);
+          |     ^
+      685 |   };
+      686 |
+      687 |   const showMutationFailure = (title: string) => {
+
+      at printWarning (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:86:30)
+      at error (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:60:7)
+      at warnIfUpdatesNotWrappedWithActDEV (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:27628:9)
+      at scheduleUpdateOnFiber (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:25547:5)
+      at dispatchSetState (../../../../Users/rushiparikh/projects/atom/frontend-nextjs/node_modules/react-dom/cjs/react-dom.development.js:16708:7)
+      at endMutation (components/shared/TaskManagement.tsx:684:5)
+      at components/shared/TaskManagement.tsx:754:7
+      at step (components/shared/TaskManagement.tsx:77:23)
+      at Object.next (components/shared/TaskManagement.tsx:58:53)
+      at fulfilled (components/shared/TaskManagement.tsx:49:58)
+
+PASS tests/components/task-management-data-loading.test.tsx
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+    console.error
+      Error fetching task/project data
+
+      84 |       }
+      85 |     } catch (error) {
+    > 86 |       console.error("Error fetching task/project data");
+         |               ^
+      87 |       setLoadError("Unable to load tasks and projects. Please try again.");
+      88 |       toast({
+      89 |         title: "Error fetching data",
+
+      at components/TaskManagement.tsx:86:15
+      at step (components/TaskManagement.tsx:77:23)
+      at Object.throw (components/TaskManagement.tsx:58:53)
+      at rejected (components/TaskManagement.tsx:50:65)
+
+    console.error
+      Error fetching task/project data
+
+      84 |       }
+      85 |     } catch (error) {
+    > 86 |       console.error("Error fetching task/project data");
+         |               ^
+      87 |       setLoadError("Unable to load tasks and projects. Please try again.");
+      88 |       toast({
+      89 |         title: "Error fetching data",
+
+      at components/TaskManagement.tsx:86:15
+      at step (components/TaskManagement.tsx:77:23)
+      at Object.throw (components/TaskManagement.tsx:58:53)
+      at rejected (components/TaskManagement.tsx:50:65)
+
+    console.error
+      Error fetching task/project data
+
+      84 |       }
+      85 |     } catch (error) {
+    > 86 |       console.error("Error fetching task/project data");
+         |               ^
+      87 |       setLoadError("Unable to load tasks and projects. Please try again.");
+      88 |       toast({
+      89 |         title: "Error fetching data",
+
+      at components/TaskManagement.tsx:86:15
+      at step (components/TaskManagement.tsx:77:23)
+      at Object.throw (components/TaskManagement.tsx:58:53)
+      at rejected (components/TaskManagement.tsx:50:65)
+
+    console.error
+      Error fetching task/project data
+
+      84 |       }
+      85 |     } catch (error) {
+    > 86 |       console.error("Error fetching task/project data");
+         |               ^
+      87 |       setLoadError("Unable to load tasks and projects. Please try again.");
+      88 |       toast({
+      89 |         title: "Error fetching data",
+
+      at components/TaskManagement.tsx:86:15
+      at step (components/TaskManagement.tsx:77:23)
+      at Object.throw (components/TaskManagement.tsx:58:53)
+      at rejected (components/TaskManagement.tsx:50:65)
+
+PASS tests/pages/api/__tests__/v1-financial-workflow.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS lib/__tests__/task-write-intent.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS tests/pages/api/__tests__/v1-tasks-id.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS lib/__tests__/project-write-intent.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+PASS tests/lib/auth-headers.test.ts
+  ● Console
+
+    console.log
+      MSW server detected - fetch will be intercepted by MSW
+
+      at Object.<anonymous> (tests/setup.ts:92:13)
+
+
+Test Suites: 9 passed, 9 total
+Tests:       152 passed, 152 total
+Snapshots:   0 total
+Time:        5.658 s, estimated 7 s
+Ran all test suites matching lib/__tests__/task-write-intent.test.ts|lib/__tests__/project-write-intent.test.ts|tests/components/task-mutation-confirmation.test.tsx|components/shared/__tests__/TaskManagement.test.tsx|components/__tests__/TaskManagement.test.tsx|tests/components/task-management-data-loading.test.tsx|tests/lib/auth-headers.test.ts|tests/pages/api/__tests__/v1-tasks-id.test.ts|tests/pages/api/__tests__/v1-financial-workflow.test.ts.

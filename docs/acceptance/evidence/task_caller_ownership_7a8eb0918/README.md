@@ -1,0 +1,7 @@
+# Shared task caller-transaction ownership
+
+Source7a8eb0918 repairs a reproduced mounted-router defect: HTTP200 task creation committed an unrelated dirty User edit. The original one-failure probe/log is retained. All shared task writers reuse the existing ownership signal before queries/claims and refuse pending caller writes without committing or rolling them back. The Tasks API reports409/CALLER_TRANSACTION_PENDING; clean writes and chat remain supported.
+
+Eighteen new cases cover create/update/delete × dirty/flushed/new/deleted/bulk/text caller work, zero commit/rollback events, preserved pending state and an explicit later caller commit while the original task stays unchanged. Final task/chat/Project selection:123passed on each Python3.11/3.14, no failures/errors/skips, unchanged source. Added cases are in the existing gated test_nav_stub_task_crud.py; no CI weakening.
+
+Scratch SQLite/controlled authentication only. Exact-prior task CAS, operation receipts, retained browser task intent, PostgreSQL/multi-worker and complete goals remain open. No model/provider, live user/database, migration, profile widening or deployment. Original143claims/18goals/app_complete:false unchanged; real48hour world untouched. Actual runner included: choose a fresh output directory, never overwrite retained records. Initial packaging stopped before creating this packet because its sparse documentation parent was absent; no test failed or evidence was overwritten.
