@@ -29,6 +29,7 @@ from core.personal_scope import resolve_tenant_id, resolve_workspace_id
 from core.user_task_service import (
     TaskAuthorityError,
     TaskCommitError,
+    TaskCallerTransactionError,
     TaskNotFound,
     TaskProjectNotFound,
     TaskValidationError,
@@ -80,6 +81,12 @@ def _commit_or_fail(db: Session, message: str) -> None:
 
 
 def _raise_task_service_error(exc: Exception, task_id: Optional[str] = None) -> None:
+    if isinstance(exc, TaskCallerTransactionError):
+        raise router.error_response(
+            error_code="CALLER_TRANSACTION_PENDING",
+            message="Finish the current transaction before changing a task",
+            status_code=409,
+        )
     if isinstance(exc, TaskValidationError):
         _fail_validation(str(exc))
     if isinstance(exc, TaskProjectNotFound):

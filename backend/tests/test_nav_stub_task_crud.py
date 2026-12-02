@@ -108,3 +108,69 @@ def test_cannot_touch_another_users_task(task_client):
     # leak the row. Simulate by filtering on ownership in the helper.
     from api.nav_stub_routes import _owned_task
     assert _owned_task(db, created["id"], "other-1") is None
+
+
+@pytest.mark.parametrize('action', ['create', 'update', 'delete'])
+@pytest.mark.parametrize('pending', ['dirty', 'flushed', 'new', 'deleted', 'bulk', 'text'])
+def test_task_write_preserves_caller_transaction(task_client, action, pending):
+    from sqlalchemy import event, text, update
+    from core.models import UserTask
+
+    client, db = task_client
+    created = client.post('/api/v1/tasks', json={'title': 'Original task'})
+    assert created.status_code == 200
+    task_id = created.json()['task']['id']
+    peer = User(id='pending-peer', email='pending-peer@example.com',
+                hashed_password='x', first_name='Peer', last_name='User',
+                role='member', status='active', is_active=True, tenant_id='default')
+    db.add(peer)
+    db.commit()
+    user = db.get(User, 'member-1')
+    if pending in ('dirty', 'flushed'):
+        user.first_name = 'Caller chooses when'
+        if pending == 'flushed':
+            db.flush()
+    elif pending == 'new':
+        db.add(User(id='pending-new', email='pending-new@example.com',
+                    hashed_password='x', first_name='New', last_name='User',
+                    role='member', status='active', is_active=True, tenant_id='default'))
+    elif pending == 'deleted':
+        db.delete(peer)
+    elif pending == 'bulk':
+        db.execute(update(User).where(User.id == 'pending-peer').values(first_name='Bulk edit'))
+    else:
+        db.execute(text("UPDATE users SET first_name = :name WHERE id = :id"),
+                   {'name': 'Text edit', 'id': 'pending-peer'})
+
+    transitions = []
+    event.listen(db, 'after_commit', lambda session: transitions.append('commit'))
+    event.listen(db, 'after_rollback', lambda session: transitions.append('rollback'))
+    if action == 'create':
+        response = client.post('/api/v1/tasks', json={'title': 'Unchosen new task'})
+    elif action == 'update':
+        response = client.put('/api/v1/tasks/' + task_id, json={'title': 'Unchosen update'})
+    else:
+        response = client.delete('/api/v1/tasks/' + task_id)
+    assert response.status_code == 409, response.text
+    assert 'CALLER_TRANSACTION_PENDING' in response.text
+    assert transitions == [], 'Task refusal must not commit or roll back caller work'
+    assert db.in_transaction()
+    if pending == 'dirty':
+        assert user in db.dirty and user.first_name == 'Caller chooses when'
+    if pending == 'new':
+        assert any(obj.id == 'pending-new' for obj in db.new)
+    if pending == 'deleted':
+        assert peer in db.deleted
+    db.commit()  # Only the caller decides to persist its own work.
+    assert transitions == ['commit']
+    db.expire_all()
+    assert db.query(UserTask).count() == 1
+    assert db.get(UserTask, task_id).title == 'Original task'
+    if pending in ('dirty', 'flushed'):
+        assert db.get(User, 'member-1').first_name == 'Caller chooses when'
+    elif pending == 'new':
+        assert db.get(User, 'pending-new') is not None
+    elif pending == 'deleted':
+        assert db.get(User, 'pending-peer') is None
+    else:
+        assert db.get(User, 'pending-peer').first_name == ('Bulk edit' if pending == 'bulk' else 'Text edit')

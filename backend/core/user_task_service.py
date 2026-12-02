@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from core.models import User, UserStatus, UserTask, Workspace
 from core.personal_scope import resolve_tenant_id, resolve_workspace_id
+from core.orm_transaction_ownership import caller_has_orm_writes
 from service_delivery.models import Project
 
 _MAX_TITLE_LENGTH = 255
@@ -45,6 +46,18 @@ class TaskProjectNotFound(TaskServiceError):
 
 class TaskNotFound(TaskServiceError):
     """The owned task does not exist for this caller."""
+
+
+class TaskCallerTransactionError(TaskServiceError):
+    """The caller must finish its own transaction before a task write."""
+
+
+def _require_task_transaction_ownership(db: Session) -> None:
+    # Before any query/autoflush or rollback-capable authority claim.
+    # Refusal leaves dirty, flushed and direct-SQL caller work intact.
+    if caller_has_orm_writes(db) or getattr(db, "info", {}).get("atom_uncommitted_writes"):
+        raise TaskCallerTransactionError(
+            "Finish caller-owned work before changing a task")
 
 
 class TaskCommitError(TaskServiceError):
@@ -349,6 +362,7 @@ def create_user_task(
     payload: Dict[str, Any],
 ) -> UserTask:
     """Create one durable UserTask for the claimed active caller."""
+    _require_task_transaction_ownership(db)
     user = resolve_active_user(db, actor)
     claim_active_user(db, user)
     try:
@@ -477,6 +491,7 @@ def update_user_task(
     task_id: str,
     payload: Dict[str, Any],
 ) -> UserTask:
+    _require_task_transaction_ownership(db)
     user = resolve_active_user(db, actor)
     claim_active_user(db, user)
     try:
@@ -525,6 +540,7 @@ def update_user_task(
 
 
 def delete_user_task(db: Session, actor: Any, task_id: str) -> None:
+    _require_task_transaction_ownership(db)
     user = resolve_active_user(db, actor)
     claim_active_user(db, user)
     try:
