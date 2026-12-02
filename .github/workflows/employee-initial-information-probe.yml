@@ -1,5 +1,6 @@
 name: Employee initial-information durability diagnostic
 on:
+  workflow_dispatch:
   push:
     branches: [codex/employee-initial-information-repair-20261202]
 permissions:
