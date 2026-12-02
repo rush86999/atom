@@ -304,24 +304,30 @@ async def list_tasks(
         _database_failure("Unable to load tasks")
 
 
+def _task_operation_response(result):
+    from fastapi.responses import JSONResponse
+    if result.get("status") in ("verified", "already_applied", "no_change"):
+        return {"success": True, **result["data"]}
+    return JSONResponse(status_code=result.get("http_status", 503), content=result)
+
+
+def _write_task(db, current_user, payload, kind, task_id=None, read_only=False):
+    from core.task_write_service import write_task_operation
+    try:
+        return _task_operation_response(write_task_operation(
+            db, actor_user=current_user, payload=payload, kind=kind,
+            task_id=task_id, serialize=_task_payload, read_only=read_only))
+    except Exception as exc:
+        _raise_task_service_error(exc, task_id)
+
+
 @router.post("/api/v1/tasks")
 async def create_task(
     payload: Dict[str, Any] = Body(...),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Create a durable task.
-
-    The Tasks page used to POST here against a GET-only stub, so every create
-    returned 405 while the UI optimistically showed "Task created" and the
-    row vanished on reload. Persist to `tasks` (UserTask) so reload and a
-    backend restart both keep it.
-    """
-    try:
-        task = create_user_task(db, current_user, payload)
-    except Exception as exc:
-        _raise_task_service_error(exc)
-    return {"success": True, "task": _task_payload(task)}
+    return _write_task(db, current_user, payload, "create")
 
 
 @router.put("/api/v1/tasks/{task_id}")
@@ -331,24 +337,33 @@ async def update_task(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    try:
-        task = update_user_task(db, current_user, task_id, payload)
-    except Exception as exc:
-        _raise_task_service_error(exc, task_id)
-    return {"success": True, "task": _task_payload(task)}
+    return _write_task(db, current_user, payload, "update", task_id)
 
 
 @router.delete("/api/v1/tasks/{task_id}")
 async def delete_task(
     task_id: str,
+    payload: Optional[Dict[str, Any]] = Body(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    try:
-        delete_user_task(db, current_user, task_id)
-    except Exception as exc:
-        _raise_task_service_error(exc, task_id)
-    return {"success": True, "deleted": task_id}
+    return _write_task(db, current_user, payload or {}, "delete", task_id)
+
+
+@router.post("/api/v1/tasks/operations/{operation_id}/reconcile")
+async def reconcile_task_operation(
+    operation_id: str,
+    payload: Dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    kind, request, task_id = payload.get("kind"), payload.get("request"), payload.get("task_id")
+    if (kind not in ("create", "update", "delete") or not isinstance(request, dict)
+            or (kind != "create" and (not isinstance(task_id, str) or not task_id))
+            or request.get("operation_id") not in (None, operation_id)):
+        _fail_validation("Original task operation material is required")
+    return _write_task(db, current_user, {**request, "operation_id": operation_id},
+                       kind, task_id, read_only=True)
 
 
 def _tasks_for_project(db: Session, user_id: str, project_id: Any) -> List[Any]:

@@ -1,6 +1,6 @@
 # API reference
 
-This page documents bounded Skill Builder and Canvas contracts below. It is not a
+This page documents bounded Skill Builder, Canvas and Tasks contracts below. It is not a
 complete API inventory. The current running application's OpenAPI schema, when
 API documentation is enabled, describes its registered routes; source remains
 in [backend/api](../../backend/api). Other app goals and unqualified boundaries
@@ -173,3 +173,50 @@ flowchart LR
 A failed readback is not a safe instruction to repeat the write or model call.
 The child proof records an original derived outcome; it does not itself establish
 learning quality, agent graduation or unrestricted autonomy.
+
+
+## Original user-task operations (submitted successor)
+
+The existing authenticated Tasks API uses the current active User and effective
+personal/account scope. This does not enable Tasks in the deferred Core profile.
+Shared chat task validation and construction remain in user_task_service; clean
+legacy chat creation/idempotency stays supported. No new task table is introduced.
+
+| Method and path | Bounded contract |
+| --- | --- |
+| POST /api/v1/tasks | Create one UserTask and its original receipt atomically. |
+| PUT /api/v1/tasks/{id} | Exact-prior editable-material claim, update and receipt. |
+| DELETE /api/v1/tasks/{id} | Exact-prior conditional deletion and receipt. |
+| POST /api/v1/tasks/operations/{operation_id}/reconcile | Read only the original receipt/target; absence never starts a write. |
+
+Writes accept an optional operation_id; ordinary callers without one receive a
+new identity, while the browser retains one before transport. Existing create
+idempotencyKey remains supported and actor-bound. Optional expected_actor_id,
+expected_workspace_id and expected_tenant_id refuse a mismatch and grant no access.
+Update/delete may carry expected_task: the complete browser-visible quote with
+id, title, description, dueDate, priority, status, project, tags, estimatedHours,
+actualHours, color and metadata. Freeze the raw server fields before UI date/default
+normalization. Timestamps are not content versions. A changed quote returns409
+STALE_TARGET without overwriting the later edit. DELETE accepts this JSON body
+through the same authenticated backend proxy.
+
+Successful response shapes retain success/task or success/deleted and add
+operation_id, audit_id and verification. Identical replay reconciles the same
+receipt; changed/deleted original material returns committed_unverified rather
+than recreating or overwriting it. No-change has effect none and no new receipt.
+Confirmed transaction rollback is a409 with effect none; missing confirmation is
+effect_unknown with the original identity/do_not_repeat; post-commit readback
+failure is committed_unverified/effect committed. An unresolved task operation
+is not displayed as a successful save or deletion.
+
+Reconciliation accepts {kind, task_id, request}, where kind is create/update/delete
+and request is the exact original write body. task_id is null for creation and
+the original id otherwise. The read-only check writes neither target nor audit.
+An explicit retry uses the retained operation and body unchanged; there is no
+automatic resend. Caller-owned dirty, flushed, new/deleted or SQL writes are
+refused before task queries/claims with409 CALLER_TRANSACTION_PENDING and no
+commit or rollback; only their caller may decide when to finish them.
+
+This successor still requires final exact-source hosted and served-browser
+qualification. SQLite controlled probes do not establish PostgreSQL/multi-worker,
+all chat operation receipts, all tasks, or whole-app ORACLE completion.

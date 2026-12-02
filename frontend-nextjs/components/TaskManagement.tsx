@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import TaskManagement, { Task, Project, normalizeTask, normalizeProject } from "./shared/TaskManagement";
 import { beginProjectIntent, finishProjectIntent, readProjectIntent, runProjectIntent,
   projectScope, projectQuote, ProjectScope, ProjectIntent, ProjectQuote } from '@/lib/project-write-intent';
+import { beginTaskIntent, readTaskIntent, runTaskIntent, finishTaskIntent, taskQuote, TaskIntent } from '@/lib/task-write-intent';
 import { useToast } from "@/components/ui/use-toast";
 
 const TaskManagementWrapper: React.FC = () => {
@@ -16,6 +17,10 @@ const TaskManagementWrapper: React.FC = () => {
   const [projectRecoveryError, setProjectRecoveryError] = useState<string | null>(null);
   const [recoveringProject, setRecoveringProject] = useState(false);
   const projectQuotes = useRef(new Map<string, ProjectQuote>());
+  const taskQuotes = useRef(new Map<string, Record<string, unknown>>());
+  const [pendingTask, setPendingTask] = useState<TaskIntent | null>(null);
+  const [taskRecoveryError, setTaskRecoveryError] = useState<string | null>(null);
+  const [recoveringTask, setRecoveringTask] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -60,6 +65,11 @@ const TaskManagementWrapper: React.FC = () => {
         setScope(currentScope);
         try { setPendingProject(readProjectIntent(currentScope)); setProjectRecoveryError(null); }
         catch { setProjectRecoveryError('The previous project save cannot be inspected. Do not start another save.'); }
+        taskQuotes.current = new Map(tasksData.tasks.map((value: unknown): [string, Record<string, unknown>] => {
+          const quote=taskQuote(value); return [quote.id as string,quote];
+        }));
+        try { setPendingTask(readTaskIntent(currentScope)); setTaskRecoveryError(null); }
+        catch { setTaskRecoveryError('The previous task operation cannot be inspected. Do not submit a replacement.'); }
         const parsedTasks = tasksData.tasks.map(normalizeTask);
 
         const parsedProjects = projectsData.projects.map((p: Project) => normalizeProject({
@@ -112,39 +122,47 @@ const TaskManagementWrapper: React.FC = () => {
     })));
   };
 
-  const handleCreateTask = async (task: Task): Promise<Task> => {
-    const response = await authFetch("/api/v1/tasks", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(task),
-    });
-    if (!response.ok) throw new Error("Task creation was not confirmed");
-    const data = await response.json();
-    const saved = normalizeTask(data.task);
-    setTasks(previous => [...previous, saved]);
-    saveTaskInProjects(saved);
-    return saved;
+  const acceptTaskResult = (intent: TaskIntent, body: any): Task | null => {
+    if (intent.kind === 'delete') {
+      taskQuotes.current.delete(intent.taskId!);
+      setTasks(previous => previous.filter(task => task.id !== intent.taskId));
+      setProjects(previous => previous.map(project => ({...project,tasks:project.tasks.filter(task => task.id !== intent.taskId)})));
+      return null;
+    }
+    const quote=taskQuote(body.task);taskQuotes.current.set(quote.id as string,quote);
+    const saved=normalizeTask(body.task);
+    setTasks(previous => [...previous.filter(task => task.id !== saved.id),saved]);
+    saveTaskInProjects(saved);return saved;
   };
-
+  const submitTask = async (kind: TaskIntent['kind'], taskId: string | null, request: unknown): Promise<Task | null> => {
+    if (!scope) throw new Error('Current task access is unavailable.');
+    const intent=beginTaskIntent(scope,kind,taskId,request);setPendingTask(intent);setTaskRecoveryError(null);
+    try {
+      const body=await runTaskIntent(intent);finishTaskIntent(intent);setPendingTask(null);
+      return acceptTaskResult(intent,body);
+    } catch (error) {
+      setTaskRecoveryError('The original task operation is not confirmed. Check it before starting another.');throw error;
+    }
+  };
+  const handleCreateTask = async (task: Task): Promise<Task> => (await submitTask('create',null,task))!;
   const handleUpdateTask = async (taskId: string, updates: Partial<Task>): Promise<Task> => {
-    const response = await authFetch(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updates),
-    });
-    if (!response.ok) throw new Error("Task update was not confirmed");
-    const data = await response.json();
-    const saved = normalizeTask(data.task);
-    if (saved.id !== taskId) throw new Error("Task result does not match the request");
-    setTasks(previous => previous.map(task => task.id === taskId ? saved : task));
-    saveTaskInProjects(saved);
-    return saved;
+    const quote=taskQuotes.current.get(taskId);
+    if (!quote) throw new Error('Refresh the original task before editing.');
+    return (await submitTask('update',taskId,{...updates,expected_task:quote}))!;
   };
-
   const handleDeleteTask = async (taskId: string): Promise<boolean> => {
-    const response = await authFetch(`/api/v1/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
-    if (!response.ok) throw new Error("Task deletion was not confirmed");
-    const data = await response.json();
-    if (data.success !== true || data.deleted !== taskId) throw new Error("Task deletion result does not match the request");
-    setTasks(previous => previous.filter(task => task.id !== taskId));
-    setProjects(previous => previous.map(project => ({ ...project, tasks: project.tasks.filter(task => task.id !== taskId) })));
-    return true;
+    const quote=taskQuotes.current.get(taskId);
+    if (!quote) throw new Error('Refresh the original task before deleting.');
+    await submitTask('delete',taskId,{expected_task:quote});return true;
+  };
+  const recoverTask = async (inspectOnly: boolean) => {
+    if (!pendingTask || recoveringTask) return;
+    setRecoveringTask(true);setTaskRecoveryError(null);
+    try {
+      const body=await runTaskIntent(pendingTask,inspectOnly);finishTaskIntent(pendingTask);
+      acceptTaskResult(pendingTask,body);setPendingTask(null);
+    } catch {setTaskRecoveryError('The original task operation is not confirmed. Check it before starting another.');}
+    finally {setRecoveringTask(false);}
   };
 
   const acceptProject = (value: unknown): Project => {
@@ -199,6 +217,13 @@ const TaskManagementWrapper: React.FC = () => {
         </div>}
       </div>
     )}
+    {(pendingTask || taskRecoveryError) && <div role="alert" className="m-4 rounded border p-4">
+      <p>{taskRecoveryError || 'A previous task operation needs confirmation. Check the original before submitting another.'}</p>
+      {pendingTask && <div className="mt-2 flex gap-3">
+        <button type="button" disabled={recoveringTask} onClick={() => void recoverTask(true)}>Check original task operation</button>
+        <button type="button" disabled={recoveringTask} onClick={() => void recoverTask(false)}>Retry original task operation</button>
+      </div>}
+    </div>}
     <TaskManagement
       showNavigation={true}
       compactView={false}

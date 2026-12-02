@@ -13,3 +13,7 @@ Frozen successor contract at base276f18a57. This addresses currently unsupported
 9. Failure-first contract/race/effect/caller matrix on both Python versions; browser/restart proof at exact final source; hosted gates before merge
 
 Limits: Do not widen deferred Tasks profile; No live model/provider/user database or schema migration; Do not repeat prior Project browser proof; Protect existing real48hour world and disk headroom. Original143claims/18goals/app_complete:false unchanged. No candidate pass or complete family is claimed.
+
+## Implementation checkpoint (not final qualification)
+
+The API receipt frame now reuses the shared decision verifier, with shared legacy chat validation/construction extracted as transaction-free preparers. The task API has original create/update/delete receipts, complete physical-null-aware target CAS, a visible-prior quote and read-only reconciliation. The browser retains scoped original operations before transport and separates inspection from explicit retry; the raw server quote is captured before view normalization. Core profile/authority and pending-caller refusal are preserved. Preflight58 backend controls,150 frontend tests and17 proxy controls passed; an added remount/recovery interaction passes within its18-test wrapper suite. Final source freeze, cross-version affected gate, actual served restart and hosted qualification are still required. Initial Watchman and test-edit working-directory preparation failures are retained; they were not product test failures.

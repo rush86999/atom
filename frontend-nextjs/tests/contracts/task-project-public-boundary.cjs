@@ -119,3 +119,22 @@ test('original-project check forwards the exact frozen request once and preserve
     assert.equal(JSON.stringify(JSON.parse(seen[0].options.body)),JSON.stringify(body));assert.equal(new URL(seen[0].url).pathname,'/api/v1/projects/operations/'+encodeURIComponent(identity)+'/reconcile');
   } finally {global.fetch=priorFetch;if(priorBase===undefined)delete process.env.BACKEND_URL;else process.env.BACKEND_URL=priorBase;}
 });
+
+const reconcileTask=loadRoute('tasks/operations/[operation_id]/reconcile');
+test('anonymous original-task check is refused before transport',async()=>{
+ let status;const req={method:'POST',query:{operation_id:'agent:task-create:original'},headers:{},cookies:{},body:{kind:'create',request:{title:'Original'}}};
+ const res={status(v){status=v;return this;},json(){return this;},setHeader(){}};
+ await reconcileTask(req,res);assert.equal(status,401);
+});
+test('original-task check forwards exact identity/body once without turning inspection into a write',async()=>{
+ const priorFetch=global.fetch,priorBase=process.env.BACKEND_URL;process.env.BACKEND_URL='https://controlled-backend.invalid';
+ const identity='agent:task-delete:original',body={kind:'delete',task_id:'original-task',request:{operation_id:identity,expected_task:{id:'original-task'}}},seen=[];
+ global.fetch=async(url,options)=>{seen.push({url,options});return{status:503,json:async()=>({status:'effect_unknown',operation_id:identity})};};
+ try{
+  let status,payload;const req={method:'POST',query:{operation_id:identity},headers:{authorization:'Bearer controlled-session'},cookies:{},body};
+  const res={status(v){status=v;return this;},json(v){payload=v;return this;},setHeader(){}};
+  await reconcileTask(req,res);assert.equal(status,503);assert.equal(payload.operation_id,identity);assert.equal(seen.length,1);
+  assert.deepEqual(JSON.parse(seen[0].options.body),body);assert.equal(seen[0].options.method,'POST');
+  assert.equal(new URL(seen[0].url).pathname,'/api/v1/tasks/operations/'+encodeURIComponent(identity)+'/reconcile');
+ }finally{global.fetch=priorFetch;if(priorBase===undefined)delete process.env.BACKEND_URL;else process.env.BACKEND_URL=priorBase;}
+});

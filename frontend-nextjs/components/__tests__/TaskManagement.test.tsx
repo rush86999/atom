@@ -44,6 +44,7 @@ const tasks = [
     dueDate: future(5),
     createdAt: '2026-08-01T00:00:00.000Z',
     updatedAt: '2026-08-01T00:00:00.000Z',
+    project:null,tags:[],estimatedHours:0,actualHours:0,color:'#3182CE',metadata:{},
     platform: 'local',
   },
   {
@@ -55,16 +56,19 @@ const tasks = [
     dueDate: future(10),
     createdAt: '2026-08-02T00:00:00.000Z',
     updatedAt: '2026-08-02T00:00:00.000Z',
+    project:null,tags:[],estimatedHours:0,actualHours:0,color:'#3182CE',metadata:{},
     platform: 'local',
   },
   {
     id: 't-3',
     title: 'Deploy v1',
+    description:null,
     status: 'completed',
     priority: 'low',
     dueDate: '2026-08-30T00:00:00.000Z',
     createdAt: '2026-08-03T00:00:00.000Z',
     updatedAt: '2026-08-03T00:00:00.000Z',
+    project:null,tags:[],estimatedHours:0,actualHours:0,color:'#3182CE',metadata:{},
     platform: 'local',
   },
 ];
@@ -108,45 +112,23 @@ describe('TaskManagement', () => {
         return res(ctx.status(200), ctx.json({ projects, scope: projectScope }));
       }),
       rest.post('/api/v1/tasks', async (req, res, ctx) => {
-        postedBodies.push(req.body);
-        return res(
-          ctx.status(201),
-          ctx.json({
-            task: {
-              id: 't-new',
-              title: (req.body as any)?.title,
-              description: (req.body as any)?.description,
-              status: (req.body as any)?.status,
-              priority: (req.body as any)?.priority,
-              dueDate: '2026-09-01T00:00:00.000Z',
-              createdAt: '2026-08-07T00:00:00.000Z',
-              updatedAt: '2026-08-07T00:00:00.000Z',
-              platform: 'local',
-            },
-          })
-        );
+        postedBodies.push(req.body);const body=req.body as any;
+        return res(ctx.status(200),ctx.json({...projectProof(body),task:{
+          id:'t-new',title:body.title,description:body.description ?? null,
+          status:body.status ?? 'todo',priority:body.priority ?? 'medium',dueDate:body.dueDate ?? null,
+          project:body.project ?? null,tags:body.tags ?? [],estimatedHours:body.estimatedHours ?? 0,
+          actualHours:body.actualHours ?? 0,color:body.color ?? '#3182CE',metadata:body.metadata ?? {},
+          createdAt:'2026-08-07T00:00:00.000Z',updatedAt:'2026-08-07T00:00:00.000Z',platform:'local'}}));
       }),
-      rest.put('/api/v1/tasks/:id', async (req, res, ctx) => {
-        updatedIds.push(String(req.params.id));
-        return res(
-          ctx.status(200),
-          ctx.json({
-            task: {
-              id: String(req.params.id),
-              title: (req.body as any)?.title ?? 'Write launch post',
-              status: (req.body as any)?.status ?? 'todo',
-              priority: 'high',
-              dueDate: '2026-08-20T00:00:00.000Z',
-              createdAt: '2026-08-01T00:00:00.000Z',
-              updatedAt: '2026-08-07T00:00:00.000Z',
-              platform: 'local',
-            },
-          })
-        );
+      rest.put('/api/v1/tasks/:id', async (req,res,ctx) => {
+        updatedIds.push(String(req.params.id));const body=req.body as any;
+        const original=tasks.find(task => task.id === String(req.params.id))!;
+        const {operation_id,expected_task,expected_actor_id,expected_tenant_id,expected_workspace_id,...changes}=body;
+        return res(ctx.status(200),ctx.json({...projectProof(body),task:{...original,...changes,id:String(req.params.id)}}));
       }),
-      rest.delete('/api/v1/tasks/:id', (req, res, ctx) => {
+      rest.delete('/api/v1/tasks/:id', (req,res,ctx) => {
         deletedIds.push(String(req.params.id));
-        return res(ctx.status(200), ctx.json({ success: true, deleted: String(req.params.id) }));
+        return res(ctx.status(200),ctx.json({...projectProof(req.body),deleted:String(req.params.id)}));
       }),
       rest.post('/api/v1/projects', async (req, res, ctx) => {
         postedProjectBodies.push(req.body);
@@ -513,6 +495,31 @@ describe('TaskManagement', () => {
     fireEvent.click(screen.getByRole('button',{name:'Retry original save'}));
     await waitFor(()=>expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({title:'Original project save confirmed'})));
     expect(bodies).toHaveLength(2);expect(bodies[1]).toEqual(bodies[0]);expect(sessionStorage.length).toBe(0);
+  });
+
+  it('recovers a lost task save after remount without another submission',async()=>{
+    let saved:any=null;let original:any=null;let inspected:any=null;let writes=0;
+    server.use(
+      rest.get('/api/v1/tasks',(_req,res,ctx)=>res(ctx.json({tasks:saved?[...tasks,saved]:tasks}))),
+      rest.post('/api/v1/tasks',(req,res,ctx)=>{
+        original=req.body as any;writes++;
+        saved={...tasks[0],...original,id:'recovered-task'};
+        return res(ctx.status(503),ctx.json({status:'effect_unknown',operation_id:original.operation_id}));
+      }),
+      rest.post('/api/v1/tasks/operations/:id/reconcile',(req,res,ctx)=>{
+        inspected=(req.body as any).request;return res(ctx.json({...projectProof(original),task:saved}));
+      }),
+    );
+    const first=render(<TaskManagementWrapper />);await screen.findByText('Task Management');
+    fireEvent.click(screen.getByTestId('new-task-btn'));await screen.findByRole('dialog');
+    fireEvent.change(screen.getByTestId('task-title'),{target:{value:'One recovered task'}});
+    fireEvent.change(document.querySelector('input[type="date"]') as HTMLInputElement,{target:{value:'2031-05-06'}});
+    fireEvent.click(screen.getByTestId('task-submit'));
+    await screen.findByRole('button',{name:'Check original task operation'});expect(writes).toBe(1);
+    first.unmount();render(<TaskManagementWrapper />);
+    fireEvent.click(await screen.findByRole('button',{name:'Check original task operation'}));
+    await waitFor(()=>expect(screen.queryByRole('button',{name:'Check original task operation'})).not.toBeInTheDocument());
+    expect(inspected).toEqual(original);expect(writes).toBe(1);expect(screen.getByText('4 tasks')).toBeInTheDocument();
   });
 
 });

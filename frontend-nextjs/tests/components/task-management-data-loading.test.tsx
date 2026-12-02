@@ -13,6 +13,7 @@ jest.mock('@/components/shared/TaskManagement', () => ({
   default: (props: { tasks?: unknown[]; initialTasks?: unknown[] }) => <div data-testid="visible-task-total">{(props.tasks ?? props.initialTasks ?? []).length}</div>,
 }));
 const rows = Array.from({ length: 150 }, (_, index) => ({
+  description:null,project:null,tags:[],estimatedHours:0,actualHours:0,color:'#3182CE',metadata:{},
   id: `task-${index}`, title: `Task ${index}`, status: 'todo', priority: 'medium',
   dueDate: '2026-11-09T00:00:00Z', createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z',
 }));
