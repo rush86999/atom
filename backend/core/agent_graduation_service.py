@@ -748,9 +748,10 @@ class AgentGraduationService:
         episode_id: str
     ) -> Dict[str, Any]:
         """
-        Verify episode actions against Knowledge Graph rules.
+        Evaluate recorded episode-segment content with the built-in rules.
 
-        Checks tax laws, HIPAA, domain-specific constraints.
+        This reports the checks performed on segment records, not exhaustive
+        tool-action coverage, legal compliance or qualification for promotion.
 
         Args:
             episode_id: Episode to validate
@@ -783,6 +784,9 @@ class AgentGraduationService:
                 "score": 1.0,
                 "violations": [],
                 "episode_id": episode_id,
+                "total_actions": 0,
+                "checked_actions": 0,
+                "validation_scope": "episode_segment_content",
                 "note": "No segments to validate"
             }
 
@@ -792,7 +796,21 @@ class AgentGraduationService:
         # Detect domain from episode metadata or agent type
         domain = episode.metadata_json.get("domain") if episode.metadata_json else None
 
-        result = validator.validate_actions(segments, domain=domain)
+        # EpisodeSegment is an ORM record; the shared validator consumes
+        # dictionaries. Keep the recorded segment type/content/provenance;
+        # never infer an underlying tool action or invent approval metadata.
+        actions = [
+            {
+                "type": segment.segment_type,
+                "content": segment.content,
+                "metadata": {
+                    "source_type": segment.source_type,
+                    "source_id": segment.source_id,
+                },
+            } if isinstance(segment, EpisodeSegment) else segment
+            for segment in segments
+        ]
+        result = validator.validate_actions(actions, domain=domain)
 
         return {
             "compliant": result["compliant"],
@@ -800,7 +818,8 @@ class AgentGraduationService:
             "violations": result["violations"],
             "episode_id": episode_id,
             "total_actions": result["total_actions"],
-            "checked_actions": result["checked_actions"]
+            "checked_actions": result["checked_actions"],
+            "validation_scope": "episode_segment_content",
         }
 
     async def promote_agent(

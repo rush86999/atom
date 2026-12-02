@@ -903,5 +903,16 @@
     "env": {
       "DATABASE_URL": "sqlite:///${{ runner.temp }}/atom-coordination-ci.db"
     }
+  },
+  {
+    "name": "Run recorded episode validation coverage controls",
+    "env": {
+      "TESTING": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/recorded-episode-validation.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/atom-recorded-episode-validation",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "development"
+    },
+    "run": "python -m pytest -p tests.controlled_network_guard tests/test_graduation_recorded_validation_contract.py tests/unit/test_constitutional_validator.py -q --tb=short --timeout=120 --timeout-method=thread\n"
   }
 ]

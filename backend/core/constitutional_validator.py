@@ -105,6 +105,7 @@ class ConstitutionalValidator:
 
         violations = []
         total_actions = len(actions)
+        checked_actions = 0
         
         for action in actions:
             # Skip None entries defensively (mirrors the None-input guard above)
@@ -121,6 +122,7 @@ class ConstitutionalValidator:
                 violation = self._check_rule_violation(action, rule_id, rule)
                 if violation:
                     violations.append(violation)
+            checked_actions += 1
 
         # Calculate compliance score
         score = self._calculate_compliance_score(violations, total_actions)
@@ -129,7 +131,8 @@ class ConstitutionalValidator:
             "compliant": len([v for v in violations if v["severity"] == ViolationSeverity.CRITICAL]) == 0,
             "score": score,
             "violations": violations,
-            "total_actions": total_actions
+            "total_actions": total_actions,
+            "checked_actions": checked_actions,
         }
 
     def _check_rule_violation(

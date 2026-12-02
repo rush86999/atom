@@ -44,7 +44,7 @@ grant and must not be confused with either graduation decision.
 
 ## Overview
 
-The Agent Graduation Framework provides a rigorous, data-driven approach to promoting AI agents through maturity levels (STUDENT → INTERN → SUPERVISED → AUTONOMOUS). It uses episodic memory to track agent performance, validate constitutional compliance, and generate audit trails for governance requirements.
+The Agent Graduation Framework provides a rigorous, data-driven approach to promoting AI agents through maturity levels (STUDENT → INTERN → SUPERVISED → AUTONOMOUS). It uses episodic memory to track agent performance, record policy-check outcomes and generate audit trails for governance review.
 
 ## Table of Contents
 
@@ -159,10 +159,21 @@ exception.
 intervention_rate = total_interventions / episode_count
 ```
 
-**Constitutional Score**: Compliance with domain rules (0.0 to 1.0)
-- Validated against Knowledge Graph
-- Tracks violations of tax laws, HIPAA, etc.
-- Calculated per episode
+**Constitutional Score**: Recorded result of the implemented policy checks (0.0 to 1.0).
+Inspect the violations, coverage counts and source alongside the score. The
+current [validator](../../backend/core/constitutional_validator.py) declares
+seven rule labels; concrete detection branches cover PII patterns, payment
+approval flags and audit-log metadata. These checks are not a regulatory
+certification or proof that an unfamiliar task was performed correctly.
+
+The episode helper evaluates recorded segment content/type, not a reconstructed
+trace of every underlying tool action (`validation_scope: episode_segment_content`).
+Its `total_actions` / `checked_actions` fields count the supplied records. The
+legacy no-segment response keeps `score: 1.0` and `compliant: true` with a
+"No segments to validate" note, but both coverage counts are zero: no behavior
+has been assessed. Validation is read-only; this result does not record a
+measured episode score or grant graduation credit. Scoped readiness and actual
+work qualification remain separate promotion gates.
 
 ---
 
@@ -604,10 +615,17 @@ re-enters scoring only by giving it a weight in `ReadinessWeights`.
 
 ### What is Constitutional Compliance?
 
-Agents must adhere to domain-specific rules stored in the Knowledge Graph:
-- **Tax Agents**: HST rules, provincial tax rates, exemption criteria
-- **Medical Agents**: HIPAA regulations, clinical documentation standards
-- **Legal Agents**: Confidentiality rules, document retention policies
+Atom combines current authority, action policy, budget boundaries, recorded
+policy checks and reviewed qualification evidence. The built-in validator uses
+the concrete checks listed above; it does not automatically retrieve a complete
+tax, HIPAA or legal rulebook from a Knowledge Graph. Domain-specific assessment
+criteria and exceptions belong in the explicit owner policy and require their
+own verified evidence. The domain use cases below are illustrative, not claims
+of built-in regulatory coverage.
+
+In the current validator, `compliant: true` means no **critical-severity**
+violation was detected. Lower-severity violations can still be present, so
+inspect `violations`, `score` and coverage together.
 
 ### Validation
 
@@ -624,9 +642,12 @@ result = await service.validate_constitutional_compliance(
 # Returns:
 # {
 #   "compliant": True,
-#   "score": 0.95,
+#   "score": 1.0,
 #   "violations": [],
-#   "episode_id": "episode_123"
+#   "episode_id": "episode_123",
+#   "total_actions": 3,
+#   "checked_actions": 3,
+#   "validation_scope": "episode_segment_content"
 # }
 ```
 
@@ -635,7 +656,7 @@ result = await service.validate_constitutional_compliance(
 Each episode tracks:
 ```python
 class Episode:
-    constitutional_score: float  # 0.0 to 1.0
+    constitutional_score: float | None  # None until measured; recorded scores are 0.0 to 1.0
     human_intervention_count: int  # Number of corrections
     human_edits: JSON  # List of specific corrections
 ```
@@ -651,7 +672,7 @@ class Episode:
 **Requirements**:
 - 100 episodes of clinical documentation
 - 0 human interventions
-- 1.0 constitutional score (HIPAA compliance)
+- Recorded policy-check score of 1.0 in this illustrative scenario; inspect coverage separately
 - Full audit trail for board review
 - A passed scoped capability qualification for actual clinical work; episode
   counts and historical statistics are readiness evidence only
@@ -672,7 +693,7 @@ for encounter in patient_encounters:
     )
     # Episodes track:
     # - human_intervention_count (must be 0)
-    # - constitutional_score (validated against HIPAA rules)
+    # - constitutional_score (recorded policy checks; coverage must be reviewed)
     # - clinical_accuracy_score (validated against medical records)
 
 # Generate audit report for hospital board
@@ -688,7 +709,7 @@ Current Maturity: {audit['current_maturity']}
 Performance Metrics:
 - Total Clinical Episodes: {audit['total_episodes']}
 - Total Interventions: {audit['total_interventions']}
-- Avg Constitutional Score (HIPAA): {audit['avg_constitutional_score']:.2f}
+- Avg Recorded Policy-Check Score: {audit['avg_constitutional_score']:.2f}
 
 Readiness: {'✓ READY FOR NEXT-TIER REVIEW' if audit['total_interventions'] == 0 else '✗ MORE TRAINING REQUIRED'}
 Qualification: readiness is necessary but not sufficient; check the scoped assessment state before promotion.
@@ -712,7 +733,7 @@ Current Maturity: AUTONOMOUS
 Performance Metrics:
 - Total Clinical Episodes: 100
 - Total Interventions: 0
-- Avg Constitutional Score (HIPAA): 1.00
+- Avg Recorded Policy-Check Score: 1.00
 
 Readiness: ✓ READY FOR NEXT-TIER REVIEW
 Qualification: scoped task/output review required before promotion

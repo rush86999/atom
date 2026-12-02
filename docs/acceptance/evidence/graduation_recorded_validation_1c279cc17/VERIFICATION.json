@@ -1,0 +1,30 @@
+{
+  "source": "1c279cc1785c",
+  "results": {
+    "3.11": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 56,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": []
+    },
+    "3.14": {
+      "exit_code": 0,
+      "counts": {
+        "passed": 56,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source_changes": []
+    }
+  },
+  "scope": "Real scratch SQL/service constructor with unrelated memory/POMDP controlled; native validator regressions and CI preservation; no public API/semantic/legal qualification",
+  "public_API_qualification": false,
+  "legal_or_model_quality_claim": false,
+  "app_complete": false,
+  "raw_results_retained": "/private/tmp/graduation-validation-final-20261201"
+}
