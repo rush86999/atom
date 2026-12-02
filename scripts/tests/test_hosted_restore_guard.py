@@ -1,0 +1,63 @@
+"""Tiny offline harness admission controls; no application imports or sockets."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+GUARD = ROOT/'scripts/acceptance/hosted_restore_guard'
+
+
+class HostedRestoreGuardTests(unittest.TestCase):
+    def child(self, code, directory, *, missing_parent=False):
+        path = Path(directory)/('missing/guard.jsonl' if missing_parent else 'guard.jsonl')
+        env = {'PATH':os.environ['PATH'], 'PYTHONPATH':str(GUARD),
+               'PYTHONNOUSERSITE':'1', 'PYTHONDONTWRITEBYTECODE':'1',
+               'ATOM_RESTORE_GUARD_FILE':str(path)}
+        return subprocess.run([sys.executable,'-c',code],env=env,capture_output=True,text=True,timeout=10)
+
+    def test_loopback_delegates_and_external_requests_refuse_without_transport(self):
+        with tempfile.TemporaryDirectory(prefix='atom-guard-unit-') as directory:
+            result=self.child('''
+import os,socket,sitecustomize as guard
+from types import SimpleNamespace
+assert os.environ.get('ATOM_RESTORE_GUARD_ACTIVE')=='loopback-python-v1'
+calls=[]
+guard.lookup=lambda host,*args,**kwargs: calls.append(host) or 'delegated'
+for host in ['localhost','127.0.0.1','127.0.0.2','::1',None]:
+    assert socket.getaddrinfo(host,5432)=='delegated'
+assert len(calls)==5
+for host in ['example.invalid','192.0.2.1','0.0.0.0','2001:db8::1']:
+    try: socket.getaddrinfo(host,443)
+    except OSError: pass
+    else: raise AssertionError('External DNS was admitted')
+assert len(calls)==5
+for connect in [guard.guarded_connect,guard.guarded_connect_ex]:
+    try: connect(SimpleNamespace(family=socket.AF_INET),('192.0.2.1',443))
+    except OSError: pass
+    else: raise AssertionError('External connection was admitted')
+print('offline guard controls passed')
+''',directory)
+            self.assertEqual(result.returncode,0,result.stderr)
+            loads=[json.loads(line) for line in (Path(directory)/'guard-loads.jsonl').read_text().splitlines()]
+            self.assertEqual(len(loads),1)
+            blocked=[json.loads(line) for line in (Path(directory)/'guard.jsonl').read_text().splitlines()]
+            self.assertEqual(len(blocked),6)
+
+    def test_missing_guard_proof_path_does_not_certify_loaded_guard(self):
+        with tempfile.TemporaryDirectory(prefix='atom-guard-unit-') as directory:
+            result=self.child("import os; assert os.environ.get('ATOM_RESTORE_GUARD_ACTIVE')=='loopback-python-v1'",directory,missing_parent=True)
+            self.assertNotEqual(result.returncode,0)
+
+    def test_main_harness_refuses_non_hosted_before_creating_paths(self):
+        result=subprocess.run([sys.executable,str(ROOT/'scripts/acceptance/current_schema_pg_restore.py')],
+            env={'PATH':os.environ['PATH'],'GITHUB_ACTIONS':'false','PYTHONDONTWRITEBYTECODE':'1'},capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,1)
+        self.assertEqual(json.loads(result.stdout)['stage'],'preflight')
+
+
+if __name__=='__main__':
+    unittest.main()
