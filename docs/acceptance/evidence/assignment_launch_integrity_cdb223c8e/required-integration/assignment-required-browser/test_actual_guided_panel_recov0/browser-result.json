@@ -1,0 +1,10 @@
+{
+  "source": "8dbe8ea9f3cf",
+  "run_id": "61d13577-27a1-5300-83b3-7835943c59a5",
+  "admission_posts": 1,
+  "goal_runs": 1,
+  "launch_receipts": 1,
+  "reload_recovered_original": true,
+  "outbound_calls": 0,
+  "scope": "Actual Next panel, mounted API, SQLite, seeded source and synthetic session; not canonical authentication, model or provider proof"
+}

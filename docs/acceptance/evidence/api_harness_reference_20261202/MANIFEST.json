@@ -1,0 +1,38 @@
+{
+  "schema": "git-blob-prefix-locators-v1",
+  "source_checkpoint": "b2e17be6e6d6",
+  "sources": {
+    "backend/api/agent_coordination_routes.py": "f4c21ffaec26",
+    "backend/api/canvas_routes.py": "5fa947142934",
+    "backend/core/canvas_handoff_write_service.py": "5ef17542eb06",
+    "backend/services/canvas_context_service.py": "5de96fecd9cf",
+    "backend/core/task_write_service.py": "5a47836e7d18",
+    "backend/core/harness_evolution_service.py": "c11f4ade8fe0",
+    "backend/integrations/chat_routes.py": "7b21efcf2cc2",
+    "backend/api/office_routes.py": "5f508d12a97c",
+    "backend/core/office_sync_service.py": "26e2e1c802cf",
+    "backend/core/workbook_runtime.py": "c2235a5f50eb"
+  },
+  "updated_documents": {
+    "docs/architecture/API_REFERENCE.md": "f8d6740fde12",
+    "docs/architecture/HARNESS_EVOLUTION.md": "3cefc4f246f2",
+    "docs/guides/ATOM_OFFICE_AUTOMATION_GUIDE.md": "298a5d2f2adc"
+  },
+  "artifacts": {
+    "DIAGRAM_REUSE.json": "074ce04cc9ad",
+    "README.md": "411ea115d8ed",
+    "SOURCE_REVIEW.json": "de2411513050",
+    "diagrams/10.mmd": "18867494c5e9",
+    "diagrams/10.png": "a968e37cd469",
+    "diagrams/10.svg": "0f4ea727ea9c",
+    "diagrams/3.mmd": "3f14d3679697",
+    "diagrams/3.png": "19667609f44f",
+    "diagrams/3.svg": "b9c06a0fccdb",
+    "diagrams/4.mmd": "0831dbd41f6e",
+    "diagrams/4.png": "cefd999a967c",
+    "diagrams/4.svg": "2c7ca75f38d5",
+    "diagrams/5.mmd": "0cd546f0ed5a",
+    "diagrams/5.png": "3d2ed6608e9d",
+    "diagrams/5.svg": "7e1508b5c94e"
+  }
+}

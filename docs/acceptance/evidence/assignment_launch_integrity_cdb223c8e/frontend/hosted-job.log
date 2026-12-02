@@ -1,0 +1,312 @@
+guided-browser-contract	Set up job	﻿2026-12-02T13:50:29.4661644Z Current runner version: '2.338.2'
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4701674Z ##[group]Runner Image Provisioner
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4703310Z Hosted Compute Agent
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4704361Z Version: 20261111.635
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4705623Z Commit: b8a594ea514f
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4706896Z Build Date: 2026-11-11T01:49:01Z
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4708192Z Worker ID: {7894b735-9a81-4273-a14a-c8a3cdfaef61}
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4709478Z Region: eastus
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4710500Z Cloud: Azure
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4711431Z ##[endgroup]
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4714142Z ##[group]Operating System
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4715262Z Ubuntu
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4716201Z 26.04.1
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4717595Z LTS
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4718505Z ##[endgroup]
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4719596Z ##[group]Runner Image
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4720821Z Image: ubuntu-26.04
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4722174Z Version: 20261122.9.1
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4724089Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4727176Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4728853Z ##[endgroup]
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4730932Z ##[group]GITHUB_TOKEN Permissions
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4734189Z Contents: read
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4735206Z Metadata: read
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4736125Z ##[endgroup]
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4739322Z Secret source: Actions
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4741023Z Cache mode: write
+guided-browser-contract	Set up job	2026-12-02T13:50:29.4742706Z Prepare workflow directory
+guided-browser-contract	Set up job	2026-12-02T13:50:29.5292325Z Prepare all required actions
+guided-browser-contract	Set up job	2026-12-02T13:50:29.5340935Z Getting action download info
+guided-browser-contract	Set up job	2026-12-02T13:50:29.8297303Z Download action repository 'actions/checkout@v4' (SHA:11d5960a3267)
+guided-browser-contract	Set up job	2026-12-02T13:50:29.9222965Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288c)
+guided-browser-contract	Set up job	2026-12-02T13:50:30.0928380Z Complete job name: guided-browser-contract
+guided-browser-contract	Run actions/checkout@v4	﻿2026-12-02T13:50:30.1804245Z ##[group]Run actions/checkout@v4
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1805183Z with:
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1805644Z   repository: rush86999/atom
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1809716Z   token: ***
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1810171Z   ssh-strict: true
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1810622Z   ssh-user: git
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1811080Z   persist-credentials: true
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1811584Z   clean: true
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1812207Z   sparse-checkout-cone-mode: true
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1812760Z   fetch-depth: 1
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1813198Z   fetch-tags: false
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1813654Z   show-progress: true
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1814111Z   lfs: false
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1814527Z   submodules: false
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1815005Z   set-safe-directory: true
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1815515Z   allow-unsafe-pr-checkout: false
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.1816636Z ##[endgroup]
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4643931Z Syncing repository: rush86999/atom
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4647431Z ##[group]Getting Git version info
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4648882Z Working directory is '/home/runner/work/atom/atom'
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4651379Z [command]/usr/bin/git version
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4658117Z git version 2.56.1
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4688119Z ##[endgroup]
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4707668Z Temporarily overriding HOME='/home/runner/work/_temp/79e2b9d2-573e-4f80-900d-ff3bd6ba7144' before making global git config changes
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4710958Z Adding repository directory to the temporary git global config as a safe directory
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4715400Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/atom/atom
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4793093Z Deleting the contents of '/home/runner/work/atom/atom'
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4797998Z ##[group]Initializing the repository
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4803578Z [command]/usr/bin/git init /home/runner/work/atom/atom
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4926771Z hint: Using 'master' as the name for the initial branch. This default branch name
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4929584Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4931648Z hint: to use in all of your new repositories, which will suppress this warning,
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4934090Z hint: call:
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4935064Z hint:
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4936225Z hint: 	git config --global init.defaultBranch <name>
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4937546Z hint:
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4938822Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4940861Z hint: 'development'. The just-created branch can be renamed via this command:
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4942765Z hint:
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4943671Z hint: 	git branch -m <name>
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4944722Z hint:
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4946078Z hint: Disable this message with "git config set advice.defaultBranchName false"
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4959873Z Initialized empty Git repository in /home/runner/work/atom/atom/.git/
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.4984589Z [command]/usr/bin/git remote add origin https://github.com/rush86999/atom
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5089436Z ##[endgroup]
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5091132Z ##[group]Disabling automatic garbage collection
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5093114Z [command]/usr/bin/git config --local gc.auto 0
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5169572Z ##[endgroup]
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5171368Z ##[group]Setting up auth
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5174088Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5215299Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5760485Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.5800704Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.6106747Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.6142731Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.6419922Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.6461620Z ##[endgroup]
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.6462921Z ##[group]Fetching the repository
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:30.6474693Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +cdb223c8e0a8:refs/remotes/origin/codex/assignment-launch-original-repair-20261202
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6675773Z From https://github.com/rush86999/atom
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6677312Z  * [new ref]           cdb223c8e0a8 -> origin/codex/assignment-launch-original-repair-20261202
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6681977Z ##[endgroup]
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6683250Z ##[group]Determining the checkout info
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6685615Z ##[endgroup]
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6693611Z [command]/usr/bin/git sparse-checkout disable
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6751266Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6782940Z ##[group]Checking out the ref
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:40.6789868Z [command]/usr/bin/git checkout --progress --force -B codex/assignment-launch-original-repair-20261202 refs/remotes/origin/codex/assignment-launch-original-repair-20261202
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:41.7221045Z Updating files:  47% (9657/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:41.7484773Z Updating files:  48% (9786/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:41.8090308Z Updating files:  49% (9990/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:41.8577415Z Updating files:  50% (10193/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:41.8818503Z Updating files:  51% (10397/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:41.9248436Z Updating files:  52% (10601/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:41.9766947Z Updating files:  53% (10805/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.0043464Z Updating files:  54% (11009/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.0306672Z Updating files:  55% (11213/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.0575029Z Updating files:  56% (11417/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.0815670Z Updating files:  57% (11621/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.1002639Z Updating files:  58% (11824/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.1137444Z Updating files:  59% (12028/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.1379489Z Updating files:  60% (12232/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.1561606Z Updating files:  61% (12436/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.1744951Z Updating files:  62% (12640/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.1962519Z Updating files:  63% (12844/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.2172240Z Updating files:  64% (13048/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.2310887Z Updating files:  65% (13251/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.2480090Z Updating files:  66% (13455/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.2632696Z Updating files:  67% (13659/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.2754347Z Updating files:  68% (13863/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.2885332Z Updating files:  69% (14067/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.3029584Z Updating files:  70% (14271/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.3178307Z Updating files:  71% (14475/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.3308707Z Updating files:  72% (14678/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.3440973Z Updating files:  73% (14882/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.3604548Z Updating files:  74% (15086/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.3984852Z Updating files:  75% (15290/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.4202384Z Updating files:  76% (15494/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.4652636Z Updating files:  77% (15698/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.5240130Z Updating files:  78% (15902/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.5941665Z Updating files:  79% (16105/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.6102410Z Updating files:  80% (16309/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.6299609Z Updating files:  81% (16513/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.6413793Z Updating files:  82% (16717/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.6572543Z Updating files:  83% (16921/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.6813875Z Updating files:  84% (17125/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.7005792Z Updating files:  85% (17329/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.7010964Z Updating files:  86% (17532/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.7250018Z Updating files:  86% (17540/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.7421056Z Updating files:  87% (17736/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.7583478Z Updating files:  88% (17940/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.7751135Z Updating files:  89% (18144/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.7967369Z Updating files:  90% (18348/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.8138240Z Updating files:  91% (18552/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.8240082Z Updating files:  92% (18756/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.8362167Z Updating files:  93% (18959/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.8771408Z Updating files:  94% (19163/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.8942541Z Updating files:  95% (19367/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.9066363Z Updating files:  96% (19571/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.9355972Z Updating files:  97% (19775/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.9543974Z Updating files:  98% (19979/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.9723233Z Updating files:  99% (20183/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.9723959Z Updating files: 100% (20386/20386)
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.9749769Z Updating files: 100% (20386/20386), done.
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.9941572Z Switched to a new branch 'codex/assignment-launch-original-repair-20261202'
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:42.9947957Z branch 'codex/assignment-launch-original-repair-20261202' set up to track 'origin/codex/assignment-launch-original-repair-20261202'.
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:43.0048218Z ##[endgroup]
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:43.0100911Z [command]/usr/bin/git log -1 --format=%H
+guided-browser-contract	Run actions/checkout@v4	2026-12-02T13:50:43.0125883Z cdb223c8e0a8
+guided-browser-contract	Run actions/setup-node@v4	﻿2026-12-02T13:50:43.0401107Z ##[group]Run actions/setup-node@v4
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.0401416Z with:
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.0401615Z   node-version: 20
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.0402099Z   cache: npm
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.0402390Z   cache-dependency-path: frontend-nextjs/package-lock.json
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.0402740Z   always-auth: false
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.0402962Z   check-latest: false
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.0405676Z   token: ***
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.0405885Z ##[endgroup]
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.1897289Z Attempting to download 20...
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.2049263Z (node:2425) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.2050256Z (Use `node --trace-deprecation ...` to show where the warning was created)
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:43.8170779Z Acquiring 20.20.2 - x64 from https://github.com/actions/node-versions/releases/download/20.20.2-23521894959/node-20.20.2-linux-x64.tar.gz
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:44.1778855Z Extracting ...
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:44.1916647Z [command]/usr/bin/tar xz --strip 1 --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/c29b1d50-153d-4a78-bba2-995025991631 -f /home/runner/work/_temp/b08d4188-a097-4cd9-b2f7-9988aa857947
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:44.8229952Z Adding to the cache ...
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.4323286Z ##[group]Environment details
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.6754441Z node: v20.20.2
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.6754916Z npm: 10.8.2
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.6755288Z yarn: 1.22.22
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.6756186Z ##[endgroup]
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.6777633Z [command]/opt/hostedtoolcache/node/20.20.2/x64/bin/npm config get cache
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.7814139Z /home/runner/.npm
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.8793565Z Cache hit for: node-cache-Linux-x64-npm-f186cefa9bb4
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:46.8898352Z (node:2425) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:47.9208754Z Received 260046848 of 540717706 (48.1%), 247.3 MBs/sec
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:48.9264380Z Received 499122176 of 540717706 (92.3%), 237.2 MBs/sec
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:49.1069305Z Received 540717706 of 540717706 (100.0%), 235.6 MBs/sec
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:49.1070864Z Cache Size: ~516 MB (540717706 B)
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:49.1098215Z [command]/usr/bin/tar -xf /home/runner/work/_temp/a0937223-94ae-4990-8b3e-f0656feaa028/cache.tzst -P -C /home/runner/work/atom/atom --use-compress-program unzstd
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:50.8777709Z Cache restored successfully
+guided-browser-contract	Run actions/setup-node@v4	2026-12-02T13:50:50.9008692Z Cache restored from key: node-cache-Linux-x64-npm-f186cefa9bb4
+guided-browser-contract	Run npm ci --ignore-scripts	﻿2026-12-02T13:50:51.0457560Z ##[group]Run npm ci --ignore-scripts
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:50:51.0458152Z ^[[36;1mnpm ci --ignore-scripts^[[0m
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:50:51.0499332Z shell: /usr/bin/bash -e {0}
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:50:51.0499631Z ##[endgroup]
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:06.6869676Z npm warn deprecated @types/commons-validator-js@1.0.1269: This is a stub types definition. commons-validator-js provides its own type definitions, so you do not need this installed.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:06.8453012Z npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.0987096Z npm warn deprecated @babel/plugin-proposal-optional-catch-binding@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-optional-catch-binding instead.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.0990789Z npm warn deprecated @babel/plugin-proposal-numeric-separator@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-numeric-separator instead.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.0994773Z npm warn deprecated @babel/plugin-proposal-nullish-coalescing-operator@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-nullish-coalescing-operator instead.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.0998336Z npm warn deprecated @babel/plugin-proposal-export-namespace-from@7.18.9: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-export-namespace-from instead.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.1002040Z npm warn deprecated @babel/plugin-proposal-class-properties@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-class-properties instead.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.2779962Z npm warn deprecated rimraf@2.7.1: Rimraf versions prior to v4 are no longer supported
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.2837958Z npm warn deprecated rimraf@2.6.3: Rimraf versions prior to v4 are no longer supported
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.3109624Z npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.4500226Z npm warn deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.5637201Z npm warn deprecated @babel/plugin-proposal-optional-chaining@7.21.0: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-optional-chaining instead.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.5640420Z npm warn deprecated @babel/plugin-proposal-async-generator-functions@7.20.7: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-async-generator-functions instead.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.6559348Z npm warn deprecated acorn-import-assertions@1.9.0: package has been renamed to acorn-import-attributes
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9204199Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9207808Z npm warn deprecated rimraf@2.2.8: Rimraf versions prior to v4 are no longer supported
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9210850Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9297881Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9308670Z npm warn deprecated glob@8.1.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9334015Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9442876Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9446163Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9449598Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:07.9555275Z npm warn deprecated sudo-prompt@9.2.1: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:08.1115025Z npm warn deprecated @babel/plugin-proposal-object-rest-spread@7.20.7: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-object-rest-spread instead.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:08.1604820Z npm warn deprecated metro-react-native-babel-preset@0.76.9: Use @react-native/babel-preset instead
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:08.2170057Z npm warn deprecated metro-react-native-babel-preset@0.73.10: Use @react-native/babel-preset instead
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:08.2179200Z npm warn deprecated metro-react-native-babel-preset@0.73.10: Use @react-native/babel-preset instead
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:08.5782851Z npm warn deprecated google-p12-pem@4.0.1: Package is no longer maintained
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:12.0179392Z npm warn deprecated uglify-es@3.3.10: support for ECMAScript is superseded by `uglify-js` as of v3.13.0
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:12.9017360Z npm warn deprecated glob@9.3.5: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:13.0497837Z npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:17.0484566Z npm warn deprecated react-beautiful-dnd@13.1.1: react-beautiful-dnd is now deprecated. Context and options: https://github.com/atlassian/react-beautiful-dnd/issues/2672
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:17.8114534Z npm warn deprecated react-native-vector-icons@9.2.0: react-native-vector-icons package has moved to a new model of per-icon-family packages. See the https://github.com/oblador/react-native-vector-icons/blob/master/MIGRATION.md on how to migrate
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:17.9353614Z npm warn deprecated @opentelemetry/otlp-proto-exporter-base@0.48.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:17.9382190Z npm warn deprecated @opentelemetry/otlp-proto-exporter-base@0.46.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:19.5389978Z npm warn deprecated eslint@9.39.1: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:51:20.2894344Z npm warn deprecated react-flow-renderer@10.3.17: react-flow-renderer has been renamed to reactflow, please use this package from now on https://reactflow.dev/docs/guides/migrate-to-v11/
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:25.7465205Z 
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:25.7467908Z added 3263 packages, and audited 3264 packages in 2m
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:25.7468417Z 
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:25.7468695Z 487 packages are looking for funding
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:25.7470656Z   run `npm fund` for details
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6035347Z 
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6036269Z 171 vulnerabilities (16 low, 86 moderate, 63 high, 6 critical)
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6036900Z 
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6037422Z To address issues that do not require attention, run:
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6038015Z   npm audit fix
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6038314Z 
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6038794Z To address all issues possible (including breaking changes), run:
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6039526Z   npm audit fix --force
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6039791Z 
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6040152Z Some issues need review, and may require choosing
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6040750Z a different dependency.
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6041027Z 
+guided-browser-contract	Run npm ci --ignore-scripts	2026-12-02T13:52:26.6041257Z Run `npm audit` for details.
+guided-browser-contract	Original submission browser-state controls	﻿2026-12-02T13:52:26.8698894Z ##[group]Run npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:26.8700299Z ^[[36;1mnpx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci^[[0m
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:26.8734837Z shell: /usr/bin/bash -e {0}
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:26.8735102Z ##[endgroup]
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.1970954Z PASS components/assignments/__tests__/AssignmentPanel.test.tsx
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.2079964Z   ● Console
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.2080245Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.2080428Z     console.log
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.2081055Z       MSW server detected - fetch will be intercepted by MSW
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.2081526Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.2082079Z       at Object.<anonymous> (tests/setup.ts:92:13)
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.2082503Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.6111278Z PASS lib/__tests__/assignment-launch-intent.test.ts
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.6120859Z   ● Console
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.6121067Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.6121167Z     console.log
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.6121689Z       MSW server detected - fetch will be intercepted by MSW
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.6122295Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.6122652Z       at Object.<anonymous> (tests/setup.ts:92:13)
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:31.6123051Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1603371Z PASS tests/components/AssignmentPanel.test.tsx
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1608937Z   ● Console
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1609124Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1609523Z     console.log
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1610195Z       MSW server detected - fetch will be intercepted by MSW
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1610751Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1611112Z       at Object.<anonymous> (tests/setup.ts:92:13)
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1611606Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1642685Z 
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1643474Z Test Suites: 3 passed, 3 total
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1644131Z Tests:       25 passed, 25 total
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1644652Z Snapshots:   0 total
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1645087Z Time:        4.432 s
+guided-browser-contract	Original submission browser-state controls	2026-12-02T13:52:32.1646422Z Ran all test suites matching lib/__tests__/assignment-launch-intent.test.ts|components/assignments/__tests__/AssignmentPanel.test.tsx|tests/components/AssignmentPanel.test.tsx.
+guided-browser-contract	Type-check the integrated guided panel	﻿2026-12-02T13:52:32.3064138Z ##[group]Run npx tsc --noEmit
+guided-browser-contract	Type-check the integrated guided panel	2026-12-02T13:52:32.3064472Z ^[[36;1mnpx tsc --noEmit^[[0m
+guided-browser-contract	Type-check the integrated guided panel	2026-12-02T13:52:32.3097962Z shell: /usr/bin/bash -e {0}
+guided-browser-contract	Type-check the integrated guided panel	2026-12-02T13:52:32.3098235Z ##[endgroup]
+guided-browser-contract	Post Run actions/setup-node@v4	﻿2026-12-02T13:53:09.1861296Z Post job cleanup.
+guided-browser-contract	Post Run actions/setup-node@v4	2026-12-02T13:53:09.3091552Z (node:2569) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+guided-browser-contract	Post Run actions/setup-node@v4	2026-12-02T13:53:09.3093399Z (Use `node --trace-deprecation ...` to show where the warning was created)
+guided-browser-contract	Post Run actions/setup-node@v4	2026-12-02T13:53:09.3097183Z Cache hit occurred on the primary key node-cache-Linux-x64-npm-f186cefa9bb4, not saving cache.
+guided-browser-contract	Post Run actions/checkout@v4	﻿2026-12-02T13:53:09.3283243Z Post job cleanup.
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4173352Z [command]/usr/bin/git version
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4220691Z git version 2.56.1
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4266753Z Temporarily overriding HOME='/home/runner/work/_temp/de959529-28b7-49ce-94cb-da9331ba71ad' before making global git config changes
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4268358Z Adding repository directory to the temporary git global config as a safe directory
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4272053Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/atom/atom
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4325087Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4363320Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4752780Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4786870Z http.https://github.com/.extraheader
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4803970Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.4866512Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.5323269Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+guided-browser-contract	Post Run actions/checkout@v4	2026-12-02T13:53:09.5372038Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+guided-browser-contract	Complete job	﻿2026-12-02T13:53:09.5882175Z Cleaning up orphan processes
+guided-browser-contract	Complete job	2026-12-02T13:53:09.6253553Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

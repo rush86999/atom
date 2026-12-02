@@ -1,6 +1,7 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
+import userEvent from "@testing-library/user-event";
 
 jest.mock("@/lib/assignment-api", () => ({
   __esModule: true,
@@ -32,6 +33,16 @@ import {
   resumeAssignment,
 } from "@/lib/assignment-api";
 import { AssignmentPanel } from "../AssignmentPanel";
+import { apiClient } from "@/lib/api-client";
+import { beginLaunchIntent, readLaunchIntent } from "@/lib/assignment-launch-intent";
+jest.mock("@/lib/api-client", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
+const launchScope = { actor_id: "owner-1", tenant_id: "tenant-1", workspace_id: "ws-1" };
+function launchResult(request: any) {
+  return { data: { run_id: "run-1", assignment: { status: "planned" },
+    launch_identity: { request_id: request.idempotency_key, ...launchScope },
+    launch_operation_id: "assignment-launch:original",
+    launch_verification: { status: "already_applied", effect: "committed", audit_id: "assignment-launch:original" } } };
+}
 
 const detail = {
   run_id: "run-1",
@@ -151,6 +162,11 @@ const detail = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  sessionStorage.clear();
+  localStorage.setItem("auth_token", "test-session");
+  Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: require("crypto").randomUUID });
+  (apiClient.get as jest.Mock).mockResolvedValue({ data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockReset();
   (listAssignments as jest.Mock).mockResolvedValue([
     {
       run_id: "run-1",
@@ -504,4 +520,61 @@ test("explains a durable wait and delivers the source-bound answer", async () =>
     .toHaveBeenCalledWith(
       "run-1", "await-abc", "received 2 units", "", "2",
       "warehouse receiving"));
+});
+
+
+test("lost guided response survives remount and Check original never posts another launch", async () => {
+  (apiClient.post as jest.Mock).mockRejectedValueOnce(new Error("response lost"));
+  const view = render(<AssignmentPanel />);
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), { target: { value: "Original guided report" } });
+  await waitFor(() => expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await screen.findByText("response lost");
+  const retained = readLaunchIntent(launchScope)!;
+  expect(retained.request.objective).toBe("Original guided report");
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  view.unmount();
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  const check = await screen.findByText("Check original submission");
+  fireEvent.click(check);
+  await screen.findByText("The original task was found. No replacement was started.");
+  expect(apiClient.post).toHaveBeenCalledTimes(2);
+  expect((apiClient.post as jest.Mock).mock.calls[1][0]).toBe("/api/assignments/reconcile-launch");
+  expect((apiClient.post as jest.Mock).mock.calls[1][1]).toEqual((apiClient.post as jest.Mock).mock.calls[0][1]);
+  expect(readLaunchIntent(launchScope)).toBeNull();
+});
+
+test("uncertain discard keeps the original and blocks a replacement", async () => {
+  const intent = beginLaunchIntent(launchScope, { objective: "Keep this task", sources: [], deliverables: [] });
+  (apiClient.post as jest.Mock).mockRejectedValue(new Error("cancellation unknown"));
+  render(<AssignmentPanel />);
+  fireEvent.click(await screen.findByText("Discard pending submission"));
+  await screen.findByText("cancellation unknown");
+  expect(readLaunchIntent(launchScope)).toEqual(intent);
+  expect((apiClient.post as jest.Mock).mock.calls[0][0]).toBe("/api/assignments/cancel-launch");
+  expect(screen.getByText("Check original submission")).toBeInTheDocument();
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+});
+
+
+test("first task arrival preserves an in-progress original recovery click", async () => {
+  const intent = beginLaunchIntent(launchScope, { objective: "Keep original during list arrival", sources: [], deliverables: [] });
+  let resolveList!: (rows: any[]) => void;
+  (listAssignments as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { resolveList = resolve; }));
+  (apiClient.post as jest.Mock).mockRejectedValue(new Error("cancellation unknown"));
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  const discard = await screen.findByRole("button", { name: "Discard pending submission" });
+  await user.pointer({ target: discard, keys: "[MouseLeft>]" });
+  await act(async () => {
+    resolveList([{ run_id: "run-1", status: "waiting", assignment: detail.assignment }]);
+  });
+  expect(screen.getByRole("button", { name: "Discard pending submission" })).toBe(discard);
+  await user.pointer({ target: discard, keys: "[/MouseLeft]" });
+  await screen.findByText("cancellation unknown");
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+  expect((apiClient.post as jest.Mock).mock.calls[0][0]).toBe("/api/assignments/cancel-launch");
+  expect(readLaunchIntent(launchScope)).toEqual(intent);
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
 });

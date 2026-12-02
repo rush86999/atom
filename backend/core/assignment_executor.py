@@ -2534,6 +2534,31 @@ def _verify_artifact_substance(
     return checks
 
 
+def assignment_run_projection(assignment: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The existing non-executable GoalRun inspection projection."""
+    from core.goals.goal_plan_validation import (
+        validate_assignment_projection,
+    )
+
+    plan = []
+    for step in assignment.get("steps") or []:
+        plan.append({
+            "id": step.get("step_id"),
+            "kind": "operation",
+            "title": step.get("title"),
+            "description": step.get("instruction") or step.get("title"),
+            "operation_type": step.get("operation_type"),
+            "depends_on": list(step.get("depends_on") or []),
+            "status": step.get("status"),
+        })
+    projection_errors = validate_assignment_projection(plan)
+    if projection_errors:
+        raise AssignmentError(
+            "invalid assignment projection: "
+            + "; ".join(projection_errors))
+    return plan
+
+
 class AssignmentExecutor:
     """Advance one durable assignment plan through supported operations."""
 
@@ -2640,26 +2665,7 @@ class AssignmentExecutor:
         The plan is an inspection/continuation projection, not a second
         execution truth: effect status still lives on the operation records.
         """
-        from core.goals.goal_plan_validation import (
-            validate_assignment_projection,
-        )
-
-        plan = []
-        for step in assignment.get("steps") or []:
-            plan.append({
-                "id": step.get("step_id"),
-                "kind": "operation",
-                "title": step.get("title"),
-                "description": step.get("instruction") or step.get("title"),
-                "operation_type": step.get("operation_type"),
-                "depends_on": list(step.get("depends_on") or []),
-                "status": step.get("status"),
-            })
-        projection_errors = validate_assignment_projection(plan)
-        if projection_errors:
-            raise AssignmentError(
-                "invalid assignment projection: "
-                + "; ".join(projection_errors))
+        plan = assignment_run_projection(assignment)
         try:
             self.lifecycle.runs.set_plan(run_id, plan)
         except Exception as exc:  # noqa: BLE001 — plan projection is auxiliary
@@ -3333,6 +3339,14 @@ class AssignmentExecutor:
             record = self.lifecycle.get_task(run_id)
             if record is None:
                 raise AssignmentError(f"no task record on run {run_id}")
+            if record.get("_original_launch_required"):
+                from core.assignment_launch_write_service import original_launch_allows_execution
+
+                if not original_launch_allows_execution(run_id, self.lifecycle.runs._sessions()):
+                    view = self.status(run_id)
+                    view["launch_hold"] = {"code": "ASSIGNMENT_LAUNCH_UNVERIFIED",
+                                           "dispatch": "not_attempted"}
+                    return view
             assignment = record.get("assignment")
             if assignment is None:
                 raise AssignmentError(

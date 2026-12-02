@@ -1,0 +1,60 @@
+{
+  "source_prefix": "92b5511f4129",
+  "run": 46927051699,
+  "jobs": {
+    "backend": 143624702583,
+    "frontend": 143624702442,
+    "served": 143624702124
+  },
+  "focused": {
+    "passed": 50,
+    "failed": 0,
+    "skipped": 0
+  },
+  "affected": {
+    "baseline_passed": 446,
+    "candidate_passed": 446,
+    "same_case_ids": true,
+    "failures_each": 0
+  },
+  "frontend": {
+    "passed": 26,
+    "suites": 3,
+    "typecheck": "passed"
+  },
+  "process": {
+    "phase": "passed",
+    "run_id": "0a89d34b-c25d-537b-917b-bdf20491b71c",
+    "distinct_pids": [
+      2726,
+      2734,
+      2738,
+      2770
+    ],
+    "goal_run_audit_counts": [
+      1,
+      1,
+      1
+    ],
+    "presentation_files": 1,
+    "inspection_sql_writes": [],
+    "second_boot_sql_writes": [],
+    "recovery_executions": [
+      "0a89d34b-c25d-537b-917b-bdf20491b71c"
+    ],
+    "second_boot_executions": [],
+    "scope": "Synthetic SQLite actual exited process and fresh ordinary startup owner; not canonical auth/browser/provider/PostgreSQL"
+  },
+  "served": {
+    "passed": 1,
+    "admission_posts": 1,
+    "goal_runs": 1,
+    "launch_receipts": 1,
+    "outbound_calls": 0,
+    "original_recovered": true,
+    "visual_review": "Original-found notice; same task waiting with unresolved artifact-grounding question and unsatisfied business outcome. No completed-report claim."
+  },
+  "python": "3.11 only",
+  "accepted": false,
+  "app_complete": false
+}

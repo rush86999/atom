@@ -1,0 +1,11 @@
+# Original guided assignment: integrity successor
+
+The initial material-negative at `ab3370583c18` reproduced two false receipt confirmations after an objective or authorized-action edit: 2 failed / 45 passed. The repaired source `cdb223c8e0a8` passes all 50 controls, including those two and three additional predecessor-seal/concurrent-write controls. The immutable launch commitment binds initial task material; legitimate lifecycle transitions carry a verified successor seal and exact prior-parameter CAS. A forged version cannot bypass validation.
+
+Affected selected routes, executor/plan and lifecycle groups have identical case/failure identities: 446 passing controls on each baseline/candidate, zero failures. The frozen baseline is `cd7cc5888058`; its runtime files match current main `b2e17be6e6d6` (intervening changes are documentation). These are selected hosted Python 3.11 checks, not whole-app qualification.
+
+The frontend hosted job passes 25 Jest controls and TypeScript. The actual served Next panel/API/SQLite response-loss journey passes once at the push source: one admission POST, one GoalRun and one receipt; reload inspects the original without outbound calls. Screenshots show truthful WAITING for grounding clarification, not a completed business result. The same browser control passes as a required e2e step on GitHub integration checkout `8dbe8ea9f3cf`; its two parents and exact documentation-only difference from the push source are recorded in INTEGRATION_SOURCE_IDENTITY.json. Do not attribute that checkout literally to the plain push commit.
+
+The separate-process control exits after admission and uses four distinct processes: read-only original inspection has zero writes, ordinary startup recovers once, and a second startup has no dispatch or writes. See positive/process.
+
+The required browser enrollment and backend/frontend CI selections are additive. Latest-head required checks remain a separate merge prerequisite. Existing historical evidence is preserved. Public text hashes are shortened with disclosed provenance; original raw bytes remain privately retained. No live model/provider, canonical authentication, PostgreSQL, multi-worker, business-output quality or full-app completion claim. Employee-decides submission remains a separate unqualified path.

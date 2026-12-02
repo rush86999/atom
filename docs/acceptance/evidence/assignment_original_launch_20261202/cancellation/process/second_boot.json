@@ -1,0 +1,10 @@
+{
+  "phase": "second_boot",
+  "pid": 2741,
+  "result": {
+    "recovered": []
+  },
+  "executions": [],
+  "writes": [],
+  "external_network_attempts": []
+}

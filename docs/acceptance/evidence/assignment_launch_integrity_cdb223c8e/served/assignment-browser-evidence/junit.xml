@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="32.769" timestamp="2026-12-02T13:46:16.861513" hostname="ip-10-0-140-243"><testcase classname="" name="test_actual_guided_panel_recovers_lost_response_after_reload" time="30.962" /></testsuite></testsuites>

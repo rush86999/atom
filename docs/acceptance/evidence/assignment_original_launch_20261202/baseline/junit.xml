@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="4" time="10.555" timestamp="2026-12-02T12:00:38.343054" hostname="ip-10-0-138-206"><testcase classname="" name="test_requested_same_original_identity_reuses_one_run" time="4.550"><failure message="AssertionError: {'first': '2f405aea-b41a-4645-802a-aec54dad3b95', 'run_count': 2, 'second': 'dbefda21-a3f6-49af-8c82-7d65630363ea'}&#10;assert 'dbefda21-a3f6-49af-8c82-7d65630363ea' == '2f405aea-b41a-4645-802a-aec54dad3b95'&#10;  - 2f405aea-b41a-4645-802a-aec54dad3b95&#10;  + dbefda21-a3f6-49af-8c82-7d65630363ea">tests/test_assignment_launch_retry_probe.py:46: in test_requested_same_original_identity_reuses_one_run
+    assert second["run_id"] == first["run_id"], {"first": first["run_id"], "second": second["run_id"], "run_count": _count(route_env)}
+E   AssertionError: {'first': '2f405aea-b41a-4645-802a-aec54dad3b95', 'run_count': 2, 'second': 'dbefda21-a3f6-49af-8c82-7d65630363ea'}
+E   assert 'dbefda21-a3f6-49af-8c82-7d65630363ea' == '2f405aea-b41a-4645-802a-aec54dad3b95'
+E     - 2f405aea-b41a-4645-802a-aec54dad3b95
+E     + dbefda21-a3f6-49af-8c82-7d65630363ea</failure></testcase><testcase classname="" name="test_requested_original_identity_cannot_change_material" time="1.383"><failure message="AssertionError: {'run_count': 2, 'status': 200}&#10;assert 200 == 409&#10; +  where 200 = &lt;Response [200 OK]&gt;.status_code">tests/test_assignment_launch_retry_probe.py:55: in test_requested_original_identity_cannot_change_material
+    assert response.status_code == 409, {"status": response.status_code, "run_count": _count(route_env)}
+E   AssertionError: {'run_count': 2, 'status': 200}
+E   assert 200 == 409
+E    +  where 200 = &lt;Response [200 OK]&gt;.status_code</failure></testcase><testcase classname="" name="test_different_original_identities_allow_deliberately_separate_work" time="1.350" /><testcase classname="" name="test_legacy_no_identity_does_not_collapse_equal_objectives" time="1.350" /></testsuite></testsuites>

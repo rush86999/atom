@@ -1,0 +1,77 @@
+{
+  "negative": {
+    "cases": 47,
+    "failures": 2,
+    "errors": 0,
+    "skipped": 0
+  },
+  "positive": {
+    "cases": 50,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "affected": {
+    "baseline": {
+      "routes": {
+        "passed": 100,
+        "tests": 100,
+        "exit_code": 0,
+        "failure_ids": []
+      },
+      "executor_plan": {
+        "passed": 164,
+        "tests": 164,
+        "exit_code": 0,
+        "failure_ids": []
+      },
+      "lifecycle": {
+        "passed": 182,
+        "tests": 182,
+        "exit_code": 0,
+        "failure_ids": []
+      }
+    },
+    "candidate": {
+      "routes": {
+        "passed": 100,
+        "tests": 100,
+        "exit_code": 0,
+        "failure_ids": []
+      },
+      "executor_plan": {
+        "passed": 164,
+        "tests": 164,
+        "exit_code": 0,
+        "failure_ids": []
+      },
+      "lifecycle": {
+        "passed": 182,
+        "tests": 182,
+        "exit_code": 0,
+        "failure_ids": []
+      }
+    }
+  },
+  "source": "cdb223c8e0a8",
+  "negative_source": "ab3370583c18",
+  "diagnostic_run": 46892411511,
+  "negative_run": 46890433776,
+  "required_ci_run": 46892425700,
+  "required_browser_job": 143499767460,
+  "frontend": {
+    "jest_passed": 25,
+    "tsc": "passed"
+  },
+  "standalone_browser": {
+    "passed": 1,
+    "skipped": 0
+  },
+  "required_integration_browser": {
+    "passed": 1,
+    "skipped": 0,
+    "executed_source": "8dbe8ea9f3cf"
+  },
+  "acceptance": "pending independent final-head review and all required checks",
+  "app_complete": false
+}

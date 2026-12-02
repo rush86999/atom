@@ -1,0 +1,18 @@
+{
+  "schema": "git-blob-prefix-locators-v1",
+  "source_checkpoint": "26737dbd9f4b",
+  "sources": {
+    "docs/engineering/probes/oracle_mutation_inventory_static_2026_11_07.py": "1bd34165ec60"
+  },
+  "artifacts": {
+    "README.md": "c74db4083fc2",
+    "base_routes.json": "de5903e22a0b",
+    "delta.json": "4e1393d6edeb",
+    "head_routes.json": "a452c2b9ec64",
+    "parse_coverage.json": "f2c87e0f6847",
+    "scanner.py": "1bd34165ec60",
+    "summary.json": "f54d098e6560",
+    "verification.json": "4ff7c327c1f0",
+    "verify_parse_coverage.py": "eb3bea2e4bfb"
+  }
+}
