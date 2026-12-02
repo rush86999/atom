@@ -1,0 +1,32 @@
+{
+  "setup_failures": [
+    {
+      "attempt": "root-project-original-save-65071ae675cf-20261202-a1",
+      "classification": "Harness dependency resolution before sign-in; not a Project product failure.",
+      "browser_passed": false,
+      "all_owned_processes_terminal": true,
+      "retained_original_world": "/Volumes/Seagate Portable Drive/atom-acceptance-worlds/root-project-original-save-65071ae675cf-20261202-a1",
+      "runtime_source_modified": false
+    },
+    {
+      "attempt": "root-project-original-save-65071ae675cf-20261202-a2",
+      "classification": "External-cache ESM resolution setup failure before sign-in; not a Project product failure.",
+      "browser_passed": false,
+      "all_owned_processes_terminal": true,
+      "retained_original_world": "/Volumes/Seagate Portable Drive/atom-acceptance-worlds/root-project-original-save-65071ae675cf-20261202-a2",
+      "runtime_source_modified": false
+    },
+    {
+      "attempt": "root-project-original-save-65071ae675cf-20261202-a3",
+      "classification": "Minimal harness omitted production CORS middleware; browser login preflight405/no allow-origin. No Project scenario reached.",
+      "browser_passed": false,
+      "all_owned_processes_terminal": true,
+      "retained_original_world": "/Volumes/Seagate Portable Drive/atom-acceptance-worlds/root-project-original-save-65071ae675cf-20261202-a3",
+      "runtime_source_modified": false
+    }
+  ],
+  "successful_attempt": "a4",
+  "interpretation": "Three preparation/composition failures before the Project flow, not three Product regressions or three passing browser campaigns. Original worlds/logs remain intact. The two actual Project episodes ran once in a4.",
+  "extra_preflight_refusal": "a2 first source-clean preflight refused a Next-generated declaration delta before creating a world. The exact generated file was retained and only that proven delta restored.",
+  "full_main_lifespan_qualification": false
+}

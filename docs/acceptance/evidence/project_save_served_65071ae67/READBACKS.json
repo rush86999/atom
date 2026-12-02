@@ -1,0 +1,101 @@
+{
+  "after_loss": {
+    "projects": [
+      {
+        "id": "9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+        "name": "Recovered after lost confirmation",
+        "workspace_id": "browser-workspace"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:project-create:94a7f6c4-d898-4e8d-82f8-8cf18802f797",
+        "action": "project_create",
+        "resource": "project:9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+        "user_id": "project-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1
+    }
+  },
+  "after_recovery": {
+    "projects": [
+      {
+        "id": "9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+        "name": "Recovered after lost confirmation",
+        "workspace_id": "browser-workspace"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:project-create:94a7f6c4-d898-4e8d-82f8-8cf18802f797",
+        "action": "project_create",
+        "resource": "project:9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+        "user_id": "project-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1
+    }
+  },
+  "after_missing_check": {
+    "projects": [
+      {
+        "id": "9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+        "name": "Recovered after lost confirmation",
+        "workspace_id": "browser-workspace"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:project-create:94a7f6c4-d898-4e8d-82f8-8cf18802f797",
+        "action": "project_create",
+        "resource": "project:9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+        "user_id": "project-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1
+    }
+  },
+  "final": {
+    "projects": [
+      {
+        "id": "3e56f7b5-9846-5d19-ab7f-b330ee72be8f",
+        "name": "Explicit original retry",
+        "workspace_id": "browser-workspace"
+      },
+      {
+        "id": "9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+        "name": "Recovered after lost confirmation",
+        "workspace_id": "browser-workspace"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:project-create:4b0068b3-18c6-4c7b-968c-7c0ed712ffc6",
+        "action": "project_create",
+        "resource": "project:3e56f7b5-9846-5d19-ab7f-b330ee72be8f",
+        "user_id": "project-browser-owner"
+      },
+      {
+        "id": "agent:project-create:94a7f6c4-d898-4e8d-82f8-8cf18802f797",
+        "action": "project_create",
+        "resource": "project:9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+        "user_id": "project-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1
+    }
+  }
+}

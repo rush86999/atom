@@ -1,0 +1,43 @@
+{
+  "executed_source": "65071ae675cf",
+  "source_git_blob_prefixes": {
+    "backend/api/nav_stub_routes.py": "0fd4ffbd346f",
+    "backend/core/project_write_service.py": "251641571e0b",
+    "backend/core/agent_decision_write_service.py": "74d67b92da55",
+    "backend/core/auth.py": "ef631b77b266",
+    "backend/core/auth_endpoints.py": "b422b9d78cc7",
+    "backend/core/database.py": "0d719c1fcf7d",
+    "backend/core/personal_scope.py": "7c08656c17cf",
+    "backend/core/models.py": "fb17d71da8d7",
+    "backend/service_delivery/models.py": "97c4485941e4",
+    "backend/api/product_profile_routes.py": "c2bbf241dedb",
+    "backend/core/product_profile.py": "40f2e094a5c0",
+    "frontend-nextjs/components/TaskManagement.tsx": "39e786b64c3b",
+    "frontend-nextjs/lib/project-write-intent.ts": "0419f847a44c",
+    "frontend-nextjs/lib/backend-credentials.ts": "c1504f78ea4e",
+    "frontend-nextjs/lib/auth-headers.ts": "e285e0c3d827",
+    "frontend-nextjs/lib/backend-api-proxy.ts": "2920a301e819",
+    "frontend-nextjs/pages/api/v1/projects/operations/[operation_id]/reconcile.ts": "11862e633aa9",
+    "frontend-nextjs/pages/api/v1/projects.ts": "189956b3301b",
+    "frontend-nextjs/pages/api/v1/projects/[id].ts": "60d25f29cc9d",
+    "frontend-nextjs/pages/tasks.tsx": "c36fda646dca",
+    "frontend-nextjs/pages/login.tsx": "8da549cee09a",
+    "frontend-nextjs/pages/api/auth/[...nextauth].ts": "6ce715e1cce1",
+    "frontend-nextjs/components/shared/TaskManagement.tsx": "e778343ca32c"
+  },
+  "artifact_git_blob_prefixes": {
+    "EVENT_TRACE.json": "8a56eb6905ab",
+    "READBACKS.json": "4e1f18b41f13",
+    "original-confirmed-after-restart.png": "7d12325ff879",
+    "browser.cjs": "b5b8aeb6c1a7",
+    "README.md": "b991ebeaa604",
+    "SETUP_DISCLOSURES.json": "930682772456",
+    "two-verified-originals.png": "0e9e4bb84e69",
+    "retained-after-reload.png": "bf771ff3d3cd",
+    "VERIFICATION.json": "0066055966a9",
+    "postflight_checks.py": "9c4d5ebcb175",
+    "REPRODUCTION.md": "51788646bf6f",
+    "backend_worker.py": "2efee37d9340",
+    "snapshot.py": "aac00d02932a"
+  }
+}

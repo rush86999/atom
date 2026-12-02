@@ -1,0 +1,73 @@
+{
+  "source": "65071ae675cf",
+  "requests": [
+    {
+      "kind": "save",
+      "body": {
+        "name": "Recovered after lost confirmation",
+        "description": "Synthetic original request",
+        "color": "#3182CE",
+        "operation_id": "agent:project-create:94a7f6c4-d898-4e8d-82f8-8cf18802f797",
+        "expected_actor_id": "project-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "kind": "read_only_check",
+      "body": {
+        "kind": "create",
+        "project_id": null,
+        "request": {
+          "name": "Recovered after lost confirmation",
+          "description": "Synthetic original request",
+          "color": "#3182CE",
+          "operation_id": "agent:project-create:94a7f6c4-d898-4e8d-82f8-8cf18802f797",
+          "expected_actor_id": "project-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    },
+    {
+      "kind": "second_save",
+      "body": {
+        "name": "Explicit original retry",
+        "description": "",
+        "color": "#3182CE",
+        "operation_id": "agent:project-create:4b0068b3-18c6-4c7b-968c-7c0ed712ffc6",
+        "expected_actor_id": "project-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "kind": "read_only_check",
+      "body": {
+        "kind": "create",
+        "project_id": null,
+        "request": {
+          "name": "Explicit original retry",
+          "description": "",
+          "color": "#3182CE",
+          "operation_id": "agent:project-create:4b0068b3-18c6-4c7b-968c-7c0ed712ffc6",
+          "expected_actor_id": "project-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    },
+    {
+      "kind": "second_save",
+      "body": {
+        "name": "Explicit original retry",
+        "description": "",
+        "color": "#3182CE",
+        "operation_id": "agent:project-create:4b0068b3-18c6-4c7b-968c-7c0ed712ffc6",
+        "expected_actor_id": "project-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    }
+  ]
+}

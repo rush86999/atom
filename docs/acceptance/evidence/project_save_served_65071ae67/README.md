@@ -1,0 +1,12 @@
+# Served original-project-save recovery
+
+**Passed once at source65071ae675cf**, using a real Chromium page, canonical scratch password sign-in/JWT/current-User checks, actual SQL writes and an actual fresh backend process. No auth dependency was overridden. The existing Full test configuration was selected; default Core and permissions were not changed.
+
+1. An actual verified create committed, then its browser response was dropped. Reload retained the exact original request. After a backend process restart, read-only Check original project save returned that same project/receipt with no second save:1project/1receipt before and after recovery.
+2. A second request was blocked before delivery. Reload restored its intent; read-only inspection of the missing original wrote nothing. Explicit Retry original save submitted the same identity/material and created exactly one second project/receipt. Final reload displayed both. Final database:2projects/2Project receipts,1user/1workspace/1tenant.
+
+Independent readonly SQLite checks match every request to its actor/workspace/tenant, operation receipt, resource and target. Actual process IDs changed with identical served source. All owned servers/browser stopped; tracked runtime source stayed unchanged. Run postflight_checks.py for the tracked event/readback joins. The exact executed child scripts, normalized event/readback data and screenshots are tracked; raw credential-bearing environment/private logs and the original supervisor remain retained privately, not claimed as public artifacts.
+
+Three earlier setup failures are retained and disclosed: external build-folder CommonJS/ESM dependency resolution, then missing CORS in the minimal composition. The passing attempt uses the normal build folder and standard origin-bound CORS. No application code changed to make the test pass. Storage preflight verified expected volume/root/interlock without bypass; its existing policy reported one unrelated preexisting broken internal-world symlink. It was neither silently repaired nor claimed healthy.
+
+This is a targeted auth/Projects/profile/onboarding composition with lifespan off, not a full main boot or deployment. PostgreSQL/multi-worker/soak and whole-goal acceptance remain open. No model/provider call, spend/send, schema, permission/profile widening, merge or deployment was performed by this browser pass. The143original claims/18goals/app_complete:false are unchanged. Candidate #1111's source/CI head remains frozen; this evidence is delivered separately.
