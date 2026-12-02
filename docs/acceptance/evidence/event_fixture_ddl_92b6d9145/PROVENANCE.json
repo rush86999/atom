@@ -1,0 +1,44 @@
+{
+  "source": "92b6d9145a18",
+  "baseline_run": 46874365391,
+  "candidate_run": 46888203204,
+  "benchmark_run": 46882084924,
+  "files": {
+    "baseline/pytest.log": {
+      "retained_hosted_artifact": true,
+      "long_hashes_shortened": 2
+    },
+    "baseline/junit.xml": {
+      "retained_hosted_artifact": true,
+      "long_hashes_shortened": 2
+    },
+    "candidate/pytest.log": {
+      "retained_hosted_artifact": true,
+      "long_hashes_shortened": 2
+    },
+    "candidate/junit.xml": {
+      "retained_hosted_artifact": true,
+      "long_hashes_shortened": 2
+    },
+    "benchmark/RESULT.json": {
+      "retained_hosted_artifact": true,
+      "long_hashes_shortened": 1
+    },
+    "benchmark/representative-schema.json": {
+      "retained_hosted_artifact": true,
+      "long_hashes_shortened": 0
+    },
+    "COHORT_REVIEW.json": {
+      "retained_hosted_artifact": true,
+      "long_hashes_shortened": 0
+    }
+  },
+  "schema_samples": {
+    "independently_created_databases": 6,
+    "retained_schema_files_identical_bytes": true,
+    "representative_stored_once": true,
+    "original_blob_prefix": "2f35fde30efa"
+  },
+  "public_copy_note": "Only long Git/content hash text shortened. Original bytes retained privately and original source/run identities remain recorded; no historical log regenerated.",
+  "limits": "Python3.11 hosted CI fixture only; no app or unsupported-Python qualification."
+}
