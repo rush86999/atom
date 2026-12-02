@@ -428,3 +428,28 @@ def test_csv_empty_leading_record_does_not_hide_later_source_text(
     assert "Label | Value" in opened["content"]
     assert "Item | 42" in opened["content"]
     assert "extraction budget reached" not in opened["content"]
+
+
+@pytest.mark.parametrize("file_type", ["txt", "pdf"])
+def test_literal_budget_marker_is_real_source_when_present_in_file(
+        exported, monkeypatch, tmp_path, file_type):
+    """Do not repair missing evidence by censoring legitimate quoted text."""
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    literal = ("... (extraction budget reached: showing 0 of 1 sections; "
+               "raise ATOM_EXTRACTION_MAX_CHARS to extract more)")
+    payload = literal.encode() if file_type == "txt" else _real_pdf_bytes([literal])
+    content_type = "text/plain" if file_type == "txt" else "application/pdf"
+    response = _post(exported, payload, "quoted-marker." + file_type, content_type)
+    assert response.status_code == 200, response.text
+    doc_id = response.json()["id"]
+    opened = _read(exported, doc_id)
+    assert literal in opened["content"]
+    if file_type == "txt":
+        assert opened["content"] == literal
+    download = exported.client.get(f"/api/documents/{doc_id}/export?format=json")
+    assert download.status_code == 200, download.text
+    exported_payload = json.loads(download.content)
+    assert exported_payload["content"] == opened["content"]
+    assert exported_payload["provenance_status"] == "authoritative"
+    assert exported_payload["source_version_status"] == "matched"
