@@ -17,6 +17,18 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December2 task recovery merged; current-source teaching prepared
+
+[PR1115](https://github.com/rush86999/atom/pull/1115) merged as `0f1b4d81f` after all17required checks succeeded at exact `f73ef5f845f1`; the complete merged tree matches that tested head. Four retained packets resolve113source references (including overlap)/70artifact references with zero mismatch;3existing postflight joins passed. Fresh main Docker46824149073 passed; CI46824148973 remains separately observed. Frozen #1113/#1114 predecessors remain preserved. No deployment occurred.
+
+The independent teaching successor freezes product `d7b4bac31` and [evidence `9fb529c5e`](../acceptance/evidence/teaching_source_freshness_d7b4bac31/README.md). It applies the existing current-source checks per own/sibling journal and verifies native conversation source revisions during working-context retrieval without opening the review panel. Current source-owner/scope/session/message material is read without refreshing cached ORM objects or flushing/committing caller edits in the added adapter. Raw history, applicability/ranking, workspace policy and separate execution authority remain.
+
+The declared pre-join source covers345cases each interpreter:338pass/7exact selected original-reader baseline failures. Python3.14review is explicitly173completed passes plus14unfinished cases after its30minute guard; the native29case cohort ran once. No combined JUnit was fabricated. Focused30controls pass each version; actual fresh-process source change and verified-copy corrected review preserve original journal/database state. The packet has21source/63artifact Git references and passing independent evidence joins. Public JSON normalization is explicit; raw logs/scripts and all original negative/guard worlds remain retained.
+
+Normal main join `111bea316` leaves teaching code/tests, the CI step dictionary, relevant model-class definitions and the entire packet unchanged. Post-join focused verification and fresh exact-head hosted qualification remain required before acceptance. Read the [dataset](work_orders/SHARED_LESSON_REFERENCE_FRESHNESS_2026_12_02.md) and [native-source](work_orders/NATIVE_TEACHING_SOURCE_FRESHNESS_2026_12_02.md) work orders and [current handoff](APP_COMPLETION_HANDOFF_2026_12_02.md). These are controlled durable-context/source-validity proofs, not live-model judgment, full employee task execution, browser acceptance or closure of goals6/7.
+
+The independent real-hour reset trial remains unpassed until its actual07:19UTC boundary and postflight. The real48hour information-wait trial cannot pass before December3 21:34UTC. Neither clock is projected or restarted. Original143claim identities/18goals and app_complete:false remain unchanged; older dated pending rows below remain historical, not instructions to repeat closed Project/task work.
+
 ## December2 safe exit from retained task requests (locally qualified successor)
 
 Source `e2914d7a54ba` repairs a newly measured dead end after stale task refusal: explicit Discard pending task request binds exact original material in the existing AuditLog slot. It commits a request-cancellation decision, prevents a late original task write, preserves a peer winner and reconciles an original that already completed without undoing it. Uncertain/malformed confirmation retains recovery state. No new ledger, table, permission or profile enablement.

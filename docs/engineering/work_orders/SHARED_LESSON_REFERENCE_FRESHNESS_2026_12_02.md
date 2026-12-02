@@ -77,3 +77,8 @@ The interrupted run completed195passing controls. A new guarded portable world r
 ## Final local qualification before source freeze
 
 The final source covers345cases on each interpreter:338passed and7failures whose exact IDs/messages match the selected original-reader baseline. Python3.11ran3cohorts. Python3.14used4invocations: its review cohort stopped at the30minute guard after173completed passes, then only14unfinished cases ran in a new guarded world; the never-started29case native cohort ran there once. Every ordered outcome matches3.11, all source fingerprints remain unchanged and no combined JUnit was manufactured. Original stopped worlds/logs and the failed staging result remain intact. Focused30controls pass each version. This is local controlled qualification, not hosted acceptance, a whole-main baseline or whole-goal completion. Normal current-main reconciliation, final Git-object packet verification and fresh exact-head hosted checks remain required.
+
+
+## Frozen delivery and normal main join
+
+Productd7b4bac31/evidence9fb529c5e are committed. Normal main join111bea316preserves teaching code/tests, exact CI step dictionary, relevant User/chat/dataset/agent model-class definitions and the complete packet. All21source/63artifact references and independent postflight joins verify. Five exact raw pytest artifacts retain their original whitespace rather than being altered. Post-join focused verification and fresh exact-head hosted checks remain pending; no acceptance, live-model or whole-goal claim.
