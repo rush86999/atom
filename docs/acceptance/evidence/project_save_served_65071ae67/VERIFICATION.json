@@ -1,0 +1,63 @@
+{
+  "source": "65071ae675cf",
+  "passed": true,
+  "actual_canonical_scratch_auth": {
+    "status": 200,
+    "id": "project-browser-owner",
+    "workspace_id": "browser-workspace",
+    "tenant_id": "browser-tenant",
+    "role": "member"
+  },
+  "initial_backend_pid": 15241,
+  "fresh_backend_pid": 15384,
+  "same_source_after_restart": true,
+  "first_operation": {
+    "project_id": "9d1e3398-aca4-5b53-b54b-6fd692f11a82",
+    "operation_id": "agent:project-create:94a7f6c4-d898-4e8d-82f8-8cf18802f797",
+    "project_count": 1,
+    "receipt_count": 1,
+    "save_submissions": 1,
+    "read_only_checks": 1,
+    "same_counts_before_and_after_restart_and_checks": true
+  },
+  "second_operation": {
+    "operation_id": "agent:project-create:4b0068b3-18c6-4c7b-968c-7c0ed712ffc6",
+    "before_delivery_aborted": true,
+    "missing_original_read_only_check_wrote_nothing": true,
+    "explicit_retry_kept_exact_body": true,
+    "attempts": 2,
+    "project_effects": 1,
+    "receipt_effects": 1
+  },
+  "final_counts": {
+    "projects": 2,
+    "project_receipts": 2,
+    "users": 1,
+    "workspaces": 1,
+    "tenants": 1
+  },
+  "all_operation_scope_resource_target_joins_verified": true,
+  "reload_verified": true,
+  "all_owned_processes_terminal": true,
+  "runtime_source_unchanged": true,
+  "profile": "Existing Full test configuration only; no default Core or permission change",
+  "composition": "Actual product auth/project/profile/onboarding routers; targeted scratch app with lifespan off, not full main boot/deployment",
+  "network": "Scratch backend outbound TCP denied; browser restricted to owned loopback origins; no model/provider calls",
+  "limits": [
+    "One SQLite single-worker controlled scratch world",
+    "No PostgreSQL/multi-worker/soak",
+    "No whole-app or whole-goal acceptance"
+  ],
+  "elapsed_seconds": 147.62,
+  "source_qualified": "65071ae675cf",
+  "preflight": {
+    "expected_volume_root_and_interlock_verified": true,
+    "bypass_used": false,
+    "preexisting_broken_internal_world_symlinks_reported": 1,
+    "existing_nonfatal_policy_unchanged": true
+  },
+  "parent_wrapper": {
+    "original_retained_at": "/private/tmp/atom-agent-cli/project-original-save-served-cors-20261202/run.py",
+    "not_public": "Executed wrapper contains scratch-only credential setup and remains private; the three exact executed child scripts are tracked."
+  }
+}
