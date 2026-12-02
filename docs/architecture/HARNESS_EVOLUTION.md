@@ -13,7 +13,7 @@ Modern agentic engineering suffers from diminishing returns when relying on manu
 Live user sessions suffer from **"loopmaxxing"**—forcing an agent to re-try failed actions endlessly during an active session, which inflates token consumption and latency.
 
 ### 🛡️ Our Solution
-`HarnessEvolutionService` supports mining execution traces and preparing targeted harness changes outside the active user session. The Chat API exposes tenant-scoped weakness mining. The diagram shows the service methods available to a caller that explicitly validates and deploys a patch.
+`HarnessEvolutionService` supports mining execution traces and preparing targeted harness changes outside the active user session. The Chat API exposes tenant-scoped weakness mining. The diagram shows the service methods available to a caller that explicitly validates and deploys a patch. It is a call sequence, not an automatic improvement loop or evidence that a patch improves task performance.
 
 ---
 
@@ -43,7 +43,9 @@ Rather than global prompt changes, the engine proposes micro-patches targeted at
 Validation runs inside a `SandboxTransaction`. By default it checks patch structure and scope. A caller can supply a behavioral test. A failed check rejects the patch and rolls back sandbox changes.
 
 ### 4. Configuration Deployment
-When a caller invokes deployment, the service takes a rollback snapshot and saves the patch in `AgentRegistry.configuration["harness_patches"]`.
+When a caller invokes deployment, `deploy_harness_patch` attempts a rollback snapshot and saves the patch in `AgentRegistry.configuration["harness_patches"]`. Snapshot failure is caught and does not block the SQL commit, so a successful return is not proof that rollback material exists. The method does not call `validate_mutation_in_sandbox` itself: its caller must complete the separate validation gate shown above. Neither storing a patch nor passing a structural check proves a learned capability, behavioral improvement or graduation.
+
+Implementation: [harness service](../../backend/core/harness_evolution_service.py). The current Chat integration exposes weakness mining; a source review found no production call site for `deploy_harness_patch`. That is a repository call-site observation, not permission to invoke it or a qualified live deployment path.
 
 ---
 

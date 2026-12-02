@@ -2,7 +2,7 @@
 
 Atom provides native, python-based automation and real-time co-editing capabilities for Microsoft Office documents: Word (`.docx`), Excel (`.xlsx`), and PowerPoint (`.pptx`).
 
-No Microsoft Office installation is required. Excel workbooks run through a **formula-evaluating workbook runtime** (`core/workbook_runtime.py`) — LibreOffice headless when available (full recalculation + pixel-accurate rendering + structural edits), the pure-Python `formulas` library as a fallback, and openpyxl cached values as a last resort. Word and PowerPoint remain pure-Python (python-docx / python-pptx).
+No Microsoft Office installation is required. Excel workbooks run through a **formula-evaluating workbook runtime** (`core/workbook_runtime.py`) — LibreOffice headless when available (recalculation, previews and supported structural edits), the pure-Python `formulas` library as a fallback, and openpyxl cached values as a last resort. Word and PowerPoint remain pure-Python (python-docx / python-pptx).
 
 See [WORKBOOK_RUNTIME.md](../architecture/WORKBOOK_RUNTIME.md) for the Excel engine architecture.
 
@@ -13,8 +13,8 @@ See [WORKBOOK_RUNTIME.md](../architecture/WORKBOOK_RUNTIME.md) for the Excel eng
 1. **AI-Native Manipulation**: Core python libraries edit OpenXML files directly. Excel writes trigger `WorkbookRuntime.recalculate()` so formulas are evaluated and the agent sees computed results immediately.
 2. **DOM-like Spreadsheet Paths**: Select and write spreadsheet values or formulas using locator paths like `/SheetName/A1`. Written formulas are re-evaluated and the computed result is returned.
 3. **Canvas Co-Editing**: Presents a live, editable document representation, allowing real-time collaboration between the user and the agent. Canvases open in two places: an **embedded panel inside chat** (for office-file co-editing) and a **standalone workspace at `/canvas`** with full CRUD, a side chat panel, and version history. See [Canvas Workspace](#standalone-canvas-workspace) below.
-4. **Real-Time Sync**: Modifications made inside the Canvas editor sync instantly back to the filesystem source, and modifications by the agent update the Canvas.
-5. **Live Formula Evaluation**: Excel writes trigger recalculation (LibreOffice headless + `formulas` fallback) so agents read computed values, not unevaluated formula strings. HTML render includes conditional formatting and charts.
+4. **Canvas Sync**: Supported Canvas edits write the bound filesystem source and return a fresh snapshot. Notifications are scheduled separately; their delivery is not the file-write confirmation.
+5. **Formula Evaluation**: Excel writes request recalculation through the available engine. Inspect `recalculated`, `recalc_status` and `formula_gaps`; cached values do not prove that current formulas were evaluated. Preview support depends on the workbook and engine.
 
 ---
 
@@ -78,13 +78,24 @@ sequenceDiagram
     REST API-->>Canvas UI: Apply the returned snapshot
 ```
 
+The sequence describes the supported edit path, not an atomic transaction across
+the filesystem, SQL Canvas snapshot and WebSocket delivery. The file is written
+before the saved snapshot and notifications are updated; a later failure can
+leave a file change despite an unsuccessful response. Inspect the original file
+and saved Canvas before repeating an uncertain edit. The diagram does not
+certify concurrent-writer or multi-worker behavior.
+
+Implementation: [Office routes](../../backend/api/office_routes.py),
+[sync service](../../backend/core/office_sync_service.py) and
+[workbook runtime](../../backend/core/workbook_runtime.py).
+
 The editable UI (`frontend-nextjs/components/canvas/OfficeFileCanvas.tsx`) renders
 from **structured snapshots**, not scraped HTML:
 
 | Format | Edit surface | Sync semantics |
 |---|---|---|
 | `.xlsx` | Grid with sheet tabs; formula cells flagged from `formulas` map | Cell writes recalc via the workbook runtime; response snapshot carries computed values |
-| `.docx` | One line = one paragraph | In-place paragraph sync — headings, tables, images and styles survive every save |
+| `.docx` | One line = one paragraph | In-place paragraph-text updates retain existing document structure where supported; verify formatting and embedded content for the edited file |
 | `.pptx` | Per-slide title/content cards + Add Slide | `slide` / `add_slide` edit types round-trip to the deck |
 
 Agent edits flow the opposite direction: every write tool in
