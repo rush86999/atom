@@ -286,11 +286,13 @@ def test_current_version_patch_cannot_adopt_work_after_cancellation(route_env, t
 
 
 def test_virtual_three_day_information_wait_preserves_active_budget(route_env, tmp_path, monkeypatch):
-    import time
     import api.assignment_routes as routes
     body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
     body["budget"] = {"max_wall_seconds": 30}
-    clock = [time.time()]
+    # Persisted ISO timestamps have microsecond precision. Start the virtual
+    # clock on an exact second so duplicate waits cannot accrue a discarded
+    # fractional-microsecond tail. Keep exact budget equality below.
+    clock = [1_700_000_000.0]
     original_factory = routes._executor
     def executor_for_clock(run):
         executor = original_factory(run)
