@@ -1,0 +1,8 @@
+{
+  "kind": "test_harness_required_field_omitted",
+  "task_requests": 0,
+  "task_rows": 0,
+  "task_receipts": 0,
+  "evidence": "failure.private.png visually confirms native required Due Date validation; source TaskForm declares required",
+  "product_source_unchanged": true
+}

@@ -17,6 +17,14 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December2 safe exit from retained task requests (locally qualified successor)
+
+Source `e2914d7a54ba` repairs a newly measured dead end after stale task refusal: explicit Discard pending task request binds exact original material in the existing AuditLog slot. It commits a request-cancellation decision, prevents a late original task write, preserves a peer winner and reconciles an original that already completed without undoing it. Uncertain/malformed confirmation retains recovery state. No new ledger, table, permission or profile enablement.
+
+Affected task/chat/Project184tests each on Python3.11/3.14, frontend165, proxy19 and TypeScript0 pass, including both actual independent-connection SQLite first-writer twins. Canonical-auth Chromium also passes stale-edit/discard/fresh-action, cancellation response loss/reload/new-backend-PID/read-only recovery, late original refusal and preservation of an already-completed original. Final3tasks/6task receipts,1user/workspace/tenant and0projects. All owned processes stopped with source unchanged. The first browser harness omitted the existing required date; native validation blocked all task requests. Its failed world is preserved and the corrected fresh world passes on identical product source. [Evidence and independent joins](../acceptance/evidence/task_request_cancellation_e2914d7a5/README.md); [bounded work order](work_orders/TASK_REQUEST_CANCELLATION_2026_12_02.md).
+
+PR1114 remains draft/held pending this successor's exact-head hosted checks and final review. Earlier qualified recovery/date packets remain preserved; no duplicate full browser campaign is claimed. This remains targeted Full-test-profile SQLite composition, not Core enablement, full main boot/deployment, PostgreSQL/multi-worker/soak, physical worker cancellation, all chat receipts, a complete goal or whole-app acceptance. Original143claims/18goals/app_complete:false are unchanged.
+
 ## December2 original task operations and UTC recovery (submitted successor)
 
 Task source `ac31749c034c` on `codex/task-original-operation-recovery-20261202` closes two measured API gaps locally: a supplied original identity creating duplicate tasks, and stale visible material overwriting a later edit. It reuses the existing UserTask store, shared chat preparation and decision receipt/verification engine. Current authority, exact nullable target material and original request are bound; read-only reconciliation cannot create a missing original. The browser retains one scoped create/update/delete operation before transport, separates original inspection from explicit retry and keeps the raw visible-prior quote. Caller-owned transaction refusal remains preserved.

@@ -188,6 +188,7 @@ legacy chat creation/idempotency stays supported. No new task table is introduce
 | PUT /api/v1/tasks/{id} | Exact-prior editable-material claim, update and receipt. |
 | DELETE /api/v1/tasks/{id} | Exact-prior conditional deletion and receipt. |
 | POST /api/v1/tasks/operations/{operation_id}/reconcile | Read only the original receipt/target; absence never starts a write. |
+| POST /api/v1/tasks/operations/{operation_id}/cancel | Explicitly cancel this exact pending request; reconcile an original that already committed. |
 
 Writes accept an optional operation_id; ordinary callers without one receive a
 new identity, while the browser retains one before transport. Existing create
@@ -230,3 +231,29 @@ calendar day both use that UTC date, avoiding a previous-day label in negative
 timezones. Existing rows are not migrated or rewritten; an already-lost historical
 input offset cannot be reconstructed. This does not change created/updated
 timestamp formatting or introduce a general application timezone policy.
+
+### Explicit task-request cancellation (locally qualified successor)
+
+Source `e2914d7a54ba` adds `POST /api/v1/tasks/operations/{operation_id}/cancel`
+with the same `{kind, task_id, request}` original-body envelope. Cancellation is
+an explicit durable decision in the existing original-operation AuditLog slot;
+it does not delete a task, undo an original commit or physically stop a worker.
+The actor claim serializes it with the original writer. A cancellation winner
+prevents later writes under that exact original; an original winner returns its
+verified existing result instead. Current authority, scope, exact material,
+caller-owned transactions and uncertainty rules remain enforced.
+
+A verified cancellation returns status/cancelled, original_kind, task_id,
+operation_id/audit_id and original_effect=none. Its verification has
+**effect=committed, effect_scope=request_cancellation**: the cancellation decision
+is committed even though the original task effect is none. Explicit cancellation
+and read-only checking return200; a late normal write returns409 with the same
+verified cancellation. Unknown, corrupt or changed-material proof never clears
+the retained browser request. There is no automatic key expiry. The browser's
+Discard pending task request action refreshes current tasks after confirmation;
+if the original already completed it confirms that result rather than undoing it.
+
+The bounded authenticated browser cancellation/reload/backend-restart chain and
+both SQLite writer-winner twins passed. Final hosted gates/review remain required;
+this extends the local task recovery scope without enabling Core or claiming
+PostgreSQL/multi-worker/soak, complete auth lifecycle or all task/chat branches.

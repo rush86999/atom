@@ -1,0 +1,796 @@
+{
+  "source": "e2914d7a54ba",
+  "profile": "existing Full test configuration; default Core unchanged",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks",
+      "body": {
+        "title": "Stale edit seed",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "operation_id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/tasks/b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+      "body": {
+        "title": "Peer winner preserved"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/tasks/b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+      "body": {
+        "title": "Refused stale edit",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "expected_task": {
+          "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+          "title": "Stale edit seed",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00+00:00",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "actualHours": 0,
+          "color": "#3182CE",
+          "metadata": {}
+        },
+        "operation_id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks/operations/agent%3Atask-update%3A8574c70e-5b67-45fd-8815-70dce808b876/cancel",
+      "body": {
+        "kind": "update",
+        "task_id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "request": {
+          "title": "Refused stale edit",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00.000Z",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "color": "#3182CE",
+          "expected_task": {
+            "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+            "title": "Stale edit seed",
+            "description": "",
+            "dueDate": "2031-05-06T00:00:00+00:00",
+            "priority": "medium",
+            "status": "todo",
+            "project": null,
+            "tags": [],
+            "estimatedHours": 0,
+            "actualHours": 0,
+            "color": "#3182CE",
+            "metadata": {}
+          },
+          "operation_id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+          "expected_actor_id": "task-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks",
+      "body": {
+        "title": "Fresh chosen task",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "operation_id": "agent:task-create:6393ed80-61ab-427e-bcca-256cfe5f24a5",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks",
+      "body": {
+        "title": "Undelivered original",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "operation_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks/operations/agent%3Atask-create%3Ad3753021-d33e-40ad-848a-bd68b88ad723/cancel",
+      "body": {
+        "kind": "create",
+        "task_id": null,
+        "request": {
+          "title": "Undelivered original",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00.000Z",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "color": "#3182CE",
+          "operation_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+          "expected_actor_id": "task-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks/operations/agent%3Atask-create%3Ad3753021-d33e-40ad-848a-bd68b88ad723/reconcile",
+      "body": {
+        "kind": "create",
+        "task_id": null,
+        "request": {
+          "title": "Undelivered original",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00.000Z",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "color": "#3182CE",
+          "operation_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+          "expected_actor_id": "task-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks",
+      "body": {
+        "title": "Undelivered original",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "operation_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks",
+      "body": {
+        "title": "Already completed original",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00.000Z",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "color": "#3182CE",
+        "operation_id": "agent:task-create:a4c3d2c5-a165-449a-8b76-b30a3197a7c1",
+        "expected_actor_id": "task-browser-owner",
+        "expected_tenant_id": "browser-tenant",
+        "expected_workspace_id": "browser-workspace"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks/operations/agent%3Atask-create%3Aa4c3d2c5-a165-449a-8b76-b30a3197a7c1/cancel",
+      "body": {
+        "kind": "create",
+        "task_id": null,
+        "request": {
+          "title": "Already completed original",
+          "description": "",
+          "dueDate": "2031-05-06T00:00:00.000Z",
+          "priority": "medium",
+          "status": "todo",
+          "project": null,
+          "tags": [],
+          "estimatedHours": 0,
+          "color": "#3182CE",
+          "operation_id": "agent:task-create:a4c3d2c5-a165-449a-8b76-b30a3197a7c1",
+          "expected_actor_id": "task-browser-owner",
+          "expected_tenant_id": "browser-tenant",
+          "expected_workspace_id": "browser-workspace"
+        }
+      }
+    }
+  ],
+  "responses": [
+    {
+      "status": 200,
+      "body": {
+        "success": true,
+        "status": "cancelled",
+        "http_status": 200,
+        "operation_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+        "audit_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+        "task_id": "1b8f6e42-d0b0-5af4-afbd-75f1c52cf37e",
+        "cancelled": true,
+        "original_effect": "none",
+        "original_kind": "create",
+        "message": "The pending request was discarded; no task change was made.",
+        "verification": {
+          "status": "already_applied",
+          "effect": "committed",
+          "effect_scope": "request_cancellation",
+          "audit_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723"
+        }
+      }
+    }
+  ],
+  "phase": "complete",
+  "initial_source": {
+    "source": "e2914d7a54ba",
+    "pid": 29800,
+    "database_bound": true,
+    "phase": "initial",
+    "auth": "canonical scratch password/JWT/credential verification; no auth dependency override",
+    "profile": "full"
+  },
+  "timezone": "America/Toronto",
+  "login_prerequisite": {
+    "react_controls_attached": true,
+    "email_stable_before_submit": true
+  },
+  "identity": {
+    "status": 200,
+    "id": "task-browser-owner",
+    "workspace_id": "browser-workspace",
+    "tenant_id": "browser-tenant",
+    "role": "member"
+  },
+  "credential_submissions": 1,
+  "seed": {
+    "tasks": [
+      {
+        "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "title": "Stale edit seed",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "action": "task_create",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1,
+      "service_projects": 0
+    }
+  },
+  "peer": {
+    "status": 200,
+    "operation_id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+    "verification": {
+      "status": "verified",
+      "effect": "committed",
+      "audit_id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983"
+    }
+  },
+  "stale": {
+    "status": 409,
+    "body": {
+      "status": "conflict",
+      "error": "Task changed; refresh before editing",
+      "error_code": "STALE_TARGET",
+      "http_status": 409,
+      "verification": {
+        "status": "refuted",
+        "effect": "none"
+      }
+    }
+  },
+  "before_stale_discard": {
+    "tasks": [
+      {
+        "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "title": "Peer winner preserved",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "action": "task_create",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+        "action": "task_update",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1,
+      "service_projects": 0
+    }
+  },
+  "after_stale_discard": {
+    "tasks": [
+      {
+        "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "title": "Peer winner preserved",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "action": "task_create",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+        "action": "task_request_cancelled",
+        "resource": "task-request:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+        "action": "task_update",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1,
+      "service_projects": 0
+    }
+  },
+  "after_fresh": {
+    "tasks": [
+      {
+        "id": "b270fb92-a11c-54ab-902f-a1495706e448",
+        "title": "Fresh chosen task",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      },
+      {
+        "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "title": "Peer winner preserved",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "action": "task_create",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:6393ed80-61ab-427e-bcca-256cfe5f24a5",
+        "action": "task_create",
+        "resource": "task:b270fb92-a11c-54ab-902f-a1495706e448",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+        "action": "task_request_cancelled",
+        "resource": "task-request:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+        "action": "task_update",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1,
+      "service_projects": 0
+    }
+  },
+  "lost_cancellation": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "status": "cancelled",
+      "http_status": 200,
+      "operation_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+      "audit_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+      "task_id": "1b8f6e42-d0b0-5af4-afbd-75f1c52cf37e",
+      "cancelled": true,
+      "original_effect": "none",
+      "original_kind": "create",
+      "message": "The pending request was discarded; no task change was made.",
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "effect_scope": "request_cancellation",
+        "audit_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723"
+      }
+    }
+  },
+  "after_cancel_loss": {
+    "tasks": [
+      {
+        "id": "b270fb92-a11c-54ab-902f-a1495706e448",
+        "title": "Fresh chosen task",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      },
+      {
+        "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "title": "Peer winner preserved",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "action": "task_create",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:6393ed80-61ab-427e-bcca-256cfe5f24a5",
+        "action": "task_create",
+        "resource": "task:b270fb92-a11c-54ab-902f-a1495706e448",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+        "action": "task_request_cancelled",
+        "resource": "task-request:1b8f6e42-d0b0-5af4-afbd-75f1c52cf37e",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+        "action": "task_request_cancelled",
+        "resource": "task-request:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+        "action": "task_update",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1,
+      "service_projects": 0
+    }
+  },
+  "retained_after_loss": {
+    "atom.task.write.task-browser-owner.browser-tenant.browser-workspace": "{\"version\":1,\"scope\":{\"actor_id\":\"task-browser-owner\",\"tenant_id\":\"browser-tenant\",\"workspace_id\":\"browser-workspace\"},\"kind\":\"create\",\"taskId\":null,\"operationId\":\"agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723\",\"request\":{\"title\":\"Undelivered original\",\"description\":\"\",\"dueDate\":\"2031-05-06T00:00:00.000Z\",\"priority\":\"medium\",\"status\":\"todo\",\"project\":null,\"tags\":[],\"estimatedHours\":0,\"color\":\"#3182CE\"}}"
+  },
+  "restarted_source": {
+    "source": "e2914d7a54ba",
+    "pid": 29969,
+    "database_bound": true,
+    "phase": "restart",
+    "auth": "canonical scratch password/JWT/credential verification; no auth dependency override",
+    "profile": "full"
+  },
+  "after_cancel_recovery": {
+    "tasks": [
+      {
+        "id": "b270fb92-a11c-54ab-902f-a1495706e448",
+        "title": "Fresh chosen task",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      },
+      {
+        "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "title": "Peer winner preserved",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "action": "task_create",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:6393ed80-61ab-427e-bcca-256cfe5f24a5",
+        "action": "task_create",
+        "resource": "task:b270fb92-a11c-54ab-902f-a1495706e448",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+        "action": "task_request_cancelled",
+        "resource": "task-request:1b8f6e42-d0b0-5af4-afbd-75f1c52cf37e",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+        "action": "task_request_cancelled",
+        "resource": "task-request:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+        "action": "task_update",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1,
+      "service_projects": 0
+    }
+  },
+  "late_original": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "status": "cancelled",
+      "http_status": 409,
+      "operation_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+      "audit_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+      "task_id": "1b8f6e42-d0b0-5af4-afbd-75f1c52cf37e",
+      "cancelled": true,
+      "original_effect": "none",
+      "original_kind": "create",
+      "message": "The pending request was discarded; no task change was made.",
+      "verification": {
+        "status": "already_applied",
+        "effect": "committed",
+        "effect_scope": "request_cancellation",
+        "audit_id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723"
+      }
+    }
+  },
+  "completed_original": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "task": {
+        "id": "86ace475-6fdb-5160-9efd-9b55f1d3a14c",
+        "title": "Already completed original",
+        "description": "",
+        "dueDate": "2031-05-06T00:00:00+00:00",
+        "priority": "medium",
+        "status": "todo",
+        "project": null,
+        "tags": [],
+        "estimatedHours": 0,
+        "actualHours": 0,
+        "color": "#3182CE",
+        "metadata": {},
+        "createdAt": "2026-12-02T04:01:22",
+        "updatedAt": "2026-12-02T04:01:22"
+      },
+      "verification": {
+        "status": "verified",
+        "effect": "committed",
+        "audit_id": "agent:task-create:a4c3d2c5-a165-449a-8b76-b30a3197a7c1"
+      },
+      "operation_id": "agent:task-create:a4c3d2c5-a165-449a-8b76-b30a3197a7c1",
+      "audit_id": "agent:task-create:a4c3d2c5-a165-449a-8b76-b30a3197a7c1"
+    }
+  },
+  "before_committed_discard": {
+    "tasks": [
+      {
+        "id": "86ace475-6fdb-5160-9efd-9b55f1d3a14c",
+        "title": "Already completed original",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      },
+      {
+        "id": "b270fb92-a11c-54ab-902f-a1495706e448",
+        "title": "Fresh chosen task",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      },
+      {
+        "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "title": "Peer winner preserved",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "action": "task_create",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:6393ed80-61ab-427e-bcca-256cfe5f24a5",
+        "action": "task_create",
+        "resource": "task:b270fb92-a11c-54ab-902f-a1495706e448",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:a4c3d2c5-a165-449a-8b76-b30a3197a7c1",
+        "action": "task_create",
+        "resource": "task:86ace475-6fdb-5160-9efd-9b55f1d3a14c",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+        "action": "task_request_cancelled",
+        "resource": "task-request:1b8f6e42-d0b0-5af4-afbd-75f1c52cf37e",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+        "action": "task_request_cancelled",
+        "resource": "task-request:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+        "action": "task_update",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1,
+      "service_projects": 0
+    }
+  },
+  "final": {
+    "tasks": [
+      {
+        "id": "86ace475-6fdb-5160-9efd-9b55f1d3a14c",
+        "title": "Already completed original",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      },
+      {
+        "id": "b270fb92-a11c-54ab-902f-a1495706e448",
+        "title": "Fresh chosen task",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      },
+      {
+        "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "title": "Peer winner preserved",
+        "user_id": "task-browser-owner",
+        "tenant_id": "browser-tenant",
+        "status": "todo"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+        "action": "task_create",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:6393ed80-61ab-427e-bcca-256cfe5f24a5",
+        "action": "task_create",
+        "resource": "task:b270fb92-a11c-54ab-902f-a1495706e448",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:a4c3d2c5-a165-449a-8b76-b30a3197a7c1",
+        "action": "task_create",
+        "resource": "task:86ace475-6fdb-5160-9efd-9b55f1d3a14c",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+        "action": "task_request_cancelled",
+        "resource": "task-request:1b8f6e42-d0b0-5af4-afbd-75f1c52cf37e",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+        "action": "task_request_cancelled",
+        "resource": "task-request:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      },
+      {
+        "id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+        "action": "task_update",
+        "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+        "user_id": "task-browser-owner"
+      }
+    ],
+    "counts": {
+      "users": 1,
+      "workspaces": 1,
+      "tenants": 1,
+      "service_projects": 0
+    }
+  },
+  "attempts": {
+    "create": 5,
+    "update": 2,
+    "cancel": 3,
+    "check": 1
+  },
+  "passed": true
+}

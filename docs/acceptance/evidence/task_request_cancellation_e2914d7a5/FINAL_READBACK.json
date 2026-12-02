@@ -1,0 +1,77 @@
+{
+  "tasks": [
+    {
+      "id": "86ace475-6fdb-5160-9efd-9b55f1d3a14c",
+      "title": "Already completed original",
+      "user_id": "task-browser-owner",
+      "tenant_id": "browser-tenant",
+      "status": "todo"
+    },
+    {
+      "id": "b270fb92-a11c-54ab-902f-a1495706e448",
+      "title": "Fresh chosen task",
+      "user_id": "task-browser-owner",
+      "tenant_id": "browser-tenant",
+      "status": "todo"
+    },
+    {
+      "id": "b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+      "title": "Peer winner preserved",
+      "user_id": "task-browser-owner",
+      "tenant_id": "browser-tenant",
+      "status": "todo"
+    }
+  ],
+  "receipts": [
+    {
+      "id": "agent:task-create:13136d4f-1b1c-424f-97c8-f5c9b27d5683",
+      "action": "task_create",
+      "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+      "user_id": "task-browser-owner"
+    },
+    {
+      "id": "agent:task-create:6393ed80-61ab-427e-bcca-256cfe5f24a5",
+      "action": "task_create",
+      "resource": "task:b270fb92-a11c-54ab-902f-a1495706e448",
+      "user_id": "task-browser-owner"
+    },
+    {
+      "id": "agent:task-create:a4c3d2c5-a165-449a-8b76-b30a3197a7c1",
+      "action": "task_create",
+      "resource": "task:86ace475-6fdb-5160-9efd-9b55f1d3a14c",
+      "user_id": "task-browser-owner"
+    },
+    {
+      "id": "agent:task-create:d3753021-d33e-40ad-848a-bd68b88ad723",
+      "action": "task_request_cancelled",
+      "resource": "task-request:1b8f6e42-d0b0-5af4-afbd-75f1c52cf37e",
+      "user_id": "task-browser-owner"
+    },
+    {
+      "id": "agent:task-update:8574c70e-5b67-45fd-8815-70dce808b876",
+      "action": "task_request_cancelled",
+      "resource": "task-request:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+      "user_id": "task-browser-owner"
+    },
+    {
+      "id": "agent:task-update:fb5b77ac16dd47c68d8c0b8c04116983",
+      "action": "task_update",
+      "resource": "task:b40780af-5ce2-5494-a2d2-ba52d5e11cca",
+      "user_id": "task-browser-owner"
+    }
+  ],
+  "counts": {
+    "users": 1,
+    "workspaces": 1,
+    "tenants": 1,
+    "service_projects": 0
+  },
+  "actor": {
+    "id": "task-browser-owner",
+    "tenant_id": "browser-tenant",
+    "workspace_id": "browser-workspace",
+    "role": "member",
+    "status": "active",
+    "is_active": 1
+  }
+}

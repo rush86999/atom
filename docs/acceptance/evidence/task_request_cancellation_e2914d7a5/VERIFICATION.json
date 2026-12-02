@@ -1,0 +1,46 @@
+{
+  "executed_source": "e2914d7a54ba",
+  "backend": {
+    "3.11": {
+      "passed": 184,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "3.14": {
+      "passed": 184,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "jest": {
+    "passed": 165,
+    "suites": 9
+  },
+  "proxy_passed": 19,
+  "typescript_exit": 0,
+  "sqlite_independent_connection_races": 2,
+  "browser": {
+    "passed": true,
+    "elapsed_seconds": 162.65,
+    "initial_pid": 29800,
+    "restarted_pid": 29969,
+    "canonical_auth_no_override": true,
+    "credential_submissions": 1,
+    "source_unchanged": true,
+    "all_owned_processes_terminal": true,
+    "final_task_rows": 3,
+    "final_task_receipts": 6,
+    "attempts": {
+      "create": 5,
+      "update": 2,
+      "cancel": 3,
+      "check": 1
+    }
+  },
+  "scope": "Existing Full test configuration, targeted auth/task/project/profile/onboarding composition with lifespan off; scratch SQLite and loopback. Not full-main boot/deployment, PostgreSQL, multi-worker/soak, all chat receipts or physical worker cancellation.",
+  "original_claims": 143,
+  "canonical_goals": 18,
+  "app_complete": false
+}
