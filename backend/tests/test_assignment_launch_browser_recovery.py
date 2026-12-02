@@ -1,0 +1,136 @@
+"""Opt-in actual Next guided panel with mounted API/SQLite and controlled session.
+
+The fault discards a successful server response, not the request. No authentication,
+model quality, connected-provider or PostgreSQL qualification is claimed.
+"""
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import threading
+import time
+from urllib.request import urlopen
+
+import pytest
+from core.models import AuditLog, GoalRun
+from tests.test_assignment_routes import route_env, _multi_quote_catalog
+
+pytestmark = pytest.mark.skipif(os.getenv('ATOM_ASSIGNMENT_LAUNCH_BROWSER') != '1',
+    reason='explicit isolated hosted browser world required')
+
+
+def test_actual_guided_panel_recovers_lost_response_after_reload(route_env, tmp_path, monkeypatch):
+    import uvicorn
+    from playwright.sync_api import sync_playwright, expect
+    from starlette.middleware.cors import CORSMiddleware
+    from api.product_profile_routes import router as profile_router
+
+    _multi_quote_catalog(route_env, tmp_path, monkeypatch)
+    app = route_env['client'].app
+    app.include_router(profile_router)
+
+    @app.get('/api/auth/me')
+    def identity():
+        return {'id': 'lead-1', 'email': 'lead@example.com', 'role': 'team_lead',
+                'status': 'active', 'workspace_id': 'ws-1', 'tenant_id': 'tenant-1'}
+
+    # Backend runs on another thread: use a fresh request session, never share
+    # the fixture's caller-owned session across concurrent served requests.
+    from core.database import get_db
+    def request_db():
+        with route_env['factory']() as db:
+            yield db
+    app.dependency_overrides[get_db] = request_db
+    sock = socket.socket(); sock.bind(('127.0.0.1', 0)); sock.listen(128)
+    backend = 'http://127.0.0.1:' + str(sock.getsockname()[1])
+    free = socket.socket(); free.bind(('127.0.0.1', 0)); port = free.getsockname()[1]; free.close()
+    origin = f'http://127.0.0.1:{port}'
+    server = uvicorn.Server(uvicorn.Config(CORSMiddleware(app,
+        allow_origins=[origin], allow_credentials=True, allow_methods=['*'],
+        allow_headers=['*']), log_level='warning', lifespan='off'))
+    thread = threading.Thread(target=server.run, kwargs={'sockets': [sock]}, daemon=True)
+    thread.start()
+    root = Path(__file__).resolve().parents[2]
+    frontend = root / 'frontend-nextjs'
+    env = {k: os.environ[k] for k in ('PATH', 'HOME', 'TMPDIR') if k in os.environ}
+    env.update(NODE_ENV='development', BACKEND_URL=backend, NEXT_PUBLIC_API_URL=backend,
+        NEXT_PUBLIC_ALLOW_LOOPBACK='1', NEXTAUTH_URL=origin,
+        NEXTAUTH_SECRET='isolated-assignment-browser-session', ATOM_PRODUCT_PROFILE='core',
+        NEXT_PUBLIC_ATOM_PRODUCT_PROFILE='core', NEXT_TELEMETRY_DISABLED='1')
+    log = (tmp_path / 'frontend.log').open('w')
+    process = subprocess.Popen(['node', 'node_modules/next/dist/bin/next', 'dev',
+        '--webpack', '-H', '127.0.0.1', '-p', str(port)], cwd=frontend, env=env,
+        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            assert process.poll() is None, 'frontend exited'
+            try:
+                with urlopen(origin + '/api/health', timeout=3) as response:
+                    if response.status == 200: break
+            except Exception: time.sleep(.5)
+        else: pytest.fail('frontend health deadline')
+        encoded = subprocess.check_output(['node', '-e',
+            "require('next-auth/jwt').encode({secret:process.env.NEXTAUTH_SECRET,token:{id:'lead-1',sub:'lead-1',backendToken:'synthetic-session'}}).then(v=>process.stdout.write(v))"],
+            cwd=frontend, env=env, text=True)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+                context.add_cookies([{'name': 'next-auth.session-token', 'value': encoded,
+                    'url': origin, 'httpOnly': True}])
+                context.add_init_script("localStorage.setItem('auth_token','synthetic-session');localStorage.setItem('onboarding_completed','true')")
+                page = context.new_page()
+                attempts = []; lost = {}
+                def discard_response(route):
+                    if route.request.method != 'POST':
+                        route.continue_(); return
+                    attempts.append(route.request.post_data_json)
+                    response = route.fetch()
+                    lost['status'] = response.status
+                    lost['run_id'] = response.json().get('run_id')
+                    route.abort('failed')
+                page.route('**/api/assignments', discard_response)
+                page.goto(origin + '/assignments', wait_until='domcontentloaded', timeout=90000)
+                page.get_by_test_id('assignment-objective-input').fill('Prepare the original source-backed report')
+                page.get_by_test_id('assignment-deliverable-kind').select_option('presentation')
+                page.get_by_text('Advanced (optional)', exact=True).click()
+                page.get_by_label('Artifact content', exact=True).fill('Slide 1: Findings\n- Two source records\n\nSlide 2: Sources\n- multi_quote_parts.csv')
+                start = page.get_by_test_id('assignment-start-button')
+                expect(start).to_be_enabled(timeout=60000); start.click()
+                page.get_by_text('An original task submission needs confirmation', exact=True).wait_for(timeout=60000)
+                deadline = time.monotonic() + 60
+                while not lost and time.monotonic() < deadline: page.wait_for_timeout(100)
+                assert lost.get('status') == 200, lost
+                assert len(attempts) == 1
+                page.screenshot(path=str(tmp_path / 'lost-original.png'), full_page=True)
+                page.reload(wait_until='domcontentloaded')
+                check = page.get_by_role('button', name='Check original submission', exact=True)
+                check.wait_for(timeout=60000)
+                with page.expect_response(lambda r: '/api/assignments/reconcile-launch' in r.url and r.request.method == 'POST') as response:
+                    check.click()
+                assert response.value.status == 200
+                assert response.value.json()['run_id'] == lost['run_id']
+                page.get_by_text('The original task was found. No replacement was started.', exact=True).wait_for(timeout=30000)
+                assert len(attempts) == 1
+                with route_env['factory']() as db:
+                    assert db.query(GoalRun).count() == 1
+                    assert db.query(AuditLog).filter(AuditLog.id.like('assignment-launch:%')).count() == 1
+                assert route_env['calls']['send'] == 0
+                page.screenshot(path=str(tmp_path / 'recovered-original.png'), full_page=True)
+                (tmp_path / 'browser-result.json').write_text(json.dumps({
+                    'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
+                    'run_id': lost['run_id'], 'admission_posts': len(attempts), 'goal_runs': 1,
+                    'launch_receipts': 1, 'reload_recovered_original': True, 'outbound_calls': 0,
+                    'scope': 'Actual Next panel, mounted API, SQLite, seeded source and synthetic session; not canonical authentication, model or provider proof'
+                }, indent=2) + '\n')
+            finally: browser.close()
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+            try: process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL); process.wait(timeout=5)
+        log.close(); server.should_exit = True; thread.join(timeout=10); sock.close()
