@@ -1,0 +1,14 @@
+{
+  "phase": "passed",
+  "stop_phase": "stop_after_preparation",
+  "distinct_pids": [
+    2605,
+    2612,
+    2617
+  ],
+  "original_proposal_calls": 1,
+  "readonly_inspection_writes": [],
+  "retry_proposal_calls": 0,
+  "goal_runs": 1,
+  "scope": "Actual exit and fresh processes over SQLite/public route, controlled proposal/synthetic principal; not model/canonical-auth/PostgreSQL proof."
+}

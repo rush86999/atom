@@ -1,0 +1,16 @@
+{
+  "phase": "retry_original",
+  "pid": 2657,
+  "status_code": 503,
+  "body": {
+    "detail": {
+      "error_code": "EMPLOYEE_PREPARATION_UNVERIFIED",
+      "operation_id": "assignment-launch:7a286467-c1b0-519c-a011-4b5137cd3155:proposal",
+      "replay": "do_not_repeat",
+      "message": "The original employee preparation is in progress or unverified. Retain the original request."
+    }
+  },
+  "writes": [],
+  "proposals": [],
+  "external_network_attempts": []
+}

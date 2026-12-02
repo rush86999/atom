@@ -1,0 +1,75 @@
+{
+  "schema": "controlled-source-qualification-v1",
+  "source_prefix": "b4a04a72eac2",
+  "parent_submission_prefix": "34cf6a6e2503",
+  "parent_pr": 1124,
+  "candidate_pr": 1128,
+  "status": "submitted, not accepted; required17 and parent/current-main reconciliation remain open",
+  "original_negative": {
+    "source_prefix": "c773689c53bb",
+    "run": 46904803965,
+    "passed": 2,
+    "failed": 2,
+    "finding": "Same original produced two tasks/proposals; changed material accepted."
+  },
+  "dispatch_reset_negative": {
+    "source_prefix": "5d4a3f40951a",
+    "run": 46912434846,
+    "passed": 1,
+    "failed": 1,
+    "finding": "Reset preparation ledger could cause another proposal; immutable dispatch marker is required."
+  },
+  "frontend_negatives": {
+    "58ae082b9513": "27passed/1failed discard interaction",
+    "2816300cccc6": "Full28passed, first focused discard repetition failed with zero transport calls; original logs retained."
+  },
+  "current_run": 46926737290,
+  "current_jobs": {
+    "backend": 143623612787,
+    "frontend": 143623612496,
+    "served": 143623612839
+  },
+  "focused": {
+    "passed": 18,
+    "failed": 0,
+    "skipped": 0,
+    "includes": "real separate-process recovery and immutable dispatch-reset controls"
+  },
+  "affected": {
+    "baseline": 446,
+    "candidate": 446,
+    "passed_each": 446,
+    "failures_each": 0,
+    "same_case_ids": true,
+    "same_failure_ids": true,
+    "python": "3.11 only"
+  },
+  "frontend": {
+    "full_suites": 3,
+    "full_passed": 29,
+    "full_skipped": 0,
+    "discard_samples": 5,
+    "passes_per_sample": 1,
+    "unselected_per_sample": 14,
+    "note": "Focused diagnostic filter only; full suite executed all29. Type-check step passed."
+  },
+  "served": {
+    "passed": 1,
+    "skipped": 0,
+    "admission_posts": 1,
+    "goal_runs": 1,
+    "launch_receipts": 1,
+    "controlled_proposal_calls": 1,
+    "outbound_calls": 0,
+    "same_original_after_reload": true,
+    "business_state": "blocked; unresolved criteria_unknown, not a completed business result"
+  },
+  "limits": [
+    "Synthetic authenticated principal/session and controlled source/proposal; not canonical auth or model/provider quality",
+    "No live model/provider/credential/spend/send/download/deployment",
+    "No PostgreSQL/soak/multi-worker qualification",
+    "Separate initial-information successor remains unaccepted and has failed admission probes; this packet does not close it",
+    "No full Goal8 or whole-app completion claim"
+  ],
+  "app_complete": false
+}
