@@ -64,6 +64,23 @@ def catalog_fingerprints(rows):
     return sorted(result, key=lambda row: (json.dumps(row["object_key"]), row["definition_sha256"]))
 
 
+
+def stable_check_definition(definition, reparse, limit=4):
+    """Ask PostgreSQL for a bounded fixed point; never discard a CHECK."""
+    current = definition
+    seen = {current}
+    for round_number in range(1, limit + 1):
+        rebuilt = reparse(current)
+        require(isinstance(rebuilt, str) and rebuilt.startswith("CHECK "),
+            "Malformed reconstructed CHECK")
+        if rebuilt == current:
+            return current, round_number
+        require(rebuilt not in seen, "CHECK reconstruction cycled")
+        seen.add(rebuilt)
+        current = rebuilt
+    raise RuntimeError("CHECK reconstruction did not stabilize")
+
+
 def main():
     global STAGE
     require(os.environ.get('GITHUB_ACTIONS') == 'true', 'Hosted GitHub runner required')
@@ -100,10 +117,45 @@ def main():
         return pg('psql', ['-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', database],
             data=statement.encode()).decode()
     def identity(database):
-        row = json.loads(sql(database, "SELECT json_build_object('database',current_database(),'user',current_user,'schema',current_schema(),'version',current_setting('server_version'),'cluster',(SELECT system_identifier::text FROM pg_control_system()));"))
+        row = json.loads(sql(database, "SELECT json_build_object('database',current_database(),'user',current_user,'schema',current_schema(),'version',current_setting('server_version'),'cluster',(SELECT system_identifier::text FROM pg_control_system()),'encoding',pg_encoding_to_char(encoding),'collation',datcollate,'ctype',datctype,'locale_provider',datlocprovider) FROM pg_database WHERE datname=current_database();"))
         require((row['database'], row['user'], row['schema']) == (database, 'postgres', 'public'), 'Database identity mismatch')
         require(row['version'].startswith('15.'), 'Expected PostgreSQL15')
         return row
+    catalog_debug = {}
+    def canonical_check(database, table, definition):
+        quoted = '"' + table.replace('"', '""') + '"'
+        relation_literal = ('public.' + quoted).replace("'", "''")
+        clone_types = (
+            "(SELECT jsonb_agg(jsonb_build_array(attname,atttypid,atttypmod,attcollation) ORDER BY attname) "
+            "FROM pg_attribute WHERE attrelid='" + relation_literal + "'::regclass "
+            "AND attnum>0 AND NOT attisdropped) = "
+            "(SELECT jsonb_agg(jsonb_build_array(attname,atttypid,atttypmod,attcollation) ORDER BY attname) "
+            "FROM pg_attribute WHERE attrelid='pg_temp.atom_restore_check_parse'::regclass "
+            "AND attnum>0 AND NOT attisdropped)")
+        def reparse(value):
+            # The table and definition come only from this owned fresh catalog.
+            # LIKE copies types/collations; empty temporary DDL rolls back.
+            statement = (
+                'BEGIN; CREATE TEMP TABLE atom_restore_check_parse '
+                '(LIKE public.' + quoted + ' EXCLUDING CONSTRAINTS EXCLUDING INDEXES EXCLUDING DEFAULTS); '
+                'ALTER TABLE pg_temp.atom_restore_check_parse ADD CONSTRAINT atom_restore_check_probe '
+                 + value + "; SELECT json_build_object('definition',pg_get_constraintdef(oid),'typed_clone_verified',(" + clone_types + ")) "
+                "FROM pg_constraint WHERE conrelid='pg_temp.atom_restore_check_parse'::regclass "
+                "AND conname='atom_restore_check_probe'; ROLLBACK;")
+            result = pg('psql', ['-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-U','postgres','-d',database],data=statement.encode())
+            row = json.loads(result.decode())
+            require(row['typed_clone_verified'] is True, 'Temporary CHECK parser column types/collations differ')
+            return row['definition']
+        return stable_check_definition(definition, reparse)
+    def status_check_truth(database):
+        expression = sql(database, "SELECT pg_get_expr(k.conbin,k.conrelid) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='canvas_grade_runs' AND k.conname='ck_canvas_grade_runs_status';").strip()
+        require(bool(expression), 'Current grading status CHECK missing')
+        allowed = ['pending','running','completed','failed','interrupted']
+        values = allowed + ['invalid','PENDING','pending ',' pending','pending\n','',None]
+        payload = json.dumps(values).replace("'", "''")
+        result = json.loads(sql(database, "SELECT json_agg(json_build_object('status',status,'verdict',(" + expression + ")) ORDER BY ordinal) FROM (SELECT value::varchar AS status,ordinality AS ordinal FROM jsonb_array_elements_text('" + payload + "'::jsonb) WITH ORDINALITY AS input(value,ordinality)) AS sample;"))
+        require([row['verdict'] for row in result] == [None if value is None else value in allowed for value in values], 'Status CHECK behavior changed')
+        return result
     def snapshot(database):
         names = sql(database, "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename;").splitlines()
         tables = {}
@@ -115,16 +167,35 @@ def main():
         indexes = sql(database, "SELECT tablename,indexname,indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY tablename,indexname;")
         constraints = sql(database, "SELECT c.relname,k.conname,pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' ORDER BY c.relname,k.conname;")
         sequences = sql(database, "SELECT sequencename,data_type,start_value,min_value,max_value,increment_by,cycle,cache_size,last_value FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename;")
-        # Extra structural diagnostics keep literal default/index/constraint
-        # definitions private; the original strict combined hash remains below.
+        # PostgreSQL deparse is not original SQL. Reparse CHECKs with their
+        # actual column types to a fixed point; all other text stays exact.
         def objects(query):
             rows = sql(database, query).splitlines()
             return catalog_fingerprints([json.loads(row) for row in rows])
         columns = objects("SELECT json_build_object('object_key',json_build_array(c.relname,a.attname),'attributes',json_build_object('type',format_type(a.atttypid,a.atttypmod),'not_null',a.attnotnull,'generated',a.attgenerated),'definition',pg_get_expr(d.adbin,d.adrelid)) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE n.nspname='public' AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped;")
         index_objects = objects("SELECT json_build_object('object_key',json_build_array(tablename,indexname),'attributes',json_build_object(),'definition',indexdef) FROM pg_indexes WHERE schemaname='public';")
-        constraint_objects = objects("SELECT json_build_object('object_key',json_build_array(c.relname,k.conname),'attributes',json_build_object('type',k.contype,'validated',k.convalidated,'deferrable',k.condeferrable,'deferred',k.condeferred),'definition',pg_get_constraintdef(k.oid)) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public';")
+        constraint_rows = [json.loads(row) for row in sql(database, "SELECT json_build_object('object_key',json_build_array(c.relname,k.conname),'attributes',json_build_object('type',k.contype,'validated',k.convalidated,'deferrable',k.condeferrable,'deferred',k.condeferred),'definition',pg_get_constraintdef(k.oid)) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' ORDER BY c.relname,k.conname;").splitlines()]
+        def constraint_text(rows):
+            return ''.join('|'.join([*row['object_key'],row['definition']])+'\n' for row in rows)
+        require(constraint_text(constraint_rows) == constraints, 'Catalog row reconstruction mismatch')
+        raw_hash = hashlib.sha256((structure+indexes+constraints).encode()).hexdigest()
+        normalized = []
+        for row in constraint_rows:
+            if row['attributes']['type'] != 'c':
+                continue
+            original = row['definition']
+            canonical, rounds = canonical_check(database,row['object_key'][0],original)
+            normalized.append({'object_key':row['object_key'],'parse_rounds':rounds,
+                'changed_rendering':original!=canonical,
+                'raw_definition_sha256':hashlib.sha256(json.dumps(original,separators=(',',':')).encode()).hexdigest(),
+                'canonical_definition_sha256':hashlib.sha256(json.dumps(canonical,separators=(',',':')).encode()).hexdigest()})
+            row['definition'] = canonical
+        constraints = constraint_text(constraint_rows)
+        constraint_objects = catalog_fingerprints(constraint_rows)
+        catalog_debug[database] = {'raw_schema_catalog_sha256':raw_hash,'check_reconstructions':normalized}
+
         heads = sql(database, 'SELECT version_num FROM public.alembic_version ORDER BY version_num;').splitlines()
-        return {'tables': tables, 'heads': heads, 'schema_catalog_sha256': hashlib.sha256((structure+indexes+constraints).encode()).hexdigest(),
+        return {'schema_catalog_comparison': 'postgresql15_check_reparse_v1', 'tables': tables, 'heads': heads, 'schema_catalog_sha256': hashlib.sha256((structure+indexes+constraints).encode()).hexdigest(),
                 'sequence_state_sha256': hashlib.sha256(sequences.encode()).hexdigest(),
                 'catalog_objects': {'columns': columns, 'indexes': index_objects, 'constraints': constraint_objects}}
     secret = secrets.token_urlsafe(48)
@@ -262,7 +333,7 @@ def main():
         require(sql(SOURCE,"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid();").strip()=='0','Source still has application clients')
         before=snapshot(SOURCE)
         require('action_autonomy_rules' in before['tables'] and before['tables']['action_autonomy_rules']['rows']==1,'New autonomy material missing')
-        report['source_identity']={k:source_identity[k] for k in ['database','version','schema']}
+        report['source_identity']={k:source_identity[k] for k in ['database','version','schema','encoding','collation','ctype','locale_provider']}
         STAGE='dump_and_empty_target'
         archive=world/'database.dump'
         with archive.open('wb') as handle: pg('pg_dump',['-U','postgres','-d',SOURCE,'--format=custom','--no-owner','--no-acl'],output=handle)
@@ -270,6 +341,7 @@ def main():
         pg('createdb',['-U','postgres','--template=template0','--encoding=UTF8',TARGET])
         target_identity=identity(TARGET)
         require(target_identity['cluster']==source_identity['cluster'],'Target cluster identity mismatch')
+        require(all(target_identity[k]==source_identity[k] for k in ['version','encoding','collation','ctype','locale_provider']), 'Target locale/type environment mismatch')
         require(sql(TARGET,"SELECT count(*) FROM pg_tables WHERE schemaname='public';").strip()=='0','Restore target must be empty')
         STAGE='single_transaction_restore'
         pg('pg_restore',['-U','postgres','-d',TARGET,'--exit-on-error','--single-transaction','--no-owner','--no-acl'],data=archive.read_bytes())
@@ -278,8 +350,18 @@ def main():
         (out/'source-snapshot.json').write_text(json.dumps(before,indent=2)+'\n')
         (out/'restored-snapshot.json').write_text(json.dumps(restored,indent=2)+'\n')
         report['snapshot_component_equal']={key: before[key]==restored.get(key) for key in before}
+        report['raw_schema_deparse_equal'] = catalog_debug[SOURCE]['raw_schema_catalog_sha256'] == catalog_debug[TARGET]['raw_schema_catalog_sha256']
+        report['status_check_truth'] = {SOURCE:status_check_truth(SOURCE), TARGET:status_check_truth(TARGET)}
+        original_check = sql(SOURCE,"SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='canvas_grade_runs' AND k.conname='ck_canvas_grade_runs_status';").strip()
+        require(original_check.count("'pending'")==1, 'Expected status sentinel not present once')
+        altered_check = original_check.replace("'pending'", "'qualification_changed_status'", 1)
+        canonical_original,_ = canonical_check(SOURCE,'canvas_grade_runs',original_check)
+        canonical_altered,_ = canonical_check(SOURCE,'canvas_grade_runs',altered_check)
+        require(canonical_original != canonical_altered, 'Changed CHECK collapsed during comparison')
+        report['changed_check_stays_distinct'] = True
+
         require(restored==before,'Exact SQL content/catalog/sequence/heads restore mismatch')
-        report.update(sql_tables=len(before['tables']),migration_heads=before['heads'],exact_sql_snapshot_equal=True,source_unchanged_during_dump=True,
+        report.update(sql_tables=len(before['tables']),migration_heads=before['heads'],canonical_sql_snapshot_equal=True,schema_catalog_hash_format='postgresql15_check_reparse_v1',source_unchanged_during_dump=True,
             archive_bytes=archive.stat().st_size,archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),target_empty_before_restore=True)
         for label in ['restored-api-first','restored-api-second']:
             STAGE=label;start(TARGET,label)
@@ -320,6 +402,7 @@ def main():
                     cleanup_ok=False;report['owned_container_cleanup']='refused_identity_mismatch'
         if not cleanup_ok:report['phase']='incomplete'
         report['last_stage']=STAGE
+        report['catalog_roundtrip_diagnostics']=catalog_debug
         blocked=world/'blocked-network.jsonl'
         report['blocked_python_network_attempts']=len(blocked.read_text().splitlines()) if blocked.exists() else 0
         diagnostics=[]

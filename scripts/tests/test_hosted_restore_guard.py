@@ -79,6 +79,26 @@ print('offline guard controls passed')
         self.assertNotEqual(fingerprint([a]), fingerprint([changed]))
         self.assertNotEqual(fingerprint([b]), fingerprint([dict(b, definition='')]))
 
+    def test_check_reconstruction_stabilizes_without_collapsing_changes(self):
+        import runpy
+        stable = runpy.run_path(str(ROOT/'scripts/acceptance/current_schema_pg_restore.py'))['stable_check_definition']
+        original = 'CHECK (status IN (\'pending\'))'
+        canonical = 'CHECK (status = \'pending\')'
+        result, rounds = stable(original, lambda value: canonical)
+        self.assertEqual((result, rounds), (canonical, 2))
+        changed = 'CHECK (status = \'different\')'
+        self.assertNotEqual(result, stable(changed, lambda value: value)[0])
+
+    def test_check_reconstruction_fails_closed_on_cycles_and_limits(self):
+        import runpy
+        stable = runpy.run_path(str(ROOT/'scripts/acceptance/current_schema_pg_restore.py'))['stable_check_definition']
+        with self.assertRaises(RuntimeError):
+            stable('CHECK (a)', lambda value: 'CHECK (b)' if value == 'CHECK (a)' else 'CHECK (a)')
+        with self.assertRaises(RuntimeError):
+            stable('CHECK (a)', lambda value: value + ' ')
+        with self.assertRaises(RuntimeError):
+            stable('CHECK (a)', lambda value: None)
+
     def test_main_harness_refuses_non_hosted_before_creating_paths(self):
         result=subprocess.run([sys.executable,str(ROOT/'scripts/acceptance/current_schema_pg_restore.py')],
             env={'PATH':os.environ['PATH'],'GITHUB_ACTIONS':'false','PYTHONDONTWRITEBYTECODE':'1'},capture_output=True,text=True,timeout=10)

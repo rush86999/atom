@@ -1,5 +1,17 @@
 # Current-schema PostgreSQL logical restore qualification
 
+## Current candidate — PostgreSQL CHECK reconstruction, not yet qualified
+
+The ab704fc06 diagnostic isolated the sole mismatch to the Canvas grading status CHECK. All383 table data digests,5,102column objects,1,700indexes, all migration heads/sequences and the other1,079constraint objects match. Reconstructed expressions from the public five-status model declaration match the actual full definition digests: the source casts a constant varchar array to text[], while the restored form casts each constant to text. Original negative snapshots remain retained.
+
+The candidate asks PostgreSQL itself to reparse each CHECK against an empty temporary LIKE table with verified identical column types/typemods/collations, until its deparse reaches a fixed point (maximum4rounds, cycles/malformed results refuse). Temporary DDL is rolled back in its private session; no public source rows/schema are changed. Every constraint identity/attribute remains in the strict comparison. No regex removes casts or ignores a mismatched constraint. All non-CHECK definitions remain exact, and raw deparse fingerprints remain separate diagnostics.
+
+The canonical snapshot format is versioned postgresql15_check_reparse_v1; earlier raw schema fingerprints are not relabeled as canonical equality. Hosted controls must evaluate all five valid statuses, invalid/case/whitespace neighbors and SQLNULL on source and restored CHECKs. A changed-status CHECK must produce a different canonical definition. Database encoding/locale/provider must match. Canonical API restart readbacks still must pass. Seven offline guard/admission/privacy/bounding controls pass; actual PostgreSQL/parser/behavior qualification remains pending.
+
+Research: PostgreSQL describes [constraint definitions as reconstructed SQL](https://www.postgresql.org/docs/15/functions-info.html), [varchar/text as binary-coercible types](https://www.postgresql.org/docs/15/sql-createcast.html), [ANY comparison/null semantics](https://www.postgresql.org/docs/15/functions-comparisons.html), and [typed LIKE tables with excluded defaults/constraints](https://www.postgresql.org/docs/15/sql-createtable.html). This is a verifier correction using the existing database engine, not a product schema repair or a waived CHECK.
+
+## Original preparation cut (historical)
+
 Prepared from main `26737dbd9f4b`; **not executed or accepted at this cut**.
 The original accepted November16 proof remains at `c1ab1af1da06` and is not
 reopened/regraded. Current model material, model registration and five migration
@@ -34,7 +46,7 @@ Required sequence:
 4. Use service-image `pg_dump` custom format, confirm the stopped source unchanged,
    create a new database from `template0`, and prove it empty. Restore with
    `--exit-on-error --single-transaction --no-owner --no-acl`, without clean/drop
-   or target overwrite. Compare the complete recorded SQL snapshots exactly.
+   or target overwrite. Compare complete recorded snapshots exactly under the declared PostgreSQL CHECK-reparse format, retain raw rendering diagnostics, and require the status/changed-CHECK controls.
 5. In two distinct fresh canonical API processes, normal login must resolve the
    same member/scope, the same Canvas and exact owner exception list; unauthed
    `/api/auth/me` must refuse401. Stop each process. New login/session/audit
