@@ -1,5 +1,22 @@
 # ATOM Architecture Documentation
 
+> **Reference scope (2026-12-02):** This page retains a historical component/design
+> map. It is not a verified request trace, a promise that every integration is
+> enabled, or production qualification. Atom's current app is single-tenant;
+> workspace/user scope and compatibility tenant fields still matter. Dependency
+> versions come from [package.json](../../frontend-nextjs/package.json), not a
+> fixed version label in this drawing. Local state uses SQLite by default and
+> embedded file-backed stores; configured PostgreSQL and optional WebSocket
+> pub-sub have separate operational requirements.
+>
+> Use the [current API reference](../architecture/API_REFERENCE.md),
+> [graduation reference](../agents/graduation.md),
+> [verified workflows](../demo/VERIFIED_WORKFLOWS.md), and
+> [goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md) for current boundaries.
+> Registration of a service or retrieval of a lesson does not prove successful
+> live operation, learning transfer or unrestricted autonomy. Promotion follows
+> the current qualification/policy path, including explicit owner exceptions.
+
 ## Overview
 
 ATOM is a comprehensive AI-powered task orchestration and management platform with web and desktop applications. This document describes the current architecture focusing on the unified authentication system and integration framework.
@@ -10,7 +27,7 @@ ATOM is a unified platform designed for both human-in-the-loop and fully autonom
 
 ```mermaid
 graph TB
-    subgraph UI ["🎨 Frontend Layer (Next.js 14)"]
+    subgraph UI ["🎨 Frontend Layer (Next.js web)"]
         Canvas["Interactive Canvas UI<br/>(Real-time State)"]
         Dashboard["Admin Dashboard<br/>(BYOK/Analytics)"]
         Chat["Agent Chat Interface"]
@@ -29,12 +46,12 @@ graph TB
 
     subgraph LLM ["🧠 LLM & Intelligence Tier"]
         LLMService["LLMService<br/>(Cognitive Entry Point)"]
-        BYOK["BYOKHandler<br/>(Tenant Isolation)"]
+        BYOK["BYOKHandler<br/>(Scoped provider credentials)"]
         Tiering["Cognitive Tiering<br/>(5-Tier Logic)"]
         
         subgraph Evolution ["🧬 Self-Evolution & Learning Loop"]
             Reflection["ReflectionPool<br/>(Mistake Storage / Critique)"]
-            Graduation["GraduationService<br/>(Performance Review / Promotion)"]
+            Graduation["Governed graduation review<br/>(Readiness and authorized promotion)"]
         end
     end
 
@@ -51,9 +68,9 @@ graph TB
     end
 
     subgraph Persistence ["💾 Persistence Layer"]
-        Postgres["PostgreSQL / Neon<br/>(System State / Maturity Auth)"]
+        Postgres["SQLAlchemy state<br/>(SQLite default / configured PostgreSQL)"]
         LanceDB["LanceDB<br/>(Mistake Memory / RAG)"]
-        Redis["Redis / Upstash<br/>(Queue / Collab Bus)"]
+        Redis["Optional Redis / Valkey<br/>(WebSocket pub-sub)"]
     end
 
     %% Wiring
@@ -66,17 +83,17 @@ graph TB
     BackgroundRunner -- "Scheduled Autonomous Task" --> LLMService
     
     %% THE GRADUATION TRIGGERS (DUAL-PATH)
-    LLMService -- "Event Trigger: Post-Task Success" --> Graduation
-    BackgroundRunner -- "Periodic Trigger: System Review" --> Graduation
+    LLMService -. "Recorded work evidence" .-> Graduation
+    BackgroundRunner -. "Proposed periodic review" .-> Graduation
     
-    %% THE LEARNING LOOP (MINIMAX M2.7)
+    %% REVIEWED LEARNING CONCEPTS
     LLMService -- "1. Record Mistake / Critique" --> Reflection
     Reflection -- "2. Persist to Mistake Memory" --> LanceDB
-    LLMService -- "3. Learning Retrieval (Mistake Correction)" --> LanceDB
+    LLMService -- "3. Candidate guidance retrieval" --> LanceDB
     
     %% THE GRADUATION LOGIC
-    Graduation -- "1. Analyze Streaks" --> LanceDB
-    Graduation -- "2. Promote Skill / Update Config" --> Postgres
+    Graduation -- "1. Read scoped episode evidence" --> Postgres
+    Graduation -- "2. Authorized maturity change" --> Postgres
     
     %% Standard Connections
     Orchestrator --> LLMService
@@ -91,26 +108,25 @@ graph TB
     %% Data Wiring
     Router --> Postgres
     LLMService --> BYOK
-    WS --> Redis
-    BackgroundRunner --> Redis
+    WS -. optional pub-sub .-> Redis
     Core_Integrations --> Postgres
 ```
 
-### 🚀 Independent Execution Paths
-The system satisfies three distinct operational modes:
-1.  **Direct Real-Time**: Chat requests from the `Chat` UI hit the `Router`, which calls `LLMService` directly for low-latency agent interaction.
-2.  **Autonomous (Scheduled)**: The `BackgroundRunner` acts independently, polling the `AgentRegistry` and triggering agents for maintenance, monitoring, or graduation checks without human intervention.
-3.  **Coordination (Workflows)**: The `Orchestrator` manages multi-step, multi-agent pipelines, treating agents as modular "Execution Nodes" within a wider business process.
+### Execution, learning and graduation boundaries
 
-### 🧬 Self-Evolution & Learning Loop
-ATOM utilizes a closed-loop "Evolution" tier powered by MiniMax M2.7 and LanceDB:
-- **Mistake Memory**: Failures are captured by the `ReflectionPool` as recursive critiques and stored in the vector-backed `LanceDB`.
-- **Learning Retrieval**: Before executing a task, agents query their "Mistake Memory" to "auto-correct" their reasoning based on previous failures.
+The drawing groups chat, scheduled work and workflow components; their actual
+entry points and owners differ. It does not certify that every depicted edge is
+an enabled connection in the core release. Current API routes, source-backed
+qualification and the goal map take precedence over historical component names.
 
-### 🎓 Dual-Trigger Graduation
-Graduation is the process of promoting skills from `SUPERVISED` to `AUTONOMOUS`. It is triggered by two paths:
-1.  **Event-Driven**: Immediately after a `GenericAgent` completes a task successfully, it reports the outcome to the `GraduationService`.
-2.  **Periodic Review**: The `BackgroundRunner` performs scheduled system-wide audits of skill performance streaks to identify promotion readiness.
+Recorded lessons and failure evidence can provide candidate context. Saving or
+retrieving that context is not a measured guarantee that a model applies it on
+new work. There is no universal model choice implied by this map.
+
+Graduation assesses scoped episode evidence and the current qualification/policy
+path. A task success or a proposed periodic review is not automatic promotion,
+skill installation or authorization for an external effect. Use the linked
+comprehensive graduation reference for maturity, exceptions and autonomy goals.
 
 ---
 

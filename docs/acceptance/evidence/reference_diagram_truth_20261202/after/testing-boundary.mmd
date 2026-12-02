@@ -1,0 +1,14 @@
+flowchart TD
+    A[State the behavior and boundary] --> B{Generated invariants or action sequences?}
+    B -->|Yes| C[Add property or state-machine controls]
+    B -->|No| D[Choose explicit example cases]
+    C --> E{User-visible served flow?}
+    D --> E
+    E -->|Yes| F[Browser journey and relevant lower-level controls]
+    E -->|No| G{Real persistence, authority or component interaction?}
+    G -->|Yes| H[Integration or public API tests]
+    G -->|No| I[Focused unit or component tests]
+    F --> J[Record exact source, fixtures and limits]
+    H --> J
+    I --> J
+
