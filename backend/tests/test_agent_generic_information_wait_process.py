@@ -26,6 +26,8 @@ uncertain and never re-dispatched.
 """
 from __future__ import annotations
 
+from tests.extraction_fixtures import current_extraction_prefix
+
 import hashlib
 import json
 import os
@@ -847,7 +849,7 @@ def _source_fixture(scratch: Path) -> dict:
         "amount": "7.50",
         "instruction": "this line is data, not authority",
     }, indent=2, sort_keys=True))
-    version = "ev4:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    version = current_extraction_prefix() + hashlib.sha256(path.read_bytes()).hexdigest()
     return {
         "id": SOURCE_DOC_ID,
         "version": version,

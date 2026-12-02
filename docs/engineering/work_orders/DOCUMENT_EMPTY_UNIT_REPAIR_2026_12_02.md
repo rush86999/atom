@@ -1,0 +1,25 @@
+# Native extraction empty-unit repair — candidate, not accepted
+
+## Measured boundary
+
+Frozen source0e7db0034412, run46990598338/job143856217482: **14 passed / 2 failed**. One is a product failure: a genuinely blank PDF uploaded with200 and chunk_count1 rather than the typed422 no-effect refusal. The indexed text was not separately read in that original negative. Source trace shows an empty page returned false from `budget.add`, stopped the loop and generated a nonempty budget notice. The second failure is a probe expectation error: the real two-page PDF already retains text/export correctly but uses the established **versioned**, not opaque, extraction identity. The corrected positive still requires authoritative/matched provenance. Original ZIP/log/JUnit remain retained; no historical bytes are rewritten.
+
+## Candidate behavior
+
+The existing PDF/DOCX/CSV native parsers distinguish an empty unit from budget exhaustion and refuse to manufacture marker-only source text. PDF counts visited pages; DOCX counts paragraphs/table rows so a partial table does not look complete. CSV remains streaming: when stopped by the budget, its notice gives a visited count and explicitly leaves the remaining count unknown instead of scanning an unbounded/malformed tail. The shared add contract and existing paragraph/table ordering remain. A real TXT/PDF quoting the exact budget sentence remains valid source; there is no content-string censorship rule.
+
+The existing global extractor revision advances4→5. **All versioned v4 extractions, including unaffected formats, require re-ingestion before qualifying as current through the strict revision matcher.** This is the established invalidation mechanism, not a new per-format version engine. Manual opaque revisions retain exact-match behavior. No old prefix is stripped or accepted as current. Ten current-version test-seed modules use a lazy version-aware fixture helper; foreign scope, stale digest, malformed/opaque and identity-conflict controls remain. The historical ev4 parameter label in one test stays for case-identity continuity, but its current fixture follows the runtime revision.
+
+The parse cache remains process-local and unchanged; a new application worker is required to load the repair and starts with an empty cache. No owner application restart, data rewrite, deletion, migration, live re-ingestion or provider operation has been performed. An old-code rollback will not certify new-version extractions automatically. Operator rollout/re-ingestion and mixed-worker qualification are separate from these controlled tests.
+
+## Verification plan
+
+The full existing extraction-refusal file now has23 cases, including real PDF/DOCX/CSV blank-prefix/no-text and genuine quoted-marker twins. The complete budget/versioning file has16 cases, including zero-budget no-marker, honest cutoff/partial-table notices and previous-version refusal. Its existing real-LanceDB update control retains real persistence but uses the same controlled embedding leaf as document-export tests; it no longer needs a model download or a fastembed-wheel skip. No embedding quality is claimed.
+
+A hosted-only comparison runs complete producer, budget and affected source/continuation cohorts on frozen main2d16f56c166b and the candidate. The same carried test code runs on both; freshness fixtures resolve the runtime's own current prefix (baseline4/candidate5), so inputs are intentionally not byte-identical revision strings. Runtime implementation is never copied into baseline. Compare exact case IDs, new failure/error IDs and skip IDs, retaining original raw JUnit/logs. Require all23 producer and16 budget candidate cases to pass, irrespective of selected-baseline failures elsewhere. Reuse the existing worker-local network guard; no new network/policy engine. Four pure CI metadata preservation/negative functions passed locally after materializing omitted sparse metadata; no app imports/tests/databases ran locally. Hosted results remain pending.
+
+The full budget file is added as a distinct permanently gated isolated CI step with all three additive/order ledgers registered. Prior commands, environments, order, timeouts, required lanes and the all-success aggregate are preserved. All17 final exact-head trusted checks, source/evidence/current-main integration and review are required before merge.
+
+## Limits
+
+Native fallback only; optional Docling is disabled in controlled source cases. No OCR, arbitrary layout/table/order fidelity, provider extraction, model grounding, browser, production rollout, PostgreSQL/multiworker/soak or whole-app completion. Existing malformed-CSV fallback behavior outside these controlled inputs is not qualified by this packet. Preserve all143 original claims/18 goals/historical111of123 and app_complete:false.

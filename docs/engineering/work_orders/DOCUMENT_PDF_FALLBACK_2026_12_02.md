@@ -15,3 +15,7 @@ A separate preparation branch adds five neighboring public-route controls: blank
 The two prepared CSV controls disable optional sheet-dataset background work, as the existing workbook positive does. They qualify only producer extraction/file/index/SQL behavior; they do not certify the sheet background lane. This prevents an old producer defect from launching unrelated indexing during a negative probe.
 
 Two additional prepared TXT/PDF positive twins put the exact budget-marker sentence inside a real file. They must remain authoritative/version-matched source text. Any eventual repair must classify absence from parser/budget state rather than heuristically rejecting a phrase that a genuine document may quote. These bring the prepared neighborhood additions to seven cases; they remain unexecuted and add no runtime change or acceptance claim.
+
+## Runtime follow-through
+
+The frozen original0e7 probe has now executed:14passed/2failed. One is the measured blank-PDF200/chunk_count1 defect; the other is this probe's incorrect opaque-versus-versioned expectation. Original evidence remains retained. The native empty-unit candidate and extractor-version rollout are documented in [DOCUMENT_EMPTY_UNIT_REPAIR_2026_12_02.md](DOCUMENT_EMPTY_UNIT_REPAIR_2026_12_02.md). Prepared neighbors are carried into that candidate but are not yet qualified; no original pending record is relabeled as a pass.

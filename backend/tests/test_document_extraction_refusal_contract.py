@@ -343,7 +343,7 @@ def test_real_pdf_fallback_pages_survive_upload_read_and_export(
     payload = json.loads(download.content)
     assert payload["content"] == opened["content"]
     assert payload["provenance_status"] == "authoritative"
-    assert payload["source_version_kind"] == "opaque"
+    assert payload["source_version_kind"] == "versioned"
     assert payload["source_version_status"] == "matched"
 
 

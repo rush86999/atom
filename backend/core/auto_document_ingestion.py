@@ -365,7 +365,15 @@ class _ExtractionBudget:
     def join(self, sep: str = "\n") -> str:
         return sep.join(p for p in self._parts if p)
 
-    def truncation_note(self, total: int, consumed: int) -> str:
+    def truncation_note(self, total: Optional[int], consumed: int) -> str:
+        if total is None:
+            # Streaming CSV stops before parsing additional records. Do not
+            # invent their count or scan a potentially huge/malformed tail.
+            return (
+                f"... (extraction budget reached: processed {consumed} sections; "
+                "any further sections were not extracted; "
+                "raise ATOM_EXTRACTION_MAX_CHARS to extract more)"
+            )
         if consumed >= total:
             return ""
         return (
@@ -533,13 +541,22 @@ class DocumentParser:
             text = content.decode("utf-8", errors="ignore")
             reader = csv.reader(io.StringIO(text))
             budget = _ExtractionBudget(limit=max_chars)
-            total_rows = 0
-            for row in reader:
-                total_rows += 1
-                if not budget.add(" | ".join(row)):
+            consumed_rows = 0
+            complete = False
+            while not budget.exhausted:
+                try:
+                    row = next(reader)
+                except StopIteration:
+                    complete = True
                     break
-            note = budget.truncation_note(total_rows, len(budget._parts))
-            return budget.join() + ("\n" + note if note else "")
+                budget.add(" | ".join(row))
+                consumed_rows += 1
+            text = budget.join()
+            if not text.strip():
+                return ""
+            note = budget.truncation_note(
+                consumed_rows if complete else None, consumed_rows)
+            return text + ("\n" + note if note else "")
         except Exception as e:
             logger.error(f"CSV parse error: {e}")
             return content.decode("utf-8", errors="ignore")
@@ -554,11 +571,19 @@ class DocumentParser:
             reader = PyPDF2.PdfReader(io.BytesIO(content))
             budget = _ExtractionBudget(limit=max_chars)
             total_pages = len(reader.pages)
+            consumed_pages = 0
             for page in reader.pages:
-                if not budget.add(page.extract_text() or ""):
+                if budget.exhausted:
                     break
-            note = budget.truncation_note(total_pages, len(budget._parts))
-            return budget.join("\n\n") + ("\n\n" + note if note else "")
+                # An empty page is visited, not an exhausted budget. Keep
+                # reading later pages and never turn a notice into evidence.
+                budget.add(page.extract_text() or "")
+                consumed_pages += 1
+            text = budget.join("\n\n")
+            if not text.strip():
+                return ""
+            note = budget.truncation_note(total_pages, consumed_pages)
+            return text + ("\n\n" + note if note else "")
         except ImportError:
             # Missing optional dependency = absent content, not a factual
             # sentence about the file. The established absent-content
@@ -579,31 +604,34 @@ class DocumentParser:
             from docx import Document
             doc = Document(io.BytesIO(content))
             budget = _ExtractionBudget(limit=max_chars)
-            total_units = len(doc.paragraphs) + len(doc.tables)
+            # Each table row is a budgeted unit, just like each paragraph.
+            # Counting a partially read table as complete hid omitted rows.
+            total_units = len(doc.paragraphs) + sum(len(table.rows) for table in doc.tables)
             consumed = 0
 
-            # Extract paragraphs
+            # Empty paragraphs count as visited units but provide no text.
             for para in doc.paragraphs:
-                if not budget.add(para.text):
+                if budget.exhausted:
                     break
+                budget.add(para.text)
                 consumed += 1
 
-            # Also extract tables (from DocumentLifecycleLearner) — table text
-            # shares the budget with paragraphs, so a paragraph-heavy doc
-            # leaves less room for tables and vice versa.
+            # Preserve the existing paragraph/table extraction ordering.
             if not budget.exhausted:
                 for table in doc.tables:
-                    done = False
                     for row in table.rows:
-                        if not budget.add(" | ".join(cell.text for cell in row.cells)):
-                            done = True
+                        if budget.exhausted:
                             break
-                    consumed += 1
-                    if done or budget.exhausted:
+                        budget.add(" | ".join(cell.text for cell in row.cells))
+                        consumed += 1
+                    if budget.exhausted:
                         break
 
+            text = budget.join()
+            if not text.strip():
+                return ""
             note = budget.truncation_note(total_units, consumed)
-            return budget.join() + ("\n" + note if note else "")
+            return text + ("\n" + note if note else "")
         except ImportError:
             # Absent optional dependency: return the established no-content
             # value rather than a string that becomes stored factual text.

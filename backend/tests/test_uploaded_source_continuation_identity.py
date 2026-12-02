@@ -14,6 +14,8 @@ keep the exact run7 binding (which has no ``document_id``) consumable.
 """
 from __future__ import annotations
 
+from tests.extraction_fixtures import current_extraction_prefix
+
 import asyncio
 import hashlib
 import json
@@ -41,7 +43,7 @@ def _upload(route_env, tmp_path, *, doc_id=RUN7_DOC_ID,
             file_name="invoice-partial.json", payload=RUN7_PARTIAL):
     path = tmp_path / f"{doc_id}.json"
     path.write_text(json.dumps(payload, indent=2, sort_keys=True))
-    version = "ev4:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    version = current_extraction_prefix() + hashlib.sha256(path.read_bytes()).hexdigest()
     route_env["db"].add(IngestedDocument(
         id=doc_id,
         workspace_id="ws-1",
