@@ -117,7 +117,7 @@ blanket qualification of every feature or connector.
 | [LLM Providers Guide](guides/LLM_PROVIDERS.md) | **NEW** - All providers, setup, costs | All |
 | [OpenCode Go Provider](guides/OPENCODE_GO_PROVIDER.md) | **NEW** - Low-cost subscription gateway | Cost-conscious |
 | [Ollama Local LLM](getting_started/run-with-ollama.md) | Free local inference | Cost-conscious |
-| [BYOK Integration](integrations/community-skills.md) | Multi-provider LLM setup | Devs |
+| [BYOK Provider Setup](guides/LLM_PROVIDERS.md) | Provider configuration reference; catalogue/pricing needs current verification | Devs |
 | [Integrations Overview](integrations/OVERVIEW.md) | 44+ service integrations | Devs |
 | [Third-Party App Integrations](integrations/THIRD_PARTY_INTEGRATIONS.md) | **NEW** Complete guide: 44+ native, OAuth, governance, webhooks, custom | Devs/Architects |
 | [Browser Automation](integrations/browser-automation.md) | Playwright CDP, INTERN+ required | Devs |
