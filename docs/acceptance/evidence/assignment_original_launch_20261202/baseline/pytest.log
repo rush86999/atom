@@ -1,0 +1,53 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /dev
+configfile: null
+asyncio: mode=Mode.STRICT
+collecting ... collected 4 items
+
+../../../../../../dev/::test_requested_same_original_identity_reuses_one_run <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_retry_probe.py FAILED [ 25%]
+../../../../../../dev/::test_requested_original_identity_cannot_change_material <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_retry_probe.py FAILED [ 50%]
+../../../../../../dev/::test_different_original_identities_allow_deliberately_separate_work <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_retry_probe.py PASSED [ 75%]
+../../../../../../dev/::test_legacy_no_identity_does_not_collapse_equal_objectives <- ../home/runner/work/atom/atom/backend/tests/test_assignment_launch_retry_probe.py PASSED [100%]
+
+=================================== FAILURES ===================================
+_____________ test_requested_same_original_identity_reuses_one_run _____________
+tests/test_assignment_launch_retry_probe.py:46: in test_requested_same_original_identity_reuses_one_run
+    assert second["run_id"] == first["run_id"], {"first": first["run_id"], "second": second["run_id"], "run_count": _count(route_env)}
+E   AssertionError: {'first': '2f405aea-b41a-4645-802a-aec54dad3b95', 'run_count': 2, 'second': 'dbefda21-a3f6-49af-8c82-7d65630363ea'}
+E   assert 'dbefda21-a3f6-49af-8c82-7d65630363ea' == '2f405aea-b41a-4645-802a-aec54dad3b95'
+E     - 2f405aea-b41a-4645-802a-aec54dad3b95
+E     + dbefda21-a3f6-49af-8c82-7d65630363ea
+___________ test_requested_original_identity_cannot_change_material ____________
+tests/test_assignment_launch_retry_probe.py:55: in test_requested_original_identity_cannot_change_material
+    assert response.status_code == 409, {"status": response.status_code, "run_count": _count(route_env)}
+E   AssertionError: {'run_count': 2, 'status': 200}
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/assignment-launch-results/junit.xml -
+============================= slowest 10 durations =============================
+2.44s call     ::test_requested_same_original_identity_reuses_one_run
+2.11s setup    ::test_requested_same_original_identity_reuses_one_run
+1.13s setup    ::test_requested_original_identity_cannot_change_material
+1.11s setup    ::test_legacy_no_identity_does_not_collapse_equal_objectives
+1.10s setup    ::test_different_original_identities_allow_deliberately_separate_work
+0.25s call     ::test_requested_original_identity_cannot_change_material
+0.24s call     ::test_different_original_identities_allow_deliberately_separate_work
+0.24s call     ::test_legacy_no_identity_does_not_collapse_equal_objectives
+0.00s teardown ::test_legacy_no_identity_does_not_collapse_equal_objectives
+0.00s teardown ::test_requested_same_original_identity_reuses_one_run
+=========================== short test summary info ============================
+FAILED ../../../../../../dev/::test_requested_same_original_identity_reuses_one_run - AssertionError: {'first': '2f405aea-b41a-4645-802a-aec54dad3b95', 'run_count': 2, 'second': 'dbefda21-a3f6-49af-8c82-7d65630363ea'}
+assert 'dbefda21-a3f6-49af-8c82-7d65630363ea' == '2f405aea-b41a-4645-802a-aec54dad3b95'
+  - 2f405aea-b41a-4645-802a-aec54dad3b95
+  + dbefda21-a3f6-49af-8c82-7d65630363ea
+FAILED ../../../../../../dev/::test_requested_original_identity_cannot_change_material - AssertionError: {'run_count': 2, 'status': 200}
+assert 200 == 409
+ +  where 200 = <Response [200 OK]>.status_code
+=================== 2 failed, 2 passed, 1 warning in 10.55s ====================

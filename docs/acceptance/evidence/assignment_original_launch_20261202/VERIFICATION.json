@@ -1,0 +1,44 @@
+{
+  "at": "2026-12-02T13:17:04.239005+00:00",
+  "baseline": {
+    "source": "c8f0604675d5",
+    "run": 46876119692,
+    "passed": 2,
+    "failed": 2
+  },
+  "backend": {
+    "source": "f256fc6ebb2c",
+    "run": 46885388989,
+    "passed": 45,
+    "skipped": 0,
+    "affected_baseline": 446,
+    "affected_candidate": 446,
+    "same_case_and_failure_ids": true
+  },
+  "browser": {
+    "source": "c5a7896f51ad",
+    "run": 46887846779,
+    "job": 143483615543,
+    "passed": 1,
+    "one_original_run_after_reload": true,
+    "admission_posts": 1,
+    "launch_receipts": 1,
+    "outbound_calls": 0,
+    "business_outcome": "waiting for grounding clarification, not completed"
+  },
+  "earlier_process": {
+    "source": "a5f20a882248",
+    "run": 46883214926,
+    "passed": 32,
+    "scope": "four distinct processes; read-only inspection and second boot perform no SQL writes; one recovery execution"
+  },
+  "latest_ci_enrollment_source": "531742bf9df4",
+  "latest_required_checks": "pending",
+  "limits": [
+    "SQLite and controlled principal/session/source fixtures",
+    "not canonical login, model/provider quality, PostgreSQL or multi-worker",
+    "employee-decides route unchanged; omitted identity still separate legacy work",
+    "no whole-app acceptance"
+  ],
+  "app_complete": false
+}
