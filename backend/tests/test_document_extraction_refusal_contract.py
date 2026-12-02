@@ -309,3 +309,62 @@ def test_valid_structured_workbook_is_retained(exported, monkeypatch, tmp_path):
     assert export.status_code == 200, export.text
     assert export.text == opened["content"]
     assert export.headers["X-Document-Provenance"] == "authoritative"
+
+
+def _real_pdf_bytes(pages):
+    """Synthetic PDF bytes from the existing reportlab dependency, not text doubles."""
+    from reportlab.pdfgen import canvas
+
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, invariant=1)
+    for text in pages:
+        if text is not None:
+            pdf.drawString(72, 720, text)
+        pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def test_real_pdf_fallback_pages_survive_upload_read_and_export(
+        exported, monkeypatch, tmp_path):
+    """Real pypdf extraction through the public producer; no OCR/model seam."""
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    text = ["Reference Alpha: seventeen units.", "Reference Beta: a separate page."]
+    response = _post(exported, _real_pdf_bytes(text), "reference.pdf", "application/pdf")
+    assert response.status_code == 200, response.text
+    doc_id = response.json()["id"]
+    opened = _read(exported, doc_id)
+    for line in text:
+        assert line in opened["content"]
+    assert opened["content"].index(text[0]) < opened["content"].index(text[1])
+    download = exported.client.get(f"/api/documents/{doc_id}/export?format=json")
+    assert download.status_code == 200, download.text
+    payload = json.loads(download.content)
+    assert payload["content"] == opened["content"]
+    assert payload["provenance_status"] == "authoritative"
+    assert payload["source_version_kind"] == "opaque"
+    assert payload["source_version_status"] == "matched"
+
+
+@pytest.mark.parametrize("shape", ["malformed", "blank", "whitespace"])
+def test_pdf_without_fallback_text_refuses_before_storage(
+        exported, monkeypatch, tmp_path, shape):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    payload = (b"not a PDF container" if shape == "malformed"
+               else _real_pdf_bytes([None if shape == "blank" else "   "]))
+    before = _storage_snapshot(exported)
+    response = _post(exported, payload, shape + ".pdf", "application/pdf")
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+def test_missing_pdf_fallback_dependency_is_not_stored_as_source(
+        exported, monkeypatch, tmp_path):
+    payload = _real_pdf_bytes(["Readable only when the PDF parser is available."])
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "pypdf", None)
+    before = _storage_snapshot(exported)
+    response = _post(exported, payload, "parser-unavailable.pdf", "application/pdf")
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
