@@ -118,6 +118,11 @@ def test_missing_source_wait_needs_no_model_or_fabricated_reference(route_env, t
     invalid.pop("initial_questions", None)
     with pytest.raises(AssignmentPlanError, match="at least one authorized source"):
         validate_proposed_plan(invalid)
+    from core.assignment_plan import new_step
+    executable = copy.deepcopy(record["assignment"])
+    executable["steps"] = [new_step(step_id="invented-read", title="Cannot read without a source", operation_type="read", adapter="document.read", effect="read")]
+    with pytest.raises(AssignmentPlanError, match="at least one authorized source"):
+        validate_proposed_plan(executable)
 
 
 def test_authorized_source_arrival_continues_same_task_once(route_env, tmp_path, monkeypatch):
@@ -142,4 +147,75 @@ def test_authorized_source_arrival_continues_same_task_once(route_env, tmp_path,
     assert len(route_env["lifecycle"].get_assignment(run_id)["steps"]) == 1
     with route_env["factory"]() as db: assert db.query(GoalRun).count() == 1
     assert calls["proposals"] == 0
+    assert route_env["calls"]["send"] == 0
+
+
+def test_foreign_actor_cannot_answer_or_supply_source_for_initial_wait(route_env, tmp_path, monkeypatch):
+    body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+    created = route_env["client"].post("/api/assignments/from-objective", json=body)
+    assert created.status_code == 200, created.text
+    run_id = created.json()["run_id"]
+    before = route_env["lifecycle"].get_task(run_id)
+    qid = open_unresolved_questions(before)[0]["question_id"]
+    source = tmp_path / "foreign-attempt.txt"
+    source.write_text("This file grants no authority over another task.\n")
+    route_env["current"]["user"] = route_env["users"]["other"]
+    denied = route_env["client"].post(f"/api/assignments/{run_id}/sources", json={"source": {"kind": "document", "path": str(source)}})
+    assert denied.status_code == 404, denied.text
+    answer = route_env["client"].post(f"/api/assignments/{run_id}/gaps/{qid}/resolve", json={"resolution": "pretend access is granted"})
+    assert answer.status_code == 404, answer.text
+    assert route_env["lifecycle"].get_task(run_id) == before
+    assert route_env["calls"]["send"] == 0
+
+
+def test_failed_source_read_does_not_settle_initial_access_question(route_env, tmp_path, monkeypatch):
+    body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+    created = route_env["client"].post("/api/assignments/from-objective", json=body)
+    assert created.status_code == 200, created.text
+    run_id = created.json()["run_id"]
+    qid = open_unresolved_questions(route_env["lifecycle"].get_task(run_id))[0]["question_id"]
+    source = tmp_path / "disappearing-source.txt"
+    source.write_text("This source disappears before its read.\n")
+    import core.assignment_planner as planner
+    original = planner._source_step
+    def disappear_after_authorization(resolved, index):
+        step = original(resolved, index)
+        source.unlink()
+        return step
+    monkeypatch.setattr(planner, "_source_step", disappear_after_authorization)
+    route_env["client"].post(f"/api/assignments/{run_id}/sources", json={"source": {"kind": "document", "path": str(source)}})
+    current = route_env["lifecycle"].get_task(run_id)
+    assert [q["question_id"] for q in open_unresolved_questions(current)] == [qid]
+    assert not any(step["status"] == "applied" for step in current["assignment"]["steps"])
+    assert current["assignment"]["status"] != "completed"
+    assert route_env["calls"]["send"] == 0
+
+
+def test_source_arrival_does_not_answer_unrelated_initial_business_fact(route_env, tmp_path, monkeypatch):
+    body, _ = _request(route_env, tmp_path, monkeypatch, with_source=True)
+    created = route_env["client"].post("/api/assignments/from-objective", json=body)
+    assert created.status_code == 200, created.text
+    run_id = created.json()["run_id"]
+    qid = open_unresolved_questions(route_env["lifecycle"].get_task(run_id))[0]["question_id"]
+    source = tmp_path / "additional-context.txt"
+    source.write_text("Additional context does not answer the approved parameter.\n")
+    added = route_env["client"].post(f"/api/assignments/{run_id}/sources", json={"source": {"kind": "document", "path": str(source)}})
+    assert added.status_code == 200, added.text
+    assert [q["question_id"] for q in open_unresolved_questions(route_env["lifecycle"].get_task(run_id))] == [qid]
+    assert route_env["calls"]["send"] == 0
+
+
+def test_cancelled_initial_wait_rejects_late_source_without_new_work(route_env, tmp_path, monkeypatch):
+    body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+    created = route_env["client"].post("/api/assignments/from-objective", json=body)
+    assert created.status_code == 200, created.text
+    run_id = created.json()["run_id"]
+    cancelled = route_env["client"].post(f"/api/assignments/{run_id}/cancel", json={"reason": "owner withdrew task"})
+    assert cancelled.status_code == 200, cancelled.text
+    before = route_env["lifecycle"].get_task(run_id)
+    source = tmp_path / "too-late-context.txt"
+    source.write_text("Late information must not revive cancelled work.\n")
+    late = route_env["client"].post(f"/api/assignments/{run_id}/sources", json={"source": {"kind": "document", "path": str(source)}})
+    assert late.status_code == 409, late.text
+    assert route_env["lifecycle"].get_task(run_id) == before
     assert route_env["calls"]["send"] == 0
