@@ -1,6 +1,96 @@
 # App completion handoff — December 2, 2026
 
-## Current reconciliation — 2026-12-02T11:00:25.586825+00:00
+## Current reconciliation — 2026-12-02T15:51:15.638500+00:00
+
+Current remote main is `96600aaf4`. This section supersedes delivery-state
+observations below, while retaining each proof's actual source and limits.
+All **143 original claim identities**, **18 canonical goals**, historical
+**111/123** functional result and **app_complete: false** remain unchanged.
+Web first/mobile last and single-tenant scope still apply.
+
+| Delivery | Verified state and remaining boundary |
+| --- | --- |
+| #1119 graduation reference | Merged `3b2cea4ec`; exact reference/source review and the retained short-guide render only. This is not real-model learning or unrestricted-autonomy qualification. |
+| #1121 installation/Ollama reference | Merged `97d431526`; documentation correction only, not native/Docker/model setup qualification. |
+| #1122 scoped teaching successor | Merged `cd7cc5888`; 57 focused hosted3.11 controls and matched338pass/7failure affected cohorts. The3.14 setup attempts executed zero tests and remain unqualified. Frozen1116 stays preserved. |
+| #1123 operator reference | Merged `b2e17be6e`; navigation and seven-head migration guidance corrected. No database migration was executed. |
+| #1125 test-schema transaction | Merged `96600aaf4` after17required successes. Entire merged tree equals tested `5dcc22b49`;3source/9artifact refs verified. Only one test fixture changes: explicit physical SQLite DDL BEGIN. Post-merge CI46916059472 and Docker46916059508 were queued at readback. No application-speed or old timeout-phase repair claim. |
+| #1124 original guided launch | Open, head `34cf6a6e2`; runtime `cdb223c8e`. Retained50focused/25frontend/446each affected controls and served response-loss/reload proof. The required browser artifact executed integration checkout `8dbe8ea9f`, with documentation-only differences from the push runtime. Final current-head gates/review remain pending; do not self-accept. |
+| #1126 diagram/reference truth | Open, head `3b79d9315`;4guides/5changed graphs,9source/35artifact refs. Historical component/deployment templates are qualified, not newly certified runtime/deployment paths. Required checks/review pending. |
+| #1127 API/harness/Office reference | Open; this handoff refresh is carried with its3guide correction. Resolve the actual pushed head before review. Its retained packet binds10implementation/3guide/15artifact refs and reuses4unchanged renders. No runtime change or whole-documentation claim. |
+
+### Employee-decides original launch: active, not accepted
+
+The main-based baseline `c773689c5` (run46904803965) measured **2failed/2passed**:
+a repeated original created two tasks and made two proposals, and changed
+material under that identity returned200. The distinct-key and omitted-key
+positive controls passed. Original downloaded bytes remain retained.
+
+Development branch `codex/employee-objective-original-repair-20261202` is stacked
+on the still-pending #1124 mechanism; it has no submitted/accepted PR yet. Reconcile
+its actual tip and current main before taking it over. Candidate `eac8f8b2c` passed
+14backend/process controls,28frontend tests and TypeScript: actual process loss
+after a saved preparation recovered without another proposal; an in-flight lost
+proposal stayed unknown with no replay. Those results are historical, not green
+inherited by later successors.
+
+A separate reset probe `5d4a3f409` (run46912434846) then measured **1failed/1passed**:
+resetting the preparation ledger to claimed caused a second proposal and task.
+Successor `58ae082b9` adds a separately sealed dispatch admission in the existing
+ledger transition and a fresh authoritative User snapshot. Its controlled served
+browser proof passed:1POST/1GoalRun/1original launch receipt/1controlled proposal,
+zero outbound calls. The actual screenshot shows **blocked**, with business
+outcome **unresolved / criteria_unknown**; it is not a completed business result,
+real-model judgment or canonical-authentication proof.
+
+That successor's frontend job143578097838 reported27pass/1failure in the
+uncertain-discard control, despite identical frontend source previously passing.
+The failure is retained and not waived as harmless. Test-only successor
+`2816300cc` awaits an enabled real-user click, asserts the exact original transport,
+and adds five stop-on-first-failure focused repetitions without increasing
+timeouts. New18case backend/process, frontend, served and affected verification
+must be read from their actual heads before acceptance. No test was deleted,
+skipped or xfailed to obtain green. Do not repeat an uncertain proposal or
+recompute a missing/tampered cache under its original identity.
+
+**Next business boundary:** the preserved clarification-only preparation can still
+return409 before a task exists. This is source-identified, not yet a new runtime
+probe result. The ordinary employee journey must eventually persist the missing
+fact as an obligation on its original durable task and continue when the relevant
+authorized answer arrives. Preserve valid question semantics and legacy callers;
+do not redefine the employee/long-task goal around admission/retry safety alone.
+
+### Protected wait, laptop and takeover
+
+The real48hour information-wait trial remains live/protected, source `d6d9b82a8`.
+Its last emitted checkpoint was December2 15:04:18UTC,63,001elapsed seconds,
+with no model polling or kept-running application worker. It cannot pass before
+**December3 21:34:17UTC**. Recheck the actual existing handle/process; observation
+timeouts do not authorize reseeding, restarting, moving or deleting that world.
+
+Latest laptop check was approximately16.7GiB free. Recheck before heavy work;
+keep tests/builds/browser execution hosted. Cold archive availability must be
+verified against configured volume UUID, marker, exact symlink and writability
+before any write; no local fallback or archive deletion. Sparse development
+clones may share Git object stores: a merged/clean parent is still active storage
+when a child depends on it. The private dependency registry is
+`/private/tmp/atom-agent-cli/SHARED_OBJECT_DEPENDENCIES_20261202.json`.
+
+The current private operational pointer is
+`/private/tmp/atom-agent-cli/APP_COMPLETION_CURRENT_STATE_20261202.json`.
+Repository/private-data export to external models remains blocked pending the
+explicit source-only authorization decision; do not bypass that review. One
+bounded DeepSeek CLI fictional advisory completed with tools denied, no source or
+private data sent and reported cost0; that is not proof of free subscription quota
+or app acceptance. Unsafe advice to repeat unknown model work was rejected.
+ZCode remains metadata-only until its effective tool-denial boundary is qualified.
+
+Continue exact-head deliveries and original goal-map requirements. Whole-app
+completion, unfamiliar real-model competence, connected-provider qualification,
+mutation census, PostgreSQL/multi-worker/soak/operator breadth and complete
+reference accuracy are still open. No deployment is authorized by these records.
+
+## Earlier reconciliation — 2026-12-02T11:00:25.586825+00:00 (historical)
 
 Current remote main is `be4b0e539`. The following readback supersedes the earlier
 pending delivery observations retained below; it does not extend their tested
@@ -97,3 +187,29 @@ Do not invent a completion date or percentage. Resolve the next genuine unclosed
 ## Historical real-hour trial start (now completed; see current reconciliation)
 
 A separate scratch-only canonical-router trial issued one reset credential at December2 06:19:18UTC, with actual stored expiry **07:19:18UTC** and initial public verification valid. Source is frozen task-candidate f73ef5f845f1, not a whole-main acceptance. It uses current user/token SQL, get_db isolation and controlled SMTP/readiness/app URL; no live mail, browser, clock projection, model or kept-running app worker. Fresh processes will verify shortly before/after actual expiry and exercise a fresh-token positive. It is still waiting, not passed. The failed first setup omitted a frozen middleware import and created neither a database nor token; records remain retained. The second setup is the only actual issuance and its clock must never be restarted. Its protected source checkout is /private/tmp/atom-project-served-evidence-integration-20261202 until final readback. Private active pointer: /private/tmp/atom-agent-cli/REAL_HOUR_PASSWORD_RESET_ACTIVE_20261202.json.
+
+
+### Later checkpoint: original-task and initial-information repair queue
+
+Main remains `26737dbd9f4b`, including merged reference-diagram PR1126.
+PR1124 now integrates that main at `92b5511f4129`, with the shared recovery-button
+race fix and the missing CI order-reference registration corrected. Its hosted
+preservation step passed; the complete required gate is still pending.
+PR1128 remains a stacked, unaccepted employee-original repair at `b4a04a72eac2`.
+
+The next existing long-task requirement has a frozen negative at
+`546d78aa0cfe`: initial clarification and missing source returned 409/422 with
+zero tasks (two failures; legacy omitted-key refusal passed). The unaccepted
+successor branch `codex/employee-initial-information-repair-20261202` is frozen
+at `d8bcc2ccaf95`: atomic initial questions plus the existing idle ledger,
+source-less employee UI entry, authorized source-arrival settlement, and terminal
+cancellation guards. Hosted backend/UI/served/affected results remain pending;
+this is not a completed business outcome or a days-duration qualification.
+The earlier pre-guard candidate is retained for comparison. Do not infer green
+checks across these heads or merge any stacked candidate before its parent and
+current-main integration are independently verified.
+
+The actual 48-hour trial remains protected through at least
+`2026-12-03T21:34:17.517239Z`. Keep heavy tests/builds/browser campaigns hosted,
+retain active worlds and shared Git object parents, and preserve the original
+143-claim/18-goal completion objective. No whole-app completion is established.
