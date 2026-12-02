@@ -1,0 +1,28 @@
+{
+  "source": "276f18a576d5",
+  "classification": "Missing operation/visible-prior contracts; currently unsupported fields ignored. Not a regression of the transaction-ownership repair.",
+  "baseline_results": {
+    "same_supplied_operation": {
+      "http": [
+        200,
+        200
+      ],
+      "task_rows": 2
+    },
+    "stale_expected_task": {
+      "http": 200,
+      "peer_preserved": false
+    },
+    "failed": 2
+  },
+  "source_git_blob_prefixes": {
+    "backend/core/user_task_service.py": "b282b1c67064",
+    "backend/api/nav_stub_routes.py": "d57cb630118d",
+    "backend/tests/test_nav_stub_task_crud.py": "64a8850d87c9",
+    "frontend-nextjs/components/TaskManagement.tsx": "39e786b64c3b"
+  },
+  "artifact_git_blob_prefixes": {
+    "negative.log": "1640662b388b",
+    "probe.py": "6f0475cd3e20"
+  }
+}

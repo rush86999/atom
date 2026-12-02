@@ -1,0 +1,15 @@
+# Original task operation and visible-prior recovery
+
+Frozen successor contract at base276f18a57. This addresses currently unsupported safety fields, not a regression of the preceding caller-transaction repair. Two mounted-router scratch SQLite negatives are retained in ../../acceptance/evidence/task_original_operation_baseline_276f18a57/. Authentication is controlled; this is not browser/ordinary-token proof.
+
+1. Reuse existing UserTask store, current principal/scope claim, shared receipt/commit verifier and existing idempotency mechanism; no new table or parallel task engine
+2. Atomic exact-prior editable material claim, preserving physical nullable JSON distinctions and unrelated writers
+3. Create/update/delete original-operation receipts with replay and exact request/scope/target checks; changed/deleted original never creates replacement
+4. Confirmed rollback effect none; committed readback failure committed_unverified; lost confirmation effect_unknown with original identity
+5. Read-only original inspection cannot create, update or delete a missing original
+6. Browser retains exact scoped original before transport; missing-original retry is explicit and uses unchanged material; visible-prior quote preserves peer winner
+7. Refuse dirty/flushed/SQL caller transactions without commit or rollback, preserving #1113 controls
+8. Trace public API, Next proxy, wrapper/shared UI and two chat consumers; maintain legacy clean callers
+9. Failure-first contract/race/effect/caller matrix on both Python versions; browser/restart proof at exact final source; hosted gates before merge
+
+Limits: Do not widen deferred Tasks profile; No live model/provider/user database or schema migration; Do not repeat prior Project browser proof; Protect existing real48hour world and disk headroom. Original143claims/18goals/app_complete:false unchanged. No candidate pass or complete family is claimed.
