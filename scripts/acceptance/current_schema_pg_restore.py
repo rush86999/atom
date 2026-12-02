@@ -254,9 +254,12 @@ def main():
         require(sql(TARGET,"SELECT count(*) FROM pg_tables WHERE schemaname='public';").strip()=='0','Restore target must be empty')
         STAGE='single_transaction_restore'
         pg('pg_restore',['-U','postgres','-d',TARGET,'--exit-on-error','--single-transaction','--no-owner','--no-acl'],data=archive.read_bytes())
-        restored=snapshot(TARGET);require(restored==before,'Exact SQL content/catalog/sequence/heads restore mismatch')
+        STAGE='exact_sql_snapshot_comparison'
+        restored=snapshot(TARGET)
         (out/'source-snapshot.json').write_text(json.dumps(before,indent=2)+'\n')
         (out/'restored-snapshot.json').write_text(json.dumps(restored,indent=2)+'\n')
+        report['snapshot_component_equal']={key: before[key]==restored.get(key) for key in before}
+        require(restored==before,'Exact SQL content/catalog/sequence/heads restore mismatch')
         report.update(sql_tables=len(before['tables']),migration_heads=before['heads'],exact_sql_snapshot_equal=True,source_unchanged_during_dump=True,
             archive_bytes=archive.stat().st_size,archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),target_empty_before_restore=True)
         for label in ['restored-api-first','restored-api-second']:
