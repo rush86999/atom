@@ -1,5 +1,51 @@
 # App completion handoff — December 2, 2026
 
+## Current reconciliation — 2026-12-02T11:00:25.586825+00:00
+
+Current remote main is `be4b0e539`. The following readback supersedes the earlier
+pending delivery observations retained below; it does not extend their tested
+runtime or product scope.
+
+| Delivery | Reconciled state |
+|---|---|
+| #1115 task request cancellation | Merged0f1b4d81f; main CI46824148973 and Docker46824149073 passed. |
+| #1117 real-hour reset evidence | Merged6dcc59678 after17green checks. Actual3610.010593second trial completed; main CI46847848965 and Docker46847848773 passed. Controlled SMTP and get_db isolation; no live-mail/browser or whole-auth claim. |
+| #1118 current-tier graduation audit | Mergede114de6d9 after17green checks; reviewed integration tree matched. Main Docker46854186075 passed; CI46854186091 remains running at this cut. |
+| #1120 provider/index/flag references | Mergedbe4b0e539 after17green checks; reviewed integration tree matched, runtime unchanged. Main Docker46859029688 passed; CI46859029795 remains running. |
+| #1119 graduation reference | Main-based draft2fe20de7e; fresh hosted checks still pending. Re-resolve actual remote head before any verdict. |
+| #1121 installation/Ollama reference | Main-based draftf6069d303; fresh hosted checks still pending. No native/Docker/model setup qualification inferred from prose changes. |
+| Scoped teaching successor | Frozen1116 remains preserved/unaccepted. The new main-based `codex/teaching-scoped-successor-20261202` contains runtime df21e0dfd,27new controls, retained freshness source and both evidence bundles. First35/35 and extended57/57 pass on hosted3.11. Identical345case family selections have338pass/7identical failures each; no new failure. Two3.14 dependency attempts ran zero tests and remain unqualified. Packet19source/37artifact refs verify against Git. Fresh17delivery checks and final review remain mandatory. |
+
+Use [the scoped teaching record](TEACHING_DATASET_SCOPE_AND_LEGACY_2026_12_02.md)
+and its explicit provenance. It preserves valid original journals that lacked
+copied scope, using exact saved promotion identity; no current reader/dataset
+scope may reconstruct historical authority. The original4failure/2pass negative
+and a separate metadata registration negative remain retained. Diagnostic helper
+branches stay preserved; they are not alternative production engines.
+
+The real48hour trial remains protected and cannot pass before December3
+21:34:17UTC. Recheck its actual handle before claiming liveness. Do not restart
+its clock. The real-hour reset trial below is historical and already completed.
+
+Latest laptop check after560MiB of verified inactive browser-download cache
+cleanup is about17.1GiB free. Active system browser/profiles, models, source,
+worlds, databases and original evidence were preserved. The configured portable
+drive is currently unavailable: no archive writes or new local acceptance-world
+fallback. Hosted synthetic fixtures do not qualify that storage boundary.
+
+Next: finish exact-head delivery/evidence/CI review; verify pending main runs;
+then continue the original goal-map boundaries and the protected real-time
+trial. The old stock-invoice draft1035 is not proven superseded: reconcile its
+public launch/owner-handoff intent with current general assignment mechanisms
+before porting anything. Do not merge its22historical commits blindly or start
+live provider/send/settlement operations without concrete authority.
+
+All original143claim identities,18goals,historical111/123 and
+`app_complete: false` remain. Web first/mobile last, single-tenant scope,
+source-export approval blocker, owner review-only override with17green exact-head
+checks, and no-deployment boundary are unchanged.
+
+
 This is a quick operational reference, not a replacement audit or a new completion score. Preserve **143 original claim identities**, **18 canonical goals**, the historical **111/123** functional result and **app_complete: false**. Read the [current goal map](CURRENT_GOAL_MAP_2026_11_17.md), its original audit links and dated source-bound evidence before closing any requirement. Historical pending statements remain dated history; the checkpoints below supersede only their delivery-state observations.
 
 ## Product intent and completion rules
@@ -10,7 +56,7 @@ The main web app comes first; mobile comes last. This is a single-tenant app. Cu
 
 Long tasks may last days. Missing information must pause only the affected work, retain the original task and its completed obligations, and resume from the relevant answer/event after checking authority, freshness, cancellation and deadlines. Domain-specific purchasing examples describe the general dependency pattern, not a hardcoded industry workflow. Arrival of information alone is not task completion. No duplicate effect is acceptable after restart or lost confirmation.
 
-## Current delivered and pending checkpoints
+## Initial December2 checkpoint (historical delivery observations)
 
 | Delivery | Current evidence-bound state |
 |---|---|
@@ -38,7 +84,7 @@ The real48hour information-wait trial began December1 at21:34:17UTC. It cannot p
 
 Keep the laptop usable. Heavy workers stop below10GiB internal free; browser campaigns require more than11GiB. Use only guarded verified external scratch storage. Never delete source, credentials, active processes, databases, original negatives or archives. Completed scratch relocation requires idle checks, exact volume UUID/marker/symlink validation, full byte/link/metadata verification and restore instructions before removing only a verified local duplicate. No missing-drive local fallback. The active KVM world and real-time trial remain protected.
 
-## Next completion priorities
+## Initial priority list (historical; use current reconciliation above)
 
 1. Finish the teaching successor and #1115 exact-head review/CI without replaying unchanged qualified journeys.
 2. Let the actual48hour trial reach its original boundary; validate its original identity, answer/current-authority checks, one durable effect and duplicate/late-answer refusals afterward.
@@ -48,6 +94,6 @@ Keep the laptop usable. Heavy workers stop below10GiB internal free; browser cam
 Do not invent a completion date or percentage. Resolve the next genuine unclosed boundary from current source and evidence, preserve original failures and keep pushing only coherent verified checkpoints. Use inexpensive/model-free monitoring for long waits; never send unpublished source/private data to an external model while the source-export approval blocker remains unresolved.
 
 
-## Independent real-hour authentication trial started
+## Historical real-hour trial start (now completed; see current reconciliation)
 
 A separate scratch-only canonical-router trial issued one reset credential at December2 06:19:18UTC, with actual stored expiry **07:19:18UTC** and initial public verification valid. Source is frozen task-candidate f73ef5f845f1, not a whole-main acceptance. It uses current user/token SQL, get_db isolation and controlled SMTP/readiness/app URL; no live mail, browser, clock projection, model or kept-running app worker. Fresh processes will verify shortly before/after actual expiry and exercise a fresh-token positive. It is still waiting, not passed. The failed first setup omitted a frozen middleware import and created neither a database nor token; records remain retained. The second setup is the only actual issuance and its clock must never be restarted. Its protected source checkout is /private/tmp/atom-project-served-evidence-integration-20261202 until final readback. Private active pointer: /private/tmp/atom-agent-cli/REAL_HOUR_PASSWORD_RESET_ACTIVE_20261202.json.
