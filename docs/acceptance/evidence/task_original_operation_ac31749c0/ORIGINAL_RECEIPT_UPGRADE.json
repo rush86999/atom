@@ -1,0 +1,16 @@
+{
+  "phase": "passed",
+  "original_source": "aef8ec86abca",
+  "executed_source": "ac31749c034c",
+  "same_original_operation": true,
+  "same_task_id": true,
+  "receipt_status": "already_applied",
+  "returned_due_date": "2031-05-06T00:00:00+00:00",
+  "task_rows": 1,
+  "task_receipt_rows": 1,
+  "byte_verified_copy": true,
+  "original_database_members_unchanged": true,
+  "readonly_copy_uri": true,
+  "new_target_or_audit_writes": 0,
+  "scope": "Fresh core process on a verified read-only copy of the actual failed browser database with its original private signing configuration; not a duplicate browser campaign or a rewrite of the negative."
+}

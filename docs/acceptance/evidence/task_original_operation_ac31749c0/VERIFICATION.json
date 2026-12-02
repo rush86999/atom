@@ -1,0 +1,65 @@
+{
+  "executed_source": "ac31749c034c",
+  "backend": {
+    "3.11": {
+      "passed": 167,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "3.14": {
+      "passed": 167,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "jest": {
+    "passed": 152,
+    "suites": 9
+  },
+  "proxy_passed": 17,
+  "typescript_exit": 0,
+  "browser": {
+    "passed": true,
+    "elapsed_seconds": 199.69,
+    "initial_pid": 24208,
+    "restarted_pid": 24341,
+    "source_unchanged": true,
+    "all_owned_processes_terminal": true,
+    "canonical_auth_no_override": true,
+    "credential_submissions": 1,
+    "form_prerequisite": {
+      "react_controls_attached": true,
+      "email_stable_before_submit": true
+    },
+    "timezone": "America/Toronto",
+    "attempts": {
+      "creates": 3,
+      "updates": 1,
+      "deletes": 1,
+      "checks": 4
+    },
+    "final_task_rows": 1,
+    "final_task_receipts": 4,
+    "same_user_workspace_tenant": true
+  },
+  "original_failed_receipt_upgrade": {
+    "phase": "passed",
+    "original_source": "aef8ec86abca",
+    "executed_source": "ac31749c034c",
+    "same_original_operation": true,
+    "same_task_id": true,
+    "receipt_status": "already_applied",
+    "returned_due_date": "2031-05-06T00:00:00+00:00",
+    "task_rows": 1,
+    "task_receipt_rows": 1,
+    "byte_verified_copy": true,
+    "original_database_members_unchanged": true,
+    "readonly_copy_uri": true,
+    "new_target_or_audit_writes": 0,
+    "scope": "Fresh core process on a verified read-only copy of the actual failed browser database with its original private signing configuration; not a duplicate browser campaign or a rewrite of the negative."
+  },
+  "scope": "Existing Full test profile; targeted auth/Tasks/Projects/profile/onboarding composition, lifespan off; scratch SQLite and loopback only. Not full main boot/deployment, PostgreSQL/multi-worker/soak, all chat receipts, all tasks or whole-app acceptance.",
+  "app_complete": false
+}

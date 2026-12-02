@@ -217,9 +217,11 @@ automatic resend. Caller-owned dirty, flushed, new/deleted or SQL writes are
 refused before task queries/claims with409 CALLER_TRANSACTION_PENDING and no
 commit or rollback; only their caller may decide when to finish them.
 
-This successor still requires final exact-source hosted and served-browser
-qualification. SQLite controlled probes do not establish PostgreSQL/multi-worker,
-all chat operation receipts, all tasks, or whole-app ORACLE completion.
+This successor has controlled and actual served original-operation/reload/
+backend-restart qualification at ac31749c034c; final main-target hosted checks
+remain required. The targeted Full-profile SQLite composition does not establish
+full application startup, PostgreSQL/multi-worker, all chat operation receipts,
+all tasks, or whole-app ORACLE completion.
 
 Task due-date values use UTC consistently: offset inputs are normalized before
 storage, naive stored datetimes use the existing UTC convention, and API/chat
