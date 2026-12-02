@@ -15,6 +15,10 @@ jobs:
           python-version: '3.14'
           cache: pip
           cache-dependency-path: backend/requirements.txt
+      - name: Install lxml native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxml2-dev libxslt1-dev
       - name: Install existing backend dependencies
         working-directory: backend
         run: python -m pip install -r requirements.txt
