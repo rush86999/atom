@@ -25,7 +25,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from core.models import AgentRegistry
+from core.models import AgentExecution, AgentRegistry
 from core.personal_scope import PERSONAL_TENANT_ID, PERSONAL_WORKSPACE_ID
 
 
@@ -96,3 +96,67 @@ def admitted_agent_scope(*, actor_workspace_id, actor_tenant_id, agent):
         'agent_workspace_id': agent.workspace_id,
         'agent_tenant_id': agent.tenant_id,
     }
+
+
+def agent_reader_scope(actor: User) -> Dict[str, Any]:
+    """Resolve the supported read scope from the authoritative User row.
+
+    A real workspace/tenant stays exact. An explicitly personal/null actor
+    keeps the documented Personal-Edition default compatibility; a request
+    body can never manufacture that compatibility.
+    """
+    raw_workspace = getattr(actor, "workspace_id", None)
+    raw_tenant = getattr(actor, "tenant_id", None)
+    workspace = (
+        str(raw_workspace).strip()
+        if raw_workspace not in (None, "") else PERSONAL_WORKSPACE_ID)
+    tenant = (
+        str(raw_tenant).strip()
+        if raw_tenant not in (None, "") else PERSONAL_TENANT_ID)
+    return {
+        "workspace_id": workspace,
+        "tenant_id": tenant,
+        "personal": (
+            raw_workspace in (None, "")
+            or workspace == PERSONAL_WORKSPACE_ID),
+    }
+
+
+def _legacy_or_exact(column, value: str):
+    """Match an exact scope value plus legacy unscoped rows.
+
+    A contradictory real value never matches. Missing value, the empty string
+    and the Personal-Edition ``default`` alias remain legacy-compatible;
+    the caller supplies the workspace boundary that makes those rows belong
+    to this read.
+    """
+    return or_(
+        column.is_(None),
+        column == "",
+        column == PERSONAL_TENANT_ID,
+        column == value,
+    )
+
+
+def execution_reader_condition(scope: Dict[str, Any]):
+    """Scope AgentExecution history by its frozen, authoritative scope.
+
+    A real-workspace actor sees only executions stamped with that workspace.
+    Moving the agent afterwards must not relabel the old result, and a missing
+    execution workspace is unknown rather than the caller's/agent's current
+    workspace. Personal/null compatibility is limited to an explicitly
+    personal principal; it never becomes an unfiltered read.
+    """
+    workspace = scope["workspace_id"]
+    if scope["personal"]:
+        workspace_condition = or_(
+            AgentExecution.workspace_id.is_(None),
+            AgentExecution.workspace_id == "",
+            AgentExecution.workspace_id == workspace,
+        )
+    else:
+        workspace_condition = AgentExecution.workspace_id == workspace
+    return and_(
+        workspace_condition,
+        _legacy_or_exact(AgentExecution.tenant_id, scope["tenant_id"]),
+    )

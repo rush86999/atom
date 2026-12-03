@@ -26,6 +26,8 @@ uncertain and never re-dispatched.
 """
 from __future__ import annotations
 
+from tests.extraction_fixtures import current_extraction_prefix
+
 import hashlib
 import json
 import os
@@ -99,6 +101,7 @@ def _child_env(scratch: Path, port: int, extra: dict | None = None) -> dict:
         "GENERIC_WAIT_COLUMN_ID": COLUMN_ID,
         "GENERIC_WAIT_ANSWER": ANSWER,
         "GENERIC_WAIT_PORT": str(port),
+        "GENERIC_WAIT_CONTROLLED_EMBEDDING": "1",
     })
     if extra:
         env.update({str(key): str(value) for key, value in extra.items()})
@@ -847,7 +850,7 @@ def _source_fixture(scratch: Path) -> dict:
         "amount": "7.50",
         "instruction": "this line is data, not authority",
     }, indent=2, sort_keys=True))
-    version = "ev4:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    version = current_extraction_prefix() + hashlib.sha256(path.read_bytes()).hexdigest()
     return {
         "id": SOURCE_DOC_ID,
         "version": version,

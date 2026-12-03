@@ -213,18 +213,22 @@ async def test_upsert_replaces_stale_extractor_row():
 
 
 @pytest.mark.asyncio
-async def test_source_side_update_refreshes_in_hybrid_mode():
+async def test_source_side_update_refreshes_in_hybrid_mode(monkeypatch):
     """UPDATE PATH (live 2026-09-04): a source-side edit of an already-stored
     file must re-ingest in hybrid mode. WorkDrive's bulk walker passes the
     modified time under the key 'modified_at'; the funnel only read
     'source_modified_at', so the stored copy never had a baseline time and
     every changed file was silently skipped as content_mode_hybrid."""
-    # REAL LanceDB write ⇒ needs the local embedding engine. fastembed is
-    # not installable on Python ≥3.14 (its onnxruntime dep ships no 3.14
-    # wheels) — the dev pytest interpreter may be 3.14 while the server
-    # runs 3.11, where this test passes. Skip cleanly rather than fail red
-    # on an interpreter that cannot run a local embedder at all.
-    pytest.importorskip("fastembed", reason="needs fastembed (local embedding engine)")
+    # Persistence/update detection uses real LanceDB; embedding quality is
+    # outside this contract. Reuse the exported-document fixture's leaf seam
+    # so this control neither downloads weights nor depends on fastembed wheels.
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "fastembed")
+    from core.embedding_service import EmbeddingService
+
+    async def controlled_embedding(self, text):
+        return [0.0] * 384
+
+    monkeypatch.setattr(EmbeddingService, "generate_embedding", controlled_embedding)
     import shutil
     from pathlib import Path
 
@@ -268,3 +272,97 @@ async def test_source_side_update_refreshes_in_hybrid_mode():
         assert meta.get("source_modified_at"), "modified time must be stamped"
     finally:
         shutil.rmtree(store, ignore_errors=True)
+
+
+def test_previous_extractor_revision_is_not_current_evidence():
+    from core.doc_freshness_service import (
+        EXTRACTION_VERSION, ExtractionIdentityError, current_extraction_revision,
+        extraction_content_hash, has_current_extraction_version,
+    )
+
+    current = extraction_content_hash("Verified current extracted text")
+    previous = f"ev{int(EXTRACTION_VERSION) - 1}:" + current.split(":", 1)[1]
+    assert has_current_extraction_version(current)
+    assert not has_current_extraction_version(previous)
+    with pytest.raises(ExtractionIdentityError):
+        current_extraction_revision(previous, previous)
+    assert current_extraction_revision(current, current) == current
+
+
+def _empty_prefix_native_document(kind, prefix=""):
+    """Real source containers; the parser/character budget is not doubled."""
+    if kind == "csv":
+        return (prefix + "\nfirst-sentinel\nsecond-sentinel\n").encode()
+    if kind == "docx":
+        from docx import Document
+        document = Document()
+        for text in [prefix, "first-sentinel", "second-sentinel"]:
+            document.add_paragraph(text)
+        buffer = io.BytesIO()
+        document.save(buffer)
+        return buffer.getvalue()
+    from reportlab.pdfgen import canvas
+    buffer = io.BytesIO()
+    document = canvas.Canvas(buffer, invariant=1)
+    for text in [prefix or None, "first-sentinel", "second-sentinel"]:
+        if text is not None:
+            document.drawString(72, 720, text)
+        document.showPage()
+    document.save()
+    return buffer.getvalue()
+
+
+async def _parse_native(kind, content, limit):
+    from core.auto_document_ingestion import DocumentParser
+    if kind == "csv":
+        return DocumentParser._parse_csv(content, max_chars=limit)
+    parser = DocumentParser._parse_pdf if kind == "pdf" else DocumentParser._parse_docx
+    return await parser(content, max_chars=limit)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["csv", "pdf", "docx"])
+async def test_empty_units_do_not_spend_budget_or_hide_the_real_truncation(kind):
+    text = await _parse_native(kind, _empty_prefix_native_document(kind), 1)
+    assert "first-sentinel" in text
+    assert "second-sentinel" not in text
+    if kind == "csv":
+        assert "extraction budget reached: processed 2 sections" in text
+        assert "any further sections were not extracted" in text
+    else:
+        assert "extraction budget reached: showing 2 of 3 sections" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["csv", "pdf", "docx"])
+async def test_zero_text_budget_cannot_create_marker_only_evidence(kind):
+    assert await _parse_native(kind, _empty_prefix_native_document(kind), 0) == ""
+
+
+@pytest.mark.asyncio
+async def test_docx_partially_read_table_reports_unread_rows():
+    from docx import Document
+    from core.auto_document_ingestion import DocumentParser
+
+    document = Document()
+    table = document.add_table(rows=3, cols=1)
+    for row, value in zip(table.rows, ["first-sentinel", "second-sentinel", "third-sentinel"]):
+        row.cells[0].text = value
+    buffer = io.BytesIO()
+    document.save(buffer)
+    text = await DocumentParser._parse_docx(buffer.getvalue(), max_chars=1)
+    assert "first-sentinel" in text
+    assert "second-sentinel" not in text
+    assert "extraction budget reached: showing 1 of 3 sections" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["csv", "pdf", "docx"])
+async def test_whitespace_only_units_do_not_hide_later_source_at_budget(kind):
+    text = await _parse_native(kind, _empty_prefix_native_document(kind, "   "), 1)
+    assert "first-sentinel" in text
+    assert "second-sentinel" not in text
+    if kind == "csv":
+        assert "extraction budget reached: processed 2 sections" in text
+    else:
+        assert "extraction budget reached: showing 2 of 3 sections" in text

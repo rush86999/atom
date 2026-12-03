@@ -61,7 +61,7 @@ def env(tmp_path):
     executions = [
         AgentExecution(
             id="exec-1", agent_id="agent-1", tenant_id="tenant-1",
-            status="completed",
+            workspace_id="workspace-1", status="completed",
             metadata_json={"tool_errors": [{
                 "signature": "outlook.search_emails",
                 "error": "400 '@'",
@@ -69,7 +69,7 @@ def env(tmp_path):
             }]}),
         AgentExecution(
             id="exec-2", agent_id="agent-1", tenant_id="tenant-1",
-            status="completed",
+            workspace_id="workspace-1", status="completed",
             metadata_json={"tool_errors": [{
                 "signature": "outlook.search_emails",
                 "error": "400 '@' again",

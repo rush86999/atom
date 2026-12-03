@@ -1543,21 +1543,33 @@ def update_never_rule(
     return _serialize_never_rule(current)
 
 
-def delete_never_rule(db: Any, user_id: str, rule_id: str) -> bool:
+def delete_never_rule(db: Any, user_id: str, rule_id: str, *,
+                      expected_revision: Optional[int] = None) -> bool:
+    """Delete the owned revision actually inspected, preserving a peer winner."""
+    from sqlalchemy import delete
     from core.models import ActionAutonomyRule
 
-    row = (
-        db.query(ActionAutonomyRule)
-        .filter(
-            ActionAutonomyRule.id == str(rule_id),
-            ActionAutonomyRule.user_id == str(user_id),
-        )
-        .first()
-    )
+    row = _load_owned_never_rule(db, user_id, rule_id)
     if row is None:
         raise NeverRuleNotFound(rule_id)
-    db.delete(row)
+    loaded_revision = int(row.revision or 1)
+    if expected_revision is not None and int(expected_revision) != loaded_revision:
+        raise NeverRuleConflict(loaded_revision)
+    claimed = db.execute(
+        delete(ActionAutonomyRule).where(
+            ActionAutonomyRule.id == str(rule_id),
+            ActionAutonomyRule.user_id == str(user_id),
+            ActionAutonomyRule.revision == loaded_revision,
+        ).execution_options(synchronize_session=False)
+    )
+    if int(claimed.rowcount or 0) != 1:
+        db.rollback()
+        current = _load_owned_never_rule(db, user_id, rule_id)
+        if current is None:
+            raise NeverRuleNotFound(rule_id)
+        raise NeverRuleConflict(int(current.revision or 1))
     db.commit()
+    db.expire_all()
     invalidate_never_autonomous_cache(user_id=user_id)
     return True
 

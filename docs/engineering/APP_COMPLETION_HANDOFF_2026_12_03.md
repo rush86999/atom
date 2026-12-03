@@ -1,0 +1,89 @@
+# App completion handoff — December 3, 2026 (UTC)
+
+## Latest delivery checkpoint — December 3, after 11:00 UTC
+
+The original 143 claims, 18 goals, historical 111/123 result and `app_complete: false` still define the audit. Earlier sections are historical.
+
+- #1134 merged as `3bd63c4d626e`. Its PostgreSQL evidence covers controlled logical restore and authenticated SQL-backed readback. Production boot, files, vectors, point-in-time recovery and multi-worker behavior still need separate qualification.
+- #1135 merged as `124f09df5357` after 17 required checks and verification of 27 evidence references. It protects newer autonomy rules against stale delete requests.
+- #1140 merged as `a715ef6137a4` after 17 required checks. The two-line change restores the graduation guide section link.
+- #1129, #1138 and #1139 hit the same workflow lease timeout assertion in required CI. #1141 is the test correction. Backend job 144200927935 is active. Each affected delivery still needs passing checks on its reviewed head. Their earlier functional evidence remains under its executed source.
+- #1133 contains the actual integrated information-wait evidence from source `364e234b2a11`. Its parent #1129 still needs to merge before the evidence delivery can be reconciled onto main.
+- #1142 passed 16 focused hosted Auto-Dev scope and aggregation cases on `5e9428139c9c`. Required delivery checks are pending.
+- The canonical test-count run was cancelled after six diagnostic-hook controls passed and 14 collection errors were captured. The partial inventory cannot establish the 85,000 claim.
+- The 48-hour supervisor stopped after recording about 37 hours. The resume-only guard verified the original job, question, source tree and start clock before resuming it in session 17932. The initial record and database bytes still match. The documentation-only checkout revision differs, with identical backend trees. Final verification remains due after **21:34:17 UTC**. Preserve the original world and record any further supervision interruption separately.
+- The intended-recipient task work order is now at `06e27ff46cf7`. The existing creator notification and outbound send approval are distinct from routing a question to another person. The controlled recipient probe remains to be run after parent integration.
+
+## Earlier verified checkpoint — December3,01:00UTC
+
+This checkpoint supersedes the earlier queue instructions below; retain them as dated history, not new assignments. Current main is **87cfb4bceeba**, the accepted employee-original integration. All143 original claims/18 goals/historical111of123/app_complete:false remain unchanged.
+
+- **#1128 merged87cfb4bce** at00:57:56UTC after17trusted required successes,87Git locators and final source/main/review checks. Entire merged tree4919899c matches the reviewed union. Post-merge CI47007570925/Docker47007571124 are queued, not claimed passed.
+- **#1129 now targets main at364e234b2**. Actual parent87cf has the exact reviewed c98 tree. Eight duplicate squash hunks resolve to qualified child treea07ae5747: the entire source/test/CI tree is unchanged from actual2c2, with only20intended initial-information family differences from main. Original34 controls remain executed2c2; no new execution is fabricated. FreshCI47008109917/Docker47008109778/diagnostic47008104610 queued; final17 still required. Evidence#1133 remains separate and unaccepted.
+- **#1138 submitted atd69a20f24**: final native extraction runtime0ea5ee751 has153/153 controlled passes (80producer,19budget,54sources) versus133/153 baseline; samecaseIDs/no errors/skips. Complete producer-file29/budget-file19 pass. Original0e7/e87/698 records remain separate; controlled child embedding leaf is carried to both compared runtimes.28source/66artifact locators94verified; entire backendtree matches executed0ea. Final delivery17/current-main integration/review pending; no app/model/production acceptance. Earlier instructions to await698 or final0ea are superseded.
+- The intended-recipient coordination work order advances to5c40a5109 with official Temporal/Microsoft durable-event research; reuse existing mechanisms and separate delivery routing from effect/answer authority. It remains prepared, not implemented; dependency1129 is still pending.
+- Main web first/mobile last, single-tenant safety, unresolved unpublished-source export authority, no deployment and protected real48hour clock are unchanged. Latest internal space14.17GiB; heavy checks remain hosted.
+
+
+## Earlier December3 reconciliation — historical snapshot
+
+Remote main verified at `2d16f56c166b`. This dated checkpoint supersedes only older delivery-state observations, including the December2 handoff. Preserve **143 original claim identities**, **18 canonical goals**, historical **111/123**, and **app_complete: false**. The [original audit](APP_COMPLETION_REQUIREMENT_AUDIT_2026_11_07.json) and [current goal map](CURRENT_GOAL_MAP_2026_11_17.md) retain the full completion scope. Single tenant; main web first, mobile last. No new completion percentage or deadline is established.
+
+## Merged deliveries
+
+| PR | Merge | Verified scope |
+| --- | --- | --- |
+| #1119 | `3b2cea4ec` | Graduation reference correction; no real-model competence claim. |
+| #1121 | `97d431526` | Installation/Ollama reference correction; no new setup/model qualification. |
+| #1122 | `cd7cc5888` | Scoped teaching successor:57 focused hosted3.11 controls;338pass/7same affected failures.3.14 setup executed zero tests, not qualified. Frozen1116 remains untouched. |
+| #1123 | `b2e17be6e` | Operator navigation/migration guidance; no executed migration. |
+| #1125 | `96600aaf4` | Explicit SQLite physical-DDL transaction in the event test fixture. Schema/isolation preserved; no application-speed claim. Post-merge CI46916059472 and Docker46916059508 passed. |
+| #1126 | `26737dbd9` | Four reference guides/five changed diagrams; sources/renders reviewed at their declared scope, not production architecture acceptance. |
+| #1127 | `3ded3adb4` | API delivery and harness/Office reference truth.28 Git locators and merged-tree identity verified. |
+| #1130 | `a081f7aff` | Static mutation declaration comparison only; no runtime route acceptance. |
+| #1124 | `2d16f56c1` | Original guided launch recovery;65 locators verified,17 exact-head required successes, reviewed integrated tree preserved. |
+
+Later post-merge main runs remain separately subject to readback. Do not infer their success from premerge checks or the #1125 post-merge result.
+
+## Pending exact-source deliveries
+
+| PR/head at readback | Evidence and next requirement |
+| --- | --- |
+| #1128 `c98fd726f` | Actual integrated18 focused controls,446/446 baseline/candidate affected cases and one served browser case pass. Reload recovers the original task with one admission/task/receipt. Screenshot remains blocked/business unresolved, not a finished report.87 evidence locators and current-main union verified.14/17 required contexts passed at readback, no failures; remaining jobs are active. Final checks/source/main/reviews must be rechecked before merge. |
+| #1129 `2c2a5b955` | Actual34 controls pass, including original information wait and controlled process continuations; runtime unchanged from qualified795 except inherited accepted changes. Historical fixed-epoch clock attempt was insufficient; current whole-second clock retains the budget-start guard and exact duplicate-ledger equality. Stacked on1128: accept parent, integrate actual main, retarget and obtain fresh17 checks before merging. Virtual72hours is not actual days-duration proof. |
+| #1133 `346b1e91e` | Evidence-only companion on1129. Original795 packet retained plus clock overlay; parent/current-main/final delivery verification still required. |
+| #1134 `c5767afcd` | Controlled PostgreSQL15.20 restore executed at97f8740a8:383 tables/content, bounded parser-canonical schema, sequence checks and fresh-process ordinary-auth/API readback. Raw CHECK-deparse difference retained, not waived. Relevant schema/auth files unchanged through main2d16; whole backend is not byte-identical. No files/vectors/PITR/roles/production boot/soak/multiworker claim. Final17 pending. |
+| #1135 `9ae923cd4` | Revision-bound stale-policy deletion; previous51a hosted104 policy/26 UI controls pass. Current main integration requires fresh17 gates; broader mutation authority/receipt family is not closed by this repair. |
+| #1136 `730172c8e` | Three broken architecture implementation links corrected.393 simple canonical local links checked; no missing paths after correction. Not a fragment/remote/content-completeness audit. Final17 pending. |
+
+These heads are snapshots. Resolve the actual remote head before taking ownership; never inherit another head's green status. The bounded1128 observer finished without merging while checks were pending. No standing observer should be assumed live without checking its handle.
+
+## Active extraction family, not yet a PR or acceptance
+
+Branch `codex/document-empty-unit-repair-20261202`: blank native PDF input returned200 with an indexed row in original0e7. Candidatee87 fixes empty-unit traversal/marker-only refusal for PDF/DOCX/CSV, counts DOCX rows honestly and uses extractor revision5. Existing version4 extractions need re-ingestion to qualify as current; opaque exact-match behavior is unchanged. No owner worker restart, data deletion, migration or re-ingestion was performed.
+
+Hosted run46998999710/job143886130013 at **e87fc872a0a3**: producer74/74 versus baseline68/74; budget16/16 versus9/16; affected sources51/54 in both, same three failure IDs from offline embedding fixture storage. All case IDs match, no errors/skips. Raw results are retained; a green comparison is not an all-tests pass.
+
+Four additional separator-only empty-cell negative controls are pushed at **69817c602**; run47001147959/job143893813591 is active at readback. Do not alter/relabel its executed source. Test-only preparation **8dd03d215** on `codex/document-source-fixture-preparation-20261203` installs the existing deterministic384-vector leaf in each scratch child and carries the same worker to baseline. It has not been executed and claims no embedding quality. Wait for the measured empty-cell negative before any runtime follow-up.
+
+The existing `docs/engineering/work_orders/DOCUMENT_EMPTY_UNIT_REPAIR_2026_12_02.md` is on those unmerged branches, not assumed present on main. Native extraction scope excludes OCR, arbitrary layout, optional Docling, model grounding and whole-app competence.
+
+## Protected real-time trial
+
+The original48hour trial at source `d6d9b82a85df` began December1 at21:34:17.517239UTC. Its actual24hour fresh-process checkpoint at86,404.72elapsed seconds retained the same job/execution/pending information request, zero board-task effects and zero controlled model calls. This is not a48hour pass or independent transport instrumentation. SupervisorPID64351 was directly verified alive December3; do not rely on a stale status file alone.
+
+**It cannot qualify before December3 at21:34:17.517239UTC.** Preserve its original clock, source and scratch world. Do not restart, move, reseed or clean it. After the real boundary, verify the original identity, one durable effect and duplicate/changed-answer behavior from the retained process results.
+
+## Laptop, CLI and delivery rules
+
+About14.15GiB internal free at readback. Heavy app tests, builds, installs, servers and browser campaigns remain hosted. Do not delete active worlds, live databases, credentials, source, original negatives, retained evidence or shared Git object parents. Low-space cleanup requires proven inactivity/reproducibility; cold writes require the configured mounted volume UUID/marker/symlink/writable checks and full relocation/restore verification. A connected drive alone is insufficient authorization to use an unverified destination.
+
+OpenCode/ZCode preferences remain, but unpublished-source export is still blocked by the unresolved explicit approval requirement. Do not bypass it through public links or assume current quotas. The qualified OpenCode advisory lane was fictional/source-free/tool-denied; ZCode tool-denial remains unqualified. No live provider/model/spend/send/deployment authority is inferred.
+
+Good PRs may merge only after17 trusted exact-head required successes and final source/evidence/current-main/review verification. Owner-authorized review-only administrator override applies when the author account cannot self-approve; no CI waiver, protection change or fabricated separate reviewer. No deployment. Preserve superseded1131/1132 and older negative branches/finding history.
+
+## Continue the full objective
+
+Finish current deliveries and source-bound evidence; verify post-merge runs; let the protected trial reach its original boundary. Continue unfamiliar real-model competence, connected-source/provider breadth when authorized, exact mutation families, generic intended-recipient dependency coordination, operator/files/vectors/PITR/multiworker/soak/performance and canonical documentation review. The preserved1035 stock-specific owner-handoff intent is not proven superseded: use the prepared general-task work order rather than merging its historical22 commits. Training/graduation remains a central differentiator, with unrestricted autonomy as the permitted earned end state and domain exceptions; synthetic controls do not prove that end state.
+
+Separate wording-only preparation `779d7e94d` on `codex/assignments-page-wording-20261203` replaces technical task-page introduction text. It has no PR/hosted qualification yet and changes no task status, authority or consumer behavior. Do not let preparations replace delivery or the original143-claim audit.

@@ -1,0 +1,55 @@
+name: Admitted governance decision measurement pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/governance-decision-measurement-20261203]
+permissions:
+  contents: read
+jobs:
+  declared-synthetic-measurement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install existing hosted dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Three sequential fresh-process measurements with real action budget
+        env:
+          TESTING: '1'
+          PYTEST_VERSION: ci
+          PYTHON_DOTENV_DISABLED: '1'
+          ENVIRONMENT: testing
+          SECRET_KEY: ci-test-secret-key
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          ATOM_RUN_GOVERNANCE_MEASUREMENT: '1'
+          ATOM_GOVERNANCE_MEASUREMENT_SAMPLES: '300'
+        run: |
+          mkdir -p "$RUNNER_TEMP/governance-decision-results"
+          for measurement_iteration in 1 2 3; do
+            export ATOM_GOVERNANCE_MEASUREMENT_SCRATCH="$RUNNER_TEMP/admitted-governance-$measurement_iteration"
+            mkdir "$ATOM_GOVERNANCE_MEASUREMENT_SCRATCH"
+            export DATABASE_URL="sqlite:///$ATOM_GOVERNANCE_MEASUREMENT_SCRATCH/startup.db"
+            export ATOM_DATA_DIR="$ATOM_GOVERNANCE_MEASUREMENT_SCRATCH/data"
+            export ATOM_LANCEDB_PATH="$ATOM_GOVERNANCE_MEASUREMENT_SCRATCH/lance"
+            export LANCEDB_URI="$ATOM_LANCEDB_PATH"
+            export ATOM_OFFICE_DIR="$ATOM_GOVERNANCE_MEASUREMENT_SCRATCH/office"
+            export PYTHONPATH="$GITHUB_WORKSPACE/backend:$GITHUB_WORKSPACE"
+            export ATOM_GOVERNANCE_MEASUREMENT_OUTPUT="$RUNNER_TEMP/governance-decision-results/result-$measurement_iteration.json"
+            python -m pytest -c /dev/null --rootdir backend --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p pytest_timeout -p tests.controlled_network_guard scripts/measurements/test_admitted_governance_decision.py -q --tb=short --timeout=300 --timeout-method=thread --basetemp "$ATOM_GOVERNANCE_MEASUREMENT_SCRATCH/cases" --junitxml "$RUNNER_TEMP/governance-decision-results/junit-$measurement_iteration.xml"
+          done
+      - name: Retain original samples and failures, not databases
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admitted-governance-measurement-python311
+          path: ${{ runner.temp }}/governance-decision-results/
+          if-no-files-found: warn
+          retention-days: 30

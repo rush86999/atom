@@ -17,6 +17,12 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December2 current-schema SQL recovery — submitted controlled proof
+
+[PR1134](https://github.com/rush86999/atom/pull/1134) now carries source `97f8740a8dde` and [the current-schema record](POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md):383table counts/content digests, canonical recorded catalogs, sequences and seven heads match after logical restore. Two fresh restored canonical API processes pass normal-auth identity/scope/Canvas/owner-rule readbacks; source public state stays unchanged and the owned container is removed. PostgreSQL's own bounded CHECK reparse resolves a recorded cast-display difference; raw fingerprints and original negatives remain retained. Status behavior and a changed-CHECK distinction are checked.
+
+Final17delivery gates/current-main/review are pending. The controlled startup gate is not production boot, browser, roles/ACLs/extensions, files/vectors, PITR, container durability or multi-worker/soak qualification. Original143claims/18goals/historical111of123/app_complete:false remain unchanged; this does not close goal16 or whole-app completion.
+
 ## December2 task recovery merged; current-source teaching prepared
 
 [PR1115](https://github.com/rush86999/atom/pull/1115) merged as `0f1b4d81f` after all17required checks succeeded at exact `f73ef5f845f1`; the complete merged tree matches that tested head. Four retained packets resolve113source references (including overlap)/70artifact references with zero mismatch;3existing postflight joins passed. Fresh main Docker46824149073 passed; CI46824148973 remains separately observed. Frozen #1113/#1114 predecessors remain preserved. No deployment occurred.

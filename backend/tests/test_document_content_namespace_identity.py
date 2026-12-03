@@ -20,6 +20,8 @@ provider, browser or live database is called. Authored only; not executed here.
 """
 from __future__ import annotations
 
+from tests.extraction_fixtures import current_extraction_prefix
+
 import json
 import uuid
 from types import SimpleNamespace
@@ -240,7 +242,7 @@ def test_forged_ingest_metadata_cannot_override_trusted_scope(exported):
         "metadata": {
             "doc_id": forged_id,
             "pg_document_id": forged_id,
-            "source_content_hash": "ev4:" + "a" * 64,
+            "source_content_hash": current_extraction_prefix() + "a" * 64,
             "workspace_id": "foreign-workspace",
             "tenant_id": "foreign-tenant",
             "custom_note": "kept",
