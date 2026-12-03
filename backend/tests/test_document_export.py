@@ -8,6 +8,8 @@ No model/provider/browser/live database is used.
 """
 from __future__ import annotations
 
+from tests.extraction_fixtures import current_extraction_prefix
+
 import hashlib
 import json
 import os
@@ -350,7 +352,7 @@ def test_known_indexed_binding_without_sql_row_refuses(exported):
     _seed_vector(
         exported, text=text, doc_id=doc_id,
         metadata={"title": "indexed.txt", "file_name": "indexed.txt",
-                  "source_content_hash": "ev4:" + "a" * 64,
+                  "source_content_hash": current_extraction_prefix() + "a" * 64,
                   "pg_document_id": doc_id},
     )
     response = exported.client.get(
@@ -369,7 +371,7 @@ def test_known_indexed_binding_without_index_version_refuses(exported):
         metadata={"title": "sqlonly.txt", "file_name": "sqlonly.txt",
                   "pg_document_id": doc_id},
     )
-    _seed_sql(exported, doc_id, version="ev4:" + "b" * 64)
+    _seed_sql(exported, doc_id, version=current_extraction_prefix() + "b" * 64)
     response = exported.client.get(
         f"/api/documents/{doc_id}/export", params={"format": "text"})
     assert response.status_code == 409, response.text
@@ -383,7 +385,7 @@ def test_wrong_indexed_identity_refuses(exported):
     _seed_vector(
         exported, text=text, doc_id=doc_id,
         metadata={"title": "wrongid.txt", "file_name": "wrongid.txt",
-                  "source_content_hash": "ev4:" + "c" * 64,
+                  "source_content_hash": current_extraction_prefix() + "c" * 64,
                   "pg_document_id": "different-document"},
     )
     response = exported.client.get(
@@ -399,10 +401,10 @@ def test_contradictory_versions_refuse(exported):
     _seed_vector(
         exported, text=text, doc_id=doc_id,
         metadata={"title": "contradict.txt", "file_name": "contradict.txt",
-                  "source_content_hash": "ev4:" + "d" * 64,
+                  "source_content_hash": current_extraction_prefix() + "d" * 64,
                   "pg_document_id": doc_id},
     )
-    _seed_sql(exported, doc_id, version="ev4:" + "e" * 64)
+    _seed_sql(exported, doc_id, version=current_extraction_prefix() + "e" * 64)
     response = exported.client.get(
         f"/api/documents/{doc_id}/export", params={"format": "json"})
     assert response.status_code == 409, response.text
@@ -436,7 +438,7 @@ def test_old_extractor_version_refuses(exported):
 def test_explicit_non_fresh_authority_refuses(exported, freshness, status, code):
     text = f"Non-fresh {freshness} content.\n"
     doc_id = f"fresh-{uuid.uuid4().hex[:12]}"
-    version = "ev4:" + "a" * 64
+    version = current_extraction_prefix() + "a" * 64
     _seed_vector(
         exported, text=text, doc_id=doc_id,
         metadata={"title": "fresh.txt", "file_name": "fresh.txt",
@@ -462,7 +464,7 @@ def test_unrecognized_or_revoked_freshness_is_never_authoritative(
     """
     text = f"Unrecognized freshness {freshness!r} content.\n"
     doc_id = f"unknownfresh-{uuid.uuid4().hex[:12]}"
-    version = "ev4:" + "a" * 64
+    version = current_extraction_prefix() + "a" * 64
     _seed_vector(
         exported, text=text, doc_id=doc_id,
         metadata={"title": "unknown-fresh.txt", "file_name": "unknown-fresh.txt",
@@ -481,7 +483,7 @@ def test_unrecognized_or_revoked_freshness_is_never_authoritative(
 def test_foreign_workspace_and_unknown_document_are_not_found(exported):
     text = "Foreign workspace content.\n"
     doc_id = f"foreign-{uuid.uuid4().hex[:12]}"
-    version = "ev4:" + "a" * 64
+    version = current_extraction_prefix() + "a" * 64
     _seed_vector(
         exported, text=text, doc_id=doc_id,
         metadata={"title": "foreign.txt", "file_name": "foreign.txt",
@@ -547,7 +549,7 @@ def test_client_path_url_and_original_parameters_refuse(exported):
 def test_unicode_and_header_injection_names_are_safe(exported):
     text = "Unicode filename content.\n"
     doc_id = f"name-{uuid.uuid4().hex[:12]}"
-    version = "ev4:" + "a" * 64
+    version = current_extraction_prefix() + "a" * 64
     name = '../../etc/pa"ss\r\nX-Injected: yes 日本語.txt'
     _seed_vector(
         exported, text=text, doc_id=doc_id,

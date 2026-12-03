@@ -36,6 +36,8 @@ sources.  The assertion remains unchanged after the producer repair.
 """
 from __future__ import annotations
 
+from tests.extraction_fixtures import current_extraction_prefix
+
 import contextlib
 import json
 import uuid
@@ -199,7 +201,7 @@ def _seed_peer(ctx):
     """Create a real prior SQL + Lance peer that must survive the probe."""
     text = f"pre-existing peer document {uuid.uuid4().hex}\n"
     doc_id = f"peer-{uuid.uuid4().hex[:12]}"
-    version = "ev4:" + "a" * 64
+    version = current_extraction_prefix() + "a" * 64
     _seed_vector(
         ctx, text=text, doc_id=doc_id,
         metadata={
