@@ -122,8 +122,8 @@
       "Run reviewed dataset scope and legacy-provenance controls",
       "Run original assignment launch and request-cancellation controls",
       "Run original employee preparation and dispatch-proof controls",
-      "Run initial employee information-wait and source-trigger controls",
-      "Run native extraction empty-unit budget controls"
+      "Run native extraction empty-unit budget controls",
+      "Run initial employee information-wait and source-trigger controls"
     ],
     "backend-oracle": [
       "Run shared ORACLE registry verification controls"
@@ -254,8 +254,8 @@
       "Run reviewed dataset scope and legacy-provenance controls",
       "Run original assignment launch and request-cancellation controls",
       "Run original employee preparation and dispatch-proof controls",
-      "Run initial employee information-wait and source-trigger controls",
-      "Run native extraction empty-unit budget controls"
+      "Run native extraction empty-unit budget controls",
+      "Run initial employee information-wait and source-trigger controls"
     ]
   },
   "lineage_owners": {
