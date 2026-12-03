@@ -1,0 +1,129 @@
+{
+  "schema": "git-blob-prefix-locators-v1",
+  "source_checkpoint": "97f8740a8dde",
+  "sources": {
+    "scripts/acceptance/current_schema_pg_restore.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "49faa8033afd"
+    },
+    "scripts/acceptance/hosted_restore_guard/sitecustomize.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "d00ec739f67e"
+    },
+    "scripts/tests/test_hosted_restore_guard.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "21be723bee97"
+    },
+    ".github/workflows/postgres-current-restore.yml": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "473c8e4d936b"
+    },
+    "backend/scripts/initialize_postgres.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "04ec70803367"
+    },
+    "backend/main_api_app.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "da4b8f90253b"
+    },
+    "backend/core/models.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "b2070fe4994a"
+    },
+    "backend/core/models_registration.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "608cd4be2e7e"
+    },
+    "backend/core/database.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "0d719c1fcf7d"
+    },
+    "backend/core/auth.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "ef631b77b266"
+    },
+    "backend/api/auth_routes.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "bc9b42ccf8f9"
+    },
+    "backend/api/canvas_routes.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "5fa947142934"
+    },
+    "backend/api/autonomy_routes.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "11d4b8efe314"
+    },
+    "backend/core/autonomy_policy.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "495f09eab83e"
+    },
+    "backend/core/canvas_grade_runs.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "a4686af54370"
+    },
+    "backend/alembic/versions/20261121_canvas_grade_runs.py": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_blob_prefix": "b3a56ebfee05"
+    }
+  },
+  "runtime_trees": {
+    "backend": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_tree_prefix": "ed70f5eec27d"
+    },
+    "frontend-nextjs": {
+      "source_checkpoint": "97f8740a8dde",
+      "git_tree_prefix": "136eba4162a0"
+    }
+  },
+  "historical_harnesses": {
+    "7f644d297fc7": {
+      "path": "scripts/acceptance/current_schema_pg_restore.py",
+      "git_blob_prefix": "b085e5faf82d"
+    },
+    "71782a5e7d1c": {
+      "path": "scripts/acceptance/current_schema_pg_restore.py",
+      "git_blob_prefix": "4575b68eb88a"
+    },
+    "0075dd049c95": {
+      "path": "scripts/acceptance/current_schema_pg_restore.py",
+      "git_blob_prefix": "6add40de87c8"
+    },
+    "ab704fc0670b": {
+      "path": "scripts/acceptance/current_schema_pg_restore.py",
+      "git_blob_prefix": "f698051b7a52"
+    },
+    "23431a8e629f": {
+      "path": "scripts/acceptance/current_schema_pg_restore.py",
+      "git_blob_prefix": "0fb8985e97de"
+    }
+  },
+  "updated_documents": {
+    "docs/engineering/POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md": "9a24685b486f",
+    "docs/engineering/work_orders/CURRENT_SCHEMA_RESTORE_2026_12_02.md": "0adc47c467e9",
+    "docs/engineering/CURRENT_GOAL_MAP_2026_11_17.md": "ef01e088a1a7",
+    "docs/engineering/APP_GOALS_INDEX.json": "b16bf752342d"
+  },
+  "artifacts": {
+    "PROVENANCE.json": "cd6f25ce644c",
+    "README.md": "3824671fe2d1",
+    "logs/hosted-qualification-steps.log": "e561a10cd9d4",
+    "negative/0075/diagnostics.json": "8b237ae5d2e5",
+    "negative/0075/result.json": "7b5f81502ff9",
+    "negative/23431/diagnostics.json": "c8d8f7c06cbf",
+    "negative/23431/result.json": "db24912ffbc5",
+    "negative/71782/diagnostics.json": "2ec5bda1db20",
+    "negative/71782/result.json": "4c63272a3df4",
+    "negative/7f644/diagnostics.json": "ae9db92336e3",
+    "negative/7f644/result.json": "0aafe832f532",
+    "negative/ab704/catalog-difference.json": "615d16c3cb4b",
+    "negative/ab704/diagnostics.json": "2ec5bda1db20",
+    "negative/ab704/result.json": "e99cb9aebeda",
+    "positive/diagnostics.json": "12e8e3010ea2",
+    "positive/restored-snapshot.json": "9c234628499b",
+    "positive/result.json": "07ddfae30ed4",
+    "positive/source-snapshot.json": "9c234628499b",
+    "verification.json": "f0a4bd4b177e"
+  }
+}
