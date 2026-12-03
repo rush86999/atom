@@ -453,3 +453,32 @@ def test_literal_budget_marker_is_real_source_when_present_in_file(
     assert exported_payload["content"] == opened["content"]
     assert exported_payload["provenance_status"] == "authoritative"
     assert exported_payload["source_version_status"] == "matched"
+
+
+@pytest.mark.parametrize("kind,cell", [
+    ("csv", ""), ("csv", " \t "),
+    ("docx", ""), ("docx", " \t "),
+])
+def test_empty_cells_do_not_become_separator_only_source(
+        exported, monkeypatch, tmp_path, kind, cell):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    if kind == "csv":
+        monkeypatch.setattr("core.sheet_dataset_service.sheet_datasets_enabled", lambda: False)
+        buffer = io.StringIO()
+        import csv
+        csv.writer(buffer).writerow([cell, cell])
+        payload = buffer.getvalue().encode()
+        mime = "text/csv"
+    else:
+        document = Document()
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = cell
+        table.cell(0, 1).text = cell
+        buffer = io.BytesIO()
+        document.save(buffer)
+        payload = buffer.getvalue()
+        mime = None
+    before = _storage_snapshot(exported)
+    response = _post(exported, payload, "empty-cells." + kind, mime)
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)

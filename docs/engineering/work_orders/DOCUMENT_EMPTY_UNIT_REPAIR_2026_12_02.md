@@ -23,3 +23,9 @@ The full budget file is added as a distinct permanently gated isolated CI step w
 ## Limits
 
 Native fallback only; optional Docling is disabled in controlled source cases. No OCR, arbitrary layout/table/order fidelity, provider extraction, model grounding, browser, production rollout, PostgreSQL/multiworker/soak or whole-app completion. Existing malformed-CSV fallback behavior outside these controlled inputs is not qualified by this packet. Preserve all143 original claims/18 goals/historical111of123 and app_complete:false.
+
+## First hosted candidate result and next negative
+
+Executed source e87fc872a0a3, run46998999710/job143886130013: producer74/74 and budget16/16 pass. Frozen main passed68/74 and9/16 respectively. Both source cohorts pass51/54 with the same three failure IDs; retained traces identify unavailable offline FastEmbed weights during source fixture storage. No errors/skips, identical case IDs. Raw artifacts remain retained; the green comparison is not a whole-app pass.
+
+Source review then identified an unmeasured shape: joining multiple empty or whitespace-only CSV/DOCX cells introduces separator text even without cell content. Four additional public upload/refusal twins are carried into both runtimes, with complete producer-file expected count27. This commit changes tests/comparison expectation only; runtime remains e87. Their failure or success must be measured before any additional runtime repair. Genuine punctuation/nonempty content must remain accepted.
