@@ -1,0 +1,84 @@
+independent-delete-race	Original current-main delete race and unchanged positive	﻿2026-12-02T20:56:38.0689097Z ##[group]Run python -m pytest tests/test_never_rule_delete_original_probe.py -q --tb=short --timeout=120 --junitxml="${RUNNER_TEMP}/never-rule-probe/result.xml"
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0689937Z ^[[36;1mpython -m pytest tests/test_never_rule_delete_original_probe.py -q --tb=short --timeout=120 --junitxml="${RUNNER_TEMP}/never-rule-probe/result.xml"^[[0m
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0781779Z shell: /usr/bin/bash -e {0}
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0782182Z env:
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0782408Z   TESTING: 1
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0782701Z   PYTEST_VERSION: ci
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0782943Z   PYTHON_DOTENV_DISABLED: 1
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0783175Z   HF_HUB_OFFLINE: 1
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0783430Z   TRANSFORMERS_OFFLINE: 1
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0783767Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0784227Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0784592Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0784928Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0785564Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0785974Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0786393Z   [synthetic CI signing-key environment entry redacted]
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0786833Z   DATABASE_URL: sqlite:////home/runner/work/_temp/never-rule-probe/base.db
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0787259Z   ATOM_DATA_DIR: /home/runner/work/_temp/never-rule-probe/data
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:38.0787576Z ##[endgroup]
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:43.8096974Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:44.6105799Z tests/test_never_rule_delete_original_probe.py::test_unchanged_owned_rule_delete_remains_supported 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:44.6106675Z -------------------------------- live log setup --------------------------------
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:44.6107955Z 2026-12-02 20:56:44 [    INFO] EscalationManager initialized
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:44.6108491Z 2026-12-02 20:56:44 [    INFO] CognitiveTierService initialized for workspace: default
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:44.6121596Z 2026-12-02 20:56:44 [    INFO] EscalationManager initialized
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:44.6122332Z 2026-12-02 20:56:44 [    INFO] CognitiveTierService initialized for workspace: default
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:44.6125933Z 2026-12-02 20:56:44 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:44.6186496Z 2026-12-02 20:56:44 [    INFO] AgentTaskRegistry initialized
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:56:45.8573896Z PASSED                                                                   [ 50%]
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9474615Z tests/test_never_rule_delete_original_probe.py::test_stale_delete_preserves_peer_newer_enabled_policy FAILED [100%]
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9475136Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9475520Z =================================== FAILURES ===================================
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9476035Z ____________ test_stale_delete_preserves_peer_newer_enabled_policy _____________
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9476728Z tests/test_never_rule_delete_original_probe.py:55: in test_stale_delete_preserves_peer_newer_enabled_policy
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9477346Z     assert winner is not None, 'Stale delete removed peer newer enabled policy'
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9477829Z E   AssertionError: Stale delete removed peer newer enabled policy
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9478228Z E   assert None is not None
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9478629Z =============================== warnings summary ===============================
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9479158Z ../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9480124Z   /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9480976Z     self.import_plugin(import_spec)
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9481144Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9481431Z ../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/schemathesis/generation/coverage.py:305
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9482867Z   /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/schemathesis/generation/coverage.py:305: DeprecationWarning: jsonschema.exceptions.RefResolutionError is deprecated as of version 4.18.0. If you wish to catch potential reference resolution errors, directly catch referencing.exceptions.Unresolvable.
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9483936Z     ref_error: type[Exception] = jsonschema.RefResolutionError,
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9484164Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9484395Z ../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/pytest_freezegun.py:17
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9484933Z ../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/pytest_freezegun.py:17
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9485640Z ../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/pytest_freezegun.py:17
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9486156Z ../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/pytest_freezegun.py:17
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9486867Z   /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/pytest_freezegun.py:17: DeprecationWarning: distutils Version classes are deprecated. Use packaging.version instead.
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9487535Z     if LooseVersion(pytest.__version__) < LooseVersion('3.6.0'):
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9487737Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9488021Z tests/test_never_rule_delete_original_probe.py::test_unchanged_owned_rule_delete_remains_supported
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9488645Z   /home/runner/work/atom/atom/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9489112Z     """
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9489217Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9489420Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9489875Z --- generated xml file: /home/runner/work/_temp/never-rule-probe/result.xml ----
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9490309Z ======================== WARNING: Low Assertion Density ========================
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9490653Z   tests/test_chat_transport.py: 0.112 (target: 0.15)
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9491001Z   tests/test_temporal_w3_hierarchy_windows.py: 0.089 (target: 0.15)
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9491345Z   tests/test_pdf_canvas_governance.py: 0.147 (target: 0.15)
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9491902Z   tests/test_planner_request_relevance.py: 0.119 (target: 0.15)
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9492244Z   tests/test_acceptance_barrier.py: 0.139 (target: 0.15)
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9492590Z =========================== short test summary info ============================
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9493188Z FAILED tests/test_never_rule_delete_original_probe.py::test_stale_delete_preserves_peer_newer_enabled_policy - AssertionError: Stale delete removed peer newer enabled policy
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9493776Z assert None is not None
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9494077Z =========================== warnings summary (final) ===========================
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9494388Z <unknown>:314
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9494717Z   <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9494913Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9495023Z <unknown>:925
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9495440Z   <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9495699Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9495783Z <unknown>:1
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9496065Z   <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9496270Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9496383Z <unknown>:131
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9496645Z   <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9496856Z 
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9497072Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:07.9497469Z ================== 1 failed, 1 passed, 11 warnings in 24.53s ===================
+independent-delete-race	Original current-main delete race and unchanged positive	2026-12-02T20:57:09.2928807Z ##[error]Process completed with exit code 1.

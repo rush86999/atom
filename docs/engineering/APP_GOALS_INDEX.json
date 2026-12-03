@@ -233,5 +233,11 @@
     "product_source": "e58bdf314a5eea6f53a98ee540792968c072914e",
     "merged_equivalent_tree": "446a723e1ad5ae5e76b51b383ade0964a481668e",
     "scope": "Synthetic core-profile real-browser account/settings/document boundaries; partial settings, no provider inference or broad readiness regrade. Original 143 claims / 18 goals unchanged."
+  },
+  "current_schema_restore_2026_12_02": {
+    "path": "docs/engineering/POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md",
+    "product_source_prefix": "97f8740a8dde",
+    "scope": "Submitted controlled current-schema383-table canonical logical restore and normal-auth API readback across two fresh restored processes. Raw CHECK rendering difference retained; bounded PostgreSQL reconstruction/status/changed-CHECK controls. Not production boot/PITR/files/vectors/multiworker or whole-goal acceptance.",
+    "accepted": false
   }
 }

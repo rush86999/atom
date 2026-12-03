@@ -835,8 +835,7 @@ function RuleCard({
                     data-testid="autonomy-never-conflict"
                 >
                     <p>
-                        This rule changed elsewhere. Your edits are still here. Reload this rule
-                        before saving.
+                        {saveState.message || "This rule changed elsewhere. Your edits are still here. Reload this rule before saving or deleting."}
                     </p>
                     {typeof saveState.currentRevision === "number" && (
                         <p className="mt-0.5">Server revision: {saveState.currentRevision}</p>
@@ -884,7 +883,7 @@ function RuleCard({
                 <button
                     type="button"
                     onClick={onDelete}
-                    disabled={busy}
+                    disabled={busy || conflict}
                     aria-label={`Delete rule ${index + 1}`}
                     data-testid={tid("delete")}
                     className="ml-auto inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
@@ -1331,6 +1330,8 @@ export function AutonomyPanel({
     };
 
     const deleteRule = async (id: string) => {
+        if (saveStates[id]?.status === "conflict") return;
+        const displayedRule = rules.find((rule) => rule.id === id);
         if (typeof window !== "undefined") {
             const confirmed = window.confirm(
                 "Delete this never-autonomous rule? Deleting removes it and its history, so the task follows its normal topic setting again. Disable it instead if you only want to stop it matching."
@@ -1343,12 +1344,24 @@ export function AutonomyPanel({
             const { apiClient } = await import("../../lib/api-client");
             await apiClient.delete(`${RULE_COLLECTION}/${encodeURIComponent(id)}`, {
                 retry: false,
+                ...(typeof displayedRule?.revision === "number"
+                    ? { params: { expected_revision: displayedRule.revision } }
+                    : {}),
             });
             removeRuleLocally(id);
             setStatusMessage("Rule deleted.");
             load(false);
         } catch (deleteError) {
             const status = errorStatus(deleteError);
+            if (status === 409) {
+                const revision = (deleteError as any)?.response?.data?.current_revision;
+                updateSaveState(id, {
+                    status: "conflict",
+                    currentRevision: typeof revision === "number" ? revision : undefined,
+                });
+                setStatusMessage("");
+                return;
+            }
             if (status === 404) {
                 removeRuleLocally(id);
                 setRulesError("This rule is no longer available.");
@@ -1357,8 +1370,8 @@ export function AutonomyPanel({
                 return;
             }
             updateSaveState(id, {
-                status: "error",
-                message: "Could not delete this rule. The rule is still here.",
+                status: "conflict",
+                message: "Deletion could not be confirmed. Reload the rule before another attempt.",
             });
             setStatusMessage("");
         }
