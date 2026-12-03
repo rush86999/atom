@@ -1,6 +1,7 @@
 """Bind the exact open question with a real durable provider enrollment."""
 
 import asyncio
+import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -19,7 +20,7 @@ from core.assignment_observation_binding import bind_question_source
 from core.assignment_plan import new_assignment, new_step
 from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
-from core.models import TenantSetting, User, WorkflowExecution
+from core.models import GoalRun, TenantSetting, User, WorkflowExecution
 from core.task_lifecycle import TaskLifecycle, TaskLifecycleError
 from core.workflow_event_source_enrollment import enroll_source
 from core.workflow_event_observation import store_observation
@@ -309,7 +310,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
                 db, observation=observation, observation_arguments=arguments, session_factory=factory,
             ))
         assert len(results) == 1
-        return results[0]
+        return {"status": results[0]["status"]}
 
     waiting = lifecycle.get_task(run_id)
     assert accept("wrong-sender", "unrelated@example.invalid", "Answer: 12.50")["status"] == "ignored"
@@ -342,6 +343,30 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     replay = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
     assert replay == {"status": "already_applied"}
     assert lifecycle.get_task(run_id) == executed
+    if delivery == "catchup":
+        from core.workflow_event_source_catchup import _state, catchup_source_once
+
+        current_source = registrations.read_delivery_registration(
+            "connection", enrollment["operation_id"], db_factory=factory,
+        )
+        stored_proofs = _state(current_source)["last_coverage"]["assignment_replies"]
+        assert len(stored_proofs) == 1
+        assert next(iter(stored_proofs.values()))["run_id"] == run_id
+        with factory() as db:
+            run = db.get(GoalRun, run_id)
+            damaged = copy.deepcopy(run.parameters)
+            damaged["task_lifecycle"]["assignment"]["steps"][0]["reply_receipts"] = []
+            run.parameters = damaged
+            db.commit()
+        before_calls = list(provider["calls"])
+        with pytest.raises(registrations.SourceRegistrationError, match="SOURCE_CATCHUP_UNAVAILABLE"):
+            asyncio.run(catchup_source_once(
+                "connection", enrollment["operation_id"], adapter, db_factory=factory,
+            ))
+        assert provider["calls"] == before_calls
+        assert registrations.read_delivery_registration(
+            "connection", enrollment["operation_id"], db_factory=factory,
+        ) == current_source
 
 
 _RECOVERY_CHILD = """

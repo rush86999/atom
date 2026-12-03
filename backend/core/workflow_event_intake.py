@@ -203,9 +203,9 @@ async def admit_verified_observation(db, *, observation, observation_arguments, 
             observation, observation_arguments, sessions=session_factory,
         )
         if result['status'] in ('resolved', 'resumed'):
-            return [{'status': 'assignment_reply_accepted'}]
+            return [{'status': 'assignment_reply_accepted', 'assignment_run_id': result['run_id']}]
         if result['status'] == 'already_applied':
-            return [{'status': 'already_applied'}]
+            return [{'status': 'already_applied', 'assignment_run_id': result['run_id']}]
         return [{'status': 'ignored', 'reason': result.get('reason', 'reply_wait_changed')}]
     return await admit_verified_source_event(db, connection_id=document['connection_id'],
         source=document['source'], expected_identity=document['identity'], source_guard=sealed_guard,

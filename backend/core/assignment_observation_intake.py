@@ -12,7 +12,7 @@ from core.assignment_executor import AssignmentExecutor, AssignmentError
 from core.assignment_observation_binding import _PREFIX, observation_enrollment_digest
 from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
-from core.models import TenantSetting
+from core.models import GoalRun, TenantSetting
 from core.task_lifecycle import TaskLifecycle, TaskLifecycleConcurrencyError, TaskLifecycleError
 from core.workflow_event_observation import Observation, claim_observation, is_assignment_reply_subject
 
@@ -145,3 +145,30 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
         # owns the original run if this worker is lost here.
         await executor.resume(run_id)
     return {"status": result.get("status"), "run_id": run_id}
+
+
+def assignment_reply_proof(db, identity, run_id, observation_id):
+    """Return a stable receipt digest from the exact scoped assignment row."""
+    from core.assignment_launch_write_service import original_task_material_matches
+    from core.assignment_plan import canonical_sha256
+    from core.workflow_event_observation import ObservationError
+
+    run = db.query(GoalRun).filter_by(
+        id=run_id, created_by=identity["user_id"], tenant_id=identity["tenant_id"],
+        workspace_id=identity["workspace_id"],
+    ).with_for_update().one_or_none()
+    if run is None:
+        raise ObservationError("SOURCE_ASSIGNMENT_REPLY_UNVERIFIED")
+    params = run.parameters or {}
+    if "original_assignment_launch" in params and not original_task_material_matches(run):
+        raise ObservationError("SOURCE_ASSIGNMENT_REPLY_UNVERIFIED")
+    assignment = (params.get("task_lifecycle") or {}).get("assignment") or {}
+    receipts = [
+        receipt for step in assignment.get("steps", ()) for receipt in step.get("reply_receipts", ())
+        if receipt.get("reply_id") == f"provider-observation:{observation_id}"
+        and receipt.get("identity_kind") == "explicit"
+    ]
+    if len(receipts) != 1 or receipts[0].get("outcome") != "resolved":
+        raise ObservationError("SOURCE_ASSIGNMENT_REPLY_UNVERIFIED")
+    return {"run_id": run_id, "observation_id": observation_id,
+            "receipt_digest": canonical_sha256(receipts[0])}
