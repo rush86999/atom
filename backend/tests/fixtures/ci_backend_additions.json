@@ -1043,5 +1043,15 @@
       "TRANSFORMERS_OFFLINE": "1"
     },
     "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_employee_initial_information_probe.py tests/test_initial_information_patch_terminal.py tests/test_initial_information_process_recovery.py -q --tb=short\n"
+  },
+  {
+    "name": "Run verified assignment source observation controls",
+    "env": {
+      "TESTING": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/assignment_observation_ci.db",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "development"
+    },
+    "run": "python -m pytest tests/test_assignment_observation_binding.py -q --tb=short --timeout=120 --timeout-method=thread\n"
   }
 ]
