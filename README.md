@@ -213,7 +213,7 @@ not change the frozen 111/123 score or qualify universal employee judgment.
 | **Backup and restore** | A normal application child-process restart verified restored records and exact document bytes in an isolated local world; this is not whole-app disaster-recovery or crash-durability qualification. |
 | **Model-routing feedback** | Scoped business verdicts and shared conditional updates have SQLite and targeted PostgreSQL verification. Grounding support, unresolved decisions and satisfied business outcomes remain distinct. Served multi-model quality is still open. |
 
-See the [current completion and evidence map](docs/engineering/APP_COMPLETION_STATE_2026_11_07.md)
+See the [current completion and evidence map](docs/engineering/CURRENT_GOAL_MAP_2026_11_17.md)
 for exact source identities, retained negative results and remaining requirements.
 
 ### Long-running coordination: the product goal
