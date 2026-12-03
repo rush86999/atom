@@ -253,3 +253,52 @@ def test_reminder_respects_invoice_identity_from_lookup(
         assert raised.value.gap["checked_evidence"] == ["expected_invoice_id=mismatch"]
         assert drafts == []
     assert [read["invoice_number"] for read in reads] == [EXACT_NUMBER]
+
+
+def test_lookup_reads_only_the_authorized_sqlite_invoice(monkeypatch):
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from accounting.models import Invoice, InvoiceStatus
+    from core import database
+    from core.models import User, Workspace
+
+    engine = create_engine("sqlite://")
+    try:
+        for model in (Workspace, User, Invoice):
+            model.__table__.create(engine)
+        with Session(engine) as db:
+            db.add_all([
+                Workspace(id="ws-1", name="Books", tenant_id="tenant-1"),
+                Workspace(id="ws-2", name="Other books", tenant_id="tenant-1"),
+                User(id="actor-1", workspace_id="ws-1", tenant_id="tenant-1",
+                     email="actor@example.test", first_name="Test", last_name="Owner",
+                     role="member", status="active", is_active=True),
+            ])
+            day = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            for workspace, invoice_id, amount in (
+                ("ws-1", "inv-42", "1250.00"), ("ws-2", "inv-other", "2200.00")
+            ):
+                db.add(Invoice(
+                    id=invoice_id, workspace_id=workspace, customer_id="fixture-customer",
+                    invoice_number=EXACT_NUMBER, issue_date=day, due_date=day,
+                    amount=Decimal(amount), currency="USD", status=InvoiceStatus.OPEN,
+                ))
+            db.commit()
+        monkeypatch.setattr(database, "get_db_session", lambda: Session(engine))
+        result = asyncio.run(_invoice_lookup({"invoice_number": EXACT_NUMBER}, _context()))
+        assert result["invoice_id"] == "inv-42"
+        assert Decimal(result["data"]["amount"]) == Decimal("1250.00")
+        assert "customer_id" not in result["data"]
+
+        with pytest.raises(NeedsContext) as raised:
+            asyncio.run(_invoice_lookup(
+                {"invoice_number": EXACT_NUMBER}, _context(workspace_id="ws-2")))
+        assert raised.value.gap["checked_evidence"] == ["refused=actor_scope_mismatch"]
+        with Session(engine) as db:
+            assert db.query(Invoice).count() == 2
+    finally:
+        engine.dispose()
