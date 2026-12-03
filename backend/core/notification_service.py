@@ -641,6 +641,7 @@ def _workflow_notification_insert_statement(
     action_url: Optional[str] = None,
     action_label: Optional[str] = None,
     expected_recipient_email: Optional[str] = None,
+    require_current_workspace: bool = False,
 ):
     """Build the conditional in-app notification insert.
 
@@ -675,15 +676,18 @@ def _workflow_notification_insert_statement(
         )
         .exists()
     )
-    exact_membership = or_(
-        users.c.workspace_id == workspace_id,
-        select(memberships.c.user_id)
-        .where(
-            memberships.c.user_id == users.c.id,
-            memberships.c.workspace_id == workspace_id,
+    current_workspace = users.c.workspace_id == workspace_id
+    exact_membership = current_workspace
+    if not require_current_workspace:
+        exact_membership = or_(
+            current_workspace,
+            select(memberships.c.user_id)
+            .where(
+                memberships.c.user_id == users.c.id,
+                memberships.c.workspace_id == workspace_id,
+            )
+            .exists(),
         )
-        .exists(),
-    )
     authority = and_(
         users.c.id == user_id,
         func.lower(users.c.status) == UserStatus.ACTIVE.value,

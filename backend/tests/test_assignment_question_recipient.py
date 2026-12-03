@@ -3,7 +3,7 @@
 import pytest
 
 from api.notifications_routes import router as notifications_router
-from core.models import Notification, Tenant, Workspace
+from core.models import Notification, Tenant, Workspace, user_workspaces
 from core.task_lifecycle import open_unresolved_questions
 from tests.test_assignment_routes import route_env
 from tests.test_employee_initial_information_probe import _request
@@ -93,3 +93,24 @@ def test_invalid_recipient_assignment_has_no_effect(
     assert "recipient_binding" not in question
     with env["factory"]() as db:
         assert db.query(Notification).count() == 0
+
+
+def test_membership_alone_does_not_route_to_an_unopenable_task(question_request):
+    env, run_id, question_id, version = question_request
+    db = env["db"]
+    other = env["users"]["other"]
+    other.tenant_id = "tenant-1"
+    db.execute(user_workspaces.insert().values(user_id=other.id, workspace_id="ws-1"))
+    db.commit()
+
+    response = env["client"].post(
+        f"/api/assignments/{run_id}/gaps/{question_id}/recipient",
+        json={"recipient_id": other.id, "expected_task_version": version},
+    )
+    assert response.status_code == 409, response.text
+    task = env["lifecycle"].get_task(run_id)
+    question, = open_unresolved_questions(task)
+    assert "recipient_binding" not in question
+    assert task["task_version"] == version
+    with env["factory"]() as session:
+        assert session.query(Notification).count() == 0

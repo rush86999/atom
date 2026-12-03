@@ -1716,6 +1716,7 @@ class TaskLifecycle:
                                 f"&question={quote(question_id, safe='')}"),
                     action_label="Open task",
                     expected_recipient_email=recipient_email,
+                    require_current_workspace=True,
                 )
                 if session.execute(statement).rowcount != 1:
                     raise TaskLifecycleError("Recipient is not active in this workspace")
