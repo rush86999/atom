@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/router';
+import Link from 'next/link';
 import WorkflowBuilder from '@/components/Automations/WorkflowBuilder';
 import { useToast } from '@/components/ui/use-toast';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,17 @@ import {
 import { Loader2 } from 'lucide-react';
 import { Node, Edge } from 'reactflow';
 import { extractApiErrorMessage } from '@/lib/api-error';
+
+const STOCK_INVOICE_TEMPLATE = 'htn_invoice_followup';
+
+const invoiceRequestStorageKey = async (invoiceNumber: string) => {
+    const bytes = new TextEncoder().encode(invoiceNumber);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const fingerprint = Array.from(new Uint8Array(digest), byte =>
+        byte.toString(16).padStart(2, '0')
+    ).join('');
+    return `atom.invoice-launch.pending.${fingerprint}`;
+};
 
 const mapStepTypeToNode = (stepType: string): string => {
     switch (stepType) {
@@ -61,6 +73,12 @@ const buildRunToast = (data: unknown): { title: string; description: string } =>
                     ? `${execution} — status: failed`
                     : 'Workflow failed.',
             };
+        case 'attached':
+            return {
+                title: 'Invoice assignment ready',
+                description: 'Open the assignment to continue the invoice follow-up.',
+            };
+        case 'paused':
         case 'waiting_approval':
             return {
                 title: 'Waiting for Approval',
@@ -106,6 +124,7 @@ const buildRunToast = (data: unknown): { title: string; description: string } =>
 export default function WorkflowEditorPage() {
     const router = useRouter();
     const { id } = router.query;
+    const isStockInvoice = id === STOCK_INVOICE_TEMPLATE;
     const { toast } = useToast();
     const [isLoading, setIsLoading] = useState(true);
     const [initialData, setInitialData] = useState<{ nodes: Node[], edges: Edge[] } | undefined>(undefined);
@@ -123,7 +142,7 @@ export default function WorkflowEditorPage() {
     const [runOpen, setRunOpen] = useState(false);
     const [paramValues, setParamValues] = useState<Record<string, string>>({});
     const [isRunning, setIsRunning] = useState(false);
-    const [lastRun, setLastRun] = useState<{ id: string; status: string | null } | null>(null);
+    const [lastRun, setLastRun] = useState<{ id: string; status: string | null; assignmentId?: string | null } | null>(null);
     const [resultsOpen, setResultsOpen] = useState(false);
     const [runResults, setRunResults] = useState<{
         steps: { step_id?: string; step_type?: string; status?: string; notes?: string | null }[];
@@ -280,7 +299,7 @@ export default function WorkflowEditorPage() {
     };
 
     const TERMINAL_STATUSES = new Set([
-        'completed', 'success', 'succeeded', 'failed', 'error', 'cancelled', 'canceled', 'partial'
+        'completed', 'success', 'succeeded', 'failed', 'error', 'cancelled', 'canceled', 'partial', 'attached'
     ]);
 
     const isTerminalStatus = (status: string | null | undefined) =>
@@ -299,7 +318,9 @@ export default function WorkflowEditorPage() {
                 if (activeResultsExecutionRef.current !== executionId) return;
                 const terminal = isTerminalStatus(d.status);
                 setLastRun(prev =>
-                    prev && prev.id === executionId ? { ...prev, status: d.status } : prev
+                    prev && prev.id === executionId
+                        ? { ...prev, status: d.status, assignmentId: asNonEmptyString(d.run_id) }
+                        : prev
                 );
                 if (!terminal) {
                     setTimeout(() => pollExecutionStatus(executionId, attempt + 1), 3000);
@@ -405,11 +426,20 @@ export default function WorkflowEditorPage() {
 
         setIsRunning(true);
         try {
+            let pendingInvoiceKey: string | undefined;
+            let requestKey: string | undefined;
+            if (isStockInvoice) {
+                pendingInvoiceKey = await invoiceRequestStorageKey(paramValues.invoice_number ?? '');
+                requestKey = sessionStorage.getItem(pendingInvoiceKey) ?? crypto.randomUUID();
+                sessionStorage.setItem(pendingInvoiceKey, requestKey);
+            }
+
             const token = localStorage.getItem('auth_token');
             const res = await fetch(`/api/workflow-templates/${id}/execute`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
+                    ...(requestKey ? { 'Idempotency-Key': requestKey } : {}),
                     ...(token ? { 'Authorization': `Bearer ${token}` } : {})
                 },
                 body: JSON.stringify(paramValues)
@@ -418,6 +448,13 @@ export default function WorkflowEditorPage() {
 
             if (!res.ok) {
                 throw new Error(extractApiErrorMessage(data, 'Execution failed', res.status));
+            }
+
+            if (pendingInvoiceKey) {
+                if (data?.success !== true || !asNonEmptyString(data.execution_id)) {
+                    throw new Error('Invoice launch could not be confirmed. Retry the same invoice.');
+                }
+                sessionStorage.removeItem(pendingInvoiceKey);
             }
 
             toast(buildRunToast(data));
@@ -429,7 +466,11 @@ export default function WorkflowEditorPage() {
                 resultsFetchRef.current = null;
                 setRunResults(null);
                 setResultsError(false);
-                setLastRun({ id: data.execution_id, status: null });
+                setLastRun({
+                    id: data.execution_id,
+                    status: isStockInvoice ? asNonEmptyString(data.workflow_status) : null,
+                    assignmentId: asNonEmptyString(data.run_id),
+                });
                 pollExecutionStatus(data.execution_id);
                 if (resultsOpenRef.current) {
                     fetchRunResults(data.execution_id);
@@ -590,6 +631,15 @@ export default function WorkflowEditorPage() {
                             {lastRun.status ?? 'starting…'}
                         </span>
                     </button>
+
+                    {lastRun.assignmentId && (
+                        <Link
+                            className="mt-2 block text-sm font-medium underline"
+                            href={`/goal-runs/${encodeURIComponent(lastRun.assignmentId)}`}
+                        >
+                            Open invoice assignment
+                        </Link>
+                    )}
 
                     {resultsOpen && (
                         <div

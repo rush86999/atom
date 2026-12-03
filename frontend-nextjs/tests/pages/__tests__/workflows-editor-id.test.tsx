@@ -724,3 +724,70 @@ describe("WorkflowEditorPage", () => {
   });
 });
 });
+
+it("reuses the original invoice key after a lost response and editor reload", async () => {
+  jest.restoreAllMocks();
+  sessionStorage.clear();
+  const { webcrypto } = await import("node:crypto");
+  const originalSubtle = Object.getOwnPropertyDescriptor(window.crypto, "subtle");
+  Object.defineProperty(window.crypto, "subtle", { configurable: true, value: webcrypto.subtle });
+  const templateId = "htn_invoice_followup";
+  const keys: string[] = [];
+  (useToast as jest.Mock).mockReturnValue({ toast: mockToast });
+  (useRouter as jest.Mock).mockReturnValue({
+    query: { id: templateId }, isReady: true, push: jest.fn(),
+  });
+  global.fetch = jest.fn(async (url, options) => {
+    if (url === `/api/workflow-templates/${templateId}`) {
+      return okResponse({
+        ...WORKFLOW, template_id: templateId, name: "Invoice Follow-up",
+        inputs: [{ name: "invoice_number", label: "Invoice number", required: true }],
+      });
+    }
+    if (url === `/api/workflow-templates/${templateId}/execute`) {
+      keys.push((options?.headers as Record<string, string>)["Idempotency-Key"]);
+      if (keys.length === 1) throw new Error("Lost response");
+      return okResponse({
+        success: true, workflow_status: "attached", execution_id: "invoice-execution",
+        run_id: "original-assignment",
+      });
+    }
+    if (url === "/api/workflow-templates/executions/invoice-execution/status") {
+      return okResponse({ status: "ATTACHED", run_id: "original-assignment" });
+    }
+    return okResponse({});
+  }) as jest.Mock;
+
+  async function submit() {
+    fireEvent.click(await screen.findByRole("button", { name: "run-from-builder" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/Invoice number/i), {
+      target: { value: "INV-47" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run workflow" }));
+  }
+
+  try {
+    const original = render(<WorkflowEditorPage />);
+    await submit();
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Error", description: "Lost response",
+    })));
+    expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/);
+    original.unmount();
+
+    render(<WorkflowEditorPage />);
+    await submit();
+    expect(await screen.findByRole("link", { name: "Open invoice assignment" }))
+      .toHaveAttribute("href", "/goal-runs/original-assignment");
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Invoice assignment ready",
+    }));
+    expect(sessionStorage.length).toBe(0);
+  } finally {
+    sessionStorage.clear();
+    if (originalSubtle) Object.defineProperty(window.crypto, "subtle", originalSubtle);
+    else Reflect.deleteProperty(window.crypto, "subtle");
+  }
+});
