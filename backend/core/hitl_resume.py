@@ -621,6 +621,15 @@ async def _resume_workflow(action: Dict[str, Any], approved: bool,
         return await _resume_advanced_workflow(
             action, approved, guidance, str(execution_id))
 
+    from core.execution_state_manager import _INVOICE_LAUNCH_CONTEXT_KEY
+
+    context = state.get("context")
+    if isinstance(context, dict) and _INVOICE_LAUNCH_CONTEXT_KEY in context:
+        from core.invoice_launch_attachment import resume_stock_invoice_review
+
+        return await resume_stock_invoice_review(
+            action, execution_id, approved, state_manager)
+
     if not approved:
         await state_manager.update_execution_status(
             execution_id, "FAILED",

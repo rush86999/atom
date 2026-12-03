@@ -2,7 +2,10 @@
 
 import json
 
+from types import SimpleNamespace
+
 from fastapi import HTTPException
+from sqlalchemy.orm import sessionmaker
 
 from core.assignment_launch_write_service import admit_original_launch
 from core.autonomy_policy import evaluate_task_admission, warm_task_admission_receipt_denial
@@ -20,7 +23,9 @@ from core.task_classification import build_workflow_task_profile
 _LINK = "_atom_stock_invoice_assignment"
 
 
-async def attach_reserved_invoice(db, *, actor_user, snapshot, executor_factory):
+async def attach_reserved_invoice(
+    db, *, actor_user, snapshot, executor_factory, approval_id=None,
+):
     """Stage the assignment, original receipt and source link in one commit."""
     execution_id = snapshot["execution_id"]
     identity = snapshot["identity"]
@@ -51,8 +56,10 @@ async def attach_reserved_invoice(db, *, actor_user, snapshot, executor_factory)
             )),
             agent_id=workflow["agent_id"], user_id=identity["user_id"],
             execution_id=execution_id, tenant_id=identity["tenant_id"],
-            workspace_id=identity["workspace_id"],
+            workspace_id=identity["workspace_id"], admission_action_id=approval_id,
         )
+        if approval_id is not None and decision.get("outcome") != "review":
+            raise HTTPException(409, "Invoice task review is no longer current")
         if decision.get("outcome") == "review":
             action_id = (decision.get("durable_admission") or {}).get("hitl_action_id")
             if not action_id or warm_task_admission_receipt_denial(
@@ -107,3 +114,46 @@ def verify_invoice_assignment_link(db, run_id, actor, source):
         and row.status == "ATTACHED"
         and decode_json_object(row.context).get(_LINK) == run_id
     )
+
+
+async def resume_stock_invoice_review(action, execution_id, approved, state_manager):
+    """Attach a reservation approved through the existing workflow decision path."""
+    from core.assignment_executor import AssignmentExecutor
+    from core.goals.goal_run_service import GoalRunService
+    from core.goals.goal_service import GoalService
+    from core.task_lifecycle import TaskLifecycle
+
+    outcome = {"handled": True, "resumed": False, "kind": "stock_invoice"}
+    if not approved or action.get("status") not in ("approved", "executed"):
+        return {**outcome, "status": "REJECTED"}
+    try:
+        snapshot = await state_manager.read_invoice_launch_snapshot(execution_id)
+    except (InvoiceLaunchConflict, PermissionError):
+        return {**outcome, "status": "STALE"}
+    if snapshot is None:
+        return {**outcome, "status": "STALE"}
+    identity = snapshot["identity"]
+    scope = {key: identity[key] for key in ("workspace_id", "tenant_id")}
+    if (any(action.get(key) != value for key, value in scope.items())
+            or action.get("bind") is None or not action.get("id")
+            or action.get("action_type") != "never_autonomous_task"):
+        return {**outcome, "status": "STALE"}
+
+    sessions = sessionmaker(bind=action["bind"])
+    executor = AssignmentExecutor(TaskLifecycle(
+        GoalRunService(**scope, session_factory=sessions),
+        GoalService(**scope, session_factory=sessions),
+    ))
+    try:
+        with sessions() as db:
+            result = await attach_reserved_invoice(
+                db, actor_user=SimpleNamespace(id=identity["user_id"]),
+                snapshot=snapshot, executor_factory=lambda _: executor,
+                approval_id=action["id"],
+            )
+    except HTTPException:
+        return {**outcome, "status": "STALE"}
+    if result.get("status") not in ("verified", "already_applied"):
+        return {**outcome, "status": "ATTACHMENT_UNVERIFIED"}
+    return {**outcome, "resumed": True, "status": "ATTACHED",
+            "run_id": result["data"]["run_id"]}

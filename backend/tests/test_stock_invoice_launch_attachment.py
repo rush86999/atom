@@ -16,6 +16,7 @@ from core.invoice_launch_attachment import attach_reserved_invoice
 from core.models import ActionAutonomyRule, AuditLog, GoalRun, HITLAction, WorkflowExecution, Workspace
 from core.workflow_engine import WorkflowEngine
 from core.intervention_service import intervention_service
+from core.hitl_resume import resume_after_hitl_decision
 from tests.test_assignment_routes import route_env
 
 
@@ -86,9 +87,13 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert db.get(HITLAction, action_id).status == "approved"
             assert db.query(ActionAutonomyRule).one().enabled is True
 
-        first = await attach(snapshot)
-        assert first["status"] == "verified", first
-        run_id = first["data"]["run_id"]
+        with factory() as db:
+            bind = db.get_bind()
+        resumed = await resume_after_hitl_decision(
+            action_id, approved=True, reviewer_id="lead-1", bind=bind,
+        )
+        assert resumed["status"] == "ATTACHED", resumed
+        run_id = resumed["run_id"]
         assert original_launch_allows_execution(run_id, factory)
         latest = await manager.read_invoice_launch_snapshot(execution_id)
         assert latest["status"] == "ATTACHED"
