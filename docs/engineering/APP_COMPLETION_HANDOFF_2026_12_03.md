@@ -183,3 +183,14 @@ The core Canvas recovery and agent API files from #1106 match the integrated #11
 The exact-head hosted Learning browser [run 47202237571](https://github.com/rush86999/atom/actions/runs/47202237571) passed at #1162 head `9beb71bdc`. The two distinct normal and lost-confirmation results are retained with source and artifact bindings in [the Learning evidence packet](../acceptance/evidence/learning_keyboard_hosted_9beb71bdc/README.md). The third hosted path was a duplicate alias for the lost result. #1162 still requires the standard exact-head merge gates.
 
 - [#1166](https://github.com/rush86999/atom/pull/1166) at `e7c294270) projects Agents last-run timestamps from the same frozen execution scope as history. A foreign or legacy job timestamp cannot relabel a scoped execution. Where no visible execution exists, the field stays null. The baseline reproduced a wrong timestamp. The new suite passed 12 cases on Python 3.14. On Python 3.11, all 12 passed together with four canonical Agents benchmark correctness cases. Its clean current-main preview changes only the route and existing scope tests. Hosted checks remain pending.
+
+## Retargeting the two stacked assignment PRs
+
+Local squash simulations against main `e45f8bb34` show that a default merge after the parent squash would conflict in #1161's executor and lifecycle files and in #1160's workflow, invoice runtime, fixtures and tests. Do not resolve those conflicts by discarding either side or force-pushing.
+
+For each child, verify the actual merged parent and current main, then compare the child delta using the preserved original parent as its explicit merge base. The local command was `git merge-tree --write-tree --merge-base=<old-parent-head> <simulated-new-main> <child-head>`. With the actual main, review the resulting tree and verify all later main changes and child runtime material before creating any reconciliation commit. The reconciliation must descend from both the published child and current main, so it can be pushed normally. Retarget to main only when the original parent has merged and the delta contains the intended child family. Require fresh exact-head hosted checks after retargeting.
+
+- #1161 at `1bbf21b7e` on parent #1156 `61d3b43aa` yielded tree `e8cb247c66a7c555d2cfb2a1cdd3baf623af4fc0` with 24 child-only paths.
+- #1160 at `b4dd9477b` on parent #1159 `efd64e1d2` yielded tree `68dfeea0e302f71908d5f8d35d0a582eecec3f98` with 10 child-only paths.
+
+Both simulated trees equal the direct combined previews against `e45f8bb34`, which passed all four CI layout and preservation controls. Neither actual PR was retargeted or changed by this verification.
