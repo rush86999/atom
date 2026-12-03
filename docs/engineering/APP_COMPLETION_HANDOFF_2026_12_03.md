@@ -280,3 +280,24 @@ refused a late answer with HTTP 409, and created no task. Logs:
 `/private/tmp/atom-concurrent-wait-314.BI2vGs/result.log` and
 `/private/tmp/atom-wait-expiry-314.NKih4c/result.log`. These runs use
 synthetic inputs and scratch SQLite.
+
+### Scheduled recovery and budget controls
+
+The Python 3.14 scheduled approval restart test passed in 25.55 seconds on
+the `c7053eefc` checkout. Its test, scheduler and workflow engine match main
+`08bbac2fd`. The first invocation stopped during setup because the scratch
+database had no schema. A second invocation initialized a separate scratch
+SQLite database using the project metadata. A new scheduler process fired
+the original persisted job, approval led to one durable result, and a
+successor process did not re-fire it. Local results:
+`/private/tmp/atom-scheduler-schema-314.18pGS8/result.log` and
+`/private/tmp/atom-scheduler-restart-314.kI6r3u/result.log`.
+
+The controlled Whisper cohort passed 26 checks on Python 3.14. Its companion
+legacy budget test module skipped because it targets the retired service API.
+The local current-budget suite could not load the shared fixtures because
+the Python environment lacks LanceDB's native module. The
+[hosted governance-budget step](https://github.com/rush86999/atom/actions/runs/47160466714)
+passed with the shared fixtures at `5870027df`. The checked budget service,
+agent runtime, autonomy policy and test fixture files match main `08bbac2fd`.
+Live spend and provider settlement evidence remain open.
