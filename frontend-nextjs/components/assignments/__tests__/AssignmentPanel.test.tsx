@@ -656,7 +656,11 @@ test("employee can retain an initial source question without inventing a source"
 
 test("an inbox link opens and focuses the exact question", async () => {
   (listAssignments as jest.Mock).mockResolvedValue([
-    { run_id: "different-run", status: "waiting" },
+    {
+      run_id: "different-run",
+      status: "waiting",
+      assignment: { ...detail.assignment, objective: "Another assignment" },
+    },
   ]);
   render(<AssignmentPanel linkedRunId="run-1" linkedQuestionId="q-1" />);
   await waitFor(() => expect(getAssignment).toHaveBeenCalledWith("run-1"));
