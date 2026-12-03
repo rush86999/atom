@@ -62,7 +62,9 @@ def _stale_active_minutes() -> float:
     return DEFAULT_STALE_ACTIVE_MINUTES
 
 
-async def _resume_woken_run(svc, run_id: str, event: Dict[str, Any]) -> Dict[str, Any]:
+async def _resume_woken_run(
+    svc, run_id: str, event: Dict[str, Any], *, assignment_reply: bool = False,
+) -> Dict[str, Any]:
     """Resume the durable work a wake event unblocked.
 
     Runs carrying an assignment plan resume through the assignment executor
@@ -101,7 +103,12 @@ async def _resume_woken_run(svc, run_id: str, event: Dict[str, Any]) -> Dict[str
                     # Only an explicitly accepted settlement may advance work.
                     # Unknown/new statuses fail closed, as do exact replays.
                     return result
-            return await executor.resume(run_id)
+            result = await executor.resume(run_id)
+            if assignment_reply:
+                return {**result, "assignment_reply_accepted": True}
+            return result
+        if assignment_reply:
+            return {"status": "unavailable", "code": "assignment_wait_unavailable"}
     except Exception as exc:  # noqa: BLE001 — ingestion isolates each run
         # An assignment may already have accepted the reply or applied work.
         # Uncertainty here is not permission to dispatch through another engine.
@@ -129,6 +136,25 @@ async def ingest_event(event: Dict[str, Any],
     skipped = 0
     for run in svc.list_runs(status="waiting", include_terminal=False):
         try:
+            spec = run.get("waiting_on") or {}
+            assignment_wait = spec.get("assignment_wait") or {}
+            correlation = assignment_wait.get("correlation_id")
+            if correlation and (spec.get("match_exact") or {}).get(
+                "correlation_id"
+            ) == correlation:
+                if not svc._match_wait(spec, event):
+                    skipped += 1
+                    continue
+                # An exact event can carry an incomplete or refused answer.
+                # The assignment settles its durable reply before its own
+                # wake projection consumes the GoalRun wait.
+                result = await _resume_woken_run(
+                    svc, run["id"], event, assignment_reply=True)
+                if result.get("assignment_reply_accepted"):
+                    woke.append(run["id"])
+                else:
+                    skipped += 1
+                continue
             result = svc.consume_wake(run["id"], event)
             if not result.get("consumed"):
                 skipped += 1

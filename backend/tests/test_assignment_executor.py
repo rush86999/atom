@@ -637,7 +637,8 @@ def test_cancellation_prevents_unstarted_effect(env, monkeypatch):
     assert not outbox.exists() or not outbox.read_text().strip()
 
 
-def test_external_reply_matches_exact_correlation_once(env):
+@pytest.mark.parametrize("incomplete_first", [False, True])
+def test_external_reply_matches_exact_correlation_once(env, incomplete_first):
     async def wait_reply(inputs, context):
         step = context.get("step") or {}
         if step.get("external_response"):
@@ -649,7 +650,9 @@ def test_external_reply_matches_exact_correlation_once(env):
         raise WaitingForExternal({
             "event": "email",
             "state": "waiting_for_external",
-            "party": "supplier",
+            "party": "outlook" if incomplete_first else "supplier",
+            "typed_binding": incomplete_first,
+            "expected_answer_type": "price" if incomplete_first else "",
             "correlation_id": "thread-1",
             "resume_on": "response",
             "detail": "authorized reply on thread-1",
@@ -687,10 +690,23 @@ def test_external_reply_matches_exact_correlation_once(env):
         env["lifecycle"].get_assignment(run_id), "wait")["waiting"][
             "correlation_id"] == "thread-1"
 
+    if incomplete_first:
+        partial = _run(ingest_event(
+            {"event": "email", "correlation_id": "thread-1",
+             "message_id": "partial-1", "source": "outlook",
+             "summary": "pricing will arrive tomorrow"},
+            workspace_id="ws_assign", tenant_id="tenant_assign",
+            session_factory=env["factory"]))
+        current = step_by_id(env["lifecycle"].get_assignment(run_id), "wait")
+        assert current["status"] == "waiting"
+        assert current["reply_receipts"][-1]["outcome"] == "conflict"
+        assert partial["woke"] == []
+        assert env["runs"].get_run(run_id)["status"] == "waiting"
+
     exact = _run(ingest_event(
         {"event": "email", "correlation_id": "thread-1",
          "message_id": "msg-1", "source": "outlook",
-         "summary": "approved reference REF-9"},
+         "summary": "12.50" if incomplete_first else "approved reference REF-9"},
         workspace_id="ws_assign", tenant_id="tenant_assign",
         session_factory=env["factory"]))
     assert exact["woke"] == [run_id]
@@ -699,7 +715,7 @@ def test_external_reply_matches_exact_correlation_once(env):
     duplicate = _run(ingest_event(
         {"event": "email", "correlation_id": "thread-1",
          "message_id": "msg-1", "source": "outlook",
-         "summary": "approved reference REF-9"},
+         "summary": "12.50" if incomplete_first else "approved reference REF-9"},
         workspace_id="ws_assign", tenant_id="tenant_assign",
         session_factory=env["factory"]))
     assert duplicate["woke"] == []
