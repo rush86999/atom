@@ -60,14 +60,11 @@ class TestAPILatency:
 
         def get_health():
             response = client.get("/health/live")
-            # Health endpoint may not be registered in test environment
-            # Accept 200 or 404 for benchmarking purposes
-            assert response.status_code in [200, 404]
+            assert response.status_code == 200, response.text
+            assert response.json()["status"] == "alive"
             return response
 
-        result = benchmark(get_health)
-        # Accept 200 or 404 (endpoint may not be registered in test environment)
-        assert result.status_code in [200, 404]
+        benchmark(get_health)
 
     @pytest.mark.benchmark(group="api-latency")
     def test_agent_list_latency(self, benchmark, db_session):
@@ -358,13 +355,14 @@ class TestAPIEdgeCases:
 
         def get_readiness():
             response = client.get("/health/ready")
-            # Accept 200 or 404 (endpoint may not exist in test environment)
-            assert response.status_code in [200, 404]
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["status"] == "ready"
+            assert body["checks"]["database"]["healthy"] is True
+            assert body["checks"]["disk"]["healthy"] is True
             return response
 
-        result = benchmark(get_readiness)
-        # Accept 200 or 404 (endpoint may not exist in test environment)
-        assert result.status_code in [200, 404]
+        benchmark(get_readiness)
 
     @pytest.mark.benchmark(group="api-latency")
     def test_nonexistent_agent_latency(self, benchmark):
