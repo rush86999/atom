@@ -54,6 +54,17 @@ def main():
             result['configured_testpaths'] = config.getini('testpaths')
             result['loaded_plugin_names'] = sorted(str(name) for name, plugin in config.pluginmanager.list_name_plugin() if plugin is not None)
             persist()
+        def pytest_collectstart(self, collector):
+            # Retain import progress independently of pytest output capture.
+            # A terminal timeout can happen before a collection report exists.
+            if isinstance(collector, pytest.Module):
+                progress = output.with_name('collection-progress.jsonl')
+                with progress.open('a', encoding='utf-8') as log:
+                    log.write(json.dumps({
+                        'at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                        'module': collector.nodeid,
+                    }) + '\n')
+
         def pytest_collectreport(self, report):
             if report.failed:
                 result['collection_errors'].append({'nodeid': report.nodeid, 'diagnostic': str(report.longrepr)})
