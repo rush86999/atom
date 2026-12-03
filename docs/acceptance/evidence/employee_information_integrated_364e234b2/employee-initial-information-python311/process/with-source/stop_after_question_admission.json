@@ -1,0 +1,14 @@
+{
+  "phase": "stop_after_question_admission",
+  "pid": 2427,
+  "snapshot": {
+    "run_id": "b1f1422a-43d9-5bc2-9560-d100cf227e5d",
+    "question_ids": [
+      "4f240972-90d8-4397-9e89-2794b1befb08"
+    ],
+    "status": "blocked",
+    "steps": 0,
+    "idle_open": true,
+    "operations": 0
+  }
+}

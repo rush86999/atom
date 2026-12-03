@@ -1,0 +1,21 @@
+{
+  "source": "[prefix:364e234b2a11]",
+  "run_id": "2fa5e7b2-b6f8-5356-857f-81d743c33ab4",
+  "admission_posts": 1,
+  "goal_runs": 1,
+  "launch_receipts": 1,
+  "reload_recovered_original": true,
+  "outbound_calls": 0,
+  "launch_mode": "employee_objective",
+  "controlled_proposal_calls": 0,
+  "initial_information": {
+    "question_id": "40d1f039-858b-435c-917b-08ef01f01c59",
+    "same_task_after_source": true,
+    "actual_ui_source_answer": true,
+    "duplicate_source": "already_present",
+    "read_steps": 1,
+    "controlled_proposal_calls": 0,
+    "business_result": "not_certified_by_source_read"
+  },
+  "scope": "Actual Next panel, mounted API, SQLite, seeded source and synthetic session; not canonical authentication, model or provider proof"
+}

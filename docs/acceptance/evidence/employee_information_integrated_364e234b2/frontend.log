@@ -1,0 +1,307 @@
+initial-question-panel	Set up job	﻿2026-12-03T01:23:26.9024644Z Current runner version: '2.338.2'
+initial-question-panel	Set up job	2026-12-03T01:23:26.9045222Z ##[group]Runner Image Provisioner
+initial-question-panel	Set up job	2026-12-03T01:23:26.9046052Z Hosted Compute Agent
+initial-question-panel	Set up job	2026-12-03T01:23:26.9046484Z Version: 20261111.635
+initial-question-panel	Set up job	2026-12-03T01:23:26.9046962Z Commit: [prefix:b8a594ea514f]
+initial-question-panel	Set up job	2026-12-03T01:23:26.9047530Z Build Date: 2026-11-11T01:49:01Z
+initial-question-panel	Set up job	2026-12-03T01:23:26.9048027Z Worker ID: {17743f11-6e3c-49ad-af37-f3fa949d70cb}
+initial-question-panel	Set up job	2026-12-03T01:23:26.9048552Z Region: us-west-2
+initial-question-panel	Set up job	2026-12-03T01:23:26.9048965Z Cloud: AWS
+initial-question-panel	Set up job	2026-12-03T01:23:26.9049371Z ##[endgroup]
+initial-question-panel	Set up job	2026-12-03T01:23:26.9050400Z ##[group]Operating System
+initial-question-panel	Set up job	2026-12-03T01:23:26.9050910Z Ubuntu
+initial-question-panel	Set up job	2026-12-03T01:23:26.9051537Z 26.04.1
+initial-question-panel	Set up job	2026-12-03T01:23:26.9051931Z LTS
+initial-question-panel	Set up job	2026-12-03T01:23:26.9052299Z ##[endgroup]
+initial-question-panel	Set up job	2026-12-03T01:23:26.9052706Z ##[group]Runner Image
+initial-question-panel	Set up job	2026-12-03T01:23:26.9053136Z Image: ubuntu-26.04
+initial-question-panel	Set up job	2026-12-03T01:23:26.9053533Z Version: 20261129.15.1
+initial-question-panel	Set up job	2026-12-03T01:23:26.9054323Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+initial-question-panel	Set up job	2026-12-03T01:23:26.9055871Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+initial-question-panel	Set up job	2026-12-03T01:23:26.9056574Z ##[endgroup]
+initial-question-panel	Set up job	2026-12-03T01:23:26.9057406Z ##[group]GITHUB_TOKEN Permissions
+initial-question-panel	Set up job	2026-12-03T01:23:26.9059228Z Contents: read
+initial-question-panel	Set up job	2026-12-03T01:23:26.9059625Z Metadata: read
+initial-question-panel	Set up job	2026-12-03T01:23:26.9060048Z ##[endgroup]
+initial-question-panel	Set up job	2026-12-03T01:23:26.9061628Z Secret source: Actions
+initial-question-panel	Set up job	2026-12-03T01:23:26.9062325Z Cache mode: write
+initial-question-panel	Set up job	2026-12-03T01:23:26.9062897Z Prepare workflow directory
+initial-question-panel	Set up job	2026-12-03T01:23:26.9340445Z Prepare all required actions
+initial-question-panel	Set up job	2026-12-03T01:23:26.9378722Z Getting action download info
+initial-question-panel	Set up job	2026-12-03T01:23:27.3860111Z Download action repository 'actions/checkout@v4' (SHA:[prefix:11d5960a3267])
+initial-question-panel	Set up job	2026-12-03T01:23:29.7372475Z Download action repository 'actions/setup-node@v4' (SHA:[prefix:49933ea5288c])
+initial-question-panel	Set up job	2026-12-03T01:23:30.0351162Z Complete job name: initial-question-panel
+initial-question-panel	Run actions/checkout@v4	﻿2026-12-03T01:23:30.1115761Z ##[group]Run actions/checkout@v4
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1117149Z with:
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1117944Z   repository: rush86999/atom
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1125067Z   token: ***
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1125934Z   ssh-strict: true
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1126745Z   ssh-user: git
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1127565Z   persist-credentials: true
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1128457Z   clean: true
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1129312Z   sparse-checkout-cone-mode: true
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1130293Z   fetch-depth: 1
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1131087Z   fetch-tags: false
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1131893Z   show-progress: true
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1132749Z   lfs: false
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1133535Z   submodules: false
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1134392Z   set-safe-directory: true
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1135501Z   allow-unsafe-pr-checkout: false
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:30.1136658Z ##[endgroup]
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7267283Z Syncing repository: rush86999/atom
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7268678Z ##[group]Getting Git version info
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7269034Z Working directory is '/home/runner/work/atom/atom'
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7269943Z [command]/usr/bin/git version
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7275960Z git version 2.56.1
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7294334Z ##[endgroup]
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7302405Z Temporarily overriding HOME='/home/runner/work/_temp/e8fe79a0-a132-4c54-aaff-2a0072b021cf' before making global git config changes
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7303268Z Adding repository directory to the temporary git global config as a safe directory
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7303932Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/atom/atom
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7731782Z Deleting the contents of '/home/runner/work/atom/atom'
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7734521Z ##[group]Initializing the repository
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.7738847Z [command]/usr/bin/git init /home/runner/work/atom/atom
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8600887Z hint: Using 'master' as the name for the initial branch. This default branch name
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8601691Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8602344Z hint: to use in all of your new repositories, which will suppress this warning,
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8603400Z hint: call:
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8603660Z hint:
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8604062Z hint: 	git config --global init.defaultBranch <name>
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8604401Z hint:
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8604743Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8605575Z hint: 'development'. The just-created branch can be renamed via this command:
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8605964Z hint:
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8606273Z hint: 	git branch -m <name>
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8606570Z hint:
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8606912Z hint: Disable this message with "git config set advice.defaultBranchName false"
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8628437Z Initialized empty Git repository in /home/runner/work/atom/atom/.git/
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8638496Z [command]/usr/bin/git remote add origin https://github.com/rush86999/atom
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8709140Z ##[endgroup]
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8709724Z ##[group]Disabling automatic garbage collection
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8711422Z [command]/usr/bin/git config --local gc.auto 0
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8734629Z ##[endgroup]
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8735268Z ##[group]Setting up auth
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8740171Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:32.8765522Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:33.3573814Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:33.3598778Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:33.3782865Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:33.3811901Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:33.3982301Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:33.4008331Z ##[endgroup]
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:33.4009032Z ##[group]Fetching the repository
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:33.4014453Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +[prefix:364e234b2a11]:refs/remotes/origin/codex/employee-initial-information-repair-20261202
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1444031Z From https://github.com/rush86999/atom
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1445116Z  * [new ref]           [prefix:364e234b2a11] -> origin/codex/employee-initial-information-repair-20261202
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1449566Z ##[endgroup]
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1450179Z ##[group]Determining the checkout info
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1450692Z ##[endgroup]
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1454820Z [command]/usr/bin/git sparse-checkout disable
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1549764Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1566266Z ##[group]Checking out the ref
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:46.1567305Z [command]/usr/bin/git checkout --progress --force -B codex/employee-initial-information-repair-20261202 refs/remotes/origin/codex/employee-initial-information-repair-20261202
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.1845985Z Updating files:  55% (11446/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.2056766Z Updating files:  56% (11563/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.2224685Z Updating files:  57% (11769/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.2386743Z Updating files:  58% (11976/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.2493857Z Updating files:  59% (12182/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.2621907Z Updating files:  60% (12389/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.2775989Z Updating files:  61% (12595/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.2940700Z Updating files:  62% (12802/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3081251Z Updating files:  63% (13008/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3186875Z Updating files:  64% (13215/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3323702Z Updating files:  65% (13421/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3400408Z Updating files:  66% (13628/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3597334Z Updating files:  67% (13834/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3658773Z Updating files:  68% (14040/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3737787Z Updating files:  69% (14247/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3843083Z Updating files:  70% (14453/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.3916524Z Updating files:  71% (14660/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.4011064Z Updating files:  72% (14866/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.4071374Z Updating files:  73% (15073/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.4208659Z Updating files:  74% (15279/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.4400693Z Updating files:  75% (15486/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.4686454Z Updating files:  76% (15692/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.4819921Z Updating files:  77% (15899/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.5532618Z Updating files:  78% (16105/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.6094114Z Updating files:  79% (16312/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.6390082Z Updating files:  80% (16518/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.6532604Z Updating files:  81% (16725/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.6608495Z Updating files:  82% (16931/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.6702710Z Updating files:  83% (17138/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.6894482Z Updating files:  84% (17344/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7022654Z Updating files:  85% (17550/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7141573Z Updating files:  86% (17757/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7315626Z Updating files:  87% (17963/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7423302Z Updating files:  88% (18170/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7532154Z Updating files:  89% (18376/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7662941Z Updating files:  90% (18583/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7740651Z Updating files:  91% (18789/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7831811Z Updating files:  92% (18996/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.7888815Z Updating files:  93% (19202/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.8234334Z Updating files:  94% (19409/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.8345554Z Updating files:  95% (19615/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.8413196Z Updating files:  96% (19822/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.8633378Z Updating files:  97% (20028/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.8746023Z Updating files:  98% (20235/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.8873021Z Updating files:  99% (20441/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.8873447Z Updating files: 100% (20647/20647)
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.8873828Z Updating files: 100% (20647/20647), done.
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.9044496Z Switched to a new branch 'codex/employee-initial-information-repair-20261202'
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.9045604Z branch 'codex/employee-initial-information-repair-20261202' set up to track 'origin/codex/employee-initial-information-repair-20261202'.
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.9094082Z ##[endgroup]
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.9124593Z [command]/usr/bin/git log -1 --format=%H
+initial-question-panel	Run actions/checkout@v4	2026-12-03T01:23:47.9142919Z [prefix:364e234b2a11]
+initial-question-panel	Run actions/setup-node@v4	﻿2026-12-03T01:23:47.9350028Z ##[group]Run actions/setup-node@v4
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:47.9350330Z with:
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:47.9350563Z   node-version: 20
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:47.9350788Z   cache: npm
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:47.9351056Z   cache-dependency-path: frontend-nextjs/package-lock.json
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:47.9351408Z   always-auth: false
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:47.9351650Z   check-latest: false
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:47.9353521Z   token: ***
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:47.9353844Z ##[endgroup]
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:48.2095605Z Attempting to download 20...
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:48.2291134Z (node:2361) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:48.2291795Z (Use `node --trace-deprecation ...` to show where the warning was created)
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:48.9227927Z Acquiring 20.20.2 - x64 from https://github.com/actions/node-versions/releases/download/20.20.2-23521894959/node-20.20.2-linux-x64.tar.gz
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:49.3548169Z Extracting ...
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:49.3655170Z [command]/usr/bin/tar xz --strip 1 --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/7288536f-278a-42f6-b851-7d51d72ae988 -f /home/runner/work/_temp/be6469b0-1e1e-4271-a8ee-3e4f4b8c1156
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:49.8674747Z Adding to the cache ...
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:50.7503850Z ##[group]Environment details
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:51.5971298Z node: v20.20.2
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:51.5971743Z npm: 10.8.2
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:51.5972013Z yarn: 1.22.22
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:51.5972548Z ##[endgroup]
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:51.5983887Z [command]/opt/hostedtoolcache/node/20.20.2/x64/bin/npm config get cache
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:51.6761925Z /home/runner/.npm
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:51.9313347Z Cache hit for: node-cache-Linux-x64-npm-[prefix:f186cefa9bb4]
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:51.9386541Z (node:2361) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:53.2631976Z Received 0 of 540717706 (0.0%), 0.0 MBs/sec
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:54.2632635Z Received 54525952 of 540717706 (10.1%), 26.0 MBs/sec
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:55.2631524Z Received 146800640 of 540717706 (27.1%), 46.7 MBs/sec
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:56.2635376Z Received 268435456 of 540717706 (49.6%), 64.0 MBs/sec
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:57.2635172Z Received 394264576 of 540717706 (72.9%), 75.2 MBs/sec
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:58.2633404Z Received 507510784 of 540717706 (93.9%), 80.7 MBs/sec
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:58.8135687Z Received 540717706 of 540717706 (100.0%), 78.7 MBs/sec
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:58.8136312Z Cache Size: ~516 MB (540717706 B)
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:58.8158612Z [command]/usr/bin/tar -xf /home/runner/work/_temp/e2a1f166-80c6-4810-a8cd-2f50069ab64b/cache.tzst -P -C /home/runner/work/atom/atom --use-compress-program unzstd
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:59.7017923Z Cache restored successfully
+initial-question-panel	Run actions/setup-node@v4	2026-12-03T01:23:59.7193905Z Cache restored from key: node-cache-Linux-x64-npm-[prefix:f186cefa9bb4]
+initial-question-panel	Run npm ci --ignore-scripts	﻿2026-12-03T01:23:59.7379675Z ##[group]Run npm ci --ignore-scripts
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:23:59.7380100Z ^[[36;1mnpm ci --ignore-scripts^[[0m
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:23:59.7403193Z shell: /usr/bin/bash -e {0}
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:23:59.7403529Z ##[endgroup]
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.5633567Z npm warn deprecated @types/commons-validator-js@1.0.1269: This is a stub types definition. commons-validator-js provides its own type definitions, so you do not need this installed.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.6285362Z npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.7544345Z npm warn deprecated @babel/plugin-proposal-optional-catch-binding@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-optional-catch-binding instead.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.7546954Z npm warn deprecated @babel/plugin-proposal-numeric-separator@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-numeric-separator instead.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.7549034Z npm warn deprecated @babel/plugin-proposal-export-namespace-from@7.18.9: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-export-namespace-from instead.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.7550915Z npm warn deprecated @babel/plugin-proposal-nullish-coalescing-operator@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-nullish-coalescing-operator instead.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.7552757Z npm warn deprecated @babel/plugin-proposal-class-properties@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-class-properties instead.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.8258964Z npm warn deprecated rimraf@2.7.1: Rimraf versions prior to v4 are no longer supported
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.8404447Z npm warn deprecated rimraf@2.6.3: Rimraf versions prior to v4 are no longer supported
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.8608057Z npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:11.9354777Z npm warn deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.0070034Z npm warn deprecated @babel/plugin-proposal-optional-chaining@7.21.0: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-optional-chaining instead.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.0072718Z npm warn deprecated @babel/plugin-proposal-async-generator-functions@7.20.7: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-async-generator-functions instead.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.0556408Z npm warn deprecated acorn-import-assertions@1.9.0: package has been renamed to acorn-import-attributes
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1805938Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1807352Z npm warn deprecated rimraf@2.2.8: Rimraf versions prior to v4 are no longer supported
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1810147Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1822938Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1830446Z npm warn deprecated glob@8.1.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1849013Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1912152Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1914305Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.1917145Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.2033250Z npm warn deprecated sudo-prompt@9.2.1: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.2344046Z npm warn deprecated @babel/plugin-proposal-object-rest-spread@7.20.7: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-object-rest-spread instead.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.2548345Z npm warn deprecated metro-react-native-babel-preset@0.76.9: Use @react-native/babel-preset instead
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.2882781Z npm warn deprecated metro-react-native-babel-preset@0.73.10: Use @react-native/babel-preset instead
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.2899749Z npm warn deprecated metro-react-native-babel-preset@0.73.10: Use @react-native/babel-preset instead
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:12.6169005Z npm warn deprecated google-p12-pem@4.0.1: Package is no longer maintained
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:14.5144395Z npm warn deprecated uglify-es@3.3.10: support for ECMAScript is superseded by `uglify-js` as of v3.13.0
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:14.9900781Z npm warn deprecated glob@9.3.5: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:15.0702447Z npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:17.6215120Z npm warn deprecated react-beautiful-dnd@13.1.1: react-beautiful-dnd is now deprecated. Context and options: https://github.com/atlassian/react-beautiful-dnd/issues/2672
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:18.1821155Z npm warn deprecated react-native-vector-icons@9.2.0: react-native-vector-icons package has moved to a new model of per-icon-family packages. See the https://github.com/oblador/react-native-vector-icons/blob/master/MIGRATION.md on how to migrate
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:18.3148415Z npm warn deprecated @opentelemetry/otlp-proto-exporter-base@0.48.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:18.3170749Z npm warn deprecated @opentelemetry/otlp-proto-exporter-base@0.46.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:19.2117166Z npm warn deprecated eslint@9.39.1: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:24:19.6429824Z npm warn deprecated react-flow-renderer@10.3.17: react-flow-renderer has been renamed to reactflow, please use this package from now on https://reactflow.dev/docs/guides/migrate-to-v11/
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:08.7895073Z 
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:08.7895954Z added 3263 packages, and audited 3264 packages in 1m
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:08.7896442Z 
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:08.7896621Z 487 packages are looking for funding
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:08.7896931Z   run `npm fund` for details
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4040056Z 
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4041314Z 171 vulnerabilities (16 low, 86 moderate, 63 high, 6 critical)
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4041792Z 
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4042210Z To address issues that do not require attention, run:
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4042616Z   npm audit fix
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4042872Z 
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4043151Z To address all issues possible (including breaking changes), run:
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4043687Z   npm audit fix --force
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4043878Z 
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4044155Z Some issues need review, and may require choosing
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4044609Z a different dependency.
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4045145Z 
+initial-question-panel	Run npm ci --ignore-scripts	2026-12-03T01:25:09.4045378Z Run `npm audit` for details.
+initial-question-panel	Both submission modes and initial source question	﻿2026-12-03T01:25:09.4973681Z ##[group]Run npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:09.4975020Z ^[[36;1mnpx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci^[[0m
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:09.4995485Z shell: /usr/bin/bash -e {0}
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:09.4995784Z ##[endgroup]
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:12.9117567Z PASS components/assignments/__tests__/AssignmentPanel.test.tsx
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:12.9210612Z   ● Console
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:12.9210810Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:12.9211047Z     console.log
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:12.9211432Z       MSW server detected - fetch will be intercepted by MSW
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:12.9212032Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:12.9212263Z       at Object.<anonymous> (tests/setup.ts:92:13)
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:12.9212482Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.1974804Z PASS lib/__tests__/assignment-launch-intent.test.ts
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.1981098Z   ● Console
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.1981360Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.1981536Z     console.log
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.1982055Z       MSW server detected - fetch will be intercepted by MSW
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.1982279Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.1982458Z       at Object.<anonymous> (tests/setup.ts:92:13)
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.1982665Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5776630Z PASS tests/components/AssignmentPanel.test.tsx
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5781059Z   ● Console
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5781266Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5781423Z     console.log
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5781936Z       MSW server detected - fetch will be intercepted by MSW
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5782262Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5782472Z       at Object.<anonymous> (tests/setup.ts:92:13)
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5782702Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5796826Z 
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5803245Z Test Suites: 3 passed, 3 total
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5803819Z Tests:       30 passed, 30 total
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5804331Z Snapshots:   0 total
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5804738Z Time:        3.46 s
+initial-question-panel	Both submission modes and initial source question	2026-12-03T01:25:13.5805871Z Ran all test suites matching lib/__tests__/assignment-launch-intent.test.ts|components/assignments/__tests__/AssignmentPanel.test.tsx|tests/components/AssignmentPanel.test.tsx.
+initial-question-panel	Type-check task entry	﻿2026-12-03T01:25:13.7069752Z ##[group]Run npx tsc --noEmit
+initial-question-panel	Type-check task entry	2026-12-03T01:25:13.7070081Z ^[[36;1mnpx tsc --noEmit^[[0m
+initial-question-panel	Type-check task entry	2026-12-03T01:25:13.7087994Z shell: /usr/bin/bash -e {0}
+initial-question-panel	Type-check task entry	2026-12-03T01:25:13.7088368Z ##[endgroup]
+initial-question-panel	Post Run actions/setup-node@v4	﻿2026-12-03T01:25:44.6392272Z Post job cleanup.
+initial-question-panel	Post Run actions/setup-node@v4	2026-12-03T01:25:44.7309000Z (node:2486) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+initial-question-panel	Post Run actions/setup-node@v4	2026-12-03T01:25:44.7310190Z (Use `node --trace-deprecation ...` to show where the warning was created)
+initial-question-panel	Post Run actions/setup-node@v4	2026-12-03T01:25:44.7311182Z Cache hit occurred on the primary key node-cache-Linux-x64-npm-[prefix:f186cefa9bb4], not saving cache.
+initial-question-panel	Post Run actions/checkout@v4	﻿2026-12-03T01:25:44.7439608Z Post job cleanup.
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8080830Z [command]/usr/bin/git version
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8112733Z git version 2.56.1
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8138057Z Temporarily overriding HOME='/home/runner/work/_temp/49093f85-e472-4f4d-8d18-35361950a644' before making global git config changes
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8139407Z Adding repository directory to the temporary git global config as a safe directory
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8142452Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/atom/atom
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8170839Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8195059Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8423810Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8443689Z http.https://github.com/.extraheader
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8451308Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8485177Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8707033Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+initial-question-panel	Post Run actions/checkout@v4	2026-12-03T01:25:44.8731937Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+initial-question-panel	Complete job	﻿2026-12-03T01:25:44.9076288Z Cleaning up orphan processes
+initial-question-panel	Complete job	2026-12-03T01:25:44.9324654Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
