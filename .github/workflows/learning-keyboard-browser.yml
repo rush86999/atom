@@ -1,0 +1,58 @@
+name: Learning keyboard browser qualification
+
+on:
+  push:
+    branches: [codex/learning-keyboard-correction-20261203]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  learning-keyboard-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TESTING: '1'
+      ENVIRONMENT: testing
+      ATOM_LEARNING_REVIEW_BROWSER: '1'
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend-nextjs/package-lock.json
+      - name: Install backend and browser dependencies
+        working-directory: backend
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install chromium
+      - name: Install frontend dependencies
+        working-directory: frontend-nextjs
+        run: npm ci --ignore-scripts
+      - name: Exercise served Learning review and correction in scratch storage
+        working-directory: backend
+        run: |
+          export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/learning-bootstrap.db"
+          export ATOM_DATA_DIR="$RUNNER_TEMP/learning-data"
+          export ATOM_LANCEDB_PATH="$RUNNER_TEMP/learning-lance"
+          export LANCEDB_URI="$ATOM_LANCEDB_PATH"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_conversation_learning_web_browser.py -vv --tb=short --basetemp "$RUNNER_TEMP/learning-browser"
+      - name: Retain successful synthetic result summaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: learning-keyboard-browser-results
+          path: ${{ runner.temp }}/learning-browser/**/learning-browser.json
+          if-no-files-found: error
