@@ -255,3 +255,19 @@ for #1153, #1156 and #1162 are identical to their earlier reviews.
 The #1155 combined tree preserves the main CI additions from #1152 and adds
 only the two reviewed concurrency blocks. All four PRs still require their
 exact hosted gates to pass.
+
+### Follow-up on main 08bbac2fd
+
+- #1164 at `c7053eefc` passed its independent-work case on Python 3.14
+  in 7.93 seconds after local loopback was permitted. The earlier attempt
+  stopped at bind before launching the worker. Retained results are
+  `/private/tmp/atom-independent-work-314.MfHUYw/result.log` and
+  `/private/tmp/atom-independent-work-314.kraUWt/result.log`. The current
+  merge preview changes only the two process-test files.
+- #1165's combined preview `690913dfd` passed all 692 backend CI lane
+  contract checks on Python 3.14. Log:
+  `/private/tmp/atom-health-ci-preview.Z1ip27/result.log`.
+- #1162 has 15 of 17 trusted required checks green. The higher raw rollup
+  count includes an optional check. The exact backend and quickstart gates
+  remain queued. The separate hosted browser evidence still matches four
+  source identities in the new merge preview and both captured artifacts.
