@@ -52,7 +52,7 @@ Do not silently turn recipient selection into exclusive permission to answer: cu
 - Concurrent relevant answers compete through the existing guarded settlement; a winner remains preserved. An unrelated fact, stale source, changed question or cancelled/deadline-expired task cannot wake work.
 - A delivery acknowledgment, input acceptance, task resumption and verified final business result are separate observations. Preserve uncertainty and original operation identity; do not repeat an uncertain external send.
 - Preserve completed obligations and other unanswered facts; resume only unfinished eligible work. Waiting for days must not consume the active-work budget or require model polling.
-- Check early arrival explicitly. Use a proven existing retained-input mechanism if present; otherwise report a typed refusal/unsupported boundary. Do not promise buffering or silently discard a relevant event.
+- Check early arrival at two points. If the question is durable but its notification has not yet appeared, test whether a relevant authorized answer settles that exact question once. If the question has not been created, require either a typed refusal or a proven retained-input mechanism. Record inbox delivery, answer acceptance, resumption and the business result separately.
 
 ### Additional decisive twins after dependency acceptance
 
