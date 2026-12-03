@@ -1,6 +1,7 @@
 # Native extraction evidence — candidate, not acceptance
 
-Final runtime source `0ea5ee751fc3`; final hosted results are pending.
+Final runtime source `0ea5ee751fc3`; controlled hosted results passed.
+Final required17/current-main/source/review remain pending; not accepted.
 This packet preserves original0e7 failures, intermediatee87 results and the
 four confirmed698 empty-cell failures. See verification.json for actual
 runs/jobs, carried-control differences and exact case totals. Historical
@@ -16,8 +17,12 @@ not captured. These are evidence, not completed business outcomes.
 
 The final candidate checks source cells before adding separators, skips
 whitespace-only native units, preserves literal punctuation, and includes
-29 producer/19 budget controls plus explicit test-child transport/embedding
-seams. No final results are inferred. Main uses revision4; candidate5 is
+29 producer-file/19 budget-file controls plus explicit test-child transport/embedding
+seams. Actual final run47003817913/job143903380447 has80/80 producer,19/19
+budget and54/54 affected-source passes:153/153 candidate versus133/153
+baseline, identical case IDs, no errors/skips. The same controlled embedding
+worker is carried to baseline; both source cohorts now pass54/54, while the
+prior three-failure originals remain separate. Main uses revision4; candidate5 is
 unreleased and requires re-ingestion before old versioned content qualifies
 as current. No owner worker restart, data rewrite, deployment or model call
 was performed. Opaque exact matching remains.

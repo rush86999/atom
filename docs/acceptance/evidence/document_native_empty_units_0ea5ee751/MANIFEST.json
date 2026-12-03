@@ -32,8 +32,28 @@
     "backend/tests/test_uploaded_source_continuation_identity.py": "46ea77f3d5a4"
   },
   "artifacts": {
-    "PROVENANCE.json": "750c99c58824",
-    "README.md": "02f7f5299ec1",
+    "PROVENANCE.json": "ab6201ef4109",
+    "README.md": "8450d2ba8d10",
+    "final_0ea/COMPARISON.json": "8fe477c63f2b",
+    "final_0ea/RESULTS.json": "2505327bf123",
+    "final_0ea/baseline/budget/command.json": "223e3ce51bc0",
+    "final_0ea/baseline/budget/junit.xml": "6accc445e0e1",
+    "final_0ea/baseline/budget/pytest.log": "44256861d3d9",
+    "final_0ea/baseline/producer/command.json": "3403a0fd78e4",
+    "final_0ea/baseline/producer/junit.xml": "c1ce65ffdb29",
+    "final_0ea/baseline/producer/pytest.log": "9d4f2491a9f5",
+    "final_0ea/baseline/sources/command.json": "643abee00b89",
+    "final_0ea/baseline/sources/junit.xml": "4dcaa4f36a10",
+    "final_0ea/baseline/sources/pytest.log": "7eedda02f6be",
+    "final_0ea/candidate/budget/command.json": "31902f217a8f",
+    "final_0ea/candidate/budget/junit.xml": "e8dc9c3b75b7",
+    "final_0ea/candidate/budget/pytest.log": "743c2616052b",
+    "final_0ea/candidate/producer/command.json": "894b740c2aef",
+    "final_0ea/candidate/producer/junit.xml": "658cab26ed7c",
+    "final_0ea/candidate/producer/pytest.log": "c5a5c6541955",
+    "final_0ea/candidate/sources/command.json": "16a818eae82b",
+    "final_0ea/candidate/sources/junit.xml": "de859041a35a",
+    "final_0ea/candidate/sources/pytest.log": "53d294c127a8",
     "intermediate_e87/COMPARISON.json": "351df766a096",
     "intermediate_e87/RESULTS.json": "8401e54d1102",
     "intermediate_e87/baseline/budget/command.json": "223e3ce51bc0",
@@ -77,6 +97,6 @@
     "negative_original_0e7/executed-source.txt": "18d567d72fa3",
     "negative_original_0e7/pytest.log": "232dbffdec93",
     "negative_original_0e7/result.xml": "fac1d3e57d9a",
-    "verification.json": "a2ff2bc7af8e"
+    "verification.json": "4d736629f55a"
   }
 }

@@ -1,7 +1,7 @@
 {
   "schema": "controlled-native-extraction-evidence-v1",
   "candidate_source_prefix": "0ea5ee751fc3",
-  "candidate_status": "Hosted final repair pending; not accepted",
+  "candidate_status": "Controlled hosted qualification passed at0ea; final delivery17/source/main/review pending, not accepted",
   "original_negative": {
     "source_prefix": "0e7db0034412",
     "run": 46990598338,
@@ -41,7 +41,28 @@
     "job": 143903380447,
     "producer_complete_expected": 29,
     "budget_complete_expected": 19,
-    "result": "pending, no final pass claimed"
+    "result": "passed",
+    "artifact": 15671069160,
+    "producer_passed": 80,
+    "producer_total": 80,
+    "budget_passed": 19,
+    "budget_total": 19,
+    "affected_passed_each": 54,
+    "affected_total_each": 54,
+    "baseline_passed": 133,
+    "candidate_passed": 153,
+    "all_case_ids_match": true,
+    "errors_each": 0,
+    "skips_each": 0,
+    "complete_files": {
+      "producer": 29,
+      "budget": 19
+    },
+    "baseline_breakdown": {
+      "producer": "70/80",
+      "budget": "9/19",
+      "sources": "54/54"
+    }
   },
   "comparison_inputs": "Same carried control code; valid current revision fixtures resolve baseline4/candidate5, not byte-identical revision strings. The final candidate carries the same deterministic embedding/test-worker guard into baseline; prior raw three-failure records remain unchanged.",
   "rollout": "Unreleased version5 over main4; all old versioned extractions require re-ingestion for strict current qualification, including unchanged formats. Opaque exact identity remains. New worker clears process cache; no owner restart/re-ingestion performed.",
