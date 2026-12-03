@@ -11613,7 +11613,12 @@ class BYOKHandler:
                     route_prompt = prompt
                     context_window = self.get_context_window(model)
                     if not messages and len(prompt) > context_window * 3:
-                        if not _precompress_attempted:
+                        extraction_user_id = getattr(self, "user_id", None)
+                        extraction_scope = (self.workspace_id, self.tenant_id, extraction_user_id)
+                        if not _precompress_attempted and all(
+                            isinstance(value, str) and value.strip()
+                            for value in extraction_scope
+                        ):
                             _precompress_attempted = True
                             try:
                                 from core.turn_fact_queue import get_extraction_queue
@@ -11621,7 +11626,9 @@ class BYOKHandler:
                                 queue = get_extraction_queue()
                                 queue.enqueue(
                                     prompt=prompt,
-                                    workspace_id=self.workspace_id or "default",
+                                    workspace_id=self.workspace_id,
+                                    tenant_id=self.tenant_id,
+                                    user_id=extraction_user_id,
                                     model=model,
                                 )
                                 queue.ensure_worker()

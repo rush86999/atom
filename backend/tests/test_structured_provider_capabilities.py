@@ -670,7 +670,8 @@ def test_ollama_local_route_uses_json_for_chat_turn_interpretation(
 # Full caller message history survives the protocol correction
 # ---------------------------------------------------------------------------
 
-def test_structured_fallback_keeps_original_prompt_for_larger_route(monkeypatch):
+@pytest.mark.parametrize("user_id", ["member-1", None])
+def test_structured_fallback_keeps_original_prompt_for_larger_route(monkeypatch, user_id):
     provider, smaller = "openai", "gpt-4o-mini"
     fallback, larger = "opencode-go", "deepseek-v4-pro"
     _clear_pair_memos(provider, smaller)
@@ -690,6 +691,7 @@ def test_structured_fallback_keeps_original_prompt_for_larger_route(monkeypatch)
         return httpx.Response(200, json=_completion_body(body, {"value": "ok"}, model))
 
     handler = _handler_for(provider, smaller, respond)
+    handler.user_id = user_id
     monkeypatch.setattr(
         handler, "truncate_to_context", BYOKHandler.truncate_to_context.__get__(handler))
     handler.clients[fallback] = _client(respond, fallback)
@@ -711,7 +713,15 @@ def test_structured_fallback_keeps_original_prompt_for_larger_route(monkeypatch)
     assert prompt not in seen[smaller][0][-1]["content"]
     # JSON mode may add schema text to the original user turn.
     assert prompt in seen[larger][0][-1]["content"]
-    assert extraction.enqueue.call_count == 1
+    if user_id is None:
+        extraction.enqueue.assert_not_called()
+        extraction.ensure_worker.assert_not_called()
+    else:
+        extraction.enqueue.assert_called_once_with(
+            prompt=prompt, workspace_id=handler.workspace_id,
+            tenant_id=handler.tenant_id, user_id=user_id, model=smaller,
+        )
+        extraction.ensure_worker.assert_called_once()
 
 
 def test_gateway_json_mode_preserves_complete_message_history(monkeypatch):

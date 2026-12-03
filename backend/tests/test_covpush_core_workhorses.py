@@ -498,6 +498,7 @@ class TestStructuredCascade:
         """Oversized prompts drain durable facts via the turn-fact queue and
         get truncated to the context window."""
         h = _handler()
+        h.user_id = "member-1"
         h._is_trial_restricted = Mock(return_value=False)
         h.analyze_query_complexity = Mock(return_value=QueryComplexity.SIMPLE)
         h.get_ranked_providers = AsyncMock(return_value=[("openai", "gpt-4o-mini")])
