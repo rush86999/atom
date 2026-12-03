@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "source_checkpoint": "0b9d56f5cb4e",
+  "sources": {
+    "backend/core/autonomy_policy.py": {
+      "git_blob_prefix": "fc651707222e",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    "backend/api/autonomy_routes.py": {
+      "git_blob_prefix": "2f3fc4d3b260",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    "backend/tests/test_never_autonomous_rule_write_fences.py": {
+      "git_blob_prefix": "f6d8ec692252",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    "backend/tests/test_never_rule_delete_original_probe.py": {
+      "git_blob_prefix": "8b577aa7e03e",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    "frontend-nextjs/components/canvas/AutonomyPanel.tsx": {
+      "git_blob_prefix": "8e784e31942d",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    "frontend-nextjs/components/canvas/__tests__/AutonomyPanel.test.tsx": {
+      "git_blob_prefix": "2bf6c9555174",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    ".github/workflows/never-rule-delete-probe.yml": {
+      "git_blob_prefix": "c2bb0fbd4662",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    ".github/workflows/ci.yml": {
+      "git_blob_prefix": "7d755abc945e",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    "backend/tests/fixtures/ci_backend_layout_v2.json": {
+      "git_blob_prefix": "24a59e8c0272",
+      "source_checkpoint": "0b9d56f5cb4e"
+    },
+    "docs/engineering/work_orders/NEVER_RULE_DELETE_PROBE_2026_12_02.md": {
+      "git_blob_prefix": "ebf59f969c06",
+      "source_checkpoint": "0b9d56f5cb4e"
+    }
+  },
+  "delivery_additions": {
+    "backend/tests/test_never_autonomous_rule_write_fences.py": {
+      "git_blob_prefix": "e5f771f447d6",
+      "scope": "delivery-head metadata/test addition; final CI pending"
+    },
+    ".github/workflows/never-rule-delete-probe.yml": {
+      "git_blob_prefix": "63aff96985e7",
+      "scope": "delivery-head metadata/test addition; final CI pending"
+    },
+    "docs/engineering/work_orders/NEVER_RULE_DELETE_PROBE_2026_12_02.md": {
+      "git_blob_prefix": "30e823565f6f",
+      "scope": "delivery-head metadata/test addition; final CI pending"
+    }
+  },
+  "artifacts": {
+    "PROVENANCE.json": {
+      "git_blob_prefix": "94fd8da19f11"
+    },
+    "README.md": {
+      "git_blob_prefix": "9677848741b6"
+    },
+    "baseline/original-probe.xml": {
+      "git_blob_prefix": "dea5bea969e8"
+    },
+    "logs/candidate-test-steps.log": {
+      "git_blob_prefix": "8f43a07cdd63"
+    },
+    "logs/original-test-step.log": {
+      "git_blob_prefix": "4dd9523fbd70"
+    },
+    "positive/backend/entry_identity.xml": {
+      "git_blob_prefix": "31dcbe253c8b"
+    },
+    "positive/backend/entry_profile_isolation.xml": {
+      "git_blob_prefix": "d23707abb363"
+    },
+    "positive/backend/result.xml": {
+      "git_blob_prefix": "7b5d1db09d3f"
+    },
+    "positive/backend/review_authority.xml": {
+      "git_blob_prefix": "cd1e254664ff"
+    },
+    "positive/backend/rule_write_fences.xml": {
+      "git_blob_prefix": "5ff46b3be555"
+    },
+    "positive/backend/rules.xml": {
+      "git_blob_prefix": "fe45a0771383"
+    },
+    "positive/backend/task_scope.xml": {
+      "git_blob_prefix": "ad97cc20fe0d"
+    },
+    "positive/frontend/jest.json": {
+      "git_blob_prefix": "04049f187b91"
+    },
+    "verification.json": {
+      "git_blob_prefix": "1981099698a9"
+    }
+  }
+}
