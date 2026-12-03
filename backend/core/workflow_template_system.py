@@ -390,7 +390,10 @@ class WorkflowTemplateManager:
                                     workflow_name: str,
                                     template_parameters: Dict[str, Any],
                                     customizations: Optional[Dict[str, Any]] = None,
-                                    require_all_inputs: bool = True) -> Dict[str, Any]:
+                                    require_all_inputs: bool = True,
+                                    *,
+                                    selected_template: Optional[WorkflowTemplate] = None,
+                                    record_usage: bool = True) -> Dict[str, Any]:
         """Create a new workflow from a template with parameters.
 
         ``require_all_inputs=False`` is for draft/import paths: supplied values
@@ -398,9 +401,15 @@ class WorkflowTemplateManager:
         default are left unresolved so an editable copy can be persisted
         before the editor collects run values. Runtime instantiation keeps the
         default strict behaviour.
+
+        Use a selected snapshot and disable usage recording when preparing a
+        definition for admission checks. Record usage after accepted dispatch.
         """
-        template = self.get_template(template_id)
-        if not template:
+        template = (
+            selected_template if selected_template is not None
+            else self.get_template(template_id)
+        )
+        if template is None or template.template_id != template_id:
             raise ValueError(f"Template {template_id} not found")
 
         try:
@@ -419,9 +428,8 @@ class WorkflowTemplateManager:
                 workflow_id=workflow_id,
             )
 
-            # Track template usage
-            template.add_usage()
-            self._save_template(template)
+            if record_usage:
+                self.record_template_usage(template)
 
             logger.info(f"Created workflow from template: {workflow_name} from {template.name}")
 
@@ -436,6 +444,12 @@ class WorkflowTemplateManager:
         except Exception as e:
             logger.error(f"Failed to create workflow from template {template_id}: {e}")
             raise
+
+    def record_template_usage(self, template: WorkflowTemplate) -> None:
+        """Record usage on the selected object while it is still current."""
+        if self.templates.get(template.template_id) is template:
+            template.add_usage()
+            self._save_template(template)
 
     def delete_template(self, template_id: str) -> bool:
         """Delete a template"""

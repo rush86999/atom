@@ -177,11 +177,18 @@ def test_legacy_unattributed_row_grandfathered(client, db):
     ).status_code == 404
 
 
-def test_execute_template_stamps_caller_identity(client, db, monkeypatch):
+@pytest.mark.parametrize("catalog_changes", [False, True])
+def test_execute_template_stamps_caller_identity(
+    client, db, monkeypatch, catalog_changes,
+):
     """New runs carry the caller's user_id so future reads scope correctly."""
     captured = {}
 
     class _FakeOrch:
+        def register_workflow(self, definition):
+            captured["registered_id"] = definition.workflow_id
+            captured["registered_steps"] = [step.step_id for step in definition.steps]
+
         async def execute_workflow(self, workflow_id, input_data=None, execution_context=None):
             captured["execution_context"] = execution_context
             captured["workflow_id"] = workflow_id
@@ -194,25 +201,48 @@ def test_execute_template_stamps_caller_identity(client, db, monkeypatch):
             return _S()
 
     import asyncio
+    from types import SimpleNamespace
 
     import api.workflow_template_routes as wtr
 
     class _FakeManager:
-        def create_workflow_from_template(self, *a, **k):
+        step = {
+            "step_id": "delay",
+            "step_type": "delay",
+            "parameters": {"seconds": 0},
+        }
+        template = SimpleNamespace(template_id="tpl-1", steps=[step])
+
+        def get_template(self, template_id):
+            assert template_id == "tpl-1"
+            return self.template
+
+        def create_workflow_from_template(self, *args, **kwargs):
+            assert kwargs["selected_template"] == self.template
+            assert kwargs["selected_template"] is not self.template
+            assert kwargs["record_usage"] is False
             return {
                 "workflow_id": "wf-new",
-                "workflow_definition": {},
+                "workflow_definition": {"steps": kwargs["selected_template"].steps},
                 "workflow_name": "x",
             }
 
-    async def _noop(*a, **k):
-        return None
+        def record_template_usage(self, template):
+            assert template is self.template
+            assert captured.get("workflow_id") == "wf-new"
+            captured["usage_recorded"] = True
 
-    monkeypatch.setattr(wtr, "get_template_manager", lambda: _FakeManager())
+    manager = _FakeManager()
+
+    async def check_authority(*args, **kwargs):
+        if catalog_changes:
+            manager.template.steps.clear()
+
+    monkeypatch.setattr(wtr, "get_template_manager", lambda: manager)
     monkeypatch.setattr(
         "advanced_workflow_orchestrator.get_orchestrator", lambda: _FakeOrch()
     )
-    monkeypatch.setattr(wtr, "require_workflow_executor_definition", _noop)
+    monkeypatch.setattr(wtr, "require_workflow_executor_definition", check_authority)
 
     alice = db.query(User).filter(User.id == "user-alice").first()
     # Call the undecorated handler: this test targets the identity stamping,
@@ -230,3 +260,8 @@ def test_execute_template_stamps_caller_identity(client, db, monkeypatch):
     assert result["status"] == "success"
     assert captured["execution_context"]["user_id"] == "user-alice"
     assert captured["execution_context"]["tenant_id"] == "tenant-1"
+    assert captured["registered_id"] == "wf-new"
+    assert captured["registered_steps"] == ["delay"]
+    if catalog_changes:
+        assert manager.template.steps == []
+    assert captured["usage_recorded"] is True

@@ -1,4 +1,5 @@
 import logging
+from copy import deepcopy
 from typing import Any, Dict, List, Optional
 from fastapi import BackgroundTasks, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -1070,7 +1071,10 @@ async def execute_template(
         # the canonical dispatch path below use this exact manager-selected
         # record; the canonical path must not re-resolve the id in another
         # store (workflows.json / DB templates).
-        template = manager.get_template(template_id)
+        selected_template = manager.get_template(template_id)
+        if selected_template is None:
+            raise ValueError(f"Template {template_id} not found")
+        template = deepcopy(selected_template)
 
         # 1. Instantiate the template (validates required inputs and keeps the
         # native editor contract). The generated id is only used by the
@@ -1078,10 +1082,18 @@ async def execute_template(
         workflow_data = manager.create_workflow_from_template(
             template_id=template_id,
             workflow_name=f"Execution of {template_id}",
-            template_parameters=parameters or {}
+            template_parameters=parameters or {},
+            selected_template=template,
+            record_usage=False,
         )
 
         workflow_id = workflow_data.get("workflow_id")
+
+        def record_usage_after_dispatch() -> None:
+            try:
+                manager.record_template_usage(selected_template)
+            except Exception:
+                logger.warning("Template usage update unavailable for %s", template_id)
 
         # R68: governance maturity (SUPERVISED+) is not a role gate — critical
         # MCP steps still require WORKFLOW_MANAGE (TEAM_LEAD+). This checks
@@ -1203,6 +1215,7 @@ async def execute_template(
                 },
             )
 
+            record_usage_after_dispatch()
             logger.info(
                 f"Template executed via canonical engine: {template_id} "
                 f"by agent {agent_id or 'system'}, "
@@ -1288,6 +1301,7 @@ async def execute_template(
             }
         )
 
+        record_usage_after_dispatch()
         logger.info(f"Template executed: {template_id} by agent {agent_id or 'system'}, workflow_id: {workflow_id}")
         return {
             "status": "success",

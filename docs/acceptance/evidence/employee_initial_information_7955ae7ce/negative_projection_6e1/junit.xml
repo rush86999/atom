@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="13" skipped="0" tests="30" time="46.041" timestamp="2026-12-02T17:36:31.149493" hostname="ip-10-0-140-23"><testcase classname="" name="test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[True]" time="2.721"><failure message="AssertionError: {'body': {'detail': {'error': 'Assignment preparation could not be completed', 'error_code': 'AGENT_TRANSACTION_ROLLED...': 409, 'operation_id': 'assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377', ...}}, 'goal_runs': 0, 'status': 409}&#10;assert (409, 0) == (200, 1)&#10;  At index 0 diff: 409 != 200&#10;  Full diff:&#10;  - (200, 1)&#10;  + (409, 0)">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x781164fe4d90&gt;, 'current': {'user': &lt;core.models.User object at 0x7811745a5010&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x78117639f550&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x78117432b710&gt;
+with_source = True
+
+    @pytest.mark.parametrize('with_source', [True, False])
+    def test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end(
+            route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        response = route_env['client'].post('/api/assignments/from-objective', json=body)
+        with route_env['factory']() as db: count = db.query(GoalRun).count()
+&gt;       assert (response.status_code, count) == (200, 1), {
+            'status': response.status_code, 'goal_runs': count, 'body': response.json()}
+E       AssertionError: {'body': {'detail': {'error': 'Assignment preparation could not be completed', 'error_code': 'AGENT_TRANSACTION_ROLLED...': 409, 'operation_id': 'assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377', ...}}, 'goal_runs': 0, 'status': 409}
+E       assert (409, 0) == (200, 1)
+E         At index 0 diff: 409 != 200
+E         Full diff:
+E         - (200, 1)
+E         + (409, 0)
+
+tests/test_employee_initial_information_probe.py:62: AssertionError</failure></testcase><testcase classname="" name="test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[False]" time="1.178"><failure message="AssertionError: {'body': {'detail': {'error': 'Assignment preparation could not be completed', 'error_code': 'AGENT_TRANSACTION_ROLLED...': 409, 'operation_id': 'assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377', ...}}, 'goal_runs': 0, 'status': 409}&#10;assert (409, 0) == (200, 1)&#10;  At index 0 diff: 409 != 200&#10;  Full diff:&#10;  - (200, 1)&#10;  + (409, 0)">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x781151d00910&gt;, 'current': {'user': &lt;core.models.User object at 0x78116511d850&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x781158018090&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati1')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x781151e331d0&gt;
+with_source = False
+
+    @pytest.mark.parametrize('with_source', [True, False])
+    def test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end(
+            route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        response = route_env['client'].post('/api/assignments/from-objective', json=body)
+        with route_env['factory']() as db: count = db.query(GoalRun).count()
+&gt;       assert (response.status_code, count) == (200, 1), {
+            'status': response.status_code, 'goal_runs': count, 'body': response.json()}
+E       AssertionError: {'body': {'detail': {'error': 'Assignment preparation could not be completed', 'error_code': 'AGENT_TRANSACTION_ROLLED...': 409, 'operation_id': 'assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377', ...}}, 'goal_runs': 0, 'status': 409}
+E       assert (409, 0) == (200, 1)
+E         At index 0 diff: 409 != 200
+E         Full diff:
+E         - (200, 1)
+E         + (409, 0)
+
+tests/test_employee_initial_information_probe.py:62: AssertionError</failure></testcase><testcase classname="" name="test_unkeyed_legacy_initial_question_stays_a_pre_effect_refusal" time="1.115" /><testcase classname="" name="test_initial_question_survives_lost_post_commit_finish[True]" time="1.188"><failure message="Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x781151b20d90&gt;, 'current': {'user': &lt;core.models.User object at 0x781151cc2d10&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x781151ca4e90&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_question_survives0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x781151c16b50&gt;
+with_source = True
+
+    @pytest.mark.parametrize("with_source", [True, False])
+    def test_initial_question_survives_lost_post_commit_finish(route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        async def lose_finish(*args, **kwargs):
+            raise RuntimeError("controlled finish lost after admission")
+        monkeypatch.setattr("api.assignment_routes._finish_employee_objective", lose_finish)
+&gt;       with pytest.raises(RuntimeError, match="controlled finish lost"):
+E       Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;
+
+tests/test_employee_initial_information_probe.py:101: Failed</failure></testcase><testcase classname="" name="test_initial_question_survives_lost_post_commit_finish[False]" time="1.178"><failure message="Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x781151d0ff90&gt;, 'current': {'user': &lt;core.models.User object at 0x781151bbc710&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x781151dc4390&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_question_survives1')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x781151b7c590&gt;
+with_source = False
+
+    @pytest.mark.parametrize("with_source", [True, False])
+    def test_initial_question_survives_lost_post_commit_finish(route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        async def lose_finish(*args, **kwargs):
+            raise RuntimeError("controlled finish lost after admission")
+        monkeypatch.setattr("api.assignment_routes._finish_employee_objective", lose_finish)
+&gt;       with pytest.raises(RuntimeError, match="controlled finish lost"):
+E       Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;
+
+tests/test_employee_initial_information_probe.py:101: Failed</failure></testcase><testcase classname="" name="test_missing_source_wait_needs_no_model_or_fabricated_reference" time="1.152"><failure message="AssertionError: {&quot;detail&quot;:{&quot;status&quot;:&quot;not_applied&quot;,&quot;error&quot;:&quot;Assignment preparation could not be completed&quot;,&quot;error_code&quot;:&quot;AGENT_TRANSACTION_ROLLED_BACK&quot;,&quot;http_status&quot;:409,&quot;verification&quot;:{&quot;status&quot;:&quot;refused&quot;,&quot;effect&quot;:&quot;none&quot;,&quot;replay&quot;:&quot;safe_after_refresh&quot;,&quot;effect_scope&quot;:&quot;task_admission&quot;},&quot;operation_id&quot;:&quot;assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377&quot;,&quot;target_id&quot;:&quot;bedf53ae-fcb7-562a-ad69-8d33595bae3f&quot;}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x781151966590&gt;, 'current': {'user': &lt;core.models.User object at 0x781151d1a910&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x781151bf9bd0&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_missing_source_wait_needs0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x781151b33790&gt;
+
+    def test_missing_source_wait_needs_no_model_or_fabricated_reference(route_env, tmp_path, monkeypatch):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        body["use_model"] = True
+        def unexpected_model(*args, **kwargs):
+            raise AssertionError("source access question must not initialize a model")
+        monkeypatch.setattr("api.assignment_routes._employee_llm", unexpected_model)
+        response = route_env["client"].post("/api/assignments/from-objective", json=body)
+&gt;       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+tests/test_employee_initial_information_probe.py:128: AssertionError</failure></testcase><testcase classname="" name="test_authorized_source_arrival_continues_same_task_once" time="1.151"><failure message="AssertionError: {&quot;detail&quot;:{&quot;status&quot;:&quot;not_applied&quot;,&quot;error&quot;:&quot;Assignment preparation could not be completed&quot;,&quot;error_code&quot;:&quot;AGENT_TRANSACTION_ROLLED_BACK&quot;,&quot;http_status&quot;:409,&quot;verification&quot;:{&quot;status&quot;:&quot;refused&quot;,&quot;effect&quot;:&quot;none&quot;,&quot;replay&quot;:&quot;safe_after_refresh&quot;,&quot;effect_scope&quot;:&quot;task_admission&quot;},&quot;operation_id&quot;:&quot;assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377&quot;,&quot;target_id&quot;:&quot;bedf53ae-fcb7-562a-ad69-8d33595bae3f&quot;}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x7811519ccc10&gt;, 'current': {'user': &lt;core.models.User object at 0x7811519af510&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x781151923450&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_authorized_source_arrival0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7811519b6610&gt;
+
+    def test_authorized_source_arrival_continues_same_task_once(route_env, tmp_path, monkeypatch):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        response = route_env["client"].post("/api/assignments/from-objective", json=body)
+&gt;       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+tests/test_employee_initial_information_probe.py:150: AssertionError</failure></testcase><testcase classname="" name="test_foreign_actor_cannot_answer_or_supply_source_for_initial_wait" time="1.166"><failure message="AssertionError: {&quot;detail&quot;:{&quot;status&quot;:&quot;not_applied&quot;,&quot;error&quot;:&quot;Assignment preparation could not be completed&quot;,&quot;error_code&quot;:&quot;AGENT_TRANSACTION_ROLLED_BACK&quot;,&quot;http_status&quot;:409,&quot;verification&quot;:{&quot;status&quot;:&quot;refused&quot;,&quot;effect&quot;:&quot;none&quot;,&quot;replay&quot;:&quot;safe_after_refresh&quot;,&quot;effect_scope&quot;:&quot;task_admission&quot;},&quot;operation_id&quot;:&quot;assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377&quot;,&quot;target_id&quot;:&quot;bedf53ae-fcb7-562a-ad69-8d33595bae3f&quot;}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x781151718e10&gt;, 'current': {'user': &lt;core.models.User object at 0x78115186f450&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x7811518c6190&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_foreign_actor_cannot_answ0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7811518c6250&gt;
+
+    def test_foreign_actor_cannot_answer_or_supply_source_for_initial_wait(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+&gt;       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+tests/test_employee_initial_information_probe.py:175: AssertionError</failure></testcase><testcase classname="" name="test_failed_source_read_does_not_settle_initial_access_question" time="1.160"><failure message="AssertionError: {&quot;detail&quot;:{&quot;status&quot;:&quot;not_applied&quot;,&quot;error&quot;:&quot;Assignment preparation could not be completed&quot;,&quot;error_code&quot;:&quot;AGENT_TRANSACTION_ROLLED_BACK&quot;,&quot;http_status&quot;:409,&quot;verification&quot;:{&quot;status&quot;:&quot;refused&quot;,&quot;effect&quot;:&quot;none&quot;,&quot;replay&quot;:&quot;safe_after_refresh&quot;,&quot;effect_scope&quot;:&quot;task_admission&quot;},&quot;operation_id&quot;:&quot;assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377&quot;,&quot;target_id&quot;:&quot;bedf53ae-fcb7-562a-ad69-8d33595bae3f&quot;}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x7811516ad590&gt;, 'current': {'user': &lt;core.models.User object at 0x7811517fd050&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x78115189c650&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_failed_source_read_does_n0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7811518c7bd0&gt;
+
+    def test_failed_source_read_does_not_settle_initial_access_question(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+&gt;       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+tests/test_employee_initial_information_probe.py:193: AssertionError</failure></testcase><testcase classname="" name="test_source_arrival_does_not_answer_unrelated_initial_business_fact" time="1.167"><failure message="AssertionError: {&quot;detail&quot;:{&quot;status&quot;:&quot;not_applied&quot;,&quot;error&quot;:&quot;Assignment preparation could not be completed&quot;,&quot;error_code&quot;:&quot;AGENT_TRANSACTION_ROLLED_BACK&quot;,&quot;http_status&quot;:409,&quot;verification&quot;:{&quot;status&quot;:&quot;refused&quot;,&quot;effect&quot;:&quot;none&quot;,&quot;replay&quot;:&quot;safe_after_refresh&quot;,&quot;effect_scope&quot;:&quot;task_admission&quot;},&quot;operation_id&quot;:&quot;assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377&quot;,&quot;target_id&quot;:&quot;bedf53ae-fcb7-562a-ad69-8d33595bae3f&quot;}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x7811515cbcd0&gt;, 'current': {'user': &lt;core.models.User object at 0x7811517eb5d0&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x781151b50450&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_source_arrival_does_not_a0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x781151870f10&gt;
+
+    def test_source_arrival_does_not_answer_unrelated_initial_business_fact(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=True)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+&gt;       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+tests/test_employee_initial_information_probe.py:216: AssertionError</failure></testcase><testcase classname="" name="test_cancelled_initial_wait_rejects_late_source_without_new_work" time="1.150"><failure message="AssertionError: {&quot;detail&quot;:{&quot;status&quot;:&quot;not_applied&quot;,&quot;error&quot;:&quot;Assignment preparation could not be completed&quot;,&quot;error_code&quot;:&quot;AGENT_TRANSACTION_ROLLED_BACK&quot;,&quot;http_status&quot;:409,&quot;verification&quot;:{&quot;status&quot;:&quot;refused&quot;,&quot;effect&quot;:&quot;none&quot;,&quot;replay&quot;:&quot;safe_after_refresh&quot;,&quot;effect_scope&quot;:&quot;task_admission&quot;},&quot;operation_id&quot;:&quot;assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377&quot;,&quot;target_id&quot;:&quot;bedf53ae-fcb7-562a-ad69-8d33595bae3f&quot;}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x7811514e3d90&gt;, 'current': {'user': &lt;core.models.User object at 0x7811514246d0&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x7811515eb4d0&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_cancelled_initial_wait_re0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7811515a2d90&gt;
+
+    def test_cancelled_initial_wait_rejects_late_source_without_new_work(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+&gt;       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+tests/test_employee_initial_information_probe.py:230: AssertionError</failure></testcase><testcase classname="" name="test_cancel_wins_during_source_answer_preparation" time="1.199"><failure message="AssertionError: {&quot;detail&quot;:{&quot;status&quot;:&quot;not_applied&quot;,&quot;error&quot;:&quot;Assignment preparation could not be completed&quot;,&quot;error_code&quot;:&quot;AGENT_TRANSACTION_ROLLED_BACK&quot;,&quot;http_status&quot;:409,&quot;verification&quot;:{&quot;status&quot;:&quot;refused&quot;,&quot;effect&quot;:&quot;none&quot;,&quot;replay&quot;:&quot;safe_after_refresh&quot;,&quot;effect_scope&quot;:&quot;task_admission&quot;},&quot;operation_id&quot;:&quot;assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377&quot;,&quot;target_id&quot;:&quot;bedf53ae-fcb7-562a-ad69-8d33595bae3f&quot;}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x7811513f0d90&gt;, 'current': {'user': &lt;core.models.User object at 0x781151306bd0&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x781151d35390&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_cancel_wins_during_source0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7811514e0590&gt;
+
+    def test_cancel_wins_during_source_answer_preparation(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+&gt;       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+tests/test_employee_initial_information_probe.py:246: AssertionError</failure></testcase><testcase classname="" name="test_current_version_patch_cannot_adopt_work_after_cancellation" time="1.301"><failure message="AssertionError: {&quot;detail&quot;:{&quot;status&quot;:&quot;not_applied&quot;,&quot;error&quot;:&quot;Assignment preparation could not be completed&quot;,&quot;error_code&quot;:&quot;AGENT_TRANSACTION_ROLLED_BACK&quot;,&quot;http_status&quot;:409,&quot;verification&quot;:{&quot;status&quot;:&quot;refused&quot;,&quot;effect&quot;:&quot;none&quot;,&quot;replay&quot;:&quot;safe_after_refresh&quot;,&quot;effect_scope&quot;:&quot;task_admission&quot;},&quot;operation_id&quot;:&quot;assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377&quot;,&quot;target_id&quot;:&quot;bedf53ae-fcb7-562a-ad69-8d33595bae3f&quot;}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x781151278d90&gt;, 'current': {'user': &lt;core.models.User object at 0x7811513e35d0&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x781151671c50&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_current_version_patch_can0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x78115123dbd0&gt;
+
+    def test_current_version_patch_cannot_adopt_work_after_cancellation(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+&gt;       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+tests/test_employee_initial_information_probe.py:269: AssertionError</failure></testcase><testcase classname="" name="test_applied_patch_receipt_remains_inspectable_after_cancel" time="0.042"><failure message="Failed: DID NOT RAISE &lt;class 'core.employee_patch.PlanPatchError'&gt;">env = {'executor': &lt;core.assignment_executor.AssignmentExecutor object at 0x78115146c210&gt;, 'factory': sessionmaker(class_='S....GoalService object at 0x78115146c3d0&gt;, 'lifecycle': &lt;core.task_lifecycle.TaskLifecycle object at 0x78115146c090&gt;, ...}
+
+    def test_applied_patch_receipt_remains_inspectable_after_cancel(env):
+        run_id = _patch_ready_assignment(env)
+        patch = _patch(env, run_id, patch_id="before-cancel-original")
+        assert apply_plan_patch(env["lifecycle"], run_id, patch)["status"] == "applied"
+        env["executor"].cancel(run_id, reason="owner withdrew later", cancelled_by="owner")
+        before = copy.deepcopy(env["lifecycle"].get_assignment(run_id))
+        operations = copy.deepcopy(env["lifecycle"].get_task(run_id)["operations"])
+        replay = apply_plan_patch(env["lifecycle"], run_id, patch)
+        assert replay["status"] == "already_applied"
+        assert env["lifecycle"].get_assignment(run_id) == before
+        assert env["lifecycle"].get_task(run_id)["operations"] == operations
+        changed = {**patch, "reason": "different material after cancellation"}
+&gt;       with pytest.raises(PlanPatchError, match="conflict|different"):
+E       Failed: DID NOT RAISE &lt;class 'core.employee_patch.PlanPatchError'&gt;
+
+tests/test_initial_information_patch_terminal.py:21: Failed</failure></testcase><testcase classname="" name="test_same_employee_original_reuses_run_without_reproposal" time="3.535" /><testcase classname="" name="test_changed_employee_original_is_refused_before_reproposal" time="1.236" /><testcase classname="" name="test_distinct_employee_originals_allow_separate_work" time="1.516" /><testcase classname="" name="test_legacy_employee_launches_remain_separate" time="1.248" /><testcase classname="" name="test_employee_readonly_recovery_has_no_reproposal" time="6.020" /><testcase classname="" name="test_cancel_employee_original_seals_late_launch_without_proposal" time="1.164" /><testcase classname="" name="test_employee_original_cannot_be_certified_by_guided_mode" time="1.267" /><testcase classname="" name="test_unconfirmed_employee_preparation_never_reproposes" time="1.155" /><testcase classname="" name="test_changed_sealed_preparation_cannot_create_task" time="1.173" /><testcase classname="" name="test_concurrent_employee_original_has_one_proposal_owner" time="1.145" /><testcase classname="" name="test_deactivation_during_proposal_blocks_result_adoption" time="1.130" /><testcase classname="" name="test_lost_preparation_confirmation_recovers_sealed_result_without_reproposal" time="1.253" /><testcase classname="" name="test_reset_proposal_ledger_preserves_original_dispatch_refusal" time="1.195" /><testcase classname="" name="test_fresh_employee_preparation_still_runs_once" time="1.234" /><testcase classname="" name="test_missing_original_dispatch_proof_cannot_certify_cached_plan" time="1.204" /><testcase classname="" name="test_demotion_after_admission_cannot_use_stale_route_principal" time="1.175" /></testsuite></testsuites>

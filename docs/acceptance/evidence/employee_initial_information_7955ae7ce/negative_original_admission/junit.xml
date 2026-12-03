@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="3" time="9.869" timestamp="2026-12-02T16:09:15.094578" hostname="runnervm3lb7s"><testcase classname="" name="test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[True]" time="3.678"><failure message="AssertionError: {'body': {'detail': {'clarification': {'concept': 'approved_parameter', 'expected_answer_type': 'text', 'missing_roles...proved value should govern this task?', 'proposal_source': 'controlled_proposal', ...}}, 'goal_runs': 0, 'status': 409}&#10;assert (409, 0) == (200, 1)&#10;  At index 0 diff: 409 != 200&#10;  Full diff:&#10;  - (200, 1)&#10;  + (409, 0)">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x760baadc85d0&gt;, 'current': {'user': &lt;core.models.User object at 0x760bae2d6290&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x760bae8a8050&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x760bae2aac50&gt;
+with_source = True
+
+    @pytest.mark.parametrize('with_source', [True, False])
+    def test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end(
+            route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        response = route_env['client'].post('/api/assignments/from-objective', json=body)
+        with route_env['factory']() as db: count = db.query(GoalRun).count()
+&gt;       assert (response.status_code, count) == (200, 1), {
+            'status': response.status_code, 'goal_runs': count, 'body': response.json()}
+E       AssertionError: {'body': {'detail': {'clarification': {'concept': 'approved_parameter', 'expected_answer_type': 'text', 'missing_roles...proved value should govern this task?', 'proposal_source': 'controlled_proposal', ...}}, 'goal_runs': 0, 'status': 409}
+E       assert (409, 0) == (200, 1)
+E         At index 0 diff: 409 != 200
+E         Full diff:
+E         - (200, 1)
+E         + (409, 0)
+
+tests/test_employee_initial_information_probe.py:43: AssertionError</failure></testcase><testcase classname="" name="test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[False]" time="2.147"><failure message="AssertionError: {'body': {'detail': {'error': 'source_scope_required', 'message': 'An objective-only employee request needs authorized source access or a permitted discovery scope.'}}, 'goal_runs': 0, 'status': 422}&#10;assert (422, 0) == (200, 1)&#10;  At index 0 diff: 422 != 200&#10;  Full diff:&#10;  - (200, 1)&#10;  + (422, 0)">route_env = {'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x760ba88916d0&gt;, 'current': {'user': &lt;core.models.User object at 0x760ba89365d0&gt;}, 'db': &lt;sqlalchemy.orm.session.Session object at 0x760baada9c10&gt;, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati1')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x760ba899ec10&gt;
+with_source = False
+
+    @pytest.mark.parametrize('with_source', [True, False])
+    def test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end(
+            route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        response = route_env['client'].post('/api/assignments/from-objective', json=body)
+        with route_env['factory']() as db: count = db.query(GoalRun).count()
+&gt;       assert (response.status_code, count) == (200, 1), {
+            'status': response.status_code, 'goal_runs': count, 'body': response.json()}
+E       AssertionError: {'body': {'detail': {'error': 'source_scope_required', 'message': 'An objective-only employee request needs authorized source access or a permitted discovery scope.'}}, 'goal_runs': 0, 'status': 422}
+E       assert (422, 0) == (200, 1)
+E         At index 0 diff: 422 != 200
+E         Full diff:
+E         - (200, 1)
+E         + (422, 0)
+
+tests/test_employee_initial_information_probe.py:43: AssertionError</failure></testcase><testcase classname="" name="test_unkeyed_legacy_initial_question_stays_a_pre_effect_refusal" time="2.155" /></testsuite></testsuites>
