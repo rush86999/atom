@@ -1,5 +1,6 @@
 """Hosted opt-in collection measurement; preserves canonical config and failures."""
 import datetime
+import faulthandler
 import json
 import os
 from pathlib import Path
@@ -43,7 +44,9 @@ def main():
               'claim_85000_functions_verified': False,
               'scope': 'Canonical backend config with all existing ignores/deselections preserved; Python transport guard and plugin autoload disabled; collection, not test execution/performance/whole-app proof.'}
     def persist():
-        output.write_text(json.dumps(result, indent=2) + '\n')
+        pending = output.with_suffix('.tmp')
+        pending.write_text(json.dumps(result, indent=2) + '\n')
+        pending.replace(output)
     class Observe:
         def pytest_configure(self, config):
             assert config.option.collectonly is True
@@ -80,6 +83,8 @@ def main():
             result['exit_code'] = int(exitstatus)
             persist()
     persist()
+    # Record where discovery is spending time before the hosted job limit.
+    faulthandler.dump_traceback_later(600, repeat=True)
     try:
         exit_code = int(pytest.main(args, plugins=[Observe()]))
         result['exit_code'] = exit_code
@@ -94,6 +99,7 @@ def main():
             and len(unique_functions) >= 85000)
         return exit_code
     finally:
+        faulthandler.cancel_dump_traceback_later()
         result['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         persist()
 
