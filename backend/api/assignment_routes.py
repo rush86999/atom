@@ -21,7 +21,7 @@ from core.local_paths import resolve_local_path
 
 from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from core.auth import User, get_current_user
@@ -92,6 +92,11 @@ class AssignmentReconciliation(BaseModel):
     evidence: str = ""
     evidence_ref: Optional[str] = None
     provider_ref: Optional[str] = None
+
+
+class AssignmentQuestionRecipient(BaseModel):
+    recipient_id: str = Field(min_length=1, max_length=255)
+    expected_task_version: int = Field(ge=1)
 
 
 class AssignmentGapResolution(BaseModel):
@@ -3143,6 +3148,7 @@ async def assignment_status(
     status = executor.status(run_id)
     record = executor.lifecycle.get_task(run_id) or {}
     employee_routing = _latest_employee_routing(executor, run_id)
+    status["task_version"] = record.get("task_version")
     status["employee_routing"] = employee_routing
     status["employee_job"] = employee_job_view(
         record.get("assignment") or {},
@@ -3857,6 +3863,34 @@ async def record_assignment_response(
             if rounds:
                 return {**resumed, "adaptive_rounds": rounds}
     return resumed
+
+
+@router.post("/{run_id}/gaps/{question_id}/recipient")
+async def assign_question_recipient(
+    run_id: str,
+    question_id: str,
+    body: AssignmentQuestionRecipient,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    if not actor.workspace_id or not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Assignment scope unavailable")
+    run = _scoped_run(run_id, actor)
+    if run.get("created_by") != actor.id:
+        raise HTTPException(status_code=403, detail="Only the assignment owner may assign a recipient")
+    try:
+        return _executor(run).lifecycle.assign_question_recipient(
+            run_id, question_id, recipient_id=body.recipient_id,
+            actor_id=str(actor.id), expected_task_version=body.expected_task_version,
+        )
+    except TaskLifecycleError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @router.post("/{run_id}/gaps/{question_id}/resolve")
