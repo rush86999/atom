@@ -1,0 +1,237 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /home/runner/work/atom/atom/backend
+configfile: ../../../../../../dev/null
+asyncio: mode=Mode.STRICT
+collecting ... collected 54 items
+
+backend/tests/test_document_derived_dataset_lineage.py::test_upload_derivative_is_revoked_and_not_grounding PASSED [  1%]
+backend/tests/test_document_derived_dataset_lineage.py::test_foreign_scope_cannot_revoke_owner_derivative PASSED [  3%]
+backend/tests/test_document_derived_dataset_lineage.py::test_same_filename_distinct_sources_are_not_collateral PASSED [  5%]
+backend/tests/test_document_derived_dataset_lineage.py::test_unrelated_independent_artifact_is_preserved PASSED [  7%]
+backend/tests/test_document_derived_dataset_lineage.py::test_replay_and_fresh_session_keep_the_tombstone PASSED [  9%]
+backend/tests/test_document_derived_dataset_lineage.py::test_unprovable_derivative_effect_is_not_a_verified_delete PASSED [ 11%]
+backend/tests/test_document_derived_dataset_lineage.py::test_reuploading_a_removed_version_cannot_resurrect_catalog PASSED [ 12%]
+backend/tests/test_document_derived_dataset_lineage.py::test_materialization_that_loses_its_source_mid_parse_is_revoked PASSED [ 14%]
+backend/tests/test_document_derived_dataset_lineage.py::test_connector_derivative_gets_lineage_and_read_guard_blocks_removed_source PASSED [ 16%]
+backend/tests/test_document_derived_dataset_lineage.py::test_connector_delete_revokes_without_upload_byte_hash PASSED [ 18%]
+backend/tests/test_document_derived_dataset_lineage.py::test_unreadable_authority_withholds_linked_rows_but_keeps_independent PASSED [ 20%]
+backend/tests/test_document_derived_dataset_lineage.py::test_unreadable_authority_blocks_materialization_but_absence_stays_legacy PASSED [ 22%]
+backend/tests/test_document_derived_dataset_lineage.py::test_missing_authority_table_is_unknown_not_a_successful_absence PASSED [ 24%]
+backend/tests/test_document_derived_dataset_lineage.py::test_missing_authority_table_blocks_source_linked_materialization PASSED [ 25%]
+backend/tests/test_document_derived_dataset_lineage.py::test_successful_empty_authority_table_is_true_absence PASSED [ 27%]
+backend/tests/test_document_derived_dataset_lineage.py::test_post_commit_unknown_authority_withdraws_new_rows PASSED [ 29%]
+backend/tests/test_document_derived_dataset_lineage.py::test_linked_row_with_foreign_scope_document_is_withheld PASSED [ 31%]
+backend/tests/test_document_derived_dataset_lineage.py::test_byte_hash_revocation_spares_other_sources_and_linked_rows PASSED [ 33%]
+backend/tests/test_generic_source_answer_contract.py::test_source_only_answer_resumes_same_job_with_verified_effect PASSED [ 35%]
+backend/tests/test_generic_source_answer_contract.py::test_source_answer_wrong_correlation_does_not_wake_or_read PASSED [ 37%]
+backend/tests/test_generic_source_answer_contract.py::test_duplicate_exact_source_is_idempotent_and_changed_material_refuses PASSED [ 38%]
+backend/tests/test_generic_source_answer_contract.py::test_source_authority_failures_do_not_wake_or_effect[missing] PASSED [ 40%]
+backend/tests/test_generic_source_answer_contract.py::test_source_authority_failures_do_not_wake_or_effect[foreign] PASSED [ 42%]
+backend/tests/test_generic_source_answer_contract.py::test_source_authority_failures_do_not_wake_or_effect[stale] PASSED [ 44%]
+backend/tests/test_generic_source_answer_contract.py::test_source_authority_failures_do_not_wake_or_effect[revoked] PASSED [ 46%]
+backend/tests/test_generic_source_answer_contract.py::test_dataset_source_answer_resumes_same_job_with_verified_effect PASSED [ 48%]
+backend/tests/test_generic_source_answer_contract.py::test_offline_actor_authority_change_refuses_source_replay PASSED [ 50%]
+backend/tests/test_uploaded_source_continuation_identity.py::test_uploaded_source_binding_preserves_document_identity PASSED [ 51%]
+backend/tests/test_uploaded_source_continuation_identity.py::test_run7_upload_binding_is_consumable_and_rechecks PASSED [ 53%]
+backend/tests/test_uploaded_source_continuation_identity.py::test_source_route_applies_uploaded_document_without_parking PASSED [ 55%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_source_gap_returns_instead_of_syncing_applied_receipt_forever PASSED [ 57%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_valid_indexed_source_version_is_not_a_binary_file_digest[ev4] PASSED [ 59%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_valid_indexed_source_version_is_not_a_binary_file_digest[manual_opaque] PASSED [ 61%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_ordinary_upload_xlsx_uses_versioned_indexed_text PASSED [ 62%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_ordinary_upload_xlsx_stale_index_is_refused PASSED [ 64%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_ordinary_upload_xlsx_stale_authority_is_refused PASSED [ 66%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_ordinary_upload_xlsx_out_of_scope_is_refused PASSED [ 68%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_legacy_ingestion_pseudo_path_still_cannot_raw_read PASSED [ 70%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_text_and_json_path_reads_keep_their_real_content PASSED [ 72%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_legacy_ingestion_upload_is_listed_read_and_consumable PASSED [ 74%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_legacy_ingestion_stale_index_is_refused PASSED [ 75%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_legacy_ingestion_foreign_workspace_document_is_refused PASSED [ 77%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_materialized_upload_disappearance_still_parks PASSED [ 79%]
+backend/tests/test_lead_wait_source_progress_and_extraction.py::test_missing_authoritative_locator_rejects_asserted_opaque_path PASSED [ 81%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_wait_restart_answers_same_job_with_verified_effect PASSED [ 83%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_deadline_expiry_during_downtime_is_terminal PASSED [ 85%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_startup_resumes_accepted_answer_after_crash_before_claim PASSED [ 87%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_concurrent_startup_wakes_accepted_answer_once PASSED [ 88%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_recovery_selects_new_wait_behind_completed_history PASSED [ 90%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_interrupted_resume_claim_is_not_resent PASSED [ 92%]
+backend/tests/test_agent_generic_information_wait_process.py::test_recovery_driver_is_a_bounded_async_startup_pass PASSED [ 94%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_source_answer_after_restart_wakes_same_job FAILED [ 96%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_accepted_source_crash_before_claim_recovers_once FAILED [ 98%]
+backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_source_upload_alone_does_not_settle_wait FAILED [100%]
+
+=================================== FAILURES ===================================
+________ test_actual_process_source_answer_after_restart_wakes_same_job ________
+backend/tests/test_agent_generic_information_wait_process.py:918: in test_actual_process_source_answer_after_restart_wakes_same_job
+    first, first_port, first_log, _ = _start(
+backend/tests/test_agent_generic_information_wait_process.py:230: in _start
+    return _await_health(*_spawn(scratch, log_name, extra_env))
+backend/tests/test_agent_generic_information_wait_process.py:132: in _await_health
+    raise AssertionError(
+E   AssertionError: worker exited 1 before health; log=🧪 pytest detected: honoring explicit non-dev test DB (sqlite:////home/runner/work/_temp/native-extraction-candidate-sources/cases/test_actual_process_source_ans0/generic-source-after-restart-world/probe.db)
+E   provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+E   [SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+E   FROM runtime_settings 
+E   WHERE runtime_settings."key" = ?
+E    LIMIT ? OFFSET ?]
+E   [parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+E   (Background on this error at: https://sqlalche.me/e/21/e3q8)
+E   provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+E   [SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+E   FROM runtime_settings 
+E   WHERE runtime_settings."key" = ?
+E    LIMIT ? OFFSET ?]
+E   [parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+E   (Background on this error at: https://sqlalche.me/e/21/e3q8)
+E   Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+E   [SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+E   FROM model_catalog 
+E   WHERE model_catalog.exclude_from_general_routing = 1]
+E   (Background on this error at: https://sqlalche.me/e/21/e3q8)
+E   LanceDB not initialized, chat history disabled
+E   2026-12-03 00:09:22.648 | ERROR    | fastembed.common.model_management:retrieve_model_gcs:558 - Could not find the model tar.gz file at /tmp/fastembed_cache/bge-small-en-v1.5 and local_files_only=True.
+E   2026-12-03 00:09:22.648 | ERROR    | fastembed.common.model_management:download_model:743 - Could not find model in cache_dir
+E   FastEmbed embedding generation failed: Could not load model BAAI/bge-small-en-v1.5 from any source.
+E   Failed to generate embedding: Could not load model BAAI/bge-small-en-v1.5 from any source.
+E   Failed to generate embedding: Could not load model BAAI/bge-small-en-v1.5 from any source.
+E   Traceback (most recent call last):
+E     File "/home/runner/work/atom/atom/backend/tests/process_support/generic_information_wait_process_worker.py", line 183, in <module>
+E       _seed()
+E     File "/home/runner/work/atom/atom/backend/tests/process_support/generic_information_wait_process_worker.py", line 178, in _seed
+E       raise RuntimeError("source fixture index write failed")
+E   RuntimeError: source fixture index write failed
+_____ test_actual_process_accepted_source_crash_before_claim_recovers_once _____
+backend/tests/test_agent_generic_information_wait_process.py:1044: in test_actual_process_accepted_source_crash_before_claim_recovers_once
+    first, first_port, first_log, _ = _start(
+backend/tests/test_agent_generic_information_wait_process.py:230: in _start
+    return _await_health(*_spawn(scratch, log_name, extra_env))
+backend/tests/test_agent_generic_information_wait_process.py:132: in _await_health
+    raise AssertionError(
+E   AssertionError: worker exited 1 before health; log=🧪 pytest detected: honoring explicit non-dev test DB (sqlite:////home/runner/work/_temp/native-extraction-candidate-sources/cases/test_actual_process_accepted_s0/generic-accepted-source-world/probe.db)
+E   provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+E   [SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+E   FROM runtime_settings 
+E   WHERE runtime_settings."key" = ?
+E    LIMIT ? OFFSET ?]
+E   [parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+E   (Background on this error at: https://sqlalche.me/e/21/e3q8)
+E   provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+E   [SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+E   FROM runtime_settings 
+E   WHERE runtime_settings."key" = ?
+E    LIMIT ? OFFSET ?]
+E   [parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+E   (Background on this error at: https://sqlalche.me/e/21/e3q8)
+E   Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+E   [SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+E   FROM model_catalog 
+E   WHERE model_catalog.exclude_from_general_routing = 1]
+E   (Background on this error at: https://sqlalche.me/e/21/e3q8)
+E   LanceDB not initialized, chat history disabled
+E   2026-12-03 00:09:27.511 | ERROR    | fastembed.common.model_management:retrieve_model_gcs:558 - Could not find the model tar.gz file at /tmp/fastembed_cache/bge-small-en-v1.5 and local_files_only=True.
+E   2026-12-03 00:09:27.511 | ERROR    | fastembed.common.model_management:download_model:743 - Could not find model in cache_dir
+E   FastEmbed embedding generation failed: Could not load model BAAI/bge-small-en-v1.5 from any source.
+E   Failed to generate embedding: Could not load model BAAI/bge-small-en-v1.5 from any source.
+E   Failed to generate embedding: Could not load model BAAI/bge-small-en-v1.5 from any source.
+E   Traceback (most recent call last):
+E     File "/home/runner/work/atom/atom/backend/tests/process_support/generic_information_wait_process_worker.py", line 183, in <module>
+E       _seed()
+E     File "/home/runner/work/atom/atom/backend/tests/process_support/generic_information_wait_process_worker.py", line 178, in _seed
+E       raise RuntimeError("source fixture index write failed")
+E   RuntimeError: source fixture index write failed
+_________ test_actual_process_source_upload_alone_does_not_settle_wait _________
+backend/tests/test_agent_generic_information_wait_process.py:1167: in test_actual_process_source_upload_alone_does_not_settle_wait
+    assert upload_status == 200, (upload_status, upload_body)
+E   AssertionError: (500, {'detail': 'Failed to store document in vector database'})
+E   assert 500 == 200
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+backend/tests/test_lead_wait_source_progress_and_extraction.py:25
+  /home/runner/work/atom/atom/backend/tests/test_lead_wait_source_progress_and_extraction.py:25: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(45)
+
+tests/test_document_derived_dataset_lineage.py::test_upload_derivative_is_revoked_and_not_grounding
+  /home/runner/work/atom/atom/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/native-extraction-results/candidate/sources/junit.xml -
+=========================== short test summary info ============================
+FAILED backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_source_answer_after_restart_wakes_same_job - AssertionError: worker exited 1 before health; log=🧪 pytest detected: honoring explicit non-dev test DB (sqlite:////home/runner/work/_temp/native-extraction-candidate-sources/cases/test_actual_process_source_ans0/generic-source-after-restart-world/probe.db)
+provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+LanceDB not initialized, chat history disabled
+2026-12-03 00:09:22.648 | ERROR    | fastembed.common.model_management:retrieve_model_gcs:558 - Could not find the model tar.gz file at /tmp/fastembed_cache/bge-small-en-v1.5 and local_files_only=True.
+2026-12-03 00:09:22.648 | ERROR    | fastembed.common.model_management:download_model:743 - Could not find model in cache_dir
+FastEmbed embedding generation failed: Could not load model BAAI/bge-small-en-v1.5 from any source.
+Failed to generate embedding: Could not load model BAAI/bge-small-en-v1.5 from any source.
+Failed to generate embedding: Could not load model BAAI/bge-small-en-v1.5 from any source.
+Traceback (most recent call last):
+  File "/home/runner/work/atom/atom/backend/tests/process_support/generic_information_wait_process_worker.py", line 183, in <module>
+    _seed()
+  File "/home/runner/work/atom/atom/backend/tests/process_support/generic_information_wait_process_worker.py", line 178, in _seed
+    raise RuntimeError("source fixture index write failed")
+RuntimeError: source fixture index write failed
+FAILED backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_accepted_source_crash_before_claim_recovers_once - AssertionError: worker exited 1 before health; log=🧪 pytest detected: honoring explicit non-dev test DB (sqlite:////home/runner/work/_temp/native-extraction-candidate-sources/cases/test_actual_process_accepted_s0/generic-accepted-source-world/probe.db)
+provider policy unreadable — failing closed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+provider policy is invalid for workspace=default tenant=default — all AI dispatch is denied until fixed: ATOM_LLM_PROVIDER_POLICY is unreadable: (sqlite3.OperationalError) no such table: runtime_settings
+[SQL: SELECT runtime_settings."key" AS runtime_settings_key, runtime_settings.value_json AS runtime_settings_value_json, runtime_settings.updated_by AS runtime_settings_updated_by, runtime_settings.updated_at AS runtime_settings_updated_at 
+FROM runtime_settings 
+WHERE runtime_settings."key" = ?
+ LIMIT ? OFFSET ?]
+[parameters: ('ATOM_LLM_PROVIDER_POLICY', 1, 0)]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+Failed to refresh excluded models cache: (sqlite3.OperationalError) no such table: model_catalog
+[SQL: SELECT model_catalog.model_id AS model_catalog_model_id 
+FROM model_catalog 
+WHERE model_catalog.exclude_from_general_routing = 1]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+LanceDB not initialized, chat history disabled
+2026-12-03 00:09:27.511 | ERROR    | fastembed.common.model_management:retrieve_model_gcs:558 - Could not find the model tar.gz file at /tmp/fastembed_cache/bge-small-en-v1.5 and local_files_only=True.
+2026-12-03 00:09:27.511 | ERROR    | fastembed.common.model_management:download_model:743 - Could not find model in cache_dir
+FastEmbed embedding generation failed: Could not load model BAAI/bge-small-en-v1.5 from any source.
+Failed to generate embedding: Could not load model BAAI/bge-small-en-v1.5 from any source.
+Failed to generate embedding: Could not load model BAAI/bge-small-en-v1.5 from any source.
+Traceback (most recent call last):
+  File "/home/runner/work/atom/atom/backend/tests/process_support/generic_information_wait_process_worker.py", line 183, in <module>
+    _seed()
+  File "/home/runner/work/atom/atom/backend/tests/process_support/generic_information_wait_process_worker.py", line 178, in _seed
+    raise RuntimeError("source fixture index write failed")
+RuntimeError: source fixture index write failed
+FAILED backend/tests/test_agent_generic_information_wait_process.py::test_actual_process_source_upload_alone_does_not_settle_wait - AssertionError: (500, {'detail': 'Failed to store document in vector database'})
+assert 500 == 200
+============= 3 failed, 51 passed, 5 warnings in 171.73s (0:02:51) =============

@@ -1,0 +1,55 @@
+{
+  "schema": "controlled-native-extraction-evidence-v1",
+  "candidate_source_prefix": "0ea5ee751fc3",
+  "candidate_status": "Hosted final repair pending; not accepted",
+  "original_negative": {
+    "source_prefix": "0e7db0034412",
+    "run": 46990598338,
+    "job": 143856217482,
+    "passed": 14,
+    "failed": 2,
+    "classification": "Blank PDF product failure; separate valid-PDF opaque-vs-versioned expectation error, corrected without changing producer semantics"
+  },
+  "intermediate": {
+    "source_prefix": "e87fc872a0a3",
+    "run": 46998999710,
+    "job": 143886130013,
+    "producer_passed": 74,
+    "producer_total": 74,
+    "budget_passed": 16,
+    "budget_total": 16,
+    "affected_passed_each": 51,
+    "affected_total_each": 54,
+    "same_three_failure_ids": true,
+    "three_failures": "Offline FastEmbed fixture storage in child processes; not a completed source continuation proof"
+  },
+  "cell_negative": {
+    "source_prefix": "69817c60259d",
+    "run": 47001147959,
+    "job": 143893813591,
+    "producer_passed": 74,
+    "producer_total": 78,
+    "four_failures": "CSV/DOCX empty/whitespace cells returned200/chunk_count1 instead of422; separate post-failure storage snapshots were not captured",
+    "budget_passed": 16,
+    "budget_total": 16,
+    "affected_passed_each": 51,
+    "affected_total_each": 54
+  },
+  "final_candidate": {
+    "source_prefix": "0ea5ee751fc3",
+    "run": 47003817913,
+    "job": 143903380447,
+    "producer_complete_expected": 29,
+    "budget_complete_expected": 19,
+    "result": "pending, no final pass claimed"
+  },
+  "comparison_inputs": "Same carried control code; valid current revision fixtures resolve baseline4/candidate5, not byte-identical revision strings. The final candidate carries the same deterministic embedding/test-worker guard into baseline; prior raw three-failure records remain unchanged.",
+  "rollout": "Unreleased version5 over main4; all old versioned extractions require re-ingestion for strict current qualification, including unchanged formats. Opaque exact identity remains. New worker clears process cache; no owner restart/re-ingestion performed.",
+  "limits": [
+    "Native PDF/DOCX/CSV fallback only; optional Docling disabled in producer tests",
+    "Real parser/SQL/LanceDB with controlled authentication/embedding/model seams; no embedding quality or actual provider inference proof",
+    "No OCR/layout/production rollout/PostgreSQL/multiworker/soak/browser/whole-app claim",
+    "All17 exact-head checks/source/evidence/main/review remain required"
+  ],
+  "app_complete": false
+}
