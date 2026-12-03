@@ -1,0 +1,14 @@
+{
+  "run": 47202237571,
+  "source": "9beb71bdc09ba6834eb27723d5ff43cf20458447",
+  "source_git_blob_prefixes": {
+    ".github/workflows/learning-keyboard-browser.yml": "08ed674997d8",
+    "backend/tests/test_conversation_learning_web_browser.py": "8dbc433d4145",
+    "backend/api/conversation_learning_routes.py": "fe0423173f60",
+    "backend/core/conversation_learning.py": "08fc2d8a0a70"
+  },
+  "artifact_sha256_prefixes": {
+    "normal.json": "45377a9dc581",
+    "lost.json": "fb63e85bdb93"
+  }
+}
