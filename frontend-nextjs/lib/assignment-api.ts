@@ -454,3 +454,46 @@ export async function downloadAssignmentDeliverable(
     filename: match?.[1] || "assignment-artifact",
   };
 }
+
+export interface AssignmentReplySourceInput {
+  connection_id: string;
+  registration_id: string;
+  expected_sender: string;
+  expires_at: string;
+  expected_task_version: number;
+  answer_kind: string;
+}
+
+export async function listAssignmentReplySources() {
+  const { data } = await apiClient.get<{
+    sources: Array<{
+      connection_id: string;
+      name: string;
+      registration?: {
+        phase: string;
+        enabled: boolean;
+        operation_id: string;
+        event_types: string[];
+      } | null;
+    }>;
+  }>("/api/v1/workflows/event-sources");
+
+  return data.sources.flatMap(({ connection_id, name, registration }) =>
+    registration?.phase === "registered" && registration.enabled &&
+    registration.operation_id && registration.event_types?.includes("message.created")
+      ? [{ connection_id, name, registration_id: registration.operation_id }]
+      : [],
+  );
+}
+
+export async function bindAssignmentReplySource(
+  runId: string,
+  questionId: string,
+  input: AssignmentReplySourceInput,
+) {
+  const { data } = await apiClient.post<{ correlation_token: string; expires_at: string }>(
+    `/api/assignments/${encodeURIComponent(runId)}/questions/${encodeURIComponent(questionId)}/reply-source`,
+    input,
+  );
+  return data;
+}
