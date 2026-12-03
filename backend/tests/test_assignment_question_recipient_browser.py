@@ -41,9 +41,16 @@ def test_member_answers_original_question_from_inbox(question_request, tmp_path,
         page = context.new_page()
         page.goto(f"{origin}/assignments", wait_until="domcontentloaded")
         page.get_by_role("button", name="Notifications", exact=False).click(timeout=60_000)
-        page.get_by_role("link", name="An assignment needs your answer", exact=False).click(timeout=30_000)
+        notification = page.get_by_role("link", name="An assignment needs your answer", exact=False)
+        expected_query = {"run": [run_id], "question": [question_id]}
+        expect(notification).to_have_attribute("href", f"/assignments?{linked_query}", timeout=30_000)
+        notification.click()
+        page.wait_for_url(
+            lambda url: urlsplit(url).path == "/assignments"
+            and parse_qs(urlsplit(url).query) == expected_query,
+            timeout=30_000,
+        )
         expect(page.locator(f'[id="assignment-question-{question_id}"]')).to_be_visible()
-        assert parse_qs(urlsplit(page.url).query) == {"run": [run_id], "question": [question_id]}
 
         question = page.locator(f'[id="assignment-question-{question_id}"]')
         question.get_by_label("Gap answer").fill(requested_answer)
