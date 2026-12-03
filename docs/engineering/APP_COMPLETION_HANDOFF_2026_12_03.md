@@ -340,3 +340,23 @@ The #1159 backend preview also stayed byte-identical across main's
 concurrency-only advance. The successor remains stacked and must receive
 fresh hosted checks after retargeting. Local log:
 `/private/tmp/atom-invoice-draft-combined-fzfz2f11/result.log`.
+
+### Tracked-files-only reproductions
+
+The earlier directory clones included ignored local files. The reproducible
+results below supersede those runs for acceptance. Each new scratch backend
+was populated only from manifest-listed Git blobs, and each copied blob
+was checked against the named merge tree before running. No inherited
+configuration, database or credential files were copied by this method.
+
+- #1159: 29 passed on tree `fb7f7b476d`, whose backend equals the updated
+  `41bab99fc0` preview. 8,322 tracked backend blobs verified. Log:
+  `/private/tmp/atom-invoice-tracked-2ynny5d0/result.log`.
+- #1160: 39 passed on tree `9b611367b8`. 8,323 backend blobs verified. Log:
+  `/private/tmp/atom-invoice-draft-tracked-ggtquzkj/result.log`.
+- #1161: 37 passed and one opt-in browser case skipped on tree `0e04ac2209`.
+  8,320 backend blobs verified. Log:
+  `/private/tmp/atom-connected-reply-tracked-116jvxus/result.log`.
+
+All three used Python 3.14, scratch storage and controlled transport.
+Combined-source browser replay and actual provider operations remain open.
