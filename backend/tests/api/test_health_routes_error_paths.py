@@ -15,7 +15,10 @@ import tempfile
 from unittest.mock import MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 from datetime import datetime
 
 from api.health_routes import router
@@ -56,6 +59,44 @@ class TestReadinessErrors:
             assert "detail" in json_data
             assert "status" in json_data["detail"]
             assert json_data["detail"]["status"] == "not_ready"
+
+    def test_empty_database_probe_is_not_ready(self, health_client):
+        with patch("core.database.SessionLocal") as factory:
+            session = factory.return_value
+            session.execute.return_value.fetchone.return_value = None
+
+            response = health_client.get("/health/ready")
+
+        assert response.status_code == 503
+        assert response.json()["detail"]["checks"]["database"]["healthy"] is False
+        session.close.assert_called_once()
+
+    @pytest.mark.parametrize("static_pool", [False, True])
+    def test_connectivity_uses_the_injected_database_session(
+        self, health_client, monkeypatch, tmp_path, static_pool,
+    ):
+        from core import database
+
+        if static_pool:
+            engine = create_engine(
+                "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False},
+            )
+        else:
+            engine = create_engine(f"sqlite:///{tmp_path / 'probe.db'}")
+        monkeypatch.setattr(database, "SessionLocal", lambda: Session(engine))
+        try:
+            response = health_client.get("/health/db")
+            assert response.status_code == 200, response.text
+            probe = response.json()["database"]
+            assert probe["connected"] is True
+            assert probe["query_time_ms"] >= 0
+            if static_pool:
+                assert probe["pool_status"]["size"] is None
+            else:
+                assert probe["pool_status"]["size"] == engine.pool.size()
+                assert engine.pool.checkedout() == 0
+        finally:
+            engine.dispose()
 
     def test_readiness_503_disk_full(self, health_client, monkeypatch):
         """Test readiness probe returns 503 when disk space is below threshold."""

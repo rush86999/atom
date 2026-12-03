@@ -22,10 +22,11 @@ from typing import Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import QueuePool
 
-from core.database import get_db, engine
+from core.database import get_db
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Health"])
@@ -213,8 +214,8 @@ async def _check_database() -> Dict[str, Any]:
         latency_ms = (datetime.now() - start_time).total_seconds() * 1000
 
         return {
-            "healthy": True,
-            "message": "Database accessible",
+            "healthy": result,
+            "message": "Database accessible" if result else "Database probe returned no row",
             "latency_ms": round(latency_ms, 2),
         }
 
@@ -306,7 +307,7 @@ async def _execute_db_query_session(db_session) -> bool:
         "x-smoke-test": True
     }
 )
-async def check_database_connectivity(db=Depends(get_db)) -> Dict[str, Any]:
+def check_database_connectivity(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """
     Database connectivity health check.
 
@@ -322,22 +323,21 @@ async def check_database_connectivity(db=Depends(get_db)) -> Dict[str, Any]:
     start_time = time.time()
 
     try:
-        # Get database session from dependency
-        db_session = next(db)
+        if db.execute(text("SELECT 1")).fetchone() is None:
+            raise SQLAlchemyError("Database probe returned no row")
 
-        # Test database connection with simple query
-        result = db_session.execute(text("SELECT 1"))
-        result.fetchone()
+        query_time = (time.time() - start_time) * 1000
 
-        query_time = (time.time() - start_time) * 1000  # Convert to ms
-
-        # Check connection pool status
+        # Only queue pools expose these counters. Other pool types may still
+        # serve a healthy database session.
+        pool = db.get_bind().pool
+        queue = pool if isinstance(pool, QueuePool) else None
         pool_status = {
-            "size": engine.pool.size(),
-            "checked_in": engine.pool.checkedin(),
-            "checked_out": engine.pool.checkedout(),
-            "overflow": engine.pool.overflow(),
-            "max_overflow": engine.pool.max_overflow
+            "size": queue.size() if queue is not None else None,
+            "checked_in": queue.checkedin() if queue is not None else None,
+            "checked_out": queue.checkedout() if queue is not None else None,
+            "overflow": queue.overflow() if queue is not None else None,
+            "max_overflow": getattr(queue, "_max_overflow", None),
         }
 
         health_status = {
@@ -370,10 +370,6 @@ async def check_database_connectivity(db=Depends(get_db)) -> Dict[str, Any]:
                 }
             }
         )
-    finally:
-        # Ensure session is closed
-        if 'db_session' in locals():
-            db_session.close()
 
 
 async def _check_disk_space() -> Dict[str, Any]:
