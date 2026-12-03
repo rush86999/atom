@@ -1,0 +1,9 @@
+# Controlled admitted governance measurement
+
+Hosted run47013519124/job143937115968 executed source38fc78361fc5 on Ubuntu24.04/Python3.11.18, Intel Xeon Platinum8573C, four logical CPUs. Three separate processes passed one measurement case each: six cohorts,300 measured decisions plus20 warmups per cohort (5,400 measured decisions total). Six original JSON/XML artifacts are retained unchanged. Every percentile was independently recomputed from raw nanoseconds; the three process identities differ. verification.json summarizes those checks.
+
+Allowed-action P99 was8.023–8.726ms across the three processes. Samples include timer/assertion/SQL-listener overhead. They measure the real admitted per-action service with current scratch SQL authority, policy and budget. Authentication, model/memory and outer admission preflight are controlled. Budget data are synthetic, without actual spend. Each measured cohort retains SQL operation counts; all had reads and zero captured writes. Authority revocation/disable correctly refuse before budget reads; the other cohorts verify real hard-stop budget metadata.
+
+These numbers do not qualify HTTP/full-admission latency, cold process/cache behavior, model quality, production hardware, recursive task chains, universal throughput/P99 or the historical27microsecond claim. This adds a reproducible measurement method, not a performance threshold, optimization or new permission engine. Original143claims/18goals/historical111of123/app_complete:false remain unchanged. No local app execution, owner data, deployment or external business action was used.
+
+The exact command/environment is retained in the source workflow; the work order documents method and timer references. Evidence is submitted for review, not self-accepted. The directory retains its actual executed source identity even if documentation advances.
