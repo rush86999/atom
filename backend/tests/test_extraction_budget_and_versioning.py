@@ -289,14 +289,14 @@ def test_previous_extractor_revision_is_not_current_evidence():
     assert current_extraction_revision(current, current) == current
 
 
-def _empty_prefix_native_document(kind):
+def _empty_prefix_native_document(kind, prefix=""):
     """Real source containers; the parser/character budget is not doubled."""
     if kind == "csv":
-        return b"\nfirst-sentinel\nsecond-sentinel\n"
+        return (prefix + "\nfirst-sentinel\nsecond-sentinel\n").encode()
     if kind == "docx":
         from docx import Document
         document = Document()
-        for text in ["", "first-sentinel", "second-sentinel"]:
+        for text in [prefix, "first-sentinel", "second-sentinel"]:
             document.add_paragraph(text)
         buffer = io.BytesIO()
         document.save(buffer)
@@ -304,7 +304,7 @@ def _empty_prefix_native_document(kind):
     from reportlab.pdfgen import canvas
     buffer = io.BytesIO()
     document = canvas.Canvas(buffer, invariant=1)
-    for text in [None, "first-sentinel", "second-sentinel"]:
+    for text in [prefix or None, "first-sentinel", "second-sentinel"]:
         if text is not None:
             document.drawString(72, 720, text)
         document.showPage()
@@ -354,3 +354,15 @@ async def test_docx_partially_read_table_reports_unread_rows():
     assert "first-sentinel" in text
     assert "second-sentinel" not in text
     assert "extraction budget reached: showing 1 of 3 sections" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["csv", "pdf", "docx"])
+async def test_whitespace_only_units_do_not_hide_later_source_at_budget(kind):
+    text = await _parse_native(kind, _empty_prefix_native_document(kind, "   "), 1)
+    assert "first-sentinel" in text
+    assert "second-sentinel" not in text
+    if kind == "csv":
+        assert "extraction budget reached: processed 2 sections" in text
+    else:
+        assert "extraction budget reached: showing 2 of 3 sections" in text
