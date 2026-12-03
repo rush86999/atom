@@ -72,6 +72,7 @@ async def _resume_woken_run(
     router advance path. The event's correlation id is authoritative; its
     prose is evidence only and never becomes teaching.
     """
+    accepted_reply = False
     try:
         from core.assignment_executor import AssignmentExecutor
         from core.task_lifecycle import TaskLifecycle
@@ -103,8 +104,9 @@ async def _resume_woken_run(
                     # Only an explicitly accepted settlement may advance work.
                     # Unknown/new statuses fail closed, as do exact replays.
                     return result
+                accepted_reply = assignment_reply
             result = await executor.resume(run_id)
-            if assignment_reply:
+            if accepted_reply:
                 return {**result, "assignment_reply_accepted": True}
             return result
         if assignment_reply:
@@ -115,11 +117,14 @@ async def _resume_woken_run(
         logger.warning(
             "goal run %s: assignment wake resume unavailable (%s)",
             run_id, type(exc).__name__)
-        return {
+        result = {
             "status": "unavailable",
             "code": "assignment_wake_resume_unavailable",
             "run_id": run_id,
         }
+        if accepted_reply:
+            result["assignment_reply_accepted"] = True
+        return result
     return await svc.advance(run_id, event=event)
 
 
@@ -127,8 +132,11 @@ async def ingest_event(event: Dict[str, Any],
                        workspace_id: str = "default",
                        tenant_id: str = "default",
                        session_factory=None) -> Dict[str, Any]:
-    """Deliver an event to the workspace's waiting runs. Returns which runs
-    woke ({woke: [run_id…], skipped: n})."""
+    """Deliver an event and report newly consumed waits.
+
+    An accepted reply is a wake even if later execution needs recovery.
+    The result does not report assignment completion.
+    """
     from core.goals.goal_run_service import GoalRunService
     svc = GoalRunService(workspace_id=workspace_id, tenant_id=tenant_id,
                          session_factory=session_factory)
