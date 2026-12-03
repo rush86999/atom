@@ -5,6 +5,9 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -28,14 +31,14 @@ from tests.test_workflow_event_source_registration import source_world
 
 
 @pytest.mark.parametrize("delivery", [
-    "sealed", "changed_wait", "webhook", "catchup",
+    "sealed", "changed_wait", "webhook", "catchup", "restart",
     pytest.param("served", marks=pytest.mark.skipif(
         os.getenv("ATOM_ASSIGNMENT_REPLY_BROWSER") != "1",
         reason="explicit isolated served assignment browser world required",
     )),
 ])
 def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, tmp_path, delivery):
-    if delivery in ("webhook", "catchup", "served"):
+    if delivery in ("webhook", "catchup", "served", "restart"):
         mailbox_client, factory, provider, _, adapter = request.getfixturevalue("http_world")
         enrollment, callback, item = setup_source(mailbox_client, provider)
         save_rule(mailbox_client, condition=None)
@@ -241,7 +244,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         return observation, arguments
 
     def accept(message_id, sender, content):
-        if delivery in ("webhook", "catchup", "served"):
+        if delivery in ("webhook", "catchup", "served", "restart"):
             provider.update(message_id=message_id, sender=sender, content=content,
                             subject=f"Re: Price [atom-reply:{token}]",
                             message_body={"contentType": "html", "content": "<p>Answer: 999.00</p>"})
@@ -274,6 +277,22 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             response = mailbox_client.post(callback, json={"value": [
                 {**item, "resourceData": {"id": message_id}},
             ]})
+            if delivery == "restart" and message_id == "exact-answer" and not occurred:
+                assert response.status_code == 503, response.text
+                occurred[message_id] = True
+                with factory() as db:
+                    database = Path(db.get_bind().url.database).resolve()
+                    assert database.is_relative_to(tmp_path.resolve())
+                committed = lifecycle.get_task(run_id)
+                assert committed["assignment"]["steps"][0]["external_response"]["response"] == "12.50"
+                assert committed["assignment"]["steps"][0]["status"] != "applied"
+                assert runs.get_run(run_id)["status"] == "waiting"
+                first = _recover_in_fresh_process(database)
+                second = _recover_in_fresh_process(database)
+                assert len({os.getpid(), first["pid"], second["pid"]}) == 3
+                assert first["calls"] == 1
+                assert second["calls"] == 0
+                return {"status": "assignment_reply_accepted"}
             assert response.status_code == 200, response.text
             receipt = response.json()
             assert receipt["admitted"] == 0
@@ -308,6 +327,11 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         assert changed.status_code == 503
         assert lifecycle.get_task(run_id) == waiting
         del provider["reply_version"]
+    if delivery == "restart":
+        def lose_wake(*_args, **_kwargs):
+            raise RuntimeError("Interrupted after reply commit and before wake")
+
+        monkeypatch.setattr(AssignmentExecutor, "_wake_run", lose_wake)
     result = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
     assert result == {"status": "assignment_reply_accepted"}
     executed = lifecycle.get_task(run_id)
@@ -318,3 +342,50 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     replay = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
     assert replay == {"status": "already_applied"}
     assert lifecycle.get_task(run_id) == executed
+
+
+_RECOVERY_CHILD = """
+import asyncio
+import json
+import os
+import socket
+
+original_connect = socket.socket.connect
+def offline(sock, endpoint):
+    if isinstance(endpoint, tuple):
+        raise AssertionError("Recovery must not contact a service")
+    return original_connect(sock, endpoint)
+socket.socket.connect = offline
+
+from core.assignment_executor import default_adapter_registry
+from core.assignment_recovery import recover_active_assignments_at_startup
+
+calls = []
+async def resume_price(inputs, context):
+    reply = context["step"]["external_response"]
+    assert reply["response"] == "12.50"
+    assert reply["reply_id"].startswith("provider-observation:")
+    calls.append(reply["reply_id"])
+    return {"status": "applied", "value": reply["response"], "summary": "Unit price received"}
+
+default_adapter_registry.register("test.wait_bound_price", resume_price)
+asyncio.run(recover_active_assignments_at_startup())
+print("RECOVERY " + json.dumps({"pid": os.getpid(), "calls": len(calls)}), flush=True)
+"""
+
+
+def _recover_in_fresh_process(database):
+    backend = str(Path(__file__).resolve().parents[1])
+    child = subprocess.run(
+        [sys.executable, "-c", _RECOVERY_CHILD],
+        cwd=backend,
+        env={**os.environ, "DATABASE_URL": f"sqlite:///{database}", "PYTHONPATH": backend,
+             "TESTING": "1", "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1",
+             "TRANSFORMERS_OFFLINE": "1"},
+        capture_output=True, text=True, timeout=60,
+    )
+    assert child.returncode == 0, child.stderr[-2500:]
+    results = [json.loads(line.split(" ", 1)[1]) for line in child.stdout.splitlines()
+               if line.startswith("RECOVERY ")]
+    assert len(results) == 1
+    return results[0]
