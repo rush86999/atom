@@ -17,6 +17,13 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December 3 verified deliveries
+
+- **Operations.** The 383-table PostgreSQL logical restore below is in main through [#1134](https://github.com/rush86999/atom/pull/1134) at `3bd63c4d6`. Separate [Office and vector recovery proofs](https://github.com/rush86999/atom/pull/1144) passed on their recorded sources and await integrated review. Point-in-time recovery, production volumes, and multi-worker operation remain open.
+- **Documents.** [#1138](https://github.com/rush86999/atom/pull/1138) merged at `60a197572`. The hosted PDF, DOCX, and CSV evidence cases passed 153/153. This covers native source units and their evidence boundaries.
+- **Governance.** [#1139](https://github.com/rush86999/atom/pull/1139) merged at `cb3b77b85`. Its controlled three-process campaign recorded 5,400 admitted decisions. The measurement covers the instrumented decision path.
+- **Long-running assignments.** The original-information repair and named in-app recipient remain under review in [#1129](https://github.com/rush86999/atom/pull/1129) and [#1145](https://github.com/rush86999/atom/pull/1145). The 48-hour trial still requires its original elapsed boundary and postflight. External delivery and live-model qualification remain open.
+
 ## December2 current-schema SQL recovery — submitted controlled proof
 
 [PR1134](https://github.com/rush86999/atom/pull/1134) now carries source `97f8740a8dde` and [the current-schema record](POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md):383table counts/content digests, canonical recorded catalogs, sequences and seven heads match after logical restore. Two fresh restored canonical API processes pass normal-auth identity/scope/Canvas/owner-rule readbacks; source public state stays unchanged and the owned container is removed. PostgreSQL's own bounded CHECK reparse resolves a recorded cast-display difference; raw fingerprints and original negatives remain retained. Status behavior and a changed-CHECK distinction are checked.
