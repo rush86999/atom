@@ -46,6 +46,38 @@
     "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/test_invoice_assignment_lookup.py -q --tb=short\n"
   },
   {
+    "name": "Run durable stock-invoice launch controls",
+    "env": {
+      "TESTING": "1",
+      "ENVIRONMENT": "testing",
+      "SECRET_KEY": "ci-test-secret-key",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/stock_invoice_launch_ci.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/stock_invoice_launch_ci/data",
+      "LANCEDB_URI": "${{ runner.temp }}/stock_invoice_launch_ci/lance",
+      "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1"
+    },
+    "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_stock_invoice_launch_store.py tests/test_stock_invoice_launch_attachment.py tests/test_stock_invoice_launch_process_recovery.py -q --tb=short\n"
+  },
+  {
+    "name": "Run governed stock-invoice draft and dispatch controls",
+    "env": {
+      "TESTING": "1",
+      "ENVIRONMENT": "testing",
+      "SECRET_KEY": "ci-test-secret-key",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/stock_invoice_draft_ci.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/stock_invoice_draft_ci/data",
+      "LANCEDB_URI": "${{ runner.temp }}/stock_invoice_draft_ci/lance",
+      "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1"
+    },
+    "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_stock_invoice_draft_execution.py tests/test_invoice_outlook_staged_dispatch.py -q --tb=short\n"
+  },
+  {
     "name": "Run canonical web password-recovery controls",
     "env": {
       "TESTING": "1",
