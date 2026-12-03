@@ -2666,7 +2666,7 @@ async def _original_employee_objective(body, current_user, db, *, read_only=Fals
     prepared = {**metadata, "plan": plan}
     if result["status"] == "verified" and not read_only and not cancel_only:
         prepared["llm"] = warm.get("llm")
-        if body.use_model and prepared["llm"] is None:
+        if body.use_model and plan.get("sources") and prepared["llm"] is None:
             prepared["llm"] = _employee_llm(current_user, db)
         response = await _finish_employee_objective(executor, {"run_id": data["run_id"]}, prepared)
     else:
@@ -2711,7 +2711,12 @@ async def _prepare_employee_objective(body, current_user, db):
                 "requested_output must be document or presentation for "
                 "employee-decided artifact work"))
 
-    resolved_sources = _resolve_objective_sources(body, current_user, db)
+    initial_wait_allowed = body.idempotency_key is not None
+    # No declared source is missing information, not permission to discover
+    # or read arbitrary data. Explicit references/scopes keep the same resolver.
+    resolved_sources = ([] if initial_wait_allowed and not body.sources
+                        and not body.source_scope else
+                        _resolve_objective_sources(body, current_user, db))
     action_views = _employee_action_views(body.authorized_actions)
     teaching_recipient = str(
         (body.task_context or {}).get("recipient") or "") or None
@@ -2755,12 +2760,22 @@ async def _prepare_employee_objective(body, current_user, db):
         action_views=action_views,
         budget=body.budget or {},
     )
-    llm = _employee_llm(current_user, db) if body.use_model else None
+    llm = (_employee_llm(current_user, db)
+           if body.use_model and resolved_sources else None)
     provider_model = _employee_provider_model()
-    proposal_result = await propose_employee_work(
-        context, llm_service=llm, provider_model=provider_model,
-        deadline_seconds=float(os.getenv(
-            "ATOM_EMPLOYEE_ADVANCE_DEADLINE_SECONDS", "240")))
+    if initial_wait_allowed and not resolved_sources:
+        from core.employee_proposal import deterministic_employee_proposal
+        proposal_result = {
+            "proposal": deterministic_employee_proposal(context),
+            "source": "deterministic", "technical_fallback": False,
+            "errors": [],
+        }
+        llm = None  # Asking for source access needs no generation attempt.
+    else:
+        proposal_result = await propose_employee_work(
+            context, llm_service=llm, provider_model=provider_model,
+            deadline_seconds=float(os.getenv(
+                "ATOM_EMPLOYEE_ADVANCE_DEADLINE_SECONDS", "240")))
     checked = validate_employee_proposal(
         proposal_result.get("proposal"), context)
     if not checked["valid"]:
@@ -2785,7 +2800,7 @@ async def _prepare_employee_objective(body, current_user, db):
             },
         )
     clarification = (compiled["plan_kwargs"] or {}).get("clarification")
-    if (not proposal.get("evidence_reads") and clarification):
+    if (not initial_wait_allowed and not proposal.get("evidence_reads") and clarification):
         raise HTTPException(
             status_code=409,
             detail={
@@ -2806,6 +2821,8 @@ async def _prepare_employee_objective(body, current_user, db):
         objective=body.objective,
         sources=list(compiled["plan_kwargs"].get("sources") or []),
         authorized_sources=list(resolved_sources),
+        initial_questions=([_employee_clarification_question(clarification)]
+                           if initial_wait_allowed and clarification else []),
         deliverables=[],
         calculation=None,
         outbound=None,
@@ -2877,6 +2894,20 @@ async def _prepare_employee_objective(body, current_user, db):
             "llm": llm, "provider_model": provider_model}
 
 
+def _employee_clarification_question(clarification):
+    """Same obligation before admission and on ordinary continuation."""
+    source_access = clarification.get("concept") == "source_access"
+    return {
+        "kind": "missing_evidence" if source_access else "business_decision",
+        "inputs": ({"initial_obligation": "authorized_source"} if source_access else None),
+        "question": clarification.get("question"),
+        "concept": clarification.get("concept") or None,
+        "reason": clarification.get("unblocks") or None,
+        "next_action": "Confirm the missing business fact.",
+        "next_retrieval": clarification.get("unblocks") or None,
+    }
+
+
 async def _finish_employee_objective(executor, record, prepared):
     plan, proposal = prepared["plan"], prepared["proposal"]
     proposal_result, clarification = prepared["proposal_result"], prepared["clarification"]
@@ -2891,14 +2922,7 @@ async def _finish_employee_objective(executor, record, prepared):
     if clarification:
         await _record_information_wait(
             executor, run_id,
-            [{
-                "kind": "business_decision",
-                "question": clarification.get("question"),
-                "concept": clarification.get("concept") or None,
-                "reason": clarification.get("unblocks") or None,
-                "next_action": "Confirm the missing business fact.",
-                "next_retrieval": clarification.get("unblocks") or None,
-            }],
+            [_employee_clarification_question(clarification)],
         )
     status = await executor.execute(run_id, max_steps=12)
     adaptive_rounds = []
@@ -3306,6 +3330,11 @@ async def add_assignment_source(
     """
     run = _scoped_run(run_id, current_user)
     executor = _executor(run)
+    record = executor.lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    if (str(assignment.get("status") or "") == "cancelled"
+            or str((record.get("task_revision") or {}).get("authorization") or "") == "cancelled"):
+        raise HTTPException(status_code=409, detail="A cancelled assignment cannot accept a source answer")
     allow_internal = os.getenv(
         "ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS") == "1"
     try:
@@ -3316,8 +3345,6 @@ async def add_assignment_source(
         raise HTTPException(
             status_code=exc.status,
             detail={"error": exc.code, "message": str(exc)}) from exc
-    record = executor.lifecycle.get_task(run_id) or {}
-    assignment = record.get("assignment") or {}
     was_completed = str(assignment.get("status") or "") == "completed"
     # A real change is a different version of the business source this job
     # already depended on: either the same resource id, or the same named
@@ -3523,6 +3550,15 @@ async def add_assignment_source(
     for question in open_unresolved_questions(current):
         if question.get("kind") not in (
                 "missing_prerequisite", "missing_evidence"):
+            continue
+        inputs = question.get("inputs") if isinstance(question.get("inputs"), dict) else {}
+        if (inputs.get("initial_obligation") == "authorized_source"
+                and question.get("concept") == "source_access"
+                and added_step.get("status") == "applied"):
+            # The existing endpoint already reauthorized and actually read
+            # this source. An initial access obligation is now met; this does
+            # not settle unrelated business facts or certify the final result.
+            question_ids.append(question["question_id"])
             continue
         operation = str(
             question.get("operation") or question.get("concept") or "")

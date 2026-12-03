@@ -29,16 +29,18 @@ def test_actual_employee_panel_recovers_lost_response_after_reload(route_env, tm
     _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, employee=True)
 
 
-def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employee=False):
+def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employee=False, initial_information=False):
     import uvicorn
     from playwright.sync_api import sync_playwright, expect
     from starlette.middleware.cors import CORSMiddleware
     from api.product_profile_routes import router as profile_router
 
-    _multi_quote_catalog(route_env, tmp_path, monkeypatch)
+    if not initial_information:
+        _multi_quote_catalog(route_env, tmp_path, monkeypatch)
     proposal_calls = []
     if employee:
         async def proposal(context, **_kwargs):
+            assert not initial_information, 'a source access question requires no model proposal'
             proposal_calls.append('controlled_proposal')
             return {'proposal': {'proposal_kind': 'evidence_read',
                 'reason': 'Read the selected authorized source',
@@ -80,7 +82,8 @@ def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employe
         NEXT_PUBLIC_ATOM_PRODUCT_PROFILE='core', NEXT_TELEMETRY_DISABLED='1')
     # Existing next.config.js supports a separate output tree. The required
     # journey runner already serves its ordinary frontend in .next.
-    dist_dir = '.next-employee-launch-browser' if employee else '.next-assignment-launch-browser'
+    dist_dir = ('.next-initial-information-browser' if initial_information else
+                '.next-employee-launch-browser' if employee else '.next-assignment-launch-browser')
     assert not (frontend / dist_dir).exists(), 'browser output tree is already owned'
     env['NEXT_DIST_DIR'] = dist_dir
     log = (tmp_path / 'frontend.log').open('w')
@@ -148,8 +151,48 @@ def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employe
                     assert db.query(AuditLog).filter(AuditLog.id.like('assignment-launch:%')).count() == 1
                 assert route_env['calls']['send'] == 0
                 if employee:
-                    assert len(proposal_calls) == 1
+                    assert len(proposal_calls) == (0 if initial_information else 1)
                     assert response.value.json()['launch_kind'] == 'employee_objective'
+                initial_wait = None
+                if initial_information:
+                    from core.task_lifecycle import open_unresolved_questions
+                    record = route_env['lifecycle'].get_task(lost['run_id'])
+                    questions = open_unresolved_questions(record)
+                    assert len(questions) == 1 and questions[0]['concept'] == 'source_access'
+                    assert record['assignment']['sources'] == []
+                    assert record['assignment']['steps'] == []
+                    assert record['assignment']['budget']['idle_open']['started_at']
+                    page.get_by_test_id('assignment-use-source').wait_for(timeout=30000)
+                    expect(page.get_by_test_id('assignment-use-source')).to_be_disabled()
+                    page.screenshot(path=str(tmp_path / 'initial-source-wait.png'), full_page=True)
+                    # A controlled source becomes available later; the actual
+                    # UI refresh/select/source-answer transport owns admission.
+                    _multi_quote_catalog(route_env, tmp_path, monkeypatch)
+                    page.get_by_role('button', name='Refresh data', exact=True).click()
+                    use_source = page.get_by_test_id('assignment-use-source')
+                    expect(use_source).to_be_enabled(timeout=30000)
+                    source_endpoint = '/api/assignments/' + lost['run_id'] + '/sources'
+                    with page.expect_response(lambda r: source_endpoint in r.url and r.request.method == 'POST') as arrived:
+                        use_source.click()
+                    assert arrived.value.status == 200, arrived.value.text()
+                    assert questions[0]['question_id'] in arrived.value.json()['resolved_question_ids']
+                    current = route_env['lifecycle'].get_task(lost['run_id'])
+                    assert not any(q['question_id'] == questions[0]['question_id'] for q in open_unresolved_questions(current))
+                    assert len(current['assignment']['steps']) == 1
+                    assert current['assignment']['steps'][0]['status'] == 'applied'
+                    repeated = context.request.post(backend + source_endpoint, data=arrived.value.request.post_data_json)
+                    assert repeated.status == 200 and repeated.json()['status'] == 'already_present', repeated.text()
+                    page.reload(wait_until='domcontentloaded')
+                    page.get_by_test_id('assignment-detail').wait_for(timeout=30000)
+                    final = route_env['lifecycle'].get_task(lost['run_id'])
+                    assert len(final['assignment']['steps']) == 1
+                    with route_env['factory']() as db:
+                        assert db.query(GoalRun).count() == 1
+                    assert not proposal_calls and route_env['calls']['send'] == 0
+                    initial_wait = {'question_id': questions[0]['question_id'], 'same_task_after_source': True,
+                        'actual_ui_source_answer': True, 'duplicate_source': 'already_present',
+                        'read_steps': 1, 'controlled_proposal_calls': 0,
+                        'business_result': 'not_certified_by_source_read'}
                 page.screenshot(path=str(tmp_path / 'recovered-original.png'), full_page=True)
                 (tmp_path / 'browser-result.json').write_text(json.dumps({
                     'source': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
@@ -157,6 +200,7 @@ def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employe
                     'launch_receipts': 1, 'reload_recovered_original': True, 'outbound_calls': 0,
                     'launch_mode': 'employee_objective' if employee else 'guided',
                     'controlled_proposal_calls': len(proposal_calls),
+                    'initial_information': initial_wait,
                     'scope': 'Actual Next panel, mounted API, SQLite, seeded source and synthetic session; not canonical authentication, model or provider proof'
                 }, indent=2) + '\n')
             finally: browser.close()

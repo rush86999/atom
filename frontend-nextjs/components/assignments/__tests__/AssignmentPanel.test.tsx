@@ -621,3 +621,32 @@ test("lost employee response survives remount without switching to guided transp
   expect((apiClient.post as jest.Mock).mock.calls[1][1]).toEqual((apiClient.post as jest.Mock).mock.calls[0][1]);
   expect(readLaunchIntent(launchScope)).toBeNull();
 });
+
+
+test("employee can retain an initial source question without inventing a source", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  await user.type(screen.getByTestId("assignment-objective-input"), "Prepare the requested result when source access arrives");
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  await waitFor(() => expect(screen.getByTestId("assignment-empty-source-notice")).toHaveTextContent(/first/));
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  await screen.findByText(/You can save the task now/);
+  expect(screen.getByTestId("assignment-empty-source-notice")).toHaveTextContent(/When available/);
+  expect(screen.getByTestId("assignment-empty-source-notice")).not.toHaveTextContent(/first/);
+  await waitFor(() => expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+  const [path, body, options] = (apiClient.post as jest.Mock).mock.calls[0];
+  expect(path).toBe("/api/assignments/from-objective");
+  expect(body.sources).toEqual([]);
+  expect(body.source_scope).toBeUndefined();
+  expect(body.idempotency_key).toMatch(/^assignment:/);
+  expect(options.retry).toBe(false);
+  await waitFor(() => expect(readLaunchIntent(launchScope)).toBeNull());
+});

@@ -316,6 +316,7 @@ def new_task_revision(
     authorized_actions: Optional[List[str]] = None,
     completion_criteria: Optional[List[Dict[str, Any]]] = None,
     provenance: Optional[Dict[str, Any]] = None,
+    initial_questions: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Create revision 1 of a task. Never fabricates: empty objective text
     is rejected rather than defaulted."""
@@ -340,7 +341,7 @@ def new_task_revision(
         "authorized_actions": list(authorized_actions or []),
         "completion_criteria": copy.deepcopy(completion_criteria or []),
         "clarifications": [],
-        "unresolved": [],
+        "unresolved": normalize_initial_questions(initial_questions or []),
         "evidence": [],
         "new_attempt_required": False,
         "provenance": copy.deepcopy(provenance or {}),
@@ -937,6 +938,23 @@ def _question_key(question: Dict[str, Any]) -> Tuple[str, str]:
     return (item, text)
 
 
+def normalize_initial_questions(questions) -> List[Dict[str, Any]]:
+    """Use the ordinary question validator for atomic initial obligations."""
+    if not isinstance(questions, (list, tuple)) or len(questions) > 40:
+        raise TaskLifecycleError("initial questions must be a bounded list")
+    normalized = []
+    seen = set()
+    for question in questions:
+        if not isinstance(question, dict):
+            raise TaskLifecycleError("an initial question must be an object")
+        entry = _normalize_question(question)
+        key = _question_key(entry)
+        if key not in seen:
+            normalized.append(entry)
+            seen.add(key)
+    return normalized
+
+
 def _normalize_question(question: Dict[str, Any],
                         *, operation: Any = None) -> Dict[str, Any]:
     """Validate and bound one unresolved-question entry. Never guesses:
@@ -1292,6 +1310,7 @@ class TaskLifecycle:
             objective_text=objective_text,
             authorized_actions=list(plan.get("authorized_actions") or []),
             completion_criteria=list(plan.get("completion_criteria") or []),
+            initial_questions=list(plan.get("initial_questions") or []),
             provenance={**dict(plan.get("provenance") or {}),
                         "assignment_id": plan.get("assignment_id"),
                         "teaching_revision": (plan.get("teaching_snapshot") or {}).get("revision")},

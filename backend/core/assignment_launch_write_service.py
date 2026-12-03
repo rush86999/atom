@@ -274,6 +274,11 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
             success = {**common, 'cancelled': True, 'original_effect': 'none'}
         else:
             executor = executor_factory(actor)
+            if plan.get('initial_questions') and not plan.get('steps'):
+                # Same existing idle ledger, staged with the question and
+                # receipt so a lost post-commit response cannot lose the wait.
+                plan = executor._open_idle(plan, reason='waiting for initial information')
+                plan['status'] = 'blocked'
             frame = {'operation_id': operation_id, 'request_digest': base['request_digest'],
                      'actor_id': actor['id'], 'plan_revision': plan.get('plan_revision'),
                      'teaching_revision': (plan.get('teaching_snapshot') or {}).get('revision')}
