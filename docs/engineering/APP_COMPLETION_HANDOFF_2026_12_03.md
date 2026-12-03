@@ -1,6 +1,20 @@
 # App completion handoff — December 3, 2026 (UTC)
 
-## Latest verified checkpoint — December3,01:00UTC
+## Latest delivery checkpoint — December 3, after 11:00 UTC
+
+The original 143 claims, 18 goals, historical 111/123 result and `app_complete: false` still define the audit. Earlier sections are historical.
+
+- #1134 merged as `3bd63c4d626e`. Its PostgreSQL evidence covers controlled logical restore and authenticated SQL-backed readback. Production boot, files, vectors, point-in-time recovery and multi-worker behavior still need separate qualification.
+- #1135 merged as `124f09df5357` after 17 required checks and verification of 27 evidence references. It protects newer autonomy rules against stale delete requests.
+- #1140 merged as `a715ef6137a4` after 17 required checks. The two-line change restores the graduation guide section link.
+- #1129, #1138 and #1139 hit the same workflow lease timeout assertion in required CI. #1141 is the test correction. Backend job 144200927935 is active. Each affected delivery still needs passing checks on its reviewed head. Their earlier functional evidence remains under its executed source.
+- #1133 contains the actual integrated information-wait evidence from source `364e234b2a11`. Its parent #1129 still needs to merge before the evidence delivery can be reconciled onto main.
+- #1142 passed 16 focused hosted Auto-Dev scope and aggregation cases on `5e9428139c9c`. Required delivery checks are pending.
+- The canonical test-count run was cancelled after six diagnostic-hook controls passed and 14 collection errors were captured. The partial inventory cannot establish the 85,000 claim.
+- The 48-hour supervisor stopped after recording about 37 hours. The resume-only guard verified the original job, question, source tree and start clock before resuming it in session 17932. The initial record and database bytes still match. The documentation-only checkout revision differs, with identical backend trees. Final verification remains due after **21:34:17 UTC**. Preserve the original world and record any further supervision interruption separately.
+- The intended-recipient task work order is now at `06e27ff46cf7`. The existing creator notification and outbound send approval are distinct from routing a question to another person. The controlled recipient probe remains to be run after parent integration.
+
+## Earlier verified checkpoint — December3,01:00UTC
 
 This checkpoint supersedes the earlier queue instructions below; retain them as dated history, not new assignments. Current main is **87cfb4bceeba**, the accepted employee-original integration. All143 original claims/18 goals/historical111of123/app_complete:false remain unchanged.
 
