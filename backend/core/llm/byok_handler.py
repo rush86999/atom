@@ -6187,29 +6187,33 @@ class BYOKHandler:
         sanitize_tool_pairs() for that path.
         """
         context_window = self.get_context_window(model_name)
-        max_input_tokens = context_window - reserve_tokens
+        max_input_tokens = max(0, context_window - max(0, reserve_tokens))
 
-        # Approximate: 1 token ≈ 4 characters
+        # Approximate: 1 token ≈ 4 characters.
         max_chars = max_input_tokens * 4
-
         if len(text) <= max_chars:
             return text
+        if max_chars == 0:
+            return ""
 
-        # Boundary protection: preserve head + tail, drop the middle.
-        # Tail gets a larger share (60%) — it contains the active task and
-        # most recent observations, which matter most for the next step.
+        # Reserve the longest possible marker, including the elided count.
+        # A very small budget can keep the endpoints without the marker.
         marker = "\n\n[... Content truncated: %d chars of middle context elided (head + tail preserved) ...]\n\n"
-        marker_overhead = len(marker % 0)
-        budget = max(100, max_chars - marker_overhead - 100)  # 100-char safety margin
+        available = max_chars - len(marker % len(text))
+        if available < 2:
+            marker = ""
+            budget = max_chars
+        else:
+            budget = max(2, available - 100)
 
-        head_share = int(budget * 0.4)
+        # Keep the beginning and give the latest turns a larger share.
+        head_share = max(1, int(budget * 0.4))
         tail_share = budget - head_share
-
         head = text[:head_share]
-        tail = text[-tail_share:]
-        elided = len(text) - head_share - tail_share
+        tail = text[-tail_share:] if tail_share else ""
+        elided = len(text) - budget
 
-        truncated = head + (marker % elided) + tail
+        truncated = head + (marker % elided if marker else "") + tail
         logger.warning(
             f"Truncated prompt from {len(text)} to {len(truncated)} chars for {model_name} "
             f"(head={head_share}, tail={tail_share}, elided={elided})"
