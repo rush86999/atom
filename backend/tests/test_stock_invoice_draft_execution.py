@@ -12,13 +12,15 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from accounting.models import Entity, EntityType, Invoice, InvoiceStatus
 import core.execution_state_manager as esm
 from core.invoice_launch_attachment import attach_reserved_invoice
+from core.canvas_email_service import EmailCanvasService
 from core.models import AuditLog, Canvas, Workspace
 from tests.test_assignment_routes import route_env
 
 
 @pytest.mark.asyncio
-async def test_stock_invoice_uses_recorded_ledger_and_stops_at_send_review(
-    route_env, monkeypatch, tmp_path,
+@pytest.mark.parametrize("delivery", ["not_approved", "changed_invoice", "accepted_only"])
+async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
+    route_env, monkeypatch, tmp_path, delivery,
 ):
     factory = route_env["factory"]
     identity = {"user_id": "lead-1", "workspace_id": "ws-1", "tenant_id": "tenant-1"}
@@ -34,6 +36,17 @@ async def test_stock_invoice_uses_recorded_ledger_and_stops_at_send_review(
             invoice_number="INV-009", issue_date=due, due_date=due,
             amount=Decimal("364.85"), currency="USD", status=InvoiceStatus.OPEN,
         ))
+
+    delivery_calls = []
+
+    async def controlled_delivery(self, **payload):
+        delivery_calls.append(payload)
+        return {
+            "status": "send_accepted", "accepted": True,
+            "verified": False, "draft_id": "synthetic-provider-draft",
+        }
+
+    monkeypatch.setattr(EmailCanvasService, "send_email", controlled_delivery)
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'routes.db'}")
     async_sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -71,7 +84,35 @@ async def test_stock_invoice_uses_recorded_ledger_and_stops_at_send_review(
         assert steps["reply"]["status"] == "pending", steps["reply"]
         assert steps["commitment"]["status"] == "pending", steps["commitment"]
 
+        assert delivery_calls == []
+        if delivery != "not_approved":
+            decision = executor.approve_step(run_id, "send", approved_by="lead-1")
+            assert decision["status"] == "approved", decision
+        if delivery == "changed_invoice":
+            with factory.begin() as db:
+                db.get(Invoice, "recorded-invoice").amount = Decimal("365.85")
+
         await executor.execute(run_id)
+        latest = executor.lifecycle.get_task(run_id)
+        current = {step["step_id"]: step for step in latest["assignment"]["steps"]}
+        assert current["reply"]["status"] == "pending"
+        assert current["commitment"]["status"] == "pending"
+        if delivery == "accepted_only":
+            assert len(delivery_calls) == 1
+            assert delivery_calls[0]["to_emails"] == ["invoice-recipient@example.test"]
+            assert current["send"]["status"] == "uncertain", current["send"]
+            await executor.execute(run_id)
+            assert len(delivery_calls) == 1
+        elif delivery == "changed_invoice":
+            assert delivery_calls == []
+            assert current["send"]["status"] == "failed", current["send"]
+            assert current["send"]["failure"]["message"] == (
+                "the invoice changed after the reminder draft was approved"
+            )
+        else:
+            assert delivery_calls == []
+            assert current["send"]["status"] == "awaiting_approval"
+
         with factory() as db:
             canvas = db.query(Canvas).one()
             assert canvas.workspace_id == "ws-1"
