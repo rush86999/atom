@@ -164,8 +164,12 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                     ) as revision:
                         page.get_by_test_id('learning-revise-save').press('Enter')
                     assert revision.value.status == 200
+                    revised = revision.value.json()
+                    assert revised['review']['revision'] == 2
+                    assert revised['review']['status'] == 'review_ready'
+                    assert revised['review_ready'] is True
                     page.get_by_text(
-                        'Revision 2 saved (draft). The previous confirmation was cleared; '
+                        'Revision 2 saved (review ready). The previous confirmation was cleared; '
                         'confirm this revision again before promotion.',
                         exact=True,
                     ).wait_for(timeout=15000)
@@ -174,7 +178,7 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                         current = load_candidate(db, 'thread-1', row['candidate_id'])
                         assert current.revision == 2
                         assert current.confirmed_revision is None
-                        assert current.status == 'draft'
+                        assert current.status == 'review_ready'
                     page.get_by_test_id('learning-confirm').press('Enter')
                     page.wait_for_function(
                         "!document.querySelector('[data-testid=learning-promote]')?.disabled",
