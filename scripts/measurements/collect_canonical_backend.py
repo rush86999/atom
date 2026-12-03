@@ -94,9 +94,9 @@ def main():
             result['exit_code'] = int(exitstatus)
             persist()
     persist()
-    # Record where discovery is spending time before the hosted job limit.
+    # Module progress records discovery. Capture fatal signals separately.
     with output.with_name('collection-watchdog.log').open('x') as watchdog:
-        faulthandler.dump_traceback_later(600, repeat=True, file=watchdog)
+        faulthandler.enable(file=watchdog, all_threads=True)
         try:
             exit_code = int(pytest.main(args, plugins=[Observe()]))
             result['exit_code'] = exit_code
@@ -111,7 +111,7 @@ def main():
                 and len(unique_functions) >= 85000)
             return exit_code
         finally:
-            faulthandler.cancel_dump_traceback_later()
+            faulthandler.disable()
             result['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
             persist()
 
