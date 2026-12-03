@@ -65,7 +65,7 @@ export function AssignmentReplySource({
         <>
           <p>Ask the sender to include this marker in the reply subject.</p>
           <code className="select-all break-all">[atom-reply:{result.correlation_token}]</code>
-          <p>Start the plain-text reply with <code>Answer: </code> followed by the {pending?.answer_kind} answer.</p>
+          <p>Start the reply with <code>Answer: </code> followed by the {pending?.answer_kind} answer.</p>
           <p>Reply deadline {new Date(result.expires_at).toLocaleString()}</p>
         </>
       ) : pending ? (

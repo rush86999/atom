@@ -269,17 +269,25 @@ class Microsoft365Service(IntegrationService):
             return {"status": "error", "message": f"Failed to get service status"}
 
     async def _make_graph_request(self, method: str, url: str, token: str,
-                                  json_data: Any = None, *, prefer_immutable_id: bool = False) -> Dict[str, Any]:
+                                  json_data: Any = None, *, prefer_immutable_id: bool = False,
+                                  prefer_text_body: bool = False) -> Dict[str, Any]:
         """Make an authenticated request to Microsoft Graph API."""
         if type(prefer_immutable_id) is not bool:
             raise ValueError("prefer_immutable_id must be a bool")
+        if type(prefer_text_body) is not bool:
+            raise ValueError("prefer_text_body must be a bool")
         import aiohttp
         headers = {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json"
         }
+        preferences = []
         if prefer_immutable_id:
-            headers["Prefer"] = 'IdType="ImmutableId"'
+            preferences.append('IdType="ImmutableId"')
+        if prefer_text_body:
+            preferences.append('outlook.body-content-type="text"')
+        if preferences:
+            headers["Prefer"] = ", ".join(preferences)
 
         # Bypass for testing validation (ONLY in development)
         import os

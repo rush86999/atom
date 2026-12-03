@@ -55,10 +55,19 @@ def http_world(enrollment_world, monkeypatch, tmp_path):
                 provider['after_content']()
             if provider['content_unavailable']:
                 return {'status': 'error', 'code': 503}
+            if request_options.get('prefer_text_body'):
+                assert request_options.get('prefer_immutable_id') is True
+                assert url.endswith('?$select=id,changeKey,uniqueBody')
+                return {'status': 'success', 'data': {
+                    'id': provider['message_id'],
+                    'changeKey': provider.get('reply_version', 'original-version'),
+                    'uniqueBody': {'contentType': 'text', 'content': provider['content']},
+                }}
             return {'status': 'success', 'data': {
                 'id': provider.get('message_id', 'message-one'), 'subject': provider['subject'],
+                'changeKey': 'original-version',
                 'from': {'emailAddress': {'address': provider.get('sender', 'source@example.invalid')}},
-                'body': {'contentType': 'text', 'content': provider.get('content', 'Synthetic source text')},
+                'body': provider.get('message_body', {'contentType': 'text', 'content': 'Synthetic source text'}),
                 'receivedDateTime': provider.setdefault('received_at', datetime.now(timezone.utc).isoformat()),
                 'user_id': 'forged-recipient', 'workspace_id': 'foreign', 'isRead': False}}
         return await original(method, url, token, data, **request_options)

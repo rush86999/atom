@@ -14,14 +14,13 @@ from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
 from core.models import TenantSetting
 from core.task_lifecycle import TaskLifecycle, TaskLifecycleConcurrencyError, TaskLifecycleError
-from core.workflow_event_observation import Observation, claim_observation
+from core.workflow_event_observation import Observation, claim_observation, is_assignment_reply_subject
 
 _REPLY_MARKER = re.compile(r"\[atom-reply:([A-Za-z0-9_-]{32})\]")
 
 
 def is_bound_assignment_reply(observation):
-    subject = observation.event["payload"].get("subject")
-    return isinstance(subject, str) and "[atom-reply:" in subject
+    return is_assignment_reply_subject(observation.event["payload"].get("subject"))
 
 
 def _project_answer(payload, kind):

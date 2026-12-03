@@ -177,7 +177,8 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     def accept(message_id, sender, content):
         if delivery in ("webhook", "catchup"):
             provider.update(message_id=message_id, sender=sender, content=content,
-                            subject=f"Re: Price [atom-reply:{token}]")
+                            subject=f"Re: Price [atom-reply:{token}]",
+                            message_body={"contentType": "html", "content": "<p>Answer: 999.00</p>"})
             if delivery == "catchup" and message_id == "exact-answer" and not occurred:
                 from core.workflow_event_source_catchup import catchup_source_once
 
@@ -230,6 +231,17 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     assert accept("incomplete-answer", "vendor@example.invalid", "Answer: later")["status"] == "ignored"
     assert lifecycle.get_task(run_id) == waiting
     assert runs.get_run(run_id)["status"] == "waiting"
+    if delivery == "webhook":
+        provider.update(
+            message_id="exact-answer", sender="vendor@example.invalid",
+            content="Answer: 12.50", reply_version="peer-version",
+        )
+        changed = mailbox_client.post(callback, json={"value": [
+            {**item, "resourceData": {"id": "exact-answer"}},
+        ]})
+        assert changed.status_code == 503
+        assert lifecycle.get_task(run_id) == waiting
+        del provider["reply_version"]
     result = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
     assert result == {"status": "assignment_reply_accepted"}
     executed = lifecycle.get_task(run_id)
