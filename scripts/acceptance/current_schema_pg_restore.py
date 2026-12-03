@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -111,6 +112,8 @@ def main():
     require(not out.exists() and not world.exists(), 'Fresh qualification paths required')
     out.mkdir(); world.mkdir()
     office_probe = os.environ.get('ATOM_RESTORE_OFFICE_FILE_PROBE') == '1'
+    vector_probe = os.environ.get('ATOM_RESTORE_VECTOR_PROBE') == '1'
+    require(not (office_probe and vector_probe), 'Run storage qualifications separately')
     executed_source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     require(executed_source == os.environ['GITHUB_SHA'], 'Workflow/source identity mismatch')
     report = {'phase': 'incomplete', 'source_prefix': executed_source[:12],
@@ -274,18 +277,36 @@ def main():
             value = {}
         return status, value
 
-    def upload_office(canvas_id, content, token):
+    def upload_file(path, fields, filename, media_type, content, token):
         boundary = 'AtomRestore' + secrets.token_hex(12)
-        multipart = (
-            f'--{boundary}\r\nContent-Disposition: form-data; name="canvas_id"\r\n\r\n'
-            f'{canvas_id}\r\n--{boundary}\r\n'
-            'Content-Disposition: form-data; name="file"; filename="restore-fixture.docx"\r\n'
-            'Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n'
+        multipart = b''.join(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+            for key, value in fields.items()
+        )
+        multipart += (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f'Content-Type: {media_type}\r\n\r\n'
         ).encode() + content + f'\r\n--{boundary}--\r\n'.encode()
-        status, raw = request('POST', '/api/v1/office/upload', multipart, token,
+        status, raw = request('POST', path, multipart, token,
                               'multipart/form-data; boundary=' + boundary)
-        require(status == 200, 'Office fixture upload refused: ' + str(status))
+        require(status == 200, 'Restore fixture upload refused: ' + str(status))
         return json.loads(raw)
+
+    def upload_office(canvas_id, content, token):
+        return upload_file('/api/v1/office/upload', {'canvas_id': canvas_id},
+                           'restore-fixture.docx',
+                           'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                           content, token)
+
+    def vector_store_manifest(directory):
+        require(directory.is_dir() and not directory.is_symlink(), 'Owned vector directory missing')
+        hashes = {}
+        for path in sorted(directory.rglob('*')):
+            require(not path.is_symlink(), 'Unexpected vector snapshot symlink')
+            if path.is_file():
+                hashes[str(path.relative_to(directory))] = hashlib.sha256(path.read_bytes()).hexdigest()
+        require(bool(hashes), 'Vector snapshot has no files')
+        return hashes
 
     def ok(method, path, body=None, token=None, expected=(200,)):
         status, value = http(method, path, body, token)
@@ -302,9 +323,17 @@ def main():
         env['PYTEST_VERSION'] = 'hosted-restore-qualification'
         env['PORT'] = str(port)
         env['ATOM_RESTORE_LISTEN_FD'] = str(listener.fileno())
+        fixture_bootstrap = ''
+        if vector_probe:
+            env['EMBEDDING_PROVIDER'] = 'fastembed'
+            fixture_bootstrap = (
+                "from core.lancedb_handler import LanceDBHandler; "
+                "LanceDBHandler.embed_text = lambda self, text: [1.0 if 'restore-vector-marker' in text else 0.0, "
+                "0.0 if 'restore-vector-marker' in text else 1.0] + [0.0] * 382; "
+            )
         log = world/(label+'.log'); logs.append(log)
         with log.open('wb') as handle:
-            app = subprocess.Popen([sys.executable, '-c', CHILD_GUARD + "import uvicorn; uvicorn.run('main_api_app:app', host='127.0.0.1', port=int(os.environ['PORT']), fd=int(os.environ['ATOM_RESTORE_LISTEN_FD']))"],
+            app = subprocess.Popen([sys.executable, '-c', CHILD_GUARD + fixture_bootstrap + "import uvicorn; uvicorn.run('main_api_app:app', host='127.0.0.1', port=int(os.environ['PORT']), fd=int(os.environ['ATOM_RESTORE_LISTEN_FD']))"],
                 cwd=ROOT/'backend', env=env, stdout=handle, stderr=subprocess.STDOUT, pass_fds=(listener.fileno(),))
         listener.close()
         report['process_pids'].append(app.pid)
@@ -386,6 +415,23 @@ def main():
             require(request('GET', download, token=token) == (200, content),
                     'Source authenticated office readback mismatch')
             source_canvas = ok('GET', '/api/canvas/' + canvas_id, token=token)
+        if vector_probe:
+            STAGE = 'vector_source_upload'
+            marker = 'restore-vector-marker'
+            uploaded_doc = upload_file('/api/documents/upload', {}, 'restore-vector.txt', 'text/plain',
+                                       f'{marker} controlled workspace document.\n'.encode(), token)
+            doc_id = uploaded_doc['id']
+            vector_query = '/api/documents/search?' + urlencode({'q': marker})
+            def matching_vector(results):
+                return [row for row in results['results']
+                        if row.get('metadata', {}).get('doc_id') == doc_id
+                        and marker in row.get('content_preview', '')]
+            require(bool(matching_vector(ok('GET', vector_query, token=token))),
+                    'Source vector search did not return uploaded fixture')
+            workspace = str(principal['workspace_id'])
+            require(Path(workspace).name == workspace and workspace not in ('.', '..'),
+                    'Unexpected workspace identifier')
+            vector_dir = world / 'lance' / workspace
         stop();token=None
         STAGE='seed_changed_lineage_tombstone'
         # Synthetic SQL-only tombstone; no file is advertised as accessible.
@@ -402,6 +448,18 @@ def main():
             stored.rename(quarantine)
             require(not stored.exists() and quarantine.read_bytes() == office_snapshot,
                     'Original file was not isolated from the restore path')
+        if vector_probe:
+            STAGE = 'vector_storage_snapshot'
+            vector_manifest = vector_store_manifest(vector_dir)
+            vector_snapshot = world / 'lance-vector-snapshot'
+            vector_original = world / 'lance-vector-original'
+            require(not vector_snapshot.exists() and not vector_original.exists(),
+                    'Fresh vector snapshot paths required')
+            shutil.copytree(vector_dir, vector_snapshot)
+            require(vector_store_manifest(vector_snapshot) == vector_manifest,
+                    'Vector snapshot byte manifest mismatch')
+            vector_dir.rename(vector_original)
+            require(not vector_dir.exists(), 'Source vector store remained accessible')
         require('action_autonomy_rules' in before['tables'] and before['tables']['action_autonomy_rules']['rows']==1,'New autonomy material missing')
         report['source_identity']={k:source_identity[k] for k in ['database','version','schema','encoding','collation','ctype','locale_provider']}
         STAGE='dump_and_empty_target'
@@ -433,6 +491,24 @@ def main():
         require(restored==before,'Exact SQL content/catalog/sequence/heads restore mismatch')
         report.update(sql_tables=len(before['tables']),migration_heads=before['heads'],canonical_sql_snapshot_equal=True,schema_catalog_hash_format='postgresql15_check_reparse_v1',source_unchanged_during_dump=True,
             archive_bytes=archive.stat().st_size,archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),target_empty_before_restore=True)
+        if vector_probe:
+            STAGE = 'restored-sql-without-vector-files'
+            start(TARGET, 'restored-api-no-vector')
+            token = login()
+            require(scope(token) == principal, 'Restored vector negative principal changed')
+            empty = ok('GET', vector_query, token=token)
+            require(empty['total_count'] == 0, 'SQL-only restore unexpectedly returned vectors')
+            stop(); token = None
+            if vector_dir.exists():
+                vector_dir.rename(world / 'lance-vector-negative')
+            shutil.copytree(vector_snapshot, vector_dir)
+            require(vector_store_manifest(vector_dir) == vector_manifest,
+                    'Restored vector byte manifest mismatch')
+            report['vector_store_restore'] = {
+                'sql_only_results': 0, 'byte_manifest_equal_before_start': True,
+                'file_count': len(vector_manifest), 'embedding': 'deterministic synthetic vector',
+                'readbacks': [],
+            }
         for label in ['restored-api-first','restored-api-second']:
             STAGE=label;start(TARGET,label)
             require(http('GET','/api/auth/me')[0]==401,'Unauthenticated read must refuse')
@@ -459,12 +535,25 @@ def main():
                     'phase': label, 'authorized_status': 200,
                     'unauthenticated_status': 401, 'exact_bytes': True,
                 })
+            if vector_probe:
+                require(http('GET', vector_query)[0] == 401,
+                        'Unauthenticated vector search must refuse')
+                require(bool(matching_vector(ok('GET', vector_query, token=token))),
+                        'Restored vector search did not return original fixture')
+                require(vector_store_manifest(vector_original) == vector_manifest,
+                        'Original vector files changed after restore')
+                report['vector_store_restore']['readbacks'].append({
+                    'phase': label, 'same_document_and_content': True, 'unauthenticated': 401,
+                })
             report['public_readbacks'].append({'phase':label,'login':200,'same_principal_scope':True,'same_canvas':True,'same_never_rules':True,'unauthenticated':401})
             stop();token=None
         if office_probe:
             report['scope'] += '; one isolated canvas-bound office file restored from its stopped source snapshot'
             report['office_file_restore']['original_quarantined'] = True
-        require(len(set(report['process_pids']))==3,'Three distinct API processes required')
+        if vector_probe:
+            report['scope'] += '; one isolated workspace vector store with controlled embeddings'
+        require(len(set(report['process_pids'])) == (4 if vector_probe else 3),
+                'Distinct API process proof incomplete')
         require(snapshot(SOURCE)==before,'Source changed after restored API readbacks')
         loads=[json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
         require(set(report['process_pids']).issubset({row['pid'] for row in loads}),'Guard-load PID proof missing')
@@ -472,7 +561,7 @@ def main():
         report.update(phase='passed',canonical_auth_override=False,model_inference_requested_by_harness=False,
             provider_transport_counter='not instrumented; no provider/model action requested; Python external networking denied',
             auth_bookkeeping='Normal source registration and restored logins write auth/session/audit bookkeeping after the exact restore comparison.',
-            limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','Only the recorded SQL and optional single office file are covered; other files, vectors, roles/ACLs/extensions/PITR/container restart/multiworker/soak remain outside this run.','Synthetic archive remains private on disposable runner; no user backup was read.'])
+            limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','Only the recorded SQL and optional single office file are covered; other files and vector workloads, roles/ACLs/extensions/PITR/container restart/multiworker/soak remain outside this run.','Synthetic archive remains private on disposable runner; no user backup was read.'])
     finally:
         stop()
         cleanup_ok = True
