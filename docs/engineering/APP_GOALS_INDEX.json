@@ -233,5 +233,10 @@
     "product_source": "e58bdf314a5eea6f53a98ee540792968c072914e",
     "merged_equivalent_tree": "446a723e1ad5ae5e76b51b383ade0964a481668e",
     "scope": "Synthetic core-profile real-browser account/settings/document boundaries; partial settings, no provider inference or broad readiness regrade. Original 143 claims / 18 goals unchanged."
+  },
+  "current_handoff_2026_12_03": {
+    "path": "APP_COMPLETION_HANDOFF_2026_12_03.md",
+    "main_at_reconciliation": "2d16f56c166b",
+    "scope": "Authoritative merged/pending delivery readback and original objective;143 claims/18 goals/historical111of123 unchanged; app_complete:false. Hosted extraction result and protected actual24hour checkpoint are bounded, not app completion."
   }
 }
