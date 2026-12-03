@@ -197,3 +197,52 @@ async def recover_stock_invoice_reservations(*, limit):
             await attach_stock_invoice_snapshot(snapshot, sessions)
         except (InvoiceLaunchConflict, PermissionError, HTTPException):
             continue
+
+
+def read_stock_invoice_receipt(db, row, *, actor_id, execution_id):
+    """Project an exact reservation for its current owner without writes."""
+    from core.assignment_launch_write_service import original_launch_allows_execution
+    from core.execution_state_manager import (
+        _stored_invoice_account_owner, frozen_execution_identity,
+    )
+    from core.models import GoalRun, User
+
+    if row.execution_id != execution_id:
+        return None
+    inputs = decode_json_object(row.input_data)
+    identity = frozen_execution_identity(inputs)
+    actor = db.get(User, actor_id, populate_existing=True)
+    if (actor is None or not actor.is_active or actor.status != "active"
+            or identity != {"user_id": str(actor.id), "workspace_id": actor.workspace_id,
+                            "tenant_id": actor.tenant_id}
+            or not actor.workspace_id or not actor.tenant_id):
+        return None
+    number = inputs.get("invoice_number")
+    if not isinstance(number, str):
+        return None
+    try:
+        account_owner = _stored_invoice_account_owner(row)
+    except ValueError:
+        return None
+    if not _is_matching_invoice_reservation(
+        row, _invoice_intent_digest(number), identity, account_owner,
+    ):
+        return None
+    view = {
+        "success": True,
+        "execution_id": execution_id,
+        "workflow_id": row.workflow_id,
+        "status": row.status,
+        "run_id": None,
+    }
+    if row.status == "ATTACHED":
+        run_id = decode_json_object(row.context).get(_LINK)
+        if not isinstance(run_id, str) or not original_launch_allows_execution(
+            run_id, sessionmaker(bind=db.get_bind()), source_execution_id=execution_id,
+        ):
+            return {**view, "success": False, "status": "ATTACHMENT_UNVERIFIED"}
+        run = db.get(GoalRun, run_id, populate_existing=True)
+        if run is None:
+            return {**view, "success": False, "status": "ATTACHMENT_UNVERIFIED"}
+        view.update(run_id=run_id, assignment_status=run.status)
+    return view

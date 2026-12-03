@@ -5,8 +5,9 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import core.execution_state_manager as esm
@@ -15,7 +16,7 @@ from core.assignment_launch_write_service import original_launch_allows_executio
 from core.invoice_launch_attachment import (
     attach_reserved_invoice, recover_stock_invoice_reservations,
 )
-from core.models import ActionAutonomyRule, AuditLog, GoalRun, HITLAction, WorkflowExecution, Workspace
+from core.models import ActionAutonomyRule, AuditLog, GoalRun, HITLAction, User, WorkflowExecution, Workspace
 from core.workflow_engine import WorkflowEngine
 from core.intervention_service import intervention_service
 from core.hitl_resume import resume_after_hitl_decision
@@ -46,12 +47,44 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             yield db
 
     monkeypatch.setattr(esm, "get_async_db_session", session)
+    from api.workflow_template_routes import router
+    from core.auth import get_current_user
+    from core.database import get_db
+
+    app = FastAPI()
+    app.include_router(router)
+    viewer = {"id": "lead-1"}
+
+    def viewer_session():
+        with factory() as db:
+            yield db
+
+    def principal():
+        with factory() as db:
+            return db.get(User, viewer["id"])
+
+    app.dependency_overrides[get_db] = viewer_session
+    app.dependency_overrides[get_current_user] = principal
+
+    async def read_receipt(execution_id, surface="status"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://atom.test",
+        ) as client:
+            return await client.get(
+                f"/api/workflow-templates/executions/{execution_id}/{surface}",
+            )
+
     manager = esm.get_state_manager()
     try:
         execution_id, _ = await manager.reserve_invoice_launch(
             "INV-041", identity=identity, idempotency_key="first",
         )
         snapshot = await manager.read_invoice_launch_snapshot(execution_id)
+        pending_receipt = await read_receipt(execution_id)
+        assert pending_receipt.status_code == 200, pending_receipt.text
+        assert pending_receipt.json()["status"] == "PENDING"
+        assert pending_receipt.json()["run_id"] is None
+        assert (await read_receipt(esm.INVOICE_LAUNCH_WORKFLOW_ID)).status_code == 404
 
         async def attach(material):
             with factory() as db:
@@ -112,6 +145,14 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         assert original_launch_allows_execution(run_id, factory)
         latest = await manager.read_invoice_launch_snapshot(execution_id)
         assert latest["status"] == "ATTACHED"
+        for surface in ("status", "results"):
+            receipt = await read_receipt(execution_id, surface)
+            assert receipt.status_code == 200, receipt.text
+            assert receipt.json()["run_id"] == run_id
+            assert receipt.json()["status"] == "ATTACHED"
+            viewer["id"] = "member-1"
+            assert (await read_receipt(execution_id, surface)).status_code == 404
+            viewer["id"] = "lead-1"
         replay = await attach(latest)
         assert replay["status"] == "already_applied", replay
         assert replay["data"]["run_id"] == run_id
@@ -126,6 +167,9 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             db.commit()
 
         assert not original_launch_allows_execution(run_id, factory)
+        unverified = await read_receipt(execution_id, "results")
+        assert unverified.json()["status"] == "ATTACHMENT_UNVERIFIED"
+        assert unverified.json()["run_id"] is None
         held = await route_env["executor"].execute(run_id)
         assert held["launch_hold"] == {
             "code": "ASSIGNMENT_LAUNCH_UNVERIFIED", "dispatch": "not_attempted",

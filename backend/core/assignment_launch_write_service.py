@@ -106,7 +106,7 @@ def _original_source_link_matches(db, run_id, actor, extra):
     return verify_invoice_assignment_link(db, run_id, actor, extra["source_link"])
 
 
-def original_launch_allows_execution(run_id, session_factory):
+def original_launch_allows_execution(run_id, session_factory, *, source_execution_id=None):
     """Fresh admission proof for the ordinary executor and startup recovery.
 
     Failure is a hold, never a repair, replacement task or automatic retry.
@@ -146,6 +146,10 @@ def original_launch_allows_execution(run_id, session_factory):
                     or metadata.get('request_digest') != frame.get('request_digest')
                     or not decisions._feedback_authority_matches(expected, actor)):
                 return False
+            if source_execution_id is not None:
+                source = expected["extra"].get("source_link")
+                if not isinstance(source, dict) or source.get("execution_id") != source_execution_id:
+                    return False
             state = _material(db, run_id, actor)
             return (state is not None
                     and _original_source_link_matches(db, run_id, actor, expected['extra'])

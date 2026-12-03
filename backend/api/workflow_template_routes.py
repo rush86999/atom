@@ -572,6 +572,21 @@ async def import_template(
             message="Failed to import template"
         )
 
+def _stock_invoice_execution_receipt(db, row, current_user, execution_id):
+    from core.execution_state_manager import INVOICE_LAUNCH_WORKFLOW_ID
+
+    if getattr(row, "workflow_id", None) != INVOICE_LAUNCH_WORKFLOW_ID:
+        return None
+    from core.invoice_launch_attachment import read_stock_invoice_receipt
+
+    receipt = read_stock_invoice_receipt(
+        db, row, actor_id=str(current_user.id), execution_id=execution_id,
+    )
+    if receipt is None:
+        raise router.not_found_error("Execution", execution_id)
+    return receipt
+
+
 @router.get(
     "/executions/{execution_id}/status",
     dependencies=[Depends(require_permission(Permission.WORKFLOW_VIEW))],
@@ -600,6 +615,10 @@ async def get_execution_status(
     )
     if not row:
         raise router.not_found_error("Execution", execution_id)
+    stock_receipt = _stock_invoice_execution_receipt(db, row, current_user, execution_id)
+    if stock_receipt is not None:
+        return stock_receipt
+
 
     return {
         "success": True,
@@ -989,6 +1008,10 @@ async def get_execution_results(
     )
     if not row:
         raise router.not_found_error("Execution", execution_id)
+    stock_receipt = _stock_invoice_execution_receipt(db, row, current_user, execution_id)
+    if stock_receipt is not None:
+        return stock_receipt
+
 
     context = _safe_json_loads(row.context)
     if not isinstance(context, dict):
