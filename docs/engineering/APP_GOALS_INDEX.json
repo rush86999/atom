@@ -239,5 +239,10 @@
     "product_source_prefix": "97f8740a8dde",
     "scope": "Submitted controlled current-schema383-table canonical logical restore and normal-auth API readback across two fresh restored processes. Raw CHECK rendering difference retained; bounded PostgreSQL reconstruction/status/changed-CHECK controls. Not production boot/PITR/files/vectors/multiworker or whole-goal acceptance.",
     "accepted": false
+  },
+  "current_handoff_2026_12_03": {
+    "path": "APP_COMPLETION_HANDOFF_2026_12_03.md",
+    "main_at_reconciliation": "87cfb4bceeba",
+    "scope": "Authoritative merged/pending delivery readback and original objective;143 claims/18 goals/historical111of123 unchanged; app_complete:false. Hosted extraction result and protected actual24hour checkpoint are bounded, not app completion."
   }
 }
