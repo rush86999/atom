@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 
 from core.information_wait import (
     _load_wait_record,
-    _wait_actor_authority_condition,
     _wait_binding_material,
     _wait_record_cas_conditions,
     _wait_record_material,
+    claim_information_wait_answer,
 )
 
 from core.agent_access import (
@@ -4973,7 +4973,6 @@ async def answer_agent_job_information_wait(
         current_reviewer_authority,
         expire_information_wait_if_due,
         is_information_wait_action,
-        reviewer_authority_conditions,
     )
 
     job = db.get(AgentJob, str(job_id))
@@ -5195,32 +5194,16 @@ async def answer_agent_job_information_wait(
         frozen_snapshot["accepted_answer_sha256"] = incoming_digest
         if accepted_source is not None:
             frozen_snapshot["information_source"] = accepted_source
-        update_values: Dict[str, Any] = {
-            "status": HITLActionStatus.APPROVED.value,
-            "user_feedback": effective_answer,
-            "reviewed_by": str(current_user.id),
-            "reviewed_at": datetime.datetime.now(),
-            "context_snapshot": frozen_snapshot,
-        }
-        # CAS on the complete observed authoritative wait record, not just
-        # id/status/snapshot. A peer scope/owner/params change between the
-        # read and this claim must leave the peer row intact and create zero
-        # effects. The admitted actor's current authority is part of the same
-        # UPDATE, so a move/deactivation committed before the claim is
-        # observed by the write statement itself.
-        conditions = _wait_record_cas_conditions(frozen_wait)
-        authority_condition = _wait_actor_authority_condition(snapshot)
-        if authority_condition is not None:
-            conditions.append(authority_condition)
-        if reviewer_state is not None:
-            conditions.append(exists(
-                select(User.id).where(
-                    *reviewer_authority_conditions(reviewer_state))))
-        claimed = db.execute(
-            update(HITLAction)
-            .where(*conditions)
-            .values(**update_values))
-        if claimed.rowcount != 1:
+        claimed = claim_information_wait_answer(
+            db,
+            material=frozen_wait,
+            snapshot=frozen_snapshot,
+            answer=effective_answer,
+            reviewed_by=str(current_user.id),
+            reviewed_at=datetime.datetime.now(),
+            reviewer_state=reviewer_state,
+        )
+        if not claimed:
             db.rollback()
             reloaded = _load_wait_record(db, action_id)
             if reloaded is None:

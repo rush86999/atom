@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import JSON as SAJSON, exists, select
+from sqlalchemy import JSON as SAJSON, exists, select, update
 from sqlalchemy.orm import Session
 
 from core.models import HITLAction, HITLActionStatus, User
@@ -662,6 +662,43 @@ def _wait_actor_authority_condition(snapshot: Any):
     if not conditions:
         return None
     return exists(select(User.id).where(*conditions))
+
+
+def claim_information_wait_answer(
+    db: Session,
+    *,
+    material: Dict[str, Any],
+    snapshot: Dict[str, Any],
+    answer: str,
+    reviewed_by: str,
+    reviewed_at: datetime,
+    reviewer_state: Optional[Dict[str, Any]],
+) -> bool:
+    """Stage the exact answer claim in the caller's transaction.
+
+    The caller owns commit, rollback, and replay reconciliation. The answer
+    snapshot includes provenance validated by the caller.
+    """
+    conditions = _wait_record_cas_conditions(material)
+    actor_condition = _wait_actor_authority_condition(
+        material["context_snapshot"].get("value"))
+    if actor_condition is not None:
+        conditions.append(actor_condition)
+    if reviewer_state is not None:
+        conditions.append(exists(
+            select(User.id).where(*reviewer_authority_conditions(reviewer_state))))
+    claimed = db.execute(
+        update(HITLAction)
+        .where(*conditions)
+        .values(
+            status=HITLActionStatus.APPROVED.value,
+            user_feedback=answer,
+            reviewed_by=reviewed_by,
+            reviewed_at=reviewed_at,
+            context_snapshot=snapshot,
+        )
+    )
+    return claimed.rowcount == 1
 
 
 def _validate_recovery_target(session, action, binding) -> tuple:
