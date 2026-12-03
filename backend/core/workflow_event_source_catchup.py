@@ -256,7 +256,8 @@ def _owned_catalog(document):
 
 async def _receipts(document, observation, catalog):
     from core.workflow_event_source_upgrade import is_historical_observation
-    if is_historical_observation(document,observation.occurred_at):
+    from core.assignment_observation_intake import is_bound_assignment_reply
+    if is_historical_observation(document,observation.occurred_at) or is_bound_assignment_reply(observation):
         return []
     identity = document['identity']; manager = get_state_manager()
     async def lookup(key):
@@ -380,7 +381,9 @@ async def _catchup_source_once(connection_id, registration_id, adapter, *, db_fa
             observation = store_observation(db_factory=db_factory, **arguments,
                 payload=event['payload'], occurred_at=adapter.event_occurred_at(event))
         with db_factory() as db:
-            await admit_verified_observation(db, observation=observation, observation_arguments=arguments)
+            await admit_verified_observation(
+                db, observation=observation, observation_arguments=arguments, session_factory=db_factory,
+            )
         receipts = await _receipts(document, observation, catalog)
         covered = _coverage(document, grant, [observation], receipts, catalog_digest)
         evidence = dict(page['coverage'], observations=page['coverage']['observations'] + [observation.key],

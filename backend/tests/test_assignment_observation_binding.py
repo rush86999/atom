@@ -123,6 +123,9 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
         intake, "AssignmentExecutor", lambda lifecycle: AssignmentExecutor(lifecycle, adapters=registry),
     )
 
+    from core.workflow_event_intake import admit_verified_observation
+    from core.workflow_event_source_catchup import _receipts
+
     occurred = {}
 
     def sealed(message_id, sender, content):
@@ -144,9 +147,13 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
 
     def accept(message_id, sender, content):
         observation, arguments = sealed(message_id, sender, content)
-        return asyncio.run(intake.admit_bound_assignment_observation(
-            observation, arguments, sessions=factory,
-        ))
+        assert asyncio.run(_receipts(document, observation, None)) == []
+        with factory() as db:
+            results = asyncio.run(admit_verified_observation(
+                db, observation=observation, observation_arguments=arguments, session_factory=factory,
+            ))
+        assert len(results) == 1
+        return results[0]
 
     waiting = lifecycle.get_task(run_id)
     assert accept("wrong-sender", "unrelated@example.invalid", "Answer: 12.50")["status"] == "ignored"
@@ -154,12 +161,12 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
     assert lifecycle.get_task(run_id) == waiting
     assert runs.get_run(run_id)["status"] == "waiting"
     result = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
-    assert result == {"status": "resolved", "run_id": run_id}
+    assert result == {"status": "assignment_reply_accepted"}
     executed = lifecycle.get_task(run_id)
     step = executed["assignment"]["steps"][0]
     assert step["status"] == "applied"
     assert step["result"]["value"] == "12.50"
     assert step["external_response"]["reply_id"].startswith("provider-observation:")
     replay = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
-    assert replay == {"status": "already_applied", "run_id": run_id}
+    assert replay == {"status": "already_applied"}
     assert lifecycle.get_task(run_id) == executed

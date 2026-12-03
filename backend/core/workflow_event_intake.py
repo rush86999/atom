@@ -168,7 +168,7 @@ async def admit_verified_source_event(db, *, connection_id, source, event_type,
     return admitted
 
 
-async def admit_verified_observation(db, *, observation, observation_arguments):
+async def admit_verified_observation(db, *, observation, observation_arguments, session_factory=None):
     """One sealed projection/claim path for callback and catch-up producers.
 
     Observation material and occurrence always come from the same immutable
@@ -192,6 +192,21 @@ async def admit_verified_observation(db, *, observation, observation_arguments):
         sealed_guard(db)
         verify_enrollment_receipt(db,document)
         return [{'status':'ignored','reason':'before_contract_cutoff'}]
+    from core.assignment_observation_intake import admit_bound_assignment_observation, is_bound_assignment_reply
+    if is_bound_assignment_reply(observation):
+        if session_factory is None:
+            from sqlalchemy.orm import sessionmaker
+            session_factory = sessionmaker(bind=db.get_bind())
+        with session_factory() as source_session:
+            sealed_guard(source_session)
+        result = await admit_bound_assignment_observation(
+            observation, observation_arguments, sessions=session_factory,
+        )
+        if result['status'] in ('resolved', 'resumed'):
+            return [{'status': 'assignment_reply_accepted'}]
+        if result['status'] == 'already_applied':
+            return [{'status': 'already_applied'}]
+        return [{'status': 'ignored', 'reason': result.get('reason', 'reply_wait_changed')}]
     return await admit_verified_source_event(db, connection_id=document['connection_id'],
         source=document['source'], expected_identity=document['identity'], source_guard=sealed_guard,
         reservation_audit=document.get('event_reservation_version') == 1,

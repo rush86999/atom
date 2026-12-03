@@ -13,10 +13,15 @@ from core.assignment_observation_binding import _PREFIX, observation_enrollment_
 from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
 from core.models import TenantSetting
-from core.task_lifecycle import TaskLifecycle, TaskLifecycleError
+from core.task_lifecycle import TaskLifecycle, TaskLifecycleConcurrencyError, TaskLifecycleError
 from core.workflow_event_observation import Observation, claim_observation
 
 _REPLY_MARKER = re.compile(r"\[atom-reply:([A-Za-z0-9_-]{32})\]")
+
+
+def is_bound_assignment_reply(observation):
+    subject = observation.event["payload"].get("subject")
+    return isinstance(subject, str) and "[atom-reply:" in subject
 
 
 def _project_answer(payload, kind):
@@ -54,7 +59,7 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
     document = arguments["document"]
     payload = observation.event["payload"]
     subject = payload.get("subject")
-    if not isinstance(subject, str) or "[atom-reply:" not in subject:
+    if not is_bound_assignment_reply(observation):
         return None
     markers = _REPLY_MARKER.findall(subject)
     if len(markers) != 1 or subject.count("[atom-reply:") != 1:
@@ -131,6 +136,8 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
             reply_id=f"provider-observation:{observation.setting_id}",
             expected_wait_revision=run["material_revision"], source_claim=claim_source,
         )
+    except TaskLifecycleConcurrencyError:
+        raise
     except (AssignmentError, TaskLifecycleError):
         return {"status": "ignored", "reason": "reply_wait_changed"}
     if result.get("status") in ("resolved", "resumed") and not result.get("replayed"):
