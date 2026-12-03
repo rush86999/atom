@@ -74,6 +74,15 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
                 f"/api/workflow-templates/executions/{execution_id}/{surface}",
             )
 
+    async def launch(invoice_number="INV-041"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://atom.test",
+        ) as client:
+            return await client.post(
+                f"/api/workflow-templates/{esm.INVOICE_LAUNCH_WORKFLOW_ID}/execute",
+                json={"invoice_number": invoice_number, "idempotency_key": "first"},
+            )
+
     manager = esm.get_state_manager()
     try:
         execution_id, _ = await manager.reserve_invoice_launch(
@@ -113,7 +122,13 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             await recover_stock_invoice_reservations(limit=10)
             assert (await manager.read_invoice_launch_snapshot(execution_id))["status"] == "PAUSED"
         else:
-            assert await workflow_engine.review_reserved_invoice_launch(execution_id) == "paused"
+            monkeypatch.setattr("core.workflow_engine.get_workflow_engine", lambda: workflow_engine)
+            paused = await launch()
+            assert paused.status_code == 200, paused.text
+            assert paused.json()["execution_id"] == execution_id
+            assert paused.json()["workflow_status"] == "paused"
+            assert paused.json()["run_id"] is None
+            assert (await launch("INV-099")).status_code == 409
         with factory() as db:
             action = db.query(HITLAction).one()
             assert action.params["execution_id"] == execution_id
@@ -143,6 +158,11 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert resumed["status"] == "ATTACHED", resumed
             run_id = resumed["run_id"]
         assert original_launch_allows_execution(run_id, factory)
+        if not startup:
+            replayed = await launch()
+            assert replayed.status_code == 200, replayed.text
+            assert replayed.json()["execution_id"] == execution_id
+            assert replayed.json()["run_id"] == run_id
         latest = await manager.read_invoice_launch_snapshot(execution_id)
         assert latest["status"] == "ATTACHED"
         for surface in ("status", "results"):

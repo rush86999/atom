@@ -167,13 +167,30 @@ async def attach_stock_invoice_snapshot(snapshot, sessions, *, approval_id=None)
         )
 
 
+async def advance_stock_invoice_reservation(execution_id, sessions):
+    """Advance an original reservation through review and attachment."""
+    from core.execution_state_manager import get_state_manager
+    from core.workflow_engine import get_workflow_engine
+
+    manager = get_state_manager()
+    snapshot = await manager.read_invoice_launch_snapshot(execution_id)
+    if snapshot is None:
+        raise InvoiceLaunchConflict("Invoice reservation is unavailable")
+    if snapshot["status"] not in ("PENDING", "PAUSED"):
+        return
+    outcome = await get_workflow_engine().review_reserved_invoice_launch(execution_id)
+    if outcome == "ready_for_attachment":
+        result = await attach_stock_invoice_snapshot(snapshot, sessions)
+        if result.get("status") not in ("verified", "already_applied"):
+            raise HTTPException(503, "Invoice assignment attachment could not be verified")
+
+
 async def recover_stock_invoice_reservations(*, limit):
     """Re-enter incomplete stock admission through the existing approval gate."""
     from core.database import get_db_session
     from core.execution_state_manager import (
-        INVOICE_LAUNCH_WORKFLOW_ID, _INVOICE_LAUNCH_CONTEXT_KEY, get_state_manager,
+        INVOICE_LAUNCH_WORKFLOW_ID, _INVOICE_LAUNCH_CONTEXT_KEY,
     )
-    from core.workflow_engine import get_workflow_engine
 
     # The text predicate only bounds the candidates. Each candidate is
     # revalidated against its exact private marker and live actor below.
@@ -185,16 +202,9 @@ async def recover_stock_invoice_reservations(*, limit):
         ).order_by(WorkflowExecution.updated_at, WorkflowExecution.execution_id).limit(limit).all()
         sessions = sessionmaker(bind=db.get_bind())
 
-    manager = get_state_manager()
     for (execution_id,) in candidates:
         try:
-            outcome = await get_workflow_engine().review_reserved_invoice_launch(execution_id)
-            if outcome != "ready_for_attachment":
-                continue
-            snapshot = await manager.read_invoice_launch_snapshot(execution_id)
-            if snapshot is None:
-                continue
-            await attach_stock_invoice_snapshot(snapshot, sessions)
+            await advance_stock_invoice_reservation(execution_id, sessions)
         except (InvoiceLaunchConflict, PermissionError, HTTPException):
             continue
 
