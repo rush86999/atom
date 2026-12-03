@@ -1,0 +1,82 @@
+{
+  "product_executed_source_prefix": "0b9d56f5cb4e",
+  "baseline_source_prefix": "39e570d7814f",
+  "baseline_run": 46964956563,
+  "baseline_job": 143763173829,
+  "baseline": {
+    "passed": 1,
+    "failed": 1,
+    "failure": "Stale delete removed peer newer enabled policy"
+  },
+  "candidate_run": 46970052693,
+  "backend_job": 143781832076,
+  "frontend_job": 143781832755,
+  "backend": [
+    {
+      "file": "entry_identity.xml",
+      "cases": 18,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "entry_profile_isolation.xml",
+      "cases": 17,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "result.xml",
+      "cases": 2,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "review_authority.xml",
+      "cases": 30,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "rule_write_fences.xml",
+      "cases": 12,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "rules.xml",
+      "cases": 13,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "task_scope.xml",
+      "cases": 10,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "backend_total_passed": 102,
+  "frontend": {
+    "passed": 26,
+    "failed": 0,
+    "skipped": 0,
+    "suites": 1,
+    "typescript": "successful hosted step"
+  },
+  "python": "3.11",
+  "delivery_additions_pending": "Four omitted-precondition permanent variants; full final-head CI required. Source0b does not claim them executed.",
+  "raw_sources": "Private originals retained; PROVENANCE labels public derivatives and test-step excerpts. Full private digest map retained separately.",
+  "app_complete": false,
+  "limits": [
+    "Scratch SQLite and controlled-auth mounted API; no canonical-auth browser campaign.",
+    "No actor-claim/atomic-receipt/replay or complete ORACLE family qualification.",
+    "No PostgreSQL/multiworker/live model/provider/deployment or whole autonomy goal acceptance."
+  ]
+}

@@ -234,12 +234,23 @@ async def put_never_rule(
 @router.delete("/never-rules/{rule_id}")
 async def remove_never_rule(
     rule_id: str,
+    expected_revision: Optional[int] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Delete one rule owned by the caller (cross-user ids are not found)."""
     try:
-        delete_never_rule(db, str(current_user.id), rule_id)
+        delete_never_rule(
+            db, str(current_user.id), rule_id,
+            expected_revision=expected_revision,
+        )
+    except NeverRuleConflict as exc:
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(status_code=409, content={
+            "detail": "rule_revision_conflict",
+            "current_revision": exc.current_revision,
+        })
     except NeverRuleNotFound as exc:
         raise HTTPException(status_code=404, detail="rule_not_found") from exc
     return {"success": True, "id": rule_id, "deleted": True}
