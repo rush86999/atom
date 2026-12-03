@@ -314,8 +314,9 @@ def main() -> int:
         if not credential_value:
             raise RuntimeError("bootstrap credential file is empty")
 
+        # The authenticated browser checks the actual qualification Canvas below.
         frontend_proc = C5.start_frontend_copy(
-            args.backend_port, args.frontend_port, world)
+            args.backend_port, args.frontend_port, world, require_canvas_probe=False)
         if frontend_proc is None:
             raise RuntimeError("frontend copy did not become usable")
 

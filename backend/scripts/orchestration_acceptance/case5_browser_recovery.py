@@ -441,7 +441,7 @@ def _frontend_process_env(backend_port: int, fe_port: int,
 
 
 def start_frontend_copy(backend_port: int, fe_port: int,
-                        world_dir: Path) -> Any:
+                        world_dir: Path, *, require_canvas_probe: bool = True) -> Any:
     """Run the real frontend from a REAL DIRECTORY COPY, not the symlink
     farm.
 
@@ -489,6 +489,8 @@ def start_frontend_copy(backend_port: int, fe_port: int,
             r = httpx.get(f"http://127.0.0.1:{fe_port}/login", timeout=5,
                           trust_env=False)
             if r.status_code == 200:
+                if not require_canvas_probe:
+                    return proc
                 # dynamic-route registration is the thing that broke on the
                 # farm — prove it on THIS instance before trusting it
                 probe = httpx.get(
@@ -501,12 +503,14 @@ def start_frontend_copy(backend_port: int, fe_port: int,
                 print(f"[frontend] dynamic-route probe returned "
                       f"{probe.status_code} (need 200) — not a usable "
                       f"frontend", file=sys.stderr)
-                return None
+                break
         except Exception:
             pass
         time.sleep(3)
-    print("[frontend] did not answer /login in 300s", file=sys.stderr)
-    return proc
+    else:
+        print("[frontend] did not answer /login in 300s", file=sys.stderr)
+    R.stop_server(proc)
+    return None
 
 
 def main() -> int:
