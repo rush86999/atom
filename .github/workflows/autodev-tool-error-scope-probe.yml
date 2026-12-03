@@ -2,7 +2,7 @@ name: Auto-Dev tool error scope probe
 on:
   workflow_dispatch:
   push:
-    branches: [codex/autodev-tool-error-scope-probe-20261203]
+    branches: [codex/autodev-tool-error-scope-probe-20261203, codex/autodev-tool-error-scope-repair-20261203]
 permissions:
   contents: read
 jobs:
@@ -39,7 +39,7 @@ jobs:
           export ATOM_OFFICE_DIR="$RUNNER_TEMP/tool-error-office"
           export PYTHONPATH="$GITHUB_WORKSPACE/backend"
           mkdir -p "$RUNNER_TEMP/tool-error-evidence"
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p pytest_timeout -p tests.controlled_network_guard tests/test_autodev_tool_error_scope_probe.py -vv --tb=short --timeout=180 --timeout-method=thread --basetemp "$RUNNER_TEMP/tool-error-cases" --junitxml "$RUNNER_TEMP/tool-error-evidence/junit.xml" 2>&1 | tee "$RUNNER_TEMP/tool-error-evidence/pytest.log"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p pytest_timeout -p tests.controlled_network_guard tests/test_autodev_tool_error_scope_probe.py tests/test_autodev_review_routes.py tests/core/test_agent_access.py -vv --tb=short --timeout=180 --timeout-method=thread --basetemp "$RUNNER_TEMP/tool-error-cases" --junitxml "$RUNNER_TEMP/tool-error-evidence/junit.xml" 2>&1 | tee "$RUNNER_TEMP/tool-error-evidence/pytest.log"
       - name: Retain original negative and positive without databases
         if: always()
         uses: actions/upload-artifact@v4

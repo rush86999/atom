@@ -32,6 +32,8 @@ from typing import Any, Dict, List, Optional
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from core.agent_access import agent_reader_scope, execution_reader_condition, scoped_agent_for_scope
+from core.audit_access import AuditAccessDenied, authoritative_actor
 from core.auto_dev.models import SkillCandidate, ToolMutation
 from core.auth import get_current_tenant, get_current_user
 from core.base_routes import BaseAPIRouter
@@ -59,6 +61,7 @@ from core.reviewed_improvement import (
     review_revision_predicate,
 )
 from core.reviewed_executable import assess_benign_code
+from core.rbac_service import Permission, RBACService
 from core.security.rbac import require_role, role_level
 
 logger = logging.getLogger(__name__)
@@ -564,13 +567,26 @@ async def list_tool_errors(
     structured entries the integration chokepoint records on executions.
     This is what tells a supervisor WHICH tool keeps failing before they
     review a proposed fix."""
-    executions = (
-        db.query(AgentExecution)
-        .filter(AgentExecution.agent_id == agent_id)
-        .order_by(AgentExecution.started_at.desc())
-        .limit(max(1, min(limit, 100)))
-        .all()
-    )
+    with db.no_autoflush:
+        try:
+            actor = authoritative_actor(db, current_user)
+        except AuditAccessDenied as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+        if not RBACService.check_permission(actor, Permission.AGENT_VIEW):
+            raise HTTPException(status_code=403, detail="Agent view permission required")
+        scope = agent_reader_scope(actor)
+        if scoped_agent_for_scope(db, scope, agent_id) is None:
+            raise HTTPException(status_code=404, detail="Agent not found")
+        executions = (
+            db.query(AgentExecution)
+            .filter(
+                AgentExecution.agent_id == agent_id,
+                execution_reader_condition(scope),
+            )
+            .order_by(AgentExecution.started_at.desc())
+            .limit(max(1, min(limit, 100)))
+            .all()
+        )
     agg: Dict[str, Dict[str, Any]] = {}
     for ex in executions:
         for err in (ex.metadata_json or {}).get("tool_errors") or []:
