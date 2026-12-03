@@ -2,7 +2,7 @@ name: Current-schema PostgreSQL logical restore diagnostic
 on:
   workflow_dispatch:
   push:
-    branches: [codex/postgres-current-restore-diagnostics-20261202]
+    branches: [codex/postgres-current-restore-diagnostics-20261202, codex/postgres-pitr-20261203]
     paths:
       - 'backend/**'
       - 'scripts/acceptance/current_schema_pg_restore.py'
@@ -27,6 +27,8 @@ jobs:
       - name: Install existing dependencies on disposable hosted runner
         run: python -m pip install -r backend/requirements.txt
       - name: Current initializer, exact restore and canonical API restart twins
+        env:
+          ATOM_RESTORE_PITR_PROBE: ${{ github.ref_name == 'codex/postgres-pitr-20261203' && '1' || '0' }}
         run: python scripts/acceptance/current_schema_pg_restore.py
       - name: Retain structural proof only, never dump credentials or raw logs
         if: always()
