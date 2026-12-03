@@ -65,6 +65,8 @@ The Agent Graduation Framework provides a rigorous, data-driven approach to prom
 
 ---
 
+<a name="two-types-of-graduation"></a>
+
 ## Two Types of Graduation ⚡ IMPORTANT
 
 Atom has **two distinct graduation systems** that work together:

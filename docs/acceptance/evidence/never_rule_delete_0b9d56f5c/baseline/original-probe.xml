@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="2" time="3.736" timestamp="2026-12-02T20:56:43.411741" hostname="ip-10-0-142-16"><testcase classname="tests.test_never_rule_delete_original_probe" name="test_unchanged_owned_rule_delete_remains_supported" time="2.044" /><testcase classname="tests.test_never_rule_delete_original_probe" name="test_stale_delete_preserves_peer_newer_enabled_policy" time="1.213"><failure message="AssertionError: Stale delete removed peer newer enabled policy&#10;assert None is not None">tests/test_never_rule_delete_original_probe.py:55: in test_stale_delete_preserves_peer_newer_enabled_policy
+    assert winner is not None, 'Stale delete removed peer newer enabled policy'
+E   AssertionError: Stale delete removed peer newer enabled policy
+E   assert None is not None</failure></testcase></testsuite></testsuites>
