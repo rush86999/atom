@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -23,6 +23,7 @@ import {
 import { useProductProfile } from "@/lib/product-profile";
 import {
   approveAssignmentStep,
+  assignQuestionRecipient,
   AssignmentAgent,
   AssignmentDetail,
   AssignmentSource,
@@ -119,16 +120,21 @@ function authorityLabel(authority: string): string {
 export function AssignmentPanel({
   className = "",
   agentId = null,
+  linkedRunId = null,
+  linkedQuestionId = null,
 }: {
   className?: string;
   agentId?: string | null;
+  linkedRunId?: string | null;
+  linkedQuestionId?: string | null;
 }) {
   const { isCapabilityEnabled } = useProductProfile();
   const connectorsEnabled = isCapabilityEnabled("connectors");
   const [summaries, setSummaries] = useState<AssignmentSummary[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState(linkedRunId);
   const [detail, setDetail] = useState<AssignmentDetail | null>(null);
   const [gapDrafts, setGapDrafts] = useState<Record<string, string>>({});
+  const [recipientDrafts, setRecipientDrafts] = useState<Record<string, string>>({});
   const [correction, setCorrection] = useState<{
     concept: string;
     column: string;
@@ -195,11 +201,17 @@ export function AssignmentPanel({
     }
   }, []);
 
+  const detailRequest = useRef(0);
   const refreshDetail = useCallback(async (runId: string) => {
+    const request = ++detailRequest.current;
+    setDetail((current) => current?.run_id === runId ? current : null);
     try {
-      setDetail(await getAssignment(runId));
+      const result = await getAssignment(runId);
+      if (request === detailRequest.current) setDetail(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load assignment");
+      if (request === detailRequest.current) {
+        setError(err instanceof Error ? err.message : "Could not load assignment");
+      }
     }
   }, []);
 
@@ -266,8 +278,17 @@ export function AssignmentPanel({
   }, [refreshList, refreshSources, refreshAgents, refreshLaunch]);
 
   useEffect(() => {
+    if (linkedRunId) setSelected(linkedRunId);
+  }, [linkedRunId]);
+
+  useEffect(() => {
     if (selected) refreshDetail(selected);
   }, [selected, refreshDetail]);
+
+  useEffect(() => {
+    if (!linkedRunId || !linkedQuestionId || detail?.run_id !== linkedRunId) return;
+    document.getElementById(`assignment-question-${linkedQuestionId}`)?.focus();
+  }, [detail, linkedRunId, linkedQuestionId]);
 
   const act = async (fn: () => Promise<unknown>, runId: string) => {
     setBusy(true);
@@ -1638,7 +1659,12 @@ export function AssignmentPanel({
                   ? mapping.candidates
                   : [];
                 return (
-                <div key={gap.question_id} className="rounded border p-2">
+                <div
+                  key={gap.question_id}
+                  id={`assignment-question-${gap.question_id}`}
+                  tabIndex={-1}
+                  className="rounded border p-2"
+                >
                   <p>{gap.question}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {gap.reason || gap.concept || ""}
@@ -1647,6 +1673,45 @@ export function AssignmentPanel({
                       : ""}
                     {gap.resolver ? ` · Resolver: ${gap.resolver}` : ""}
                   </p>
+                  {gap.recipient_binding ? (
+                    <p className="mt-2 text-xs">Routed to a workspace member</p>
+                  ) : detail.can_assign_question_recipient && detail.task_version ? (
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <label className="space-y-1 text-xs">
+                        <span className="block">Workspace member email</span>
+                        <input
+                          type="email"
+                          className="rounded border px-2 py-1"
+                          value={recipientDrafts[gap.question_id] || ""}
+                          onChange={(event) =>
+                            setRecipientDrafts((current) => ({
+                              ...current,
+                              [gap.question_id]: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        type="button"
+                        disabled={busy || !recipientDrafts[gap.question_id]?.trim()}
+                        onClick={() => {
+                          const expectedVersion = detail.task_version;
+                          if (!expectedVersion) return;
+                          void act(async () => {
+                            await assignQuestionRecipient(
+                              detail.run_id, gap.question_id,
+                              recipientDrafts[gap.question_id].trim(), expectedVersion,
+                            );
+                            setNotice("Question routed to the member’s inbox.");
+                          }, detail.run_id);
+                        }}
+                      >
+                        Ask in app
+                      </Button>
+                    </div>
+                  ) : null}
                   {mapping && candidates.length ? (
                     <div className="mt-2 space-y-1" data-testid="mapping-candidates">
                       <p className="text-[10px] text-muted-foreground">
