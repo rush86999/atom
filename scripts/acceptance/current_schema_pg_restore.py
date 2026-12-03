@@ -338,6 +338,11 @@ def main():
 
         STAGE = 'pitr_restore'
         inside('cp', '-a', '/pitr/base/.', '/pitr/restored/')
+        # The pre-created backup and restore directories can retain install's
+        # default mode. PostgreSQL requires private data-directory permissions.
+        inside('chmod', '0700', '/pitr/restored')
+        require(inside('stat', '-c', '%a', '/pitr/restored').strip() == b'700',
+                'Restored data directory must be private')
         inside('touch', '/pitr/restored/recovery.signal')
         def capture_recovery_log():
             result = subprocess.run(
@@ -346,6 +351,9 @@ def main():
             log = result.stdout.lower()
             markers = {
                 'permission_denied': b'permission denied',
+                'invalid_permissions': b'has invalid permissions',
+                'wrong_ownership': b'has wrong ownership',
+                'fatal_startup': b'fatal:',
                 'configuration_error': b'configuration file',
                 'port_unavailable': b'could not bind',
                 'waiting_for_wal': b'waiting for wal',
