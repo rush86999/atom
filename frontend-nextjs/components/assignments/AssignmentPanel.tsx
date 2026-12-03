@@ -23,6 +23,7 @@ import {
 import { useProductProfile } from "@/lib/product-profile";
 import {
   approveAssignmentStep,
+  assignQuestionRecipient,
   AssignmentAgent,
   AssignmentDetail,
   AssignmentSource,
@@ -133,6 +134,7 @@ export function AssignmentPanel({
   const [selected, setSelected] = useState(linkedRunId);
   const [detail, setDetail] = useState<AssignmentDetail | null>(null);
   const [gapDrafts, setGapDrafts] = useState<Record<string, string>>({});
+  const [recipientDrafts, setRecipientDrafts] = useState<Record<string, string>>({});
   const [correction, setCorrection] = useState<{
     concept: string;
     column: string;
@@ -1671,6 +1673,45 @@ export function AssignmentPanel({
                       : ""}
                     {gap.resolver ? ` · Resolver: ${gap.resolver}` : ""}
                   </p>
+                  {gap.recipient_binding ? (
+                    <p className="mt-2 text-xs">Routed to a workspace member</p>
+                  ) : detail.can_assign_question_recipient && detail.task_version ? (
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <label className="space-y-1 text-xs">
+                        <span className="block">Workspace member email</span>
+                        <input
+                          type="email"
+                          className="rounded border px-2 py-1"
+                          value={recipientDrafts[gap.question_id] || ""}
+                          onChange={(event) =>
+                            setRecipientDrafts((current) => ({
+                              ...current,
+                              [gap.question_id]: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        type="button"
+                        disabled={busy || !recipientDrafts[gap.question_id]?.trim()}
+                        onClick={() => {
+                          const expectedVersion = detail.task_version;
+                          if (!expectedVersion) return;
+                          void act(async () => {
+                            await assignQuestionRecipient(
+                              detail.run_id, gap.question_id,
+                              recipientDrafts[gap.question_id].trim(), expectedVersion,
+                            );
+                            setNotice("Question routed to the member’s inbox.");
+                          }, detail.run_id);
+                        }}
+                      >
+                        Ask in app
+                      </Button>
+                    </div>
+                  ) : null}
                   {mapping && candidates.length ? (
                     <div className="mt-2 space-y-1" data-testid="mapping-candidates">
                       <p className="text-[10px] text-muted-foreground">

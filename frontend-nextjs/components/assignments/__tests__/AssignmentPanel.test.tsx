@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 jest.mock("@/lib/assignment-api", () => ({
   __esModule: true,
   listAssignments: jest.fn(),
+  assignQuestionRecipient: jest.fn(),
   listAssignmentSources: jest.fn(),
   createEmployeeAssignment: jest.fn(),
   addAssignmentSource: jest.fn(),
@@ -23,6 +24,7 @@ import {
   addAssignmentSource,
   advanceAssignment,
   approveAssignmentStep,
+  assignQuestionRecipient,
   createEmployeeAssignment,
   getAssignment,
   listAssignments,
@@ -661,4 +663,21 @@ test("an inbox link opens and focuses the exact question", async () => {
   expect(getAssignment).not.toHaveBeenCalledWith("different-run");
   const question = await screen.findByText("What expiry applies?");
   await waitFor(() => expect(question.parentElement).toHaveFocus());
+});
+
+test("the task owner routes an open question by workspace account email", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    task_version: 4,
+    can_assign_question_recipient: true,
+  });
+  (assignQuestionRecipient as jest.Mock).mockResolvedValue({ status: "assigned" });
+  render(<AssignmentPanel linkedRunId="run-1" linkedQuestionId="q-1" />);
+  const email = await screen.findByRole("textbox", { name: "Workspace member email" });
+  fireEvent.change(email, { target: { value: "member@example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: "Ask in app" }));
+  await waitFor(() => expect(assignQuestionRecipient).toHaveBeenCalledWith(
+    "run-1", "q-1", "member@example.com", 4,
+  ));
+  expect(await screen.findByText("Question routed to the member’s inbox.")).toBeInTheDocument();
 });

@@ -21,7 +21,8 @@ from core.local_paths import resolve_local_path
 
 from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from core.auth import User, get_current_user
@@ -95,7 +96,8 @@ class AssignmentReconciliation(BaseModel):
 
 
 class AssignmentQuestionRecipient(BaseModel):
-    recipient_id: str = Field(min_length=1, max_length=255)
+    recipient_id: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    recipient_email: Optional[EmailStr] = None
     expected_task_version: int = Field(ge=1)
 
 
@@ -3149,6 +3151,7 @@ async def assignment_status(
     record = executor.lifecycle.get_task(run_id) or {}
     employee_routing = _latest_employee_routing(executor, run_id)
     status["task_version"] = record.get("task_version")
+    status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
     status["employee_routing"] = employee_routing
     status["employee_job"] = employee_job_view(
         record.get("assignment") or {},
@@ -3884,10 +3887,23 @@ async def assign_question_recipient(
     run = _scoped_run(run_id, actor)
     if run.get("created_by") != actor.id:
         raise HTTPException(status_code=403, detail="Only the assignment owner may assign a recipient")
+    if bool(body.recipient_id) == bool(body.recipient_email):
+        raise HTTPException(status_code=422, detail="Specify one recipient")
+    recipient_id = body.recipient_id
+    recipient_email = str(body.recipient_email).lower() if body.recipient_email else None
+    if recipient_email:
+        rows = db.query(User.id).filter(
+            User.tenant_id == actor.tenant_id,
+            func.lower(User.email) == recipient_email,
+        ).limit(2).all()
+        if len(rows) != 1:
+            raise HTTPException(status_code=409, detail="Recipient is not active in this workspace")
+        recipient_id = str(rows[0][0])
     try:
         return _executor(run).lifecycle.assign_question_recipient(
-            run_id, question_id, recipient_id=body.recipient_id,
+            run_id, question_id, recipient_id=recipient_id,
             actor_id=str(actor.id), expected_task_version=body.expected_task_version,
+            recipient_email=recipient_email,
         )
     except TaskLifecycleError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None

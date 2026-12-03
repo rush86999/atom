@@ -640,6 +640,7 @@ def _workflow_notification_insert_statement(
     metadata: Dict[str, Any],
     action_url: Optional[str] = None,
     action_label: Optional[str] = None,
+    expected_recipient_email: Optional[str] = None,
 ):
     """Build the conditional in-app notification insert.
 
@@ -691,6 +692,9 @@ def _workflow_notification_insert_statement(
         workspace_in_tenant,
         exact_membership,
     )
+
+    if expected_recipient_email is not None:
+        authority = and_(authority, func.lower(users.c.email) == expected_recipient_email)
 
     return insert(notifications).from_select(
         [

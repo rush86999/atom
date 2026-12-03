@@ -32,8 +32,8 @@ def test_recipient_receives_exact_question_once(question_request):
     env, run_id, question_id, version = question_request
     client = env["client"]
     path = f"/api/assignments/{run_id}/gaps/{question_id}/recipient"
-    body = {"recipient_id": env["users"]["member"].id,
-            "expected_task_version": version}
+    member = env["users"]["member"]
+    body = {"recipient_email": member.email, "expected_task_version": version}
     first = client.post(path, json=body)
     assert first.status_code == 200, first.text
     assert first.json()["status"] == "assigned"
@@ -52,7 +52,7 @@ def test_recipient_receives_exact_question_once(question_request):
         assert row.metadata_json["run_id"] == run_id
     task = env["lifecycle"].get_task(run_id)
     question, = open_unresolved_questions(task)
-    assert question["recipient_binding"]["recipient_id"] == body["recipient_id"]
+    assert question["recipient_binding"]["recipient_id"] == member.id
 
     answer_path = f"/api/assignments/{run_id}/gaps/{question_id}/resolve"
     answer = {"resolution": "Use approved parameter 42"}

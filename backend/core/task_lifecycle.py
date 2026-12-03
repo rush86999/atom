@@ -1644,6 +1644,7 @@ class TaskLifecycle:
     def assign_question_recipient(
         self, run_id: str, question_id: str, *, recipient_id: str,
         actor_id: str, expected_task_version: int,
+        recipient_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Bind one open question and its inbox record in the same transaction."""
         from urllib.parse import quote
@@ -1714,6 +1715,7 @@ class TaskLifecycle:
                     action_url=(f"/assignments?run={quote(run_id, safe='')}"
                                 f"&question={quote(question_id, safe='')}"),
                     action_label="Open task",
+                    expected_recipient_email=recipient_email,
                 )
                 if session.execute(statement).rowcount != 1:
                     raise TaskLifecycleError("Recipient is not active in this workspace")
