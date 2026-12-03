@@ -1533,7 +1533,7 @@ class TaskLifecycle:
     # the reentrant _MUTATION_LOCK held by @_guarded.
 
     def _mutate(self, run_id: str, compute, retries: int = _CAS_RETRIES,
-                *, expected_wait_revision: Optional[int] = None):
+                *, expected_wait_revision: Optional[int] = None, before_commit=None):
         """Run compute(record) -> (result, new_lifecycle, decision) and
         commit it iff the version is unchanged. A None lifecycle means
         'nothing to write' (idempotent replay): return the result."""
@@ -1566,6 +1566,8 @@ class TaskLifecycle:
                 {"expected_wait_revision": expected_wait_revision}
                 if expected_wait_revision is not None else {}
             )
+            if before_commit is not None:
+                claim["before_commit"] = before_commit
             if self._cas_write(run_id, int(expected), lifecycle, decision, **claim):
                 return result
             last_conflict = TaskLifecycleConcurrencyError(
@@ -2229,6 +2231,7 @@ class TaskLifecycle:
         *,
         rationale: str = "",
         expected_wait_revision: Optional[int] = None,
+        before_commit=None,
     ) -> Any:
         """Atomically read-modify-write the assignment AND task revision.
 
@@ -2278,12 +2281,12 @@ class TaskLifecycle:
             return result, lifecycle, decision
 
         with self._lock:
-            if expected_wait_revision is None:
-                return self._mutate(run_id, run)
-            return self._mutate(
-                run_id, run, retries=1,
-                expected_wait_revision=expected_wait_revision,
-            )
+            options = {}
+            if before_commit is not None:
+                options["before_commit"] = before_commit
+            if expected_wait_revision is not None:
+                options.update(retries=1, expected_wait_revision=expected_wait_revision)
+            return self._mutate(run_id, run, **options)
 
     # ------------------------------------------------- approval binding
 
