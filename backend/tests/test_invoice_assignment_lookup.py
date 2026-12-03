@@ -215,3 +215,41 @@ def test_lookup_lets_infrastructure_faults_propagate(monkeypatch):
     with pytest.raises(RuntimeError, match="ledger unavailable"):
         asyncio.run(_invoice_lookup(
             {"invoice_number": EXACT_NUMBER}, _context()))
+
+
+@pytest.mark.parametrize("expected, resolved, admitted", [
+    ("inv-42", "inv-42", True),
+    ("inv-42", "inv-replacement", False),
+])
+def test_reminder_respects_invoice_identity_from_lookup(
+        monkeypatch, expected, resolved, admitted):
+    from accounting import invoice_evidence
+    from core import assignment_executor, database
+    from core.assignment_invoice import _invoice_prepare_reminder
+
+    reads = []
+    drafts = []
+
+    def read_reminder(db, **kwargs):
+        reads.append(kwargs)
+        return {"evidence": {"invoice_id": resolved}}
+
+    async def assemble_draft(reminder, context):
+        drafts.append(reminder)
+        return {"status": "fixture_draft_boundary"}
+
+    monkeypatch.setattr(database, "get_db_session", lambda: _Session())
+    monkeypatch.setattr(invoice_evidence, "prepare_invoice_reminder", read_reminder)
+    monkeypatch.setattr(assignment_executor, "_email_draft", assemble_draft)
+
+    inputs = {"invoice_number": EXACT_NUMBER, "expected_invoice_id": expected}
+    if admitted:
+        result = asyncio.run(_invoice_prepare_reminder(inputs, _context()))
+        assert result == {"status": "fixture_draft_boundary"}
+        assert len(drafts) == 1
+    else:
+        with pytest.raises(NeedsContext) as raised:
+            asyncio.run(_invoice_prepare_reminder(inputs, _context()))
+        assert raised.value.gap["checked_evidence"] == ["expected_invoice_id=mismatch"]
+        assert drafts == []
+    assert [read["invoice_number"] for read in reads] == [EXACT_NUMBER]
