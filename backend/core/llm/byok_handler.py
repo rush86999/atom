@@ -6197,14 +6197,17 @@ class BYOKHandler:
             return ""
 
         # Reserve the longest possible marker, including the elided count.
-        # A very small budget can keep the endpoints without the marker.
+        # Under a tight budget, favor the retained text over the marker.
         marker = "\n\n[... Content truncated: %d chars of middle context elided (head + tail preserved) ...]\n\n"
-        available = max_chars - len(marker % len(text))
-        if available < 2:
-            marker = ""
-            budget = max_chars
-        else:
-            budget = max(2, available - 100)
+        marker_budget = max_chars // 4
+        reserved_marker = len(marker % len(text))
+        if reserved_marker > marker_budget:
+            marker = "\n[Truncated]\n"
+            if len(marker) > marker_budget:
+                marker = ""
+            reserved_marker = len(marker)
+        available = max_chars - reserved_marker
+        budget = available - min(100, available // 10)
 
         # Keep the beginning and give the latest turns a larger share.
         head_share = max(1, int(budget * 0.4))
@@ -6212,8 +6215,9 @@ class BYOKHandler:
         head = text[:head_share]
         tail = text[-tail_share:] if tail_share else ""
         elided = len(text) - budget
+        separator = marker % elided if "%" in marker else marker
 
-        truncated = head + (marker % elided if marker else "") + tail
+        truncated = head + separator + tail
         logger.warning(
             f"Truncated prompt from {len(text)} to {len(truncated)} chars for {model_name} "
             f"(head={head_share}, tail={tail_share}, elided={elided})"

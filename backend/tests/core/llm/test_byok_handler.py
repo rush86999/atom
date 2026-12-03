@@ -191,6 +191,7 @@ class TestTokenCounting:
         if remaining_tokens:
             assert retained.startswith("B")
             assert retained.endswith("D")
+            assert retained.count("x") >= max(0, remaining_tokens * 2 - 10)
         else:
             assert retained == ""
 
