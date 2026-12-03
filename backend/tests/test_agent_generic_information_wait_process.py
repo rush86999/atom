@@ -478,6 +478,65 @@ def _begin_wait(
     return payload
 
 
+def test_actual_process_runs_independent_work_before_original_answer(tmp_path):
+    """A pending question leaves the same agent available for useful work."""
+    _require_python()
+    scratch = tmp_path / "generic-independent-work-world"
+    job, execution, receipt, first_pid, _, _ = _begin_wait(scratch, "first.log")
+    waiting = _state(scratch)
+    independent_title = "File the completed packing checklist"
+
+    proc, port, log, _ = _start(
+        scratch, "independent-work.log",
+        {"GENERIC_WAIT_INDEPENDENT_REQUEST": independent_title},
+    )
+    try:
+        assert proc.pid != first_pid
+        status, response = _call(
+            port, "/api/agents/a1/run?operation_id=independent-packing-checklist",
+            {"parameters": {"sync": True, "task_input": independent_title}},
+        )
+        assert status == 200, (status, response)
+        data = response["data"]
+        assert data["job_status"] == "success", data
+        assert data["job_id"] != job and data["execution_id"] != execution
+        effects = [
+            step for step in data["result"]["steps"]
+            if (step.get("action") or {}).get("tool") == "tasks.create"
+        ]
+        assert len(effects) == 1 and effects[0]["output"]["oracle_verified"] is True
+
+        during = _state(scratch)
+        assert during["waits"] == waiting["waits"]
+        assert [row for row in during["jobs"] if row["id"] == job] == waiting["jobs"]
+        assert [row for row in during["executions"] if row["id"] == execution] == waiting["executions"]
+        assert [row["title"] for row in during["tasks"]] == [independent_title]
+        phase = json.loads((scratch / "phase.json").read_text())
+        assert (phase["step"], phase["independent_step"]) == (1, 2)
+
+        path = f"/api/agents/a1/jobs/{job}/answer"
+        answer = {"answer": ANSWER, "correlation_id": receipt["correlation_id"]}
+        status, response = _call(port, path, answer)
+        assert status == 200, response
+        assert response["data"]["execution_id"] == execution
+        assert response["data"]["job_status"] == "success"
+        replay_status, replay = _call(port, path, answer)
+        assert replay_status == 200 and replay["data"]["already_resumed"] is True
+        final = _state(scratch)
+        assert {row["id"]: row["status"] for row in final["jobs"]} == {
+            data["job_id"]: "success", job: "success",
+        }
+        assert {row["id"]: row["status"] for row in final["executions"]} == {
+            data["execution_id"]: "success", execution: "success",
+        }
+        assert sorted(row["title"] for row in final["tasks"]) == sorted([ANSWER, independent_title])
+        assert during["tasks"][0] in final["tasks"]
+        phase = json.loads((scratch / "phase.json").read_text())
+        assert (phase["step"], phase["independent_step"]) == (3, 2)
+    finally:
+        _stop(proc, log, kill=False)
+
+
 def test_actual_process_deadline_expiry_during_downtime_is_terminal(tmp_path):
     """A wait whose absolute deadline elapses while the process is dead expires.
 
