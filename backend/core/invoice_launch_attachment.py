@@ -118,11 +118,6 @@ def verify_invoice_assignment_link(db, run_id, actor, source):
 
 async def resume_stock_invoice_review(action, execution_id, approved, state_manager):
     """Attach a reservation approved through the existing workflow decision path."""
-    from core.assignment_executor import AssignmentExecutor
-    from core.goals.goal_run_service import GoalRunService
-    from core.goals.goal_service import GoalService
-    from core.task_lifecycle import TaskLifecycle
-
     outcome = {"handled": True, "resumed": False, "kind": "stock_invoice"}
     if not approved or action.get("status") not in ("approved", "executed"):
         return {**outcome, "status": "REJECTED"}
@@ -139,21 +134,66 @@ async def resume_stock_invoice_review(action, execution_id, approved, state_mana
             or action.get("action_type") != "never_autonomous_task"):
         return {**outcome, "status": "STALE"}
 
-    sessions = sessionmaker(bind=action["bind"])
-    executor = AssignmentExecutor(TaskLifecycle(
-        GoalRunService(**scope, session_factory=sessions),
-        GoalService(**scope, session_factory=sessions),
-    ))
     try:
-        with sessions() as db:
-            result = await attach_reserved_invoice(
-                db, actor_user=SimpleNamespace(id=identity["user_id"]),
-                snapshot=snapshot, executor_factory=lambda _: executor,
-                approval_id=action["id"],
-            )
+        result = await attach_stock_invoice_snapshot(
+            snapshot, sessionmaker(bind=action["bind"]), approval_id=action["id"],
+        )
     except HTTPException:
         return {**outcome, "status": "STALE"}
     if result.get("status") not in ("verified", "already_applied"):
         return {**outcome, "status": "ATTACHMENT_UNVERIFIED"}
     return {**outcome, "resumed": True, "status": "ATTACHED",
             "run_id": result["data"]["run_id"]}
+
+
+async def attach_stock_invoice_snapshot(snapshot, sessions, *, approval_id=None):
+    """Use the normal assignment lifecycle for this reserved identity."""
+    from core.assignment_executor import AssignmentExecutor
+    from core.goals.goal_run_service import GoalRunService
+    from core.goals.goal_service import GoalService
+    from core.task_lifecycle import TaskLifecycle
+
+    identity = snapshot["identity"]
+    scope = {key: identity[key] for key in ("tenant_id", "workspace_id")}
+    executor = AssignmentExecutor(TaskLifecycle(
+        GoalRunService(**scope, session_factory=sessions),
+        GoalService(**scope, session_factory=sessions),
+    ))
+    with sessions() as db:
+        return await attach_reserved_invoice(
+            db, actor_user=SimpleNamespace(id=identity["user_id"]),
+            snapshot=snapshot, executor_factory=lambda _: executor,
+            approval_id=approval_id,
+        )
+
+
+async def recover_stock_invoice_reservations(*, limit):
+    """Re-enter incomplete stock admission through the existing approval gate."""
+    from core.database import get_db_session
+    from core.execution_state_manager import (
+        INVOICE_LAUNCH_WORKFLOW_ID, _INVOICE_LAUNCH_CONTEXT_KEY, get_state_manager,
+    )
+    from core.workflow_engine import get_workflow_engine
+
+    # The text predicate only bounds the candidates. Each candidate is
+    # revalidated against its exact private marker and live actor below.
+    with get_db_session() as db:
+        candidates = db.query(WorkflowExecution.execution_id).filter(
+            WorkflowExecution.workflow_id == INVOICE_LAUNCH_WORKFLOW_ID,
+            WorkflowExecution.status.in_(("PENDING", "PAUSED")),
+            WorkflowExecution.context.contains(_INVOICE_LAUNCH_CONTEXT_KEY),
+        ).order_by(WorkflowExecution.updated_at, WorkflowExecution.execution_id).limit(limit).all()
+        sessions = sessionmaker(bind=db.get_bind())
+
+    manager = get_state_manager()
+    for (execution_id,) in candidates:
+        try:
+            outcome = await get_workflow_engine().review_reserved_invoice_launch(execution_id)
+            if outcome != "ready_for_attachment":
+                continue
+            snapshot = await manager.read_invoice_launch_snapshot(execution_id)
+            if snapshot is None:
+                continue
+            await attach_stock_invoice_snapshot(snapshot, sessions)
+        except (InvoiceLaunchConflict, PermissionError, HTTPException):
+            continue

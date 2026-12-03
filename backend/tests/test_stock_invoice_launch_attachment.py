@@ -12,7 +12,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import core.execution_state_manager as esm
 from core.autonomy_policy import create_never_rule
 from core.assignment_launch_write_service import original_launch_allows_execution
-from core.invoice_launch_attachment import attach_reserved_invoice
+from core.invoice_launch_attachment import (
+    attach_reserved_invoice, recover_stock_invoice_reservations,
+)
 from core.models import ActionAutonomyRule, AuditLog, GoalRun, HITLAction, WorkflowExecution, Workspace
 from core.workflow_engine import WorkflowEngine
 from core.intervention_service import intervention_service
@@ -21,8 +23,9 @@ from tests.test_assignment_routes import route_env
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("startup", [False, True], ids=["approval", "startup"])
 async def test_stock_invoice_attaches_once_after_transactional_review(
-    route_env, tmp_path, monkeypatch,
+    route_env, tmp_path, monkeypatch, startup,
 ):
     factory = route_env["factory"]
     identity = {"user_id": "lead-1", "workspace_id": "ws-1", "tenant_id": "tenant-1"}
@@ -71,7 +74,13 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             lambda: MagicMock(notify_workflow_status=AsyncMock()),
         )
         monkeypatch.setattr(workflow_engine, "_notify_workflow_paused", MagicMock())
-        assert await workflow_engine.review_reserved_invoice_launch(execution_id) == "paused"
+        if startup:
+            monkeypatch.setattr("core.workflow_engine.get_workflow_engine", lambda: workflow_engine)
+            await recover_stock_invoice_reservations(limit=10)
+            await recover_stock_invoice_reservations(limit=10)
+            assert (await manager.read_invoice_launch_snapshot(execution_id))["status"] == "PAUSED"
+        else:
+            assert await workflow_engine.review_reserved_invoice_launch(execution_id) == "paused"
         with factory() as db:
             action = db.query(HITLAction).one()
             assert action.params["execution_id"] == execution_id
@@ -89,11 +98,17 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
 
         with factory() as db:
             bind = db.get_bind()
-        resumed = await resume_after_hitl_decision(
-            action_id, approved=True, reviewer_id="lead-1", bind=bind,
-        )
-        assert resumed["status"] == "ATTACHED", resumed
-        run_id = resumed["run_id"]
+        if startup:
+            await recover_stock_invoice_reservations(limit=10)
+            await recover_stock_invoice_reservations(limit=10)
+            with factory() as db:
+                run_id = db.query(GoalRun).one().id
+        else:
+            resumed = await resume_after_hitl_decision(
+                action_id, approved=True, reviewer_id="lead-1", bind=bind,
+            )
+            assert resumed["status"] == "ATTACHED", resumed
+            run_id = resumed["run_id"]
         assert original_launch_allows_execution(run_id, factory)
         latest = await manager.read_invoice_launch_snapshot(execution_id)
         assert latest["status"] == "ATTACHED"
