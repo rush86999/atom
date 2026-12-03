@@ -1,0 +1,50 @@
+name: Auto-Dev tool error scope probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/autodev-tool-error-scope-probe-20261203]
+permissions:
+  contents: read
+jobs:
+  public-read-isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install existing hosted dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Observe actual public router scope boundary
+        working-directory: backend
+        env:
+          TESTING: '1'
+          PYTEST_VERSION: ci
+          PYTHON_DOTENV_DISABLED: '1'
+          ENVIRONMENT: testing
+          SECRET_KEY: ci-test-secret-key
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -o pipefail
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/tool-error-bootstrap.db"
+          export ATOM_DATA_DIR="$RUNNER_TEMP/tool-error-data"
+          export ATOM_LANCEDB_PATH="$RUNNER_TEMP/tool-error-lance"
+          export LANCEDB_URI="$ATOM_LANCEDB_PATH"
+          export ATOM_OFFICE_DIR="$RUNNER_TEMP/tool-error-office"
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          mkdir -p "$RUNNER_TEMP/tool-error-evidence"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p pytest_timeout -p tests.controlled_network_guard tests/test_autodev_tool_error_scope_probe.py -vv --tb=short --timeout=180 --timeout-method=thread --basetemp "$RUNNER_TEMP/tool-error-cases" --junitxml "$RUNNER_TEMP/tool-error-evidence/junit.xml" 2>&1 | tee "$RUNNER_TEMP/tool-error-evidence/pytest.log"
+      - name: Retain original negative and positive without databases
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autodev-tool-error-scope-python311
+          path: ${{ runner.temp }}/tool-error-evidence/
+          if-no-files-found: warn
+          retention-days: 30
