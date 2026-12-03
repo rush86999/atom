@@ -8,3 +8,9 @@ This qualifies the tested logical SQL and workspace file recovery path. Producti
 
 - [Hosted job](https://github.com/rush86999/atom/actions/runs/47121361118/job/144305952434)
 - [Proof artifact](https://github.com/rush86999/atom/actions/runs/47121361118/artifacts/15730984309)
+
+## Canvas-bound Office file recovery
+
+The predecessor `a1a34e39ff7c9ba7b9c4d389dffff2e906ac751e` passed a separate hosted run using a synthetic DOCX. After the original file was quarantined, the authenticated read returned HTTP 404 with only the SQL data restored. After the file was restored, two fresh API processes each returned the exact 1,137 bytes to the authorized caller and HTTP 401 to an unauthenticated caller. The two probes ran separately against their recorded sources.
+
+- [Hosted Office restore run](https://github.com/rush86999/atom/actions/runs/47120240513)
