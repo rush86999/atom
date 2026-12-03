@@ -696,3 +696,45 @@ def test_rule_edit_revision_and_scope_invalidate_clearance(store, use_db):
     finally:
         for token in reversed(tokens):
             reset_task_profile(token)
+
+
+@pytest.mark.asyncio
+async def test_reserved_invoice_calls_real_review_gate_before_attachment(
+    store, use_db, monkeypatch,
+):
+    from core.workflow_engine import WorkflowEngine
+    from core.execution_state_manager import INVOICE_LAUNCH_WORKFLOW_ID
+
+    _, db = store
+    _agent(db, agent_id="u1")
+    _finance_rule(db)
+    engine = WorkflowEngine()
+    snapshot = {
+        "status": "PENDING", "invoice_number": "INV-123",
+        "identity": {"user_id": "u1", "workspace_id": "default", "tenant_id": "default"},
+        "account_owner_user_id": None,
+    }
+    engine.state_manager = MagicMock(
+        read_invoice_launch_snapshot=AsyncMock(return_value=snapshot),
+        update_execution_status=AsyncMock(),
+    )
+    monkeypatch.setattr(
+        "core.workflow_engine.get_db_session", _session_factory(db))
+    monkeypatch.setattr(
+        "core.workflow_engine.get_connection_manager",
+        lambda: MagicMock(notify_workflow_status=AsyncMock()),
+    )
+    monkeypatch.setattr(engine, "_notify_workflow_paused", MagicMock())
+
+    assert await engine.review_reserved_invoice_launch("inv-test") == "paused"
+    snapshot["status"] = "PAUSED"
+    assert await engine.review_reserved_invoice_launch("inv-test") == "paused"
+    actions = db.query(HITLAction).all()
+    assert len(actions) == 1
+    assert actions[0].params["execution_id"] == "inv-test"
+    assert actions[0].params["workflow_id"] == INVOICE_LAUNCH_WORKFLOW_ID
+    assert actions[0].tenant_id == "default"
+    assert actions[0].workspace_id == "default"
+    _approved_hitl(db, actions[0].id)
+    assert await engine.review_reserved_invoice_launch("inv-test") == "ready_for_attachment"
+    assert db.query(HITLAction).count() == 1
