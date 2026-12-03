@@ -10673,6 +10673,7 @@ class BYOKHandler:
         # revalidated against current durable state inside the pin gate and
         # only substitutes the profile's measured quality component.
         qualification_authority: Optional[Any] = None,
+        _precompress_attempted: bool = False,
     ) -> Any:
         """
         Generate a structured response using instructor with tenant-aware routing.
@@ -11607,26 +11608,31 @@ class BYOKHandler:
                     _effective_temperature = _required_temperature(
                         provider_id, model, temperature)
                     
-                    # Truncate prompts to fit context window
+                    # Fit the flat prompt for this route only. A larger
+                    # fallback still starts from the caller's full prompt.
+                    route_prompt = prompt
                     context_window = self.get_context_window(model)
-                    if len(prompt) > context_window * 3:  # ~3 chars per token estimate
-                        # Pre-compress hook: drain durable facts before truncation
-                        # drops them. Strictly additive (queue + worker), never
-                        # blocks the user-visible response. Default ON.
-                        try:
-                            from core.turn_fact_queue import get_extraction_queue
-                            get_extraction_queue().enqueue(
-                                prompt=prompt,
-                                workspace_id=self.workspace_id or "default",
-                                model=model,
-                            )
-                            get_extraction_queue().ensure_worker()
-                        except Exception as _qe:
-                            logger.debug(f"turn_fact pre-compress enqueue skipped: {_qe}")
+                    if not messages and len(prompt) > context_window * 3:
+                        if not _precompress_attempted:
+                            _precompress_attempted = True
+                            try:
+                                from core.turn_fact_queue import get_extraction_queue
 
-                        prompt = self.truncate_to_context(prompt, model, reserve_tokens=1500)
-                        logger.info(f"Truncated prompt for model {model} (context: {context_window} tokens)")
-                    
+                                queue = get_extraction_queue()
+                                queue.enqueue(
+                                    prompt=prompt,
+                                    workspace_id=self.workspace_id or "default",
+                                    model=model,
+                                )
+                                queue.ensure_worker()
+                            except Exception as exc:
+                                logger.debug("turn fact pre-compress enqueue skipped: %s", exc)
+
+                        route_prompt = self.truncate_to_context(
+                            prompt, model, reserve_tokens=1500)
+                        logger.info("Truncated prompt for %s (%s context tokens)",
+                                    model, context_window)
+
                     # Make the structured request
                     logger.info(f"Structured generation ({tenant_plan}, {'Managed' if is_managed else 'BYOK'}): {provider_id}/{model}")
                     
@@ -11646,7 +11652,7 @@ class BYOKHandler:
                         if image_payload:
                             # OpenAI / Compatible Vision Format
                             user_content = [
-                                {"type": "text", "text": prompt},
+                                {"type": "text", "text": route_prompt},
                                 {
                                     "type": "image_url",
                                     "image_url": {
@@ -11661,7 +11667,7 @@ class BYOKHandler:
                                 f"request for {model}")
                         else:
                             request_messages.append(
-                                {"role": "user", "content": prompt})
+                                {"role": "user", "content": route_prompt})
 
                     _structured_start = time.time()
                     # R83 #6: soft self-consistency — request logprobs and
@@ -11876,7 +11882,7 @@ class BYOKHandler:
                             _structured_dispatch_messages = (
                                 _create_kwargs.get("messages")
                                 or messages
-                                or [{"role": "user", "content": prompt}]
+                                or [{"role": "user", "content": route_prompt}]
                             )
                             try:
                                 _structured_reservation_bound = (
@@ -12750,6 +12756,7 @@ class BYOKHandler:
                         force_value_ranking=True,
                         relax_tier=True,
                         _sweep_depth=_sweep_depth + 1,
+                        _precompress_attempted=_precompress_attempted,
                         route_trace_id=route_trace_id,
                         _force_candidates=(
                             _sweep_candidates or None),
