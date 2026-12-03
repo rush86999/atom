@@ -1,0 +1,23 @@
+{
+  "matched": true,
+  "comparison": {
+    "routes": {
+      "same_case_ids": true,
+      "same_failure_ids": true
+    },
+    "executor_plan": {
+      "same_case_ids": true,
+      "same_failure_ids": true
+    },
+    "lifecycle": {
+      "same_case_ids": true,
+      "same_failure_ids": true
+    },
+    "employee_proposal_patch": {
+      "same_case_ids": true,
+      "same_failure_ids": true
+    }
+  },
+  "zero_failure_claim": false,
+  "scope": "Identical selected baseline/candidate case and failure IDs in this hosted Python3.11 environment; not whole app or model quality."
+}

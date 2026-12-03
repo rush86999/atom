@@ -1,0 +1,14 @@
+{
+  "phase": "passed",
+  "distinct_pids": [
+    2630,
+    2637,
+    2644,
+    2645
+  ],
+  "same_task_and_question": true,
+  "controlled_proposals": 0,
+  "actual_model_calls": 0,
+  "read_only_inspection_writes": [],
+  "startup_added_work": false
+}
