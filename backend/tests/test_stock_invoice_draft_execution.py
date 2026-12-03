@@ -13,7 +13,7 @@ from accounting.models import Entity, EntityType, Invoice, InvoiceStatus
 import core.execution_state_manager as esm
 from core.invoice_launch_attachment import attach_reserved_invoice
 from core.canvas_email_service import EmailCanvasService
-from core.models import AuditLog, Canvas, Notification, Workspace
+from core.models import AuditLog, Canvas, Notification, User, Workspace
 from tests.test_assignment_routes import route_env
 
 
@@ -21,12 +21,27 @@ from tests.test_assignment_routes import route_env
 @pytest.mark.parametrize("delivery", [
     "not_approved", "changed_invoice", "accepted_only", "verified_reply",
     "recorded_paid", "replacement_paid", "owner_attention",
+    "reply_expired", "review_expired", "recipient_revoked",
 ])
 async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     route_env, monkeypatch, tmp_path, delivery,
 ):
     factory = route_env["factory"]
     identity = {"user_id": "lead-1", "workspace_id": "ws-1", "tenant_id": "tenant-1"}
+    owner_cases = ("owner_attention", "reply_expired", "review_expired", "recipient_revoked")
+    verified_delivery = delivery in (*owner_cases, "verified_reply", "recorded_paid", "replacement_paid")
+
+    def assert_owner_notice(expected):
+        with factory() as db:
+            notices = db.query(Notification).filter(
+                Notification.title == "Invoice follow-up needs attention"
+            ).all()
+            assert len(notices) == expected
+            for notice in notices:
+                assert (notice.user_id, notice.tenant_id, notice.workspace_id) == (
+                    "member-1", "tenant-1", "ws-1",
+                )
+
     with factory.begin() as db:
         db.add(Workspace(id="ws-1", tenant_id="tenant-1", name="Books", status="active"))
         db.add(Entity(
@@ -65,7 +80,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
 
     async def controlled_delivery(self, **payload):
         delivery_calls.append(payload)
-        if delivery in ("verified_reply", "recorded_paid", "replacement_paid", "owner_attention"):
+        if verified_delivery:
             return {
                 "status": "sent_verified", "accepted": True, "verified": True,
                 "sent_items_verified": True, "draft_id": "synthetic-provider-draft",
@@ -92,7 +107,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     try:
         execution_id, _ = await manager.reserve_invoice_launch(
             "INV-009", identity=identity, idempotency_key="draft-proof",
-            account_owner_user_id="member-1" if delivery == "owner_attention" else None,
+            account_owner_user_id="member-1" if delivery in owner_cases else None,
         )
         snapshot = await manager.read_invoice_launch_snapshot(execution_id)
         executor = route_env["executor"]
@@ -128,15 +143,27 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
         await executor.execute(run_id)
         latest = executor.lifecycle.get_task(run_id)
         current = {step["step_id"]: step for step in latest["assignment"]["steps"]}
-        if delivery not in ("verified_reply", "recorded_paid", "replacement_paid", "owner_attention"):
+        if not verified_delivery:
             assert current["reply"]["status"] == "pending"
             assert current["commitment"]["status"] == "pending"
-        if delivery in ("verified_reply", "recorded_paid", "replacement_paid", "owner_attention"):
+        if verified_delivery:
             assert current["send"]["status"] == "applied", current["send"]
             assert current["reply"]["status"] == "waiting", current["reply"]
             assert len(reply_probes) == 1
             await executor.execute(run_id)
             assert len(reply_probes) == 1
+
+            if delivery == "reply_expired":
+                now += timedelta(days=1, seconds=1)
+                await executor.execute(run_id)
+                await executor.execute(run_id)
+                expired = executor.lifecycle.get_task(run_id)["assignment"]
+                reply = next(step for step in expired["steps"] if step["step_id"] == "reply")
+                assert reply["waiting"]["event"] == "invoice_reply_expired"
+                assert len(reply_probes) == 1
+                assert len(delivery_calls) == 1
+                assert_owner_notice(1)
+                return
 
             now += timedelta(minutes=16)
             await executor.execute(run_id)
@@ -155,6 +182,19 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             assert len(reply_probes) == 3
             assert len({(run, operation) for run, operation, _ in reply_probes}) == 1
             assert current["commitment"]["status"] == "waiting", current["commitment"]
+            if delivery == "review_expired":
+                now += timedelta(days=1, seconds=1)
+                await executor.execute(run_id)
+                await executor.execute(run_id)
+                expired = executor.lifecycle.get_task(run_id)["assignment"]
+                review_step = next(step for step in expired["steps"]
+                                   if step["step_id"] == "commitment")
+                assert review_step["waiting"]["event"] == "invoice_commitment_review_expired"
+                assert len(reply_probes) == 3
+                assert len(delivery_calls) == 1
+                assert_owner_notice(1)
+                return
+
             review_path = f"/api/assignments/{run_id}/invoice-commitment/reply"
             review = {
                 "expected_revision": 0,
@@ -162,7 +202,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
                 "verdict": "confirmed",
                 "commitment_date": (now + timedelta(days=5)).date().isoformat(),
             }
-            if delivery == "owner_attention":
+            if delivery in ("owner_attention", "recipient_revoked"):
                 review.update(verdict="no_commitment", commitment_date=None)
             client = route_env["client"]
             route_env["current"]["user"] = route_env["users"]["member"]
@@ -183,6 +223,9 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             assert duplicate.status_code == 409, duplicate.text
             assert len(client.get(review_path).json()["history"]) == 1
 
+            if delivery == "recipient_revoked":
+                with factory.begin() as db:
+                    db.get(User, "member-1").is_active = False
             await executor.execute(run_id)
             settled_record = executor.lifecycle.get_task(run_id)
             commitment = next(step for step in settled_record["assignment"]["steps"]
@@ -192,15 +235,9 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             assert commitment["result"]["data"]["settlement_asserted"] is False
             assert len(delivery_calls) == 1
             assert len(reply_probes) == 3
-            if delivery == "owner_attention":
+            if delivery in ("owner_attention", "recipient_revoked"):
                 await executor.execute(run_id)
-                with factory() as db:
-                    notice = db.query(Notification).filter(
-                        Notification.title == "Invoice follow-up needs attention"
-                    ).one()
-                    assert notice.user_id == "member-1"
-                    assert notice.tenant_id == "tenant-1"
-                    assert notice.workspace_id == "ws-1"
+                assert_owner_notice(int(delivery == "owner_attention"))
             settlement = next(step for step in settled_record["assignment"]["steps"]
                               if step["step_id"] == "ledger_payment")
             assert settlement["status"] == "waiting", settlement
