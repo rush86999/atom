@@ -26,7 +26,10 @@ Atom reads the current Outlook reply text. The answer must be on its first
 nonblank line. For numbers, use digits with an optional sign and decimal
 point. For true or false, use `true` or `false`. A reply from a different
 mailbox or sender, or one that is incomplete or late, leaves the wait open
-unless the assignment has already moved on.
+unless the assignment has already moved on. Outlook must record the reply
+before the deadline, and Atom must admit it before the deadline. If delivery
+is interrupted until after the cutoff, the owner can review the answer and
+resolve the question in the assignment.
 
 ## Recover and check the result
 

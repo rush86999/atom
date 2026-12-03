@@ -317,6 +317,22 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     assert accept("incomplete-answer", "vendor@example.invalid", "Answer: later")["status"] == "ignored"
     assert lifecycle.get_task(run_id) == waiting
     assert runs.get_run(run_id)["status"] == "waiting"
+    if delivery == "sealed":
+        expiry = datetime.fromisoformat(binding["expires_at"])
+        occurred["late-arrival"] = expiry + timedelta(seconds=1)
+        assert accept("late-arrival", "vendor@example.invalid", "Answer: 12.50")["status"] == "ignored"
+        occurred["late-collection"] = datetime.now(timezone.utc)
+
+        class AfterDeadline(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return expiry + timedelta(seconds=1)
+
+        with monkeypatch.context() as clock:
+            clock.setattr(intake, "datetime", AfterDeadline)
+            assert accept("late-collection", "vendor@example.invalid", "Answer: 12.50")["status"] == "ignored"
+        assert lifecycle.get_task(run_id) == waiting
+
     if delivery == "webhook":
         provider.update(
             message_id="exact-answer", sender="vendor@example.invalid",
