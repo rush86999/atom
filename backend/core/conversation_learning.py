@@ -2107,6 +2107,7 @@ def candidate_history(
     tenant_id: str = "",
     limit: int = HISTORY_DEFAULT_LIMIT,
     offset: int = 0,
+    export_all: bool = False,
 ) -> Dict[str, Any]:
     """Read the candidate's stored revision history. Writes nothing.
 
@@ -2130,6 +2131,9 @@ def candidate_history(
         page_offset = max(0, int(offset))
     except (TypeError, ValueError):
         page_offset = 0
+
+    if export_all:
+        page_limit, page_offset = HISTORY_SCAN_LIMIT, 0
 
     rows = (
         db.query(ConversationEvent)

@@ -220,14 +220,26 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                     page.get_by_test_id('learning-history-event').first.wait_for(timeout=15000)
                     assert page.get_by_test_id('learning-history-toggle').get_attribute('aria-expanded') == 'true'
 
+                    export_path = history_path + '/export'
+                    with page.expect_download() as download:
+                        page.get_by_test_id('learning-history-export').press('Enter')
+                    assert download.value.suggested_filename == 'learning-revision-history.json'
+                    exported = json.loads(download.value.path().read_text())
+                    assert exported['events'] == revisions['events']
+                    assert exported['coverage']['history_complete'] is True
+                    assert exported['read_only'] is True
+                    assert exported['signatures']['present'] is False
+
                     for scope, code in (('foreign', 404), ('viewer', 403)):
-                        refused = page.request.get(
-                            backend + history_path,
-                            params={'thread_id': 'thread-1', 'source_kind': 'email'},
-                            headers={'X-Learning-Fixture-Scope': scope},
-                        )
-                        assert refused.status == code
-                        assert 'events' not in refused.json() and 'coverage' not in refused.json()
+                        for path in (history_path, export_path):
+                            refused = page.request.get(
+                                backend + path,
+                                params={'thread_id': 'thread-1', 'source_kind': 'email'},
+                                headers={'X-Learning-Fixture-Scope': scope},
+                            )
+                            assert refused.status == code
+                            assert 'events' not in refused.json() and 'coverage' not in refused.json()
+                            assert 'content-disposition' not in refused.headers
                     with factory() as db:
                         assert db.query(ConversationEvent).count() == before_history
                     history_verified = True
@@ -238,7 +250,7 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                     'confirm_events':2 if correction_verified else 1,
                     'promote_posts':2 if correction_verified else 1,'initial_lessons':1,
                     'keyboard_correction_and_renewed_review':correction_verified,
-                    'keyboard_history_and_current_access':history_verified,
+                    'keyboard_history_export_and_current_access':history_verified,
                     'reload_confirmed_and_promoted':True,'explicit_original_readback':confirmation=='lost',
                     'typed_method_result':'15 USD','identity_transport':'synthetic','model_provider_calls':0,
                     'generated_code_execution':False,'live_source':False,'external_connect_attempts':len(outbound_attempts)},indent=2)+'\n')
