@@ -14,7 +14,9 @@ from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
 from core.models import GoalRun, TenantSetting
 from core.task_lifecycle import TaskLifecycle, TaskLifecycleConcurrencyError, TaskLifecycleError
-from core.workflow_event_observation import Observation, claim_observation, is_assignment_reply_subject
+from core.workflow_event_observation import (
+    Observation, ObservationError, claim_observation, is_assignment_reply_subject,
+)
 
 _REPLY_MARKER = re.compile(r"\[atom-reply:([A-Za-z0-9_-]{32})\]")
 
@@ -91,23 +93,15 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
             or binding.get("event_type") != observation.event_type
             or not isinstance(sender, str) or sender.casefold() != binding.get("expected_sender")
             or any(stamp.tzinfo is None for stamp in (expiry, bound_at, received_at))
-            or not bound_at <= received_at < expiry or expiry <= datetime.now(timezone.utc)):
+            or not bound_at <= received_at < expiry):
         return {"status": "ignored", "reason": "reply_binding_mismatch"}
     answer = _project_answer(payload, binding.get("answer_kind"))
     if answer is None:
         return {"status": "ignored", "reason": "reply_answer_incomplete"}
 
-    scope = {"tenant_id": tenant_id, "workspace_id": identity["workspace_id"],
-             "session_factory": sessions}
-    runs = GoalRunService(**scope)
-    lifecycle = TaskLifecycle(runs, GoalService(**scope))
-    executor = AssignmentExecutor(lifecycle)
     run_id = binding["run_id"]
-    run = runs.get_run(run_id)
-    if run is None or type(run.get("material_revision")) is not int:
-        return {"status": "ignored", "reason": "reply_wait_unavailable"}
 
-    def claim_source(db, original_run):
+    def claim_source(db, original_run, *, replay_only=False):
         revision = (original_run.parameters or {}).get("task_lifecycle", {}).get("task_revision", {})
         questions = [question for question in revision.get("unresolved", ())
                      if question.get("question_id") == binding["question_id"]]
@@ -125,9 +119,31 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
             TenantSetting.id == stored.id, TenantSetting.tenant_id == tenant_id,
             TenantSetting.setting_key == key, TenantSetting.setting_value == stored.setting_value,
         ).values(setting_value=TenantSetting.setting_value, updated_at=TenantSetting.updated_at))
-        if touched.rowcount != 1 or datetime.now(timezone.utc) >= expiry:
+        if touched.rowcount != 1 or (not replay_only and datetime.now(timezone.utc) >= expiry):
             raise TaskLifecycleError("Original provider wait binding changed")
         claim_observation(db, expected=observation, **arguments)
+
+    if datetime.now(timezone.utc) >= expiry:
+        # Only reconcile a previously committed receipt for this sealed event.
+        # The expired path cannot enter settlement or dispatch.
+        with sessions() as db:
+            try:
+                assignment_reply_proof(
+                    db, identity, run_id, observation.setting_id,
+                    claim=lambda session, row: claim_source(session, row, replay_only=True),
+                )
+            except (ObservationError, TaskLifecycleError):
+                return {"status": "ignored", "reason": "reply_binding_expired"}
+        return {"status": "already_applied", "run_id": run_id}
+
+    scope = {"tenant_id": tenant_id, "workspace_id": identity["workspace_id"],
+             "session_factory": sessions}
+    runs = GoalRunService(**scope)
+    lifecycle = TaskLifecycle(runs, GoalService(**scope))
+    executor = AssignmentExecutor(lifecycle)
+    run = runs.get_run(run_id)
+    if run is None or type(run.get("material_revision")) is not int:
+        return {"status": "ignored", "reason": "reply_wait_unavailable"}
 
     try:
         result = executor.record_external_response(
@@ -147,11 +163,10 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
     return {"status": result.get("status"), "run_id": run_id}
 
 
-def assignment_reply_proof(db, identity, run_id, observation_id):
+def assignment_reply_proof(db, identity, run_id, observation_id, *, claim=None):
     """Return a stable receipt digest from the exact scoped assignment row."""
     from core.assignment_launch_write_service import original_task_material_matches
     from core.assignment_plan import canonical_sha256
-    from core.workflow_event_observation import ObservationError
 
     run = db.query(GoalRun).filter_by(
         id=run_id, created_by=identity["user_id"], tenant_id=identity["tenant_id"],
@@ -170,5 +185,7 @@ def assignment_reply_proof(db, identity, run_id, observation_id):
     ]
     if len(receipts) != 1 or receipts[0].get("outcome") != "resolved":
         raise ObservationError("SOURCE_ASSIGNMENT_REPLY_UNVERIFIED")
+    if claim is not None:
+        claim(db, run)
     return {"run_id": run_id, "observation_id": observation_id,
             "receipt_digest": canonical_sha256(receipts[0])}

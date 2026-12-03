@@ -358,6 +358,14 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     assert step["external_response"]["reply_id"].startswith("provider-observation:")
     replay = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
     assert replay == {"status": "already_applied"}
+    if delivery == "sealed":
+        with monkeypatch.context() as clock:
+            clock.setattr(intake, "datetime", AfterDeadline)
+            assert accept("exact-answer", "vendor@example.invalid", "Answer: 12.50") == {
+                "status": "already_applied",
+            }
+            occurred["different-reply"] = expiry - timedelta(seconds=1)
+            assert accept("different-reply", "vendor@example.invalid", "Answer: 99.00")["status"] == "ignored"
     assert lifecycle.get_task(run_id) == executed
     if delivery == "catchup":
         from core.workflow_event_source_catchup import _state, catchup_source_once
