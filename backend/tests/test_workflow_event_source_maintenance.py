@@ -58,14 +58,37 @@ def test_bad_and_disabled_first_page_cannot_hide_later_source(due_world, monkeyp
 def test_timeout_after_patch_is_reconciled_without_resend(due_world, monkeypatch):
     factory, args, provider, original, call = due_world
     use_source_clock(monkeypatch)
-    monkeypatch.setattr(worker, 'SOURCE_LEASE_SOURCE_TIMEOUT_SECONDS', 0.2)
+    timeout_marker = object()
+    monkeypatch.setattr(worker, 'SOURCE_LEASE_SOURCE_TIMEOUT_SECONDS', timeout_marker)
+    original_wait_for = asyncio.wait_for
     original_wire = args['adapter'].service._make_graph_request.side_effect
+    patch_applied = None
+
     async def wire(method, *rest):
         result = await original_wire(method, *rest)
-        if method == 'PATCH': await asyncio.Event().wait()
+        if method == 'PATCH':
+            patch_applied.set()
+            await asyncio.Event().wait()
         return result
+
+    async def wait_for_after_patch(awaitable, timeout):
+        if timeout is not timeout_marker or patch_applied.is_set():
+            return await original_wait_for(awaitable, 15 if timeout is timeout_marker else timeout)
+        task = asyncio.create_task(awaitable)
+        try:
+            await original_wait_for(patch_applied.wait(), 15)
+            assert not task.done()
+            return await original_wait_for(task, 0)
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    monkeypatch.setattr(asyncio, 'wait_for', wait_for_after_patch)
     args['adapter'].service._make_graph_request.side_effect = wire
     async def check():
+        nonlocal patch_applied
+        patch_applied = asyncio.Event()
         first = await worker.maintain_source_leases_once(db_factory=factory,
             adapter_factory=lambda source: args['adapter'])
         assert first['attempted'] == 1
