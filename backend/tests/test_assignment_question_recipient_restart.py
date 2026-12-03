@@ -74,7 +74,8 @@ def test_original_routed_quote_resumes_after_answer_process_exit(route_env, tmp_
                   edition="personal", is_active=True))
     db.add(Workspace(id="ws-1", tenant_id="tenant-1", name="Test workspace", status="active"))
     db.commit()
-    response = _qualified_discount_quote(route_env, tmp_path, label="licensed", rules=[
+    response = _qualified_discount_quote(route_env, tmp_path, label="licensed",
+                                         idempotency_key="recipient-restart-quote", rules=[
         {"lesson_id": "general-b", "revision": 1, "name": "general B",
          "when": {"category": "B"}, "rate": "0.05"},
         {"lesson_id": "licensed-b", "revision": 1, "name": "licensed B",

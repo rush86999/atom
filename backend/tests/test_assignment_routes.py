@@ -2999,11 +2999,12 @@ def test_onedrive_xlsx_public_route_uses_production_parser(
                for row in calc["result"]["rows"])
 
 
-def _qualified_discount_quote(route_env, tmp_path, *, label, rules):
+def _qualified_discount_quote(route_env, tmp_path, *, label, rules, idempotency_key=None):
     scope = tmp_path / f"{label}.txt"
     scope.write_text("Customer: Acme\\nQualification: pending\\n")
     return route_env["client"].post("/api/assignments", json={
         "objective": f"Qualify the {label} line",
+        **({"idempotency_key": idempotency_key} if idempotency_key else {}),
         "sources": [{"kind": "document", "path": str(scope)}],
         "calculation": {
             "line_items": [{
