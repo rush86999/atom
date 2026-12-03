@@ -1498,6 +1498,8 @@ class WorkflowEngine:
         user_id: str,
         workspace_id: str,
         tenant_id: str,
+        *,
+        stable_review_id: bool = False,
     ) -> Optional[str]:
         """TASK-LEVEL admission before the workflow's first step/model call.
 
@@ -1586,7 +1588,7 @@ class WorkflowEngine:
                 # decision every resume attempt for the same execution/task.
                 from core.models import HITLAction
 
-                pending = (
+                pending = () if stable_review_id else (
                     db.query(HITLAction)
                     .filter(
                         HITLAction.action_type == NEVER_TASK_ADMISSION_ACTION,
@@ -1618,6 +1620,17 @@ class WorkflowEngine:
                         extra={"workflow_id": workflow.get("id")},
                     )
                     decision_params["task_input"] = str(task_material)[:2000]
+                    review_identity = {}
+                    if stable_review_id:
+                        material = json.dumps([
+                            tenant_id, workspace_id, owner_user_id, agent_id,
+                            execution_id, workflow.get("id"),
+                            decision_params["task_fingerprint"],
+                            decision_params["rule_bindings"],
+                        ], sort_keys=True, separators=(",", ":"))
+                        review_identity["approval_id"] = str(uuid.uuid5(
+                            uuid.NAMESPACE_URL, "atom:workflow-task-review:" + material,
+                        ))
                     action_id = governance.request_approval(
                         agent_id=agent_id,
                         action_type=NEVER_TASK_ADMISSION_ACTION,
@@ -1632,6 +1645,7 @@ class WorkflowEngine:
                             "user_id": owner_user_id,
                         },
                         user_id=owner_user_id,
+                        **review_identity,
                     )
                 else:
                     action_id = analytics_task.id
@@ -1702,6 +1716,7 @@ class WorkflowEngine:
             review = await self._admit_never_autonomous_task(
                 execution_id, workflow, {}, identity["user_id"],
                 identity["workspace_id"], identity["tenant_id"],
+                stable_review_id=True,
             )
         finally:
             try:

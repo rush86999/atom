@@ -738,3 +738,29 @@ async def test_reserved_invoice_calls_real_review_gate_before_attachment(
     _approved_hitl(db, actions[0].id)
     assert await engine.review_reserved_invoice_launch("inv-test") == "ready_for_attachment"
     assert db.query(HITLAction).count() == 1
+
+
+def test_stable_task_review_id_refuses_changed_material(store):
+    from sqlalchemy.exc import IntegrityError
+
+    Session, db = store
+    scope = {"workspace_id": "default", "tenant_id": "default"}
+    context = {**scope, "execution_id": "inv-test", "user_id": "u1"}
+    first = AgentGovernanceService(db, **scope)
+    args = {
+        "agent_id": "u1", "user_id": "u1",
+        "action_type": ap.NEVER_TASK_ADMISSION_ACTION,
+        "reason": "Review", "execution_context": context,
+        "approval_id": "stock-review-id",
+    }
+    assert first.request_approval(
+        params={"task_fingerprint": "first"}, **args,
+    ) == "stock-review-id"
+
+    with Session() as peer:
+        second = AgentGovernanceService(peer, **scope)
+        with pytest.raises(IntegrityError):
+            second.request_approval(params={"task_fingerprint": "changed"}, **args)
+        assert peer.get(HITLAction, "stock-review-id").params == {
+            "task_fingerprint": "first",
+        }
