@@ -101,19 +101,27 @@ def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employe
                     if response.status == 200: break
             except Exception: time.sleep(.5)
         else: pytest.fail('frontend health deadline')
-        encoded = subprocess.check_output(['node', '-e',
-            "require('next-auth/jwt').encode({secret:process.env.NEXTAUTH_SECRET,token:{id:'lead-1',sub:'lead-1',backendToken:'synthetic-session'}}).then(v=>process.stdout.write(v))"],
-            cwd=frontend, env=env, text=True)
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
-                context = browser.new_context(viewport={'width': 1440, 'height': 1000})
-                context.add_cookies([{'name': 'next-auth.session-token', 'value': encoded,
-                    'url': origin, 'httpOnly': True}])
-                context.add_init_script("localStorage.setItem('auth_token','synthetic-session');localStorage.setItem('onboarding_completed','true')")
+                def open_fixture_context(user_id):
+                    encoded = subprocess.check_output([
+                        'node', '-e',
+                        "const id=process.argv[1]; require('next-auth/jwt').encode({"
+                        "secret:process.env.NEXTAUTH_SECRET,token:{id,sub:id,"
+                        "backendToken:'synthetic-session'}}).then(v=>process.stdout.write(v))",
+                        str(user_id),
+                    ], cwd=frontend, env=env, text=True)
+                    context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+                    context.add_cookies([{'name': 'next-auth.session-token', 'value': encoded,
+                        'url': origin, 'httpOnly': True}])
+                    context.add_init_script("localStorage.setItem('auth_token','synthetic-session');localStorage.setItem('onboarding_completed','true')")
+                    return context
+
+                context = open_fixture_context(route_env['current']['user'].id)
                 page = context.new_page()
                 if recipient_request is not None:
-                    recipient_request(page, origin)
+                    recipient_request(page, origin, open_fixture_context)
                     return
                 attempts = []; lost = {}
                 def discard_response(route):

@@ -20,7 +20,7 @@ def test_member_answers_original_question_from_inbox(question_request, tmp_path,
     requested_answer = "Use approved parameter 42"
     linked_query = urlencode({"run": run_id, "question": question_id})
 
-    def qualify(creator_page, origin):
+    def qualify(creator_page, origin, open_fixture_context):
         creator_page.goto(f"{origin}/assignments?{linked_query}", wait_until="domcontentloaded")
         card = creator_page.locator(f'[id="assignment-question-{question_id}"]')
         card.get_by_label("Workspace member email").fill(member.email, timeout=60_000)
@@ -32,12 +32,14 @@ def test_member_answers_original_question_from_inbox(question_request, tmp_path,
         assert assigned["status"] == "assigned"
         expect(card.get_by_text("Routed to a workspace member")).to_be_visible()
         assert env["current"]["user"].id == lead.id
-        context = creator_page.context
-        creator_page.close()
-
-        # A fresh tab exercises the actual bell. The mounted backend fixture
-        # switches the authenticated principal before any recipient request.
+        # Close the creator session before switching the backend fixture.
+        # NextAuth reauthorizes the cookie against the current backend ID.
+        creator_page.context.close()
         env["current"]["user"] = member
+        context = open_fixture_context(member.id)
+        session = context.request.get(f"{origin}/api/auth/session")
+        assert session.ok
+        assert session.json()["user"]["id"] == member.id
         page = context.new_page()
         page.goto(f"{origin}/assignments", wait_until="domcontentloaded")
         page.get_by_role("button", name="Notifications", exact=False).click(timeout=60_000)
