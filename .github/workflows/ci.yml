@@ -469,6 +469,7 @@ jobs:
           TRANSFORMERS_OFFLINE: "1"
         run: |
           python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/test_invoice_assignment_lookup.py -q --tb=short
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_stock_invoice_launch_store.py tests/test_stock_invoice_launch_attachment.py tests/test_stock_invoice_launch_process_recovery.py -q --tb=short
 
       # Joined ordinary-agent dispatch for reviewed executable skills
       # (additive): one public GenericAgent.execute run selects
@@ -2171,6 +2172,9 @@ jobs:
       - name: Agents release-surface regression tests
         # Core profile must not advertise deferred Marketplace/Automations.
         run: npx jest tests/pages/agents-index.test.tsx components/Agents/__tests__/AgentLaunchGuide.test.tsx components/Agents/__tests__/EmployeeOnboardingGuide.test.tsx components/Agents/__tests__/GuidedAgentCreator.test.tsx --runInBand --no-coverage
+      - name: Workflow editor invoice launch confirmation
+        working-directory: frontend-nextjs
+        run: npx jest tests/pages/__tests__/workflows-editor-id.test.tsx --runInBand --no-coverage --watchman=false
       - name: Run reviewed skill decision web recovery controls
         working-directory: frontend-nextjs
         run: npx jest components/Agents/__tests__/AutoDevReviewPanelDecisionRecovery.test.tsx components/Agents/__tests__/AutoDevReviewPanel.test.tsx tests/pages/agents-autodev-review.test.tsx lib/__tests__/skill-review-ref.test.ts --runInBand --no-coverage --watchman=false

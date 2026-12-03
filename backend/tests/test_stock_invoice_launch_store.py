@@ -5,9 +5,9 @@ from contextlib import asynccontextmanager
 import json
 
 import pytest
-import pytest_asyncio
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import create_engine, delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session
 
 import core.execution_state_manager as esm
 from core.models import User, WorkflowExecution, Workspace, user_workspaces
@@ -15,16 +15,18 @@ from core.models import User, WorkflowExecution, Workspace, user_workspaces
 IDENTITY = {"user_id": "owner-1", "tenant_id": "tenant-1", "workspace_id": "workspace-1"}
 
 
-@pytest_asyncio.fixture
-async def store(tmp_path, monkeypatch):
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    db_path = tmp_path / "invoice-reservations.db"
+    schema_engine = create_engine(f"sqlite:///{db_path}")
     engine = create_async_engine(
-        f"sqlite+aiosqlite:///{tmp_path / 'invoice-reservations.db'}",
+        f"sqlite+aiosqlite:///{db_path}",
         connect_args={"timeout": 30},
     )
-    async with engine.begin() as connection:
+    with schema_engine.begin() as connection:
         for table in (Workspace.__table__, User.__table__, user_workspaces,
                       WorkflowExecution.__table__):
-            await connection.run_sync(table.create)
+            table.create(connection)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     @asynccontextmanager
@@ -33,7 +35,7 @@ async def store(tmp_path, monkeypatch):
             yield db
 
     monkeypatch.setattr(esm, "get_async_db_session", session)
-    async with sessions.begin() as db:
+    with Session(schema_engine) as db, db.begin():
         db.add(Workspace(
             id=IDENTITY["workspace_id"], tenant_id=IDENTITY["tenant_id"],
             name="Invoice workspace", status="active",
@@ -49,14 +51,15 @@ async def store(tmp_path, monkeypatch):
             first_name="Fixture", last_name="Recipient", role="member", status="active",
             workspace_id=None, tenant_id=IDENTITY["tenant_id"], is_active=True,
         ))
-        await db.flush()
-        await db.execute(user_workspaces.insert().values(
+        db.flush()
+        db.execute(user_workspaces.insert().values(
             user_id="owner-2", workspace_id=IDENTITY["workspace_id"],
         ))
+    schema_engine.dispose()
     try:
         yield esm.ExecutionStateManager(), sessions
     finally:
-        await engine.dispose()
+        asyncio.run(engine.dispose())
 
 
 @pytest.mark.asyncio
