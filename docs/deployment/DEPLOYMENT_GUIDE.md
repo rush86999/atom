@@ -544,8 +544,7 @@ livenessProbe:
 **Endpoint**: `/health/ready`
 **Purpose**: Check if application is ready to handle requests
 **Method**: GET
-**Timeout**: 5 seconds
-**Interval**: 10 seconds
+The database probe has a five-second response deadline. It can report an unhealthy result while the driver is still working. Atom admits at most one readiness query per application process.
 
 **Request**:
 ```bash
@@ -558,9 +557,8 @@ curl https://staging.atom.example.com/health/ready
   "status": "ready",
   "timestamp": "2026-02-20T10:30:00.000Z",
   "checks": {
-    "database": {"status": "ok"},
-    "redis": {"status": "ok"},
-    "lancedb": {"status": "ok"}
+    "database": {"healthy": true, "message": "Database accessible", "latency_ms": 5.23},
+    "disk": {"healthy": true, "message": "10.50GB free", "free_gb": 10.50}
   }
 }
 ```
@@ -571,7 +569,8 @@ curl https://staging.atom.example.com/health/ready
   "status": "not_ready",
   "timestamp": "2026-02-20T10:30:00.000Z",
   "checks": {
-    "database": {"status": "failed", "error": "Connection refused"}
+    "database": {"healthy": false, "message": "Database timeout after 5.0s", "latency_ms": 5000.0},
+    "disk": {"healthy": true, "message": "10.50GB free", "free_gb": 10.50}
   }
 }
 ```
@@ -584,7 +583,7 @@ readinessProbe:
     port: 8000
   initialDelaySeconds: 10
   periodSeconds: 10
-  timeoutSeconds: 5
+  timeoutSeconds: 7
   failureThreshold: 3
 ```
 
@@ -593,7 +592,8 @@ readinessProbe:
 **Endpoint**: `/health/db`
 **Purpose**: Check database connectivity and query performance
 **Method**: GET
-**Timeout**: 5 seconds
+
+This diagnostic checks the current database session and reports query time. Pool counters are present for queue pools and are `null` when the pool does not expose them. The five-second deadline applies to the readiness probe.
 
 **Request**:
 ```bash
@@ -626,7 +626,7 @@ curl https://staging.atom.example.com/health/db
   "timestamp": "2026-02-20T10:30:00.000Z",
   "database": {
     "connected": false,
-    "error": "Connection refused: port 5432"
+    "error": "Database connection failed"
   }
 }
 ```

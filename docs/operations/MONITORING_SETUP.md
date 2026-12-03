@@ -107,7 +107,7 @@ readinessProbe:
     port: 8000
   initialDelaySeconds: 10
   periodSeconds: 5
-  timeoutSeconds: 5
+  timeoutSeconds: 7
   failureThreshold: 3
 ```
 
@@ -116,9 +116,9 @@ readinessProbe:
 The readiness probe checks the following dependencies:
 
 #### Database Connectivity
-- Executes `SELECT 1` query
-- Timeout: 5 seconds
-- Measures query latency
+- Executes `SELECT 1` and requires a returned row.
+- Returns an unhealthy database check if the probe exceeds its five-second deadline. The driver query may still be running. One readiness query per application process can remain in flight.
+- Reports elapsed probe time as `checks.database.latency_ms`. Give the Kubernetes probe more than five seconds if it should capture Atom's failure response.
 
 #### Disk Space
 - Minimum free space: 1GB
