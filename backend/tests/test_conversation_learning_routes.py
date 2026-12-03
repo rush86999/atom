@@ -1248,3 +1248,65 @@ def test_route_history_negatives_use_current_scope_and_authority(route_env):
     finally:
         route_env["client"].app.dependency_overrides[get_current_user] = (
             lambda: route_env["user"])
+
+
+def test_history_export_reads_beyond_one_page_and_reports_scope_and_scan_limits(
+        route_env, monkeypatch):
+    import json
+    from datetime import timedelta
+
+    from core import conversation_learning as learning
+    from core.models import ConversationEvent
+
+    created = _create_candidate(route_env)
+    candidate = created["candidate"]
+    db = route_env["db"]
+    first = db.query(ConversationEvent).filter_by(kind="learning_candidate_created").one()
+
+    def append_record(index, workspace, lesson):
+        db.add(ConversationEvent(
+            conversation_id="thread-1", kind="learning_candidate_revised",
+            workspace_id=workspace, tenant_id="t-1",
+            created_at=first.created_at - timedelta(seconds=index),
+            payload_json=json.dumps({"candidate": {
+                **candidate, "workspace_id": workspace, "proposed_lesson": lesson,
+            }}),
+        ))
+
+    append_record(1, "ws-foreign", "Foreign revision should never export")
+    for index in range(2, 55):
+        append_record(index, "ws-1", f"Recorded history entry {index}")
+    db.commit()
+    original_count = db.query(ConversationEvent).count()
+    endpoint = _history_url(candidate["candidate_id"])
+    page = route_env["client"].get(
+        endpoint, params={"thread_id": "thread-1", "limit": 50},
+    ).json()
+    assert page["coverage"]["returned"] == 50
+    assert page["coverage"]["has_more"] is True
+
+    download = route_env["client"].get(
+        endpoint + "/export", params={"thread_id": "thread-1", "limit": 1, "offset": 1},
+    )
+    assert download.status_code == 200
+    assert download.headers["cache-control"] == "no-store"
+    assert download.headers["content-disposition"] == 'attachment; filename="learning-revision-history.json"'
+    exported = download.json()
+    assert len(exported["events"]) == 54
+    assert exported["events"][:50] == page["events"]
+    assert exported["coverage"]["out_of_scope_events_excluded"] == 1
+    assert exported["coverage"]["history_complete"] is False
+    assert exported["coverage"]["has_more"] is False
+    assert "Foreign revision should never export" not in download.text
+
+    monkeypatch.setattr(learning, "HISTORY_SCAN_LIMIT", 52)
+    limited = route_env["client"].get(endpoint + "/export", params={"thread_id": "thread-1"})
+    assert limited.status_code == 200
+    limited_events = limited.json()["events"]
+    assert limited_events[:-1] == exported["events"][:50]
+    assert limited_events[-1]["event_id"] == exported["events"][50]["event_id"]
+    assert limited_events[-1]["after"] == exported["events"][50]["after"]
+    assert limited_events[-1]["before"] is None
+    assert limited.json()["coverage"]["scan_truncated"] is True
+    assert limited.json()["coverage"]["history_complete"] is False
+    assert db.query(ConversationEvent).count() == original_count
