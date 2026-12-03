@@ -7,7 +7,7 @@ on:
   pull_request:
     branches: [main]
 
-# Retire stale runs for the same PR. Give main and manual runs unique groups.
+# Keep the latest run for each PR. Unique run IDs preserve main and manual runs.
 concurrency:
   group: atom-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
