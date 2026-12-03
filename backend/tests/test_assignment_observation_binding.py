@@ -101,7 +101,30 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
         assert runs.get_run(run_id)["waiting_on"]["match_exact"]["correlation_id"] == "peer-wait"
         return
 
-    result = bind_question_source(lifecycle, run_id, question["question_id"], **kwargs)
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api import assignment_routes
+
+    app = FastAPI()
+    app.include_router(assignment_routes.router)
+    app.dependency_overrides[assignment_routes.get_current_user] = lambda: SimpleNamespace(id="owner")
+    monkeypatch.setattr(assignment_routes, "_scoped_run", lambda *_: runs.get_run(run_id))
+    monkeypatch.setattr(assignment_routes, "_executor", lambda _: executor)
+    endpoint = f"{assignment_routes.router.prefix}/{run_id}/questions/{question['question_id']}/reply-source"
+    payload = {key: value for key, value in kwargs.items() if key not in {"actor_id", "event_type"}}
+    with TestClient(app) as client:
+        setup = client.post(endpoint, json=payload)
+        assert setup.status_code == 200, setup.text
+        assert setup.headers["Cache-Control"] == "no-store"
+        result = setup.json()
+        bound_task = lifecycle.get_task(run_id)
+        recovery = client.post(endpoint, json=payload)
+        assert recovery.status_code == 200, recovery.text
+        assert recovery.json() == result
+        assert client.post(endpoint, json={**payload, "answer_kind": "text"}).status_code == 409
+        app.dependency_overrides[assignment_routes.get_current_user] = lambda: SimpleNamespace(id="peer")
+        assert client.post(endpoint, json=payload).status_code == 404
+    assert lifecycle.get_task(run_id) == bound_task
     token = result["correlation_token"]
     key = "assignment_observation_wait:" + hashlib.sha256(token.encode("ascii")).hexdigest()
     current = lifecycle.get_task(run_id)["task_revision"]["unresolved"][0]
@@ -111,7 +134,7 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
     assert binding["expected_sender"] == "vendor@example.invalid"
     with factory() as db:
         indexed = db.query(TenantSetting).filter_by(setting_key=key).one()
-        assert json.loads(indexed.setting_value) == binding
+        assert json.loads(indexed.setting_value)["binding"] == binding
         assert token not in indexed.setting_value
 
 

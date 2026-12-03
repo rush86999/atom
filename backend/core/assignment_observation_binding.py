@@ -7,7 +7,8 @@ import secrets
 import uuid
 
 from core import workflow_event_source_registration as registrations
-from core.models import TenantSetting
+from core.connection_service import ConnectionService
+from core.models import GoalRun, TenantSetting
 from core.task_lifecycle import TaskLifecycleError
 
 _PREFIX = "assignment_observation_wait:"
@@ -62,11 +63,7 @@ def bind_question_source(
             or document["event_observation_version"] != 1
             or event_type not in (document.get("event_types") or ())):
         raise TaskLifecycleError("The selected source is unavailable for this assignment")
-    token = secrets.token_urlsafe(24)
-    token_key = _PREFIX + hashlib.sha256(token.encode("ascii")).hexdigest()
-    binding = {
-        "binding_id": str(uuid.uuid4()),
-        "key": token_key,
+    requested = {
         "scope": scope,
         "run_id": run_id,
         "question_id": question_id,
@@ -76,18 +73,11 @@ def bind_question_source(
         "event_type": event_type,
         "expected_sender": sender,
         "answer_kind": answer_kind,
-        "bound_at": now.isoformat(),
+        "setup_task_version": expected_task_version,
         "expires_at": expiry.astimezone(timezone.utc).isoformat(),
     }
 
-    def stage(db, run):
-        if (run.created_by != actor_id or run.tenant_id != scope["tenant_id"]
-                or run.workspace_id != scope["workspace_id"] or run.status != "waiting"):
-            raise TaskLifecycleError("The original assignment is no longer waiting")
-        projected = (run.waiting_on or {}).get("assignment_wait") or {}
-        if (projected.get("question_id") != question_id
-                or projected.get("correlation_id") != binding["wait_correlation_id"]):
-            raise TaskLifecycleError("The original question wait changed before binding")
+    def claim_authority(db):
         actor, identity, connection = registrations._authority(
             db, actor_id, connection_id, document["source"], require_manage=False,
         )
@@ -95,13 +85,71 @@ def bind_question_source(
             raise TaskLifecycleError("The source owner changed before binding")
         registrations._claim(db, actor, connection)
         registrations.claim_delivery_registration(db, document)
+
+    def validate_wait(run, binding):
+        projected = (run.waiting_on or {}).get("assignment_wait") or {}
+        if (projected.get("question_id") != question_id
+                or projected.get("correlation_id") != binding["wait_correlation_id"]):
+            raise TaskLifecycleError("The original question wait changed before binding")
+
+    def recover():
+        with sessions() as db:
+            run = db.query(GoalRun).filter_by(
+                id=run_id, tenant_id=scope["tenant_id"], workspace_id=scope["workspace_id"],
+                created_by=actor_id, status="waiting",
+            ).with_for_update().one_or_none()
+            if run is None:
+                raise TaskLifecycleError("The original assignment is no longer waiting")
+            revision = (run.parameters or {}).get("task_lifecycle", {}).get("task_revision", {})
+            questions = [item for item in revision.get("unresolved", ())
+                         if item.get("question_id") == question_id and item.get("status") == "open"]
+            if len(questions) != 1:
+                raise TaskLifecycleError("The original assignment question is no longer open")
+            binding = questions[0].get("verified_source_binding")
+            if binding is None:
+                return None
+            if any(binding.get(key) != value for key, value in requested.items()):
+                raise TaskLifecycleError("The original question already has a different source binding")
+            validate_wait(run, binding)
+            claim_authority(db)
+            row = db.query(TenantSetting).filter_by(
+                id=binding["binding_id"], tenant_id=scope["tenant_id"], setting_key=binding["key"],
+            ).with_for_update().one_or_none()
+            try:
+                index = json.loads(row.setting_value) if row else {}
+                token = ConnectionService()._decrypt(index["token_ciphertext"])["token"]
+                key = _PREFIX + hashlib.sha256(token.encode("ascii")).hexdigest()
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                raise TaskLifecycleError("Source binding recovery is unavailable") from exc
+            if index.get("binding") != binding or key != binding["key"]:
+                raise TaskLifecycleError("Source binding recovery is unavailable")
+            return {"correlation_token": token, "expires_at": binding["expires_at"]}
+
+    previous = recover()
+    if previous is not None:
+        return previous
+
+    token = secrets.token_urlsafe(24)
+    token_key = _PREFIX + hashlib.sha256(token.encode("ascii")).hexdigest()
+    binding = dict(requested, binding_id=str(uuid.uuid4()), key=token_key, bound_at=now.isoformat())
+    ciphertext = ConnectionService()._encrypt({"token": token})
+
+    def stage(db, run):
+        if (run.created_by != actor_id or run.tenant_id != scope["tenant_id"]
+                or run.workspace_id != scope["workspace_id"] or run.status != "waiting"):
+            raise TaskLifecycleError("The original assignment is no longer waiting")
+        validate_wait(run, binding)
+        claim_authority(db)
         db.add(TenantSetting(
             id=binding["binding_id"], tenant_id=scope["tenant_id"],
-            setting_key=token_key, setting_value=json.dumps(binding, sort_keys=True),
+            setting_key=token_key, setting_value=json.dumps({"binding": binding, "token_ciphertext": ciphertext}, sort_keys=True),
         ))
 
     lifecycle.bind_question_observation(
         run_id, question_id, binding=binding, expected_task_version=expected_task_version,
         expected_wait_revision=original["material_revision"], before_commit=stage,
     )
-    return {"correlation_token": token, "expires_at": binding["expires_at"]}
+    result = recover()
+    if result is None:
+        raise TaskLifecycleError("Source binding recovery is unavailable")
+    return result

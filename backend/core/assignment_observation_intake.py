@@ -74,7 +74,8 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
     if stored is None:
         return {"status": "ignored", "reason": "reply_binding_unavailable"}
     try:
-        binding = json.loads(stored.setting_value)
+        index = json.loads(stored.setting_value)
+        binding = index.get("binding", index) if isinstance(index, dict) else {}
         expiry = datetime.fromisoformat(binding["expires_at"])
         bound_at = datetime.fromisoformat(binding["bound_at"])
         received_at = datetime.fromisoformat(observation.occurred_at)
