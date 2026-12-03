@@ -1,0 +1,463 @@
+﻿2026-12-02T15:29:25.8874478Z Current runner version: '2.338.2'
+2026-12-02T15:29:25.8893844Z ##[group]Runner Image Provisioner
+2026-12-02T15:29:25.8894416Z Hosted Compute Agent
+2026-12-02T15:29:25.8894871Z Version: 20261111.635
+2026-12-02T15:29:25.8895305Z Commit: [prefix:b8a594ea514f]
+2026-12-02T15:29:25.8895740Z Build Date: 2026-11-11T01:49:01Z
+2026-12-02T15:29:25.8896215Z Worker ID: {63050db0-bdb9-4e0b-95da-790a01b24d0e}
+2026-12-02T15:29:25.8896952Z Region: centralus
+2026-12-02T15:29:25.8897395Z Cloud: Azure
+2026-12-02T15:29:25.8897738Z ##[endgroup]
+2026-12-02T15:29:25.8898594Z ##[group]Operating System
+2026-12-02T15:29:25.8899027Z Ubuntu
+2026-12-02T15:29:25.8899359Z 26.04.1
+2026-12-02T15:29:25.8899702Z LTS
+2026-12-02T15:29:25.8900072Z ##[endgroup]
+2026-12-02T15:29:25.8900426Z ##[group]Runner Image
+2026-12-02T15:29:25.8900840Z Image: ubuntu-26.04
+2026-12-02T15:29:25.8901195Z Version: 20261122.9.1
+2026-12-02T15:29:25.8902063Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-02T15:29:25.8902992Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+2026-12-02T15:29:25.8903599Z ##[endgroup]
+2026-12-02T15:29:25.8904304Z ##[group]GITHUB_TOKEN Permissions
+2026-12-02T15:29:25.8906036Z Contents: read
+2026-12-02T15:29:25.8906611Z Metadata: read
+2026-12-02T15:29:25.8907040Z ##[endgroup]
+2026-12-02T15:29:25.8908538Z Secret source: Actions
+2026-12-02T15:29:25.8909110Z Cache mode: write
+2026-12-02T15:29:25.8909648Z Prepare workflow directory
+2026-12-02T15:29:25.9190552Z Prepare all required actions
+2026-12-02T15:29:25.9223401Z Getting action download info
+2026-12-02T15:29:26.2395208Z Download action repository 'actions/checkout@v4' (SHA:[prefix:11d5960a3267])
+2026-12-02T15:29:26.3151571Z Download action repository 'actions/setup-node@v4' (SHA:[prefix:49933ea5288c])
+2026-12-02T15:29:26.4707290Z Complete job name: employee-browser-state
+2026-12-02T15:29:26.5259568Z ##[group]Run actions/checkout@v4
+2026-12-02T15:29:26.5260026Z with:
+2026-12-02T15:29:26.5260282Z   repository: rush86999/atom
+2026-12-02T15:29:26.5262291Z   token: ***
+2026-12-02T15:29:26.5262538Z   ssh-strict: true
+2026-12-02T15:29:26.5262795Z   ssh-user: git
+2026-12-02T15:29:26.5263058Z   persist-credentials: true
+2026-12-02T15:29:26.5263336Z   clean: true
+2026-12-02T15:29:26.5263596Z   sparse-checkout-cone-mode: true
+2026-12-02T15:29:26.5263894Z   fetch-depth: 1
+2026-12-02T15:29:26.5264151Z   fetch-tags: false
+2026-12-02T15:29:26.5264413Z   show-progress: true
+2026-12-02T15:29:26.5264674Z   lfs: false
+2026-12-02T15:29:26.5264915Z   submodules: false
+2026-12-02T15:29:26.5265177Z   set-safe-directory: true
+2026-12-02T15:29:26.5265475Z   allow-unsafe-pr-checkout: false
+2026-12-02T15:29:26.5265844Z ##[endgroup]
+2026-12-02T15:29:26.7620969Z Syncing repository: rush86999/atom
+2026-12-02T15:29:26.7622499Z ##[group]Getting Git version info
+2026-12-02T15:29:26.7622992Z Working directory is '/home/runner/work/atom/atom'
+2026-12-02T15:29:26.7623539Z [command]/usr/bin/git version
+2026-12-02T15:29:26.7636142Z git version 2.56.1
+2026-12-02T15:29:26.7648592Z ##[endgroup]
+2026-12-02T15:29:26.7658643Z Temporarily overriding HOME='/home/runner/work/_temp/1efa1782-65d4-4d9a-b6be-19d0ae0d9b94' before making global git config changes
+2026-12-02T15:29:26.7659939Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-02T15:29:26.7661893Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/atom/atom
+2026-12-02T15:29:26.7731344Z Deleting the contents of '/home/runner/work/atom/atom'
+2026-12-02T15:29:26.7734423Z ##[group]Initializing the repository
+2026-12-02T15:29:26.7738437Z [command]/usr/bin/git init /home/runner/work/atom/atom
+2026-12-02T15:29:26.7878095Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-02T15:29:26.7879109Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-02T15:29:26.7880001Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-02T15:29:26.7880977Z hint: call:
+2026-12-02T15:29:26.7881348Z hint:
+2026-12-02T15:29:26.7881821Z hint: 	git config --global init.defaultBranch <name>
+2026-12-02T15:29:26.7882368Z hint:
+2026-12-02T15:29:26.7882877Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-02T15:29:26.7883716Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-02T15:29:26.7884374Z hint:
+2026-12-02T15:29:26.7884734Z hint: 	git branch -m <name>
+2026-12-02T15:29:26.7885145Z hint:
+2026-12-02T15:29:26.7885700Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-02T15:29:26.7888790Z Initialized empty Git repository in /home/runner/work/atom/atom/.git/
+2026-12-02T15:29:26.7899716Z [command]/usr/bin/git remote add origin https://github.com/rush86999/atom
+2026-12-02T15:29:26.8051910Z ##[endgroup]
+2026-12-02T15:29:26.8052476Z ##[group]Disabling automatic garbage collection
+2026-12-02T15:29:26.8052938Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-02T15:29:26.8107011Z ##[endgroup]
+2026-12-02T15:29:26.8107588Z ##[group]Setting up auth
+2026-12-02T15:29:26.8113406Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-02T15:29:26.8153590Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-02T15:29:26.8560249Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-02T15:29:26.8590845Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-02T15:29:26.8842436Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-02T15:29:26.8875927Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-02T15:29:26.9116771Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-02T15:29:26.9654477Z ##[endgroup]
+2026-12-02T15:29:26.9655687Z ##[group]Fetching the repository
+2026-12-02T15:29:26.9664973Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +[prefix:58ae082b9513]:refs/remotes/origin/codex/employee-objective-original-repair-20261202
+2026-12-02T15:29:37.4075981Z From https://github.com/rush86999/atom
+2026-12-02T15:29:37.4078098Z  * [new ref]           [prefix:58ae082b9513] -> origin/codex/employee-objective-original-repair-20261202
+2026-12-02T15:29:37.4095095Z ##[endgroup]
+2026-12-02T15:29:37.4095965Z ##[group]Determining the checkout info
+2026-12-02T15:29:37.4097094Z ##[endgroup]
+2026-12-02T15:29:37.4097706Z [command]/usr/bin/git sparse-checkout disable
+2026-12-02T15:29:37.4141503Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-02T15:29:37.4170463Z ##[group]Checking out the ref
+2026-12-02T15:29:37.4174182Z [command]/usr/bin/git checkout --progress --force -B codex/employee-objective-original-repair-20261202 refs/remotes/origin/codex/employee-objective-original-repair-20261202
+2026-12-02T15:29:38.4403666Z Updating files:  56% (11609/20462)
+2026-12-02T15:29:38.4578029Z Updating files:  57% (11664/20462)
+2026-12-02T15:29:38.4723435Z Updating files:  58% (11868/20462)
+2026-12-02T15:29:38.4822944Z Updating files:  59% (12073/20462)
+2026-12-02T15:29:38.4995141Z Updating files:  60% (12278/20462)
+2026-12-02T15:29:38.5126952Z Updating files:  61% (12482/20462)
+2026-12-02T15:29:38.5260481Z Updating files:  62% (12687/20462)
+2026-12-02T15:29:38.5389880Z Updating files:  63% (12892/20462)
+2026-12-02T15:29:38.5516654Z Updating files:  64% (13096/20462)
+2026-12-02T15:29:38.5647097Z Updating files:  65% (13301/20462)
+2026-12-02T15:29:38.5761050Z Updating files:  66% (13505/20462)
+2026-12-02T15:29:38.5885191Z Updating files:  67% (13710/20462)
+2026-12-02T15:29:38.5962614Z Updating files:  68% (13915/20462)
+2026-12-02T15:29:38.6069028Z Updating files:  69% (14119/20462)
+2026-12-02T15:29:38.6177540Z Updating files:  70% (14324/20462)
+2026-12-02T15:29:38.6284909Z Updating files:  71% (14529/20462)
+2026-12-02T15:29:38.6381315Z Updating files:  72% (14733/20462)
+2026-12-02T15:29:38.6466223Z Updating files:  73% (14938/20462)
+2026-12-02T15:29:38.6596553Z Updating files:  74% (15142/20462)
+2026-12-02T15:29:38.6847830Z Updating files:  75% (15347/20462)
+2026-12-02T15:29:38.7067956Z Updating files:  76% (15552/20462)
+2026-12-02T15:29:38.7371167Z Updating files:  77% (15756/20462)
+2026-12-02T15:29:38.7809426Z Updating files:  78% (15961/20462)
+2026-12-02T15:29:38.8343251Z Updating files:  79% (16165/20462)
+2026-12-02T15:29:38.8458103Z Updating files:  80% (16370/20462)
+2026-12-02T15:29:38.8601749Z Updating files:  81% (16575/20462)
+2026-12-02T15:29:38.8686774Z Updating files:  82% (16779/20462)
+2026-12-02T15:29:38.8800735Z Updating files:  83% (16984/20462)
+2026-12-02T15:29:38.8976891Z Updating files:  84% (17189/20462)
+2026-12-02T15:29:38.9112735Z Updating files:  85% (17393/20462)
+2026-12-02T15:29:38.9295840Z Updating files:  86% (17598/20462)
+2026-12-02T15:29:38.9426803Z Updating files:  87% (17802/20462)
+2026-12-02T15:29:38.9544297Z Updating files:  88% (18007/20462)
+2026-12-02T15:29:38.9666627Z Updating files:  89% (18212/20462)
+2026-12-02T15:29:38.9811744Z Updating files:  90% (18416/20462)
+2026-12-02T15:29:38.9935744Z Updating files:  91% (18621/20462)
+2026-12-02T15:29:39.0012658Z Updating files:  92% (18826/20462)
+2026-12-02T15:29:39.0101333Z Updating files:  93% (19030/20462)
+2026-12-02T15:29:39.0412435Z Updating files:  94% (19235/20462)
+2026-12-02T15:29:39.0538220Z Updating files:  95% (19439/20462)
+2026-12-02T15:29:39.0625480Z Updating files:  96% (19644/20462)
+2026-12-02T15:29:39.0847845Z Updating files:  97% (19849/20462)
+2026-12-02T15:29:39.0981647Z Updating files:  98% (20053/20462)
+2026-12-02T15:29:39.1117996Z Updating files:  99% (20258/20462)
+2026-12-02T15:29:39.1118705Z Updating files: 100% (20462/20462)
+2026-12-02T15:29:39.1119177Z Updating files: 100% (20462/20462), done.
+2026-12-02T15:29:39.1259470Z Switched to a new branch 'codex/employee-objective-original-repair-20261202'
+2026-12-02T15:29:39.1264502Z branch 'codex/employee-objective-original-repair-20261202' set up to track 'origin/codex/employee-objective-original-repair-20261202'.
+2026-12-02T15:29:39.1362461Z ##[endgroup]
+2026-12-02T15:29:39.1410610Z [command]/usr/bin/git log -1 --format=%H
+2026-12-02T15:29:39.1433220Z [prefix:58ae082b9513]
+2026-12-02T15:29:39.1642248Z ##[group]Run actions/setup-node@v4
+2026-12-02T15:29:39.1642424Z with:
+2026-12-02T15:29:39.1642553Z   node-version: 20
+2026-12-02T15:29:39.1642677Z   cache: npm
+2026-12-02T15:29:39.1642842Z   cache-dependency-path: frontend-nextjs/package-lock.json
+2026-12-02T15:29:39.1643053Z   always-auth: false
+2026-12-02T15:29:39.1643184Z   check-latest: false
+2026-12-02T15:29:39.1644549Z   token: ***
+2026-12-02T15:29:39.1644672Z ##[endgroup]
+2026-12-02T15:29:39.2706950Z Attempting to download 20...
+2026-12-02T15:29:39.2777009Z (node:2182) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-02T15:29:39.2777592Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-02T15:29:40.1941812Z Acquiring 20.20.2 - x64 from https://github.com/actions/node-versions/releases/download/20.20.2-23521894959/node-20.20.2-linux-x64.tar.gz
+2026-12-02T15:29:41.8643704Z Extracting ...
+2026-12-02T15:29:41.8748402Z [command]/usr/bin/tar xz --strip 1 --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/a23723f0-dbae-4b9b-ac9c-0f84811c5ca6 -f /home/runner/work/_temp/13b3f686-bd5f-49e3-9421-9ab5c68799bc
+2026-12-02T15:29:42.3773669Z Adding to the cache ...
+2026-12-02T15:29:44.0394361Z ##[group]Environment details
+2026-12-02T15:29:44.2096864Z node: v20.20.2
+2026-12-02T15:29:44.2097178Z npm: 10.8.2
+2026-12-02T15:29:44.2097392Z yarn: 1.22.22
+2026-12-02T15:29:44.2097853Z ##[endgroup]
+2026-12-02T15:29:44.2109303Z [command]/opt/hostedtoolcache/node/20.20.2/x64/bin/npm config get cache
+2026-12-02T15:29:44.2879771Z /home/runner/.npm
+2026-12-02T15:29:44.4537607Z Cache hit for: node-cache-Linux-x64-npm-[prefix:f186cefa9bb4]
+2026-12-02T15:29:44.4624718Z (node:2182) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-02T15:29:45.5819302Z Received 134217728 of 540717706 (24.8%), 128.0 MBs/sec
+2026-12-02T15:29:46.5857570Z Received 343932928 of 540717706 (63.6%), 163.9 MBs/sec
+2026-12-02T15:29:47.5827610Z Received 528482304 of 540717706 (97.7%), 167.9 MBs/sec
+2026-12-02T15:29:47.8638901Z Received 540717706 of 540717706 (100.0%), 157.1 MBs/sec
+2026-12-02T15:29:47.8639334Z Cache Size: ~516 MB (540717706 B)
+2026-12-02T15:29:47.8742058Z [command]/usr/bin/tar -xf /home/runner/work/_temp/70fb82e1-bac8-42a5-9ddb-8d998516bffc/cache.tzst -P -C /home/runner/work/atom/atom --use-compress-program unzstd
+2026-12-02T15:29:49.0901596Z Cache restored successfully
+2026-12-02T15:29:49.1128082Z Cache restored from key: node-cache-Linux-x64-npm-[prefix:f186cefa9bb4]
+2026-12-02T15:29:49.1403986Z ##[group]Run npm ci --ignore-scripts
+2026-12-02T15:29:49.1404236Z npm ci --ignore-scripts
+2026-12-02T15:29:49.1436617Z shell: /usr/bin/bash -e {0}
+2026-12-02T15:29:49.1436788Z ##[endgroup]
+2026-12-02T15:30:00.1332364Z npm warn deprecated @types/commons-validator-js@1.0.1269: This is a stub types definition. commons-validator-js provides its own type definitions, so you do not need this installed.
+2026-12-02T15:30:00.1910692Z npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+2026-12-02T15:30:00.3511693Z npm warn deprecated @babel/plugin-proposal-optional-catch-binding@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-optional-catch-binding instead.
+2026-12-02T15:30:00.3513397Z npm warn deprecated @babel/plugin-proposal-numeric-separator@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-numeric-separator instead.
+2026-12-02T15:30:00.3515229Z npm warn deprecated @babel/plugin-proposal-export-namespace-from@7.18.9: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-export-namespace-from instead.
+2026-12-02T15:30:00.3516990Z npm warn deprecated @babel/plugin-proposal-nullish-coalescing-operator@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-nullish-coalescing-operator instead.
+2026-12-02T15:30:00.3518648Z npm warn deprecated @babel/plugin-proposal-class-properties@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-class-properties instead.
+2026-12-02T15:30:00.4447804Z npm warn deprecated rimraf@2.7.1: Rimraf versions prior to v4 are no longer supported
+2026-12-02T15:30:00.4484767Z npm warn deprecated rimraf@2.6.3: Rimraf versions prior to v4 are no longer supported
+2026-12-02T15:30:00.4691983Z npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+2026-12-02T15:30:00.5954889Z npm warn deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported
+2026-12-02T15:30:00.6793175Z npm warn deprecated @babel/plugin-proposal-optional-chaining@7.21.0: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-optional-chaining instead.
+2026-12-02T15:30:00.6795361Z npm warn deprecated @babel/plugin-proposal-async-generator-functions@7.20.7: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-async-generator-functions instead.
+2026-12-02T15:30:00.7324981Z npm warn deprecated acorn-import-assertions@1.9.0: package has been renamed to acorn-import-attributes
+2026-12-02T15:30:00.8712749Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:00.8715977Z npm warn deprecated rimraf@2.2.8: Rimraf versions prior to v4 are no longer supported
+2026-12-02T15:30:00.8718656Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:00.8727918Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:00.8732757Z npm warn deprecated glob@8.1.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:00.8742352Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:00.8784595Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:00.8801724Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:00.8803637Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:00.8830558Z npm warn deprecated sudo-prompt@9.2.1: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+2026-12-02T15:30:01.0404727Z npm warn deprecated @babel/plugin-proposal-object-rest-spread@7.20.7: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-object-rest-spread instead.
+2026-12-02T15:30:01.0542535Z npm warn deprecated metro-react-native-babel-preset@0.76.9: Use @react-native/babel-preset instead
+2026-12-02T15:30:01.0766957Z npm warn deprecated metro-react-native-babel-preset@0.73.10: Use @react-native/babel-preset instead
+2026-12-02T15:30:01.0773716Z npm warn deprecated metro-react-native-babel-preset@0.73.10: Use @react-native/babel-preset instead
+2026-12-02T15:30:01.2737096Z npm warn deprecated google-p12-pem@4.0.1: Package is no longer maintained
+2026-12-02T15:30:03.4301268Z npm warn deprecated uglify-es@3.3.10: support for ECMAScript is superseded by `uglify-js` as of v3.13.0
+2026-12-02T15:30:03.9669086Z npm warn deprecated glob@9.3.5: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:04.0510369Z npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T15:30:07.1705646Z npm warn deprecated react-beautiful-dnd@13.1.1: react-beautiful-dnd is now deprecated. Context and options: https://github.com/atlassian/react-beautiful-dnd/issues/2672
+2026-12-02T15:30:07.7017512Z npm warn deprecated react-native-vector-icons@9.2.0: react-native-vector-icons package has moved to a new model of per-icon-family packages. See the https://github.com/oblador/react-native-vector-icons/blob/master/MIGRATION.md on how to migrate
+2026-12-02T15:30:07.7685794Z npm warn deprecated @opentelemetry/otlp-proto-exporter-base@0.48.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+2026-12-02T15:30:07.7707609Z npm warn deprecated @opentelemetry/otlp-proto-exporter-base@0.46.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+2026-12-02T15:30:08.4824457Z npm warn deprecated eslint@9.39.1: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+2026-12-02T15:30:08.8815176Z npm warn deprecated react-flow-renderer@10.3.17: react-flow-renderer has been renamed to reactflow, please use this package from now on https://reactflow.dev/docs/guides/migrate-to-v11/
+2026-12-02T15:30:53.2402263Z 
+2026-12-02T15:30:53.2403016Z added 3263 packages, and audited 3264 packages in 1m
+2026-12-02T15:30:53.2403334Z 
+2026-12-02T15:30:53.2403439Z 487 packages are looking for funding
+2026-12-02T15:30:53.2405713Z   run `npm fund` for details
+2026-12-02T15:30:53.8029375Z 
+2026-12-02T15:30:53.8030250Z 171 vulnerabilities (16 low, 86 moderate, 63 high, 6 critical)
+2026-12-02T15:30:53.8030559Z 
+2026-12-02T15:30:53.8030771Z To address issues that do not require attention, run:
+2026-12-02T15:30:53.8031120Z   npm audit fix
+2026-12-02T15:30:53.8031242Z 
+2026-12-02T15:30:53.8031492Z To address all issues possible (including breaking changes), run:
+2026-12-02T15:30:53.8031861Z   npm audit fix --force
+2026-12-02T15:30:53.8032000Z 
+2026-12-02T15:30:53.8032175Z Some issues need review, and may require choosing
+2026-12-02T15:30:53.8032490Z a different dependency.
+2026-12-02T15:30:53.8032626Z 
+2026-12-02T15:30:53.8032737Z Run `npm audit` for details.
+2026-12-02T15:30:54.0512452Z ##[group]Run npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
+2026-12-02T15:30:54.0513233Z npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
+2026-12-02T15:30:54.0544553Z shell: /usr/bin/bash -e {0}
+2026-12-02T15:30:54.0544940Z ##[endgroup]
+2026-12-02T15:30:58.1292832Z FAIL components/assignments/__tests__/AssignmentPanel.test.tsx
+2026-12-02T15:30:58.1365527Z   ● Console
+2026-12-02T15:30:58.1365701Z 
+2026-12-02T15:30:58.1365813Z     console.log
+2026-12-02T15:30:58.1366213Z       MSW server detected - fetch will be intercepted by MSW
+2026-12-02T15:30:58.1366643Z 
+2026-12-02T15:30:58.1366832Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T15:30:58.1367024Z 
+2026-12-02T15:30:58.1367422Z   ● uncertain discard keeps the original and blocks a replacement
+2026-12-02T15:30:58.1367666Z 
+2026-12-02T15:30:58.1368410Z     Unable to find an element with the text: cancellation unknown. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+2026-12-02T15:30:58.1369550Z 
+2026-12-02T15:30:58.1369833Z     Ignored nodes: comments, script, style
+2026-12-02T15:30:58.1370201Z     <body>
+2026-12-02T15:30:58.1370446Z       <div>
+2026-12-02T15:30:58.1370688Z         <div
+2026-12-02T15:30:58.1371015Z           class="space-y-3 text-xs "
+2026-12-02T15:30:58.1371482Z           data-testid="assignment-panel"
+2026-12-02T15:30:58.1371816Z         >
+2026-12-02T15:30:58.1372059Z           <div
+2026-12-02T15:30:58.1372557Z             class="rounded border border-amber-300 bg-amber-50 p-3 space-y-2"
+2026-12-02T15:30:58.1373067Z             role="status"
+2026-12-02T15:30:58.1373364Z           >
+2026-12-02T15:30:58.1373607Z             <p
+2026-12-02T15:30:58.1373917Z               class="font-medium"
+2026-12-02T15:30:58.1374227Z             >
+2026-12-02T15:30:58.1374593Z               An original task submission needs confirmation
+2026-12-02T15:30:58.1374950Z             </p>
+2026-12-02T15:30:58.1375214Z             <p>
+2026-12-02T15:30:58.1375500Z               Keep this task
+2026-12-02T15:30:58.1375784Z             </p>
+2026-12-02T15:30:58.1376035Z             <p>
+2026-12-02T15:30:58.1376759Z               Check it before starting another guided task. Discarding checks whether it already started.
+2026-12-02T15:30:58.1377241Z             </p>
+2026-12-02T15:30:58.1377508Z             <button
+2026-12-02T15:30:58.1379178Z               class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-background bg-primary-600 text-white hover:bg-primary-700 h-10 py-2 px-4"
+2026-12-02T15:30:58.1380470Z             >
+2026-12-02T15:30:58.1380783Z               Check original submission
+2026-12-02T15:30:58.1381116Z             </button>
+2026-12-02T15:30:58.1381394Z             <button
+2026-12-02T15:30:58.1383059Z               class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-background bg-primary-600 text-white hover:bg-primary-700 h-10 py-2 px-4"
+2026-12-02T15:30:58.1384394Z             >
+2026-12-02T15:30:58.1385070Z               Retry original submission
+2026-12-02T15:30:58.1385453Z             </button>
+2026-12-02T15:30:58.1385711Z             <button
+2026-12-02T15:30:58.1387565Z               class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-background bg-primary-600 text-white hover:bg-primary-700 h-10 py-2 px-4"
+2026-12-02T15:30:58.1388917Z             >
+2026-12-02T15:30:58.1389233Z               Discard pending submission
+2026-12-02T15:30:58.1389572Z             </button>
+2026-12-02T15:30:58.1389852Z           </div>
+2026-12-02T15:30:58.1390110Z           <div
+2026-12-02T15:30:58.1390486Z             class="flex items-center justify-between"
+2026-12-02T15:30:58.1390834Z           >
+2026-12-02T15:30:58.1391081Z             <h3
+2026-12-02T15:30:58.1391442Z               class="font-semibold text-sm"
+2026-12-02T15:30:58.1392103Z             >
+2026-12-02T15:30:58.1392440Z               Assignments
+2026-12-02T15:30:58.1392730Z             </h3>
+2026-12-02T15:30:58.1393019Z             <button
+2026-12-02T15:30:58.1393401Z               aria-label="Refresh assignments"
+2026-12-02T15:30:58.1395165Z               class="inline-flex items-center justify-center text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-background hover:bg-accent hover:text-accent-foreground h-9 px-3 rounded-md"
+2026-12-02T15:30:58.1396628Z             >
+2026-12-02T15:30:58.1396875Z               <svg
+2026-12-02T15:30:58.1397213Z                 aria-hidden="true"
+2026-12-02T15:30:58.1397696Z                 class="lucide lucide-refresh-cw h-3.5 w-3.5"
+2026-12-02T15:30:58.1398132Z                 fill="none"
+2026-12-02T15:30:58.1398494Z                 height="24"
+2026-12-02T15:30:58.1398880Z                 stroke="currentColor"
+2026-12-02T15:30:58.1399285Z                 stroke-linecap="round"
+2026-12-02T15:30:58.1399694Z                 stroke-linejoin="round"
+2026-12-02T15:30:58.1400119Z                 stroke-width="2"
+2026-12-02T15:30:58.1400586Z                 viewBox="0 0 24 24"
+2026-12-02T15:30:58.1400957Z                 width="24"
+2026-12-02T15:30:58.1401396Z                 xmlns="http://www.w3.org/2000/svg"
+2026-12-02T15:30:58.1401740Z               >
+2026-12-02T15:30:58.1402027Z                 <path
+2026-12-02T15:30:58.1402477Z                   d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+2026-12-02T15:30:58.1402864Z                 />
+2026-12-02T15:30:58.1403150Z                 <path
+2026-12-02T15:30:58.1403475Z                   d="M21 3v5h-5"
+2026-12-02T15:30:58.1403783Z                 />
+2026-12-02T15:30:58.1404071Z                 <path
+2026-12-02T15:30:58.1404517Z                   d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+2026-12-02T15:30:58.1404890Z                 />
+2026-12-02T15:30:58.1405177Z                 <path
+2026-12-02T15:30:58.1405595Z                   d="M8 16H3v5"
+2026-12-02T15:30:58.1405910Z                 />
+2026-12-02T15:30:58.1406207Z               </svg>
+2026-12-02T15:30:58.1406609Z             </button>
+2026-12-02T15:30:58.1406877Z           </div>
+2026-12-02T15:30:58.1407302Z           <div
+2026-12-02T15:30:58.1407750Z             class="space-y-1.5 rounded border bg-slate-50 p-2"
+2026-12-02T15:30:58.1408254Z             data-testid="assignment-start"
+2026-12-02T15:30:58.1408591Z           >
+2026-12-02T15:30:58.1408838Z             <div
+2026-12-02T15:30:58.1409266Z               class="flex items-center justify-between gap-2"
+2026-12-02T15:30:58.1409635Z             >
+2026-12-02T15:30:58.1409886Z               <p
+2026-12-02T15:30:58.1410244Z                 class="font-medium"
+2026-12-02T15:30:58.1410563Z               >
+2026-12-02T15:30:58.1410869Z                 Start durable work
+2026-12-02T15:30:58.1411168Z               </p>
+2026-12-02T15:30:58.1411447Z               <button
+2026-12-02T15:30:58.1411884Z                 class="text-[10px] text-indigo-600 underline"
+2026-12-02T15:30:58.1412319Z                 type="button"
+2026-12-02T15:30:58.1412628Z               >
+2026-12-02T15:30:58.1413132Z                 Refresh data
+2026-12-02T15:30:58.1413435Z               </button>
+2026-12-02T15:30:58.1413713Z             </div>
+2026-12-02T15:30:58.1413999Z             <textarea
+2026-12-02T15:30:58.1414376Z               aria-label="Assignment objective"
+2026-12-02T15:30:58.1414870Z               class="w-full rounded border px-1.5 py-1"
+2026-12-02T15:30:58.1415387Z               data-testid="assignment-objective-input"
+2026-12-02T15:30:58.1415910Z               placeholder="What should the employee do?"
+2026-12-02T15:30:58.1416323Z               rows="2"
+2026-12-02T15:30:58.1416733Z             />
+2026-12-02T15:30:58.1416990Z             <select
+2026-12-02T15:30:58.1417339Z               aria-label="Employee"
+2026-12-02T15:30:58.1417796Z               class="w-full rounded border px-1.5 py-1"
+2026-12-02T15:30:58.1418302Z               data-testid="assignment-agent-select"
+2026-12-02T15:30:58.1418660Z             >
+2026-12-02T15:30:58.1418934Z               <option
+2026-12-02T15:30:58.1419247Z                 value=""
+2026-12-02T15:30:58.1419537Z               >
+2026-12-02T15:30:58.1419840Z                 No employee binding
+2026-12-02T15:30:58.1420163Z               </option>
+2026-12-02T15:30:58.1420462Z             </select>
+2026-12-02T15:30:58.1420737Z             <div
+2026-12-02T15:30:58.1421100Z               class="flex items-center gap-1"
+2026-12-02T15:30:58.1421432Z             >
+2026-12-02T15:30:58.1421697Z               <input
+2026-12-02T15:30:58.1422117Z                 aria-label="Upload an authorized source"
+2026-12-02T15:30:58.1422607Z                 class="min-w-0 flex-1 text-[10px]"
+2026-12-02T15:30:58.1423101Z                 data-testid="assignment-source-upload"
+2026-12-02T15:30:58.1423526Z                 type="file"
+2026-12-02T15:30:58.1423824Z               />
+2026-12-02T15:30:58.1424085Z             </div>
+2026-12-02T15:30:58.1424359Z             <select
+2026-12-02T15:30:58.1424750Z               aria-label="Authorized data source"
+2026-12-02T15:30:58.1425249Z               class="w-full rounded border px-1.5 py-1"
+2026-12-02T15:30:58.1425756Z               data-testid="assignment-source-select"
+2026-12-02T15:30:58.1426121Z             >
+2026-12-02T15:30:58.1426504Z               <option
+2026-12-02T15:30:58.1427469Z                 value="supplier-invoices::Invoices"
+2026-12-02T15:30:58.1427962Z               >
+2026-12-02T15:30:58.1428259Z                 supplier-invoices
+2026-12-02T15:30:58.1428596Z                  / Invoices
+2026-12-02T15:30:58.1428910Z               </option>
+2026-12-02T15:30:58.1429196Z             </select>
+2026-12-02T15:30:58.1429457Z             <div
+2026-12-02T15:30:58.1429772Z               class="flex gap-1"
+2026-12-02T15:30:58.1430062Z             >
+2026-12-02T15:30:58.1430333Z               <select
+2026-12-02T15:30:58.1430708Z                 aria-label="Deliverable kind"
+2026-12-02T15:30:58.1431214Z                 class="min-w-0 flex-1 rounded border px-1.5 py-1"
+2026-12-02T15:30:58.1431746Z                 data-testid="assignment-deliverable-kind"
+2026-12-02T15:30:58.1432123Z               >
+2026-12-02T15:30:58.1432396Z                 <option
+2026-12-02T15:30:58.1432636Z     ...
+2026-12-02T15:30:58.1432750Z 
+2026-12-02T15:30:58.1433130Z       551 |   render(<AssignmentPanel />);
+2026-12-02T15:30:58.1434120Z       552 |   fireEvent.click(await screen.findByText("Discard pending submission"));
+2026-12-02T15:30:58.1434999Z     > 553 |   await screen.findByText("cancellation unknown");
+2026-12-02T15:30:58.1435539Z           |                ^
+2026-12-02T15:30:58.1436073Z       554 |   expect(readLaunchIntent(launchScope)).toEqual(intent);
+2026-12-02T15:30:58.1437341Z       555 |   expect((apiClient.post as jest.Mock).mock.calls[0][0]).toBe("/api/assignments/cancel-launch");
+2026-12-02T15:30:58.1438484Z       556 |   expect(screen.getByText("Check original submission")).toBeInTheDocument();
+2026-12-02T15:30:58.1438930Z 
+2026-12-02T15:30:58.1439202Z       at waitForWrapper (node_modules/@testing-library/dom/dist/wait-for.js:163:27)
+2026-12-02T15:30:58.1439737Z       at node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+2026-12-02T15:30:58.1440221Z       at components/assignments/__tests__/AssignmentPanel.test.tsx:553:16
+2026-12-02T15:30:58.1440722Z       at step (components/assignments/__tests__/AssignmentPanel.test.tsx:44:23)
+2026-12-02T15:30:58.1441275Z       at Object.next (components/assignments/__tests__/AssignmentPanel.test.tsx:25:53)
+2026-12-02T15:30:58.1441844Z       at fulfilled (components/assignments/__tests__/AssignmentPanel.test.tsx:16:58)
+2026-12-02T15:30:58.1442139Z 
+2026-12-02T15:30:58.4091539Z PASS lib/__tests__/assignment-launch-intent.test.ts
+2026-12-02T15:30:58.4095784Z   ● Console
+2026-12-02T15:30:58.4095915Z 
+2026-12-02T15:30:58.4096007Z     console.log
+2026-12-02T15:30:58.4096471Z       MSW server detected - fetch will be intercepted by MSW
+2026-12-02T15:30:58.4096701Z 
+2026-12-02T15:30:58.4096871Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T15:30:58.4097066Z 
+2026-12-02T15:30:58.7661400Z PASS tests/components/AssignmentPanel.test.tsx
+2026-12-02T15:30:58.7665157Z   ● Console
+2026-12-02T15:30:58.7665238Z 
+2026-12-02T15:30:58.7665314Z     console.log
+2026-12-02T15:30:58.7665522Z       MSW server detected - fetch will be intercepted by MSW
+2026-12-02T15:30:58.7665669Z 
+2026-12-02T15:30:58.7665763Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T15:30:58.7665893Z 
+2026-12-02T15:30:58.7683897Z 
+2026-12-02T15:30:58.7691155Z Test Suites: 1 failed, 2 passed, 3 total
+2026-12-02T15:30:58.7691605Z Tests:       1 failed, 27 passed, 28 total
+2026-12-02T15:30:58.7691941Z Snapshots:   0 total
+2026-12-02T15:30:58.7692189Z Time:        4.15 s
+2026-12-02T15:30:58.7693200Z Ran all test suites matching lib/__tests__/assignment-launch-intent.test.ts|components/assignments/__tests__/AssignmentPanel.test.tsx|tests/components/AssignmentPanel.test.tsx.
+2026-12-02T15:30:58.9112371Z ##[error]Process completed with exit code 1.
+2026-12-02T15:30:58.9236754Z Post job cleanup.
+2026-12-02T15:30:58.9881433Z [command]/usr/bin/git version
+2026-12-02T15:30:58.9916674Z git version 2.56.1
+2026-12-02T15:30:58.9945615Z Temporarily overriding HOME='/home/runner/work/_temp/7d363deb-913d-4160-b954-cd961a7b9015' before making global git config changes
+2026-12-02T15:30:58.9946481Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-02T15:30:58.9950116Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/atom/atom
+2026-12-02T15:30:58.9993414Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-02T15:30:59.0028166Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-02T15:30:59.0329333Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-02T15:30:59.0374628Z http.https://github.com/.extraheader
+2026-12-02T15:30:59.0383181Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-02T15:30:59.0429102Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-02T15:30:59.0716023Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-02T15:30:59.0749305Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-02T15:30:59.1145772Z Cleaning up orphan processes
+2026-12-02T15:30:59.1394709Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

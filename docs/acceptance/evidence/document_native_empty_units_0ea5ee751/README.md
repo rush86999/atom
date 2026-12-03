@@ -1,6 +1,10 @@
 # Native extraction evidence — candidate, not acceptance
 
-Final runtime source `0ea5ee751fc3`; controlled hosted results passed.
+Executed runtime source `0ea5ee751fc3`; its controlled hosted results passed.
+Current delivery integrates main `b23440f10211`: the full backend tree changes
+with accepted employee code. Document-family sources remain unchanged except
+the four additive CI metadata files. Fresh integrated diagnosis is pending;
+the prior153 passes are not relabeled as a new execution.
 Final required17/current-main/source/review remain pending; not accepted.
 This packet preserves original0e7 failures, intermediatee87 results and the
 four confirmed698 empty-cell failures. See verification.json for actual

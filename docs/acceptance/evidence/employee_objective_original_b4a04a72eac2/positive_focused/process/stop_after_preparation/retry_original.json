@@ -1,0 +1,442 @@
+{
+  "phase": "retry_original",
+  "pid": 2617,
+  "status_code": 200,
+  "body": {
+    "run_id": "3f9fb728-9332-514c-8fbe-b75934ee2d15",
+    "assignment": {
+      "run_id": "3f9fb728-9332-514c-8fbe-b75934ee2d15",
+      "assignment": {
+        "assignment_id": "asg-aba9aa5e2b854661",
+        "objective": "Prepare a customer delivery answer",
+        "employee_id": "lead-1",
+        "workspace_id": "ws-1",
+        "plan_revision": 1,
+        "status": "blocked",
+        "teaching_revision": "untrained",
+        "teaching_fingerprint": "b1ba0c8860f2aabd7a36cb968b740d8f",
+        "teaching_history": [],
+        "effective_lesson_ids": [],
+        "mappings": [],
+        "mapping_history": [],
+        "business_requirements": [],
+        "deliverables": [],
+        "sources": [
+          {
+            "binding": {
+              "access_scope": {
+                "tenant_id": "tenant-1",
+                "user_id": "lead-1",
+                "workspace_id": "ws-1"
+              },
+              "columns": [],
+              "coverage": {
+                "controlled_fixture": true,
+                "known": true,
+                "truncated": false
+              },
+              "dataset_name": null,
+              "document_id": null,
+              "external_id": null,
+              "internal_fixture": true,
+              "numeric_columns": [],
+              "original_file_name": "authorized-note.txt",
+              "representation": "file",
+              "resource_id": "fixture:authorized-note.txt",
+              "row_count": null,
+              "sheet": null,
+              "source": null,
+              "source_kind": null,
+              "source_version": "[prefix:c12a43ce834a]",
+              "tenant_id": "tenant-1",
+              "workspace_id": "ws-1"
+            },
+            "internal_fixture": true,
+            "kind": "document",
+            "path": "/home/runner/work/_temp/employee-launch-unit/test_original_preparation_surv0/authorized-note.txt"
+          }
+        ],
+        "authorized_actions": [
+          "retrieve"
+        ],
+        "standing_authority": null,
+        "budget": {
+          "active_wait": null,
+          "cost_mode": "hard",
+          "cost_overrun_usd": 0.0,
+          "cost_reservations": [],
+          "cost_usd": 0.0,
+          "cost_violation": null,
+          "deadline": null,
+          "elapsed_seconds": 0.0,
+          "max_attempts_per_step": 3,
+          "max_cost_usd": 0.0,
+          "max_steps": 9,
+          "max_wall_seconds": 900.0,
+          "paused_seconds": 0.0,
+          "reserved_cost_usd": 0.0,
+          "soft_limit_authorized_by": null,
+          "soft_limit_exceeded": false,
+          "started_at": "2026-12-02T17:15:25.885148+00:00",
+          "steps_started": 1,
+          "wait_credits": {},
+          "wait_credits_schema": 1,
+          "waiting_since": null,
+          "idle_ledger_schema": 2,
+          "idle_intervals": {},
+          "working_seconds": 1.51,
+          "wall_seconds": 1.51
+        },
+        "steps": [
+          {
+            "step_id": "source-1",
+            "title": "Read authorized-note.txt",
+            "operation_type": "retrieve",
+            "adapter": "document.read",
+            "depends_on": [],
+            "required": true,
+            "effect": "read_only",
+            "status": "applied",
+            "recovery_class": "terminal",
+            "operation_id": "7cea9606-551e-4515-884d-cdf5501f5f03",
+            "attempts": 0,
+            "result_summary": "read 36 characters from authorized-note.txt",
+            "result_value": null,
+            "result_unit": null,
+            "readiness": null,
+            "result_measure": null,
+            "prior_result_count": 0,
+            "artifact_revision": null,
+            "gap_ids": [],
+            "waiting": {},
+            "external_response": {},
+            "approval_request": {},
+            "standing_authority_receipt": {},
+            "failure": {}
+          }
+        ],
+        "created_at": "2026-12-02T17:15:18.700835+00:00",
+        "updated_at": "2026-12-02T17:15:27.388153+00:00",
+        "completed_at": "2026-12-02T17:15:27.375840+00:00",
+        "progress": {
+          "total_steps": 1,
+          "required_steps": 1,
+          "completed_steps": 1,
+          "waiting_steps": 0,
+          "failed_steps": 0,
+          "uncertain_steps": 0,
+          "open_gap_count": 0
+        }
+      },
+      "open_gaps": [],
+      "operations": [
+        {
+          "operation_id": "7cea9606-551e-4515-884d-cdf5501f5f03",
+          "step_id": "source-1",
+          "type": "retrieve",
+          "status": "applied",
+          "needs_reconciliation": false,
+          "outlook_verification_available": false,
+          "approval": {},
+          "uncertainty_reason": null,
+          "remote_id": null,
+          "provider_ref": null,
+          "result_summary": "read 36 characters from authorized-note.txt"
+        }
+      ]
+    },
+    "employee_job": {
+      "objective": "Prepare a customer delivery answer",
+      "identity": {
+        "employee_id": "lead-1",
+        "workspace_id": "ws-1",
+        "tenant_id": "tenant-1",
+        "execution_owner": "assignment"
+      },
+      "criteria": [
+        {
+          "criterion_id": "required_work_complete:assignment",
+          "kind": "required_work_complete",
+          "required": true,
+          "scope": {
+            "workspace_id": "ws-1"
+          },
+          "verifier": "required_work_complete"
+        },
+        {
+          "criterion_id": "employee_result:objective",
+          "kind": "employee_result",
+          "required": true,
+          "scope": {
+            "workspace_id": "ws-1"
+          },
+          "verifier": "employee_result"
+        }
+      ],
+      "facts": [],
+      "sources": [
+        {
+          "source_id": "fixture:authorized-note.txt",
+          "kind": "document",
+          "representation": "file",
+          "file_name": "authorized-note.txt",
+          "sheet": "",
+          "columns": [],
+          "numeric_columns": [],
+          "row_count": null,
+          "coverage": {
+            "controlled_fixture": true,
+            "known": true,
+            "truncated": false
+          },
+          "source_version": "[prefix:c12a43ce834a]",
+          "read": true,
+          "authorized": true,
+          "preview": {
+            "sampled": true,
+            "kind": "source_metadata_not_rows",
+            "total_count": null,
+            "shown_count": 0,
+            "omitted_count": null,
+            "note": "reasoning handle only; execution resolves full durable evidence under the existing proof rules"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "step_id": "source-1",
+          "title": "Read authorized-note.txt",
+          "status": "applied",
+          "required": true,
+          "effect": "read_only",
+          "requires": [],
+          "readiness": null,
+          "readiness_blocker": null,
+          "result_summary": "read 36 characters from authorized-note.txt"
+        }
+      ],
+      "open_obligations": [],
+      "business_requirements": [],
+      "waiting": [],
+      "ready_work": [],
+      "budget": {
+        "active_wait": null,
+        "cost_mode": "hard",
+        "cost_overrun_usd": 0.0,
+        "cost_reservations": [],
+        "cost_usd": 0.0,
+        "cost_violation": null,
+        "deadline": null,
+        "elapsed_seconds": 0.0,
+        "max_attempts_per_step": 3,
+        "max_cost_usd": 0.0,
+        "max_steps": 9,
+        "max_wall_seconds": 900.0,
+        "paused_seconds": 0.0,
+        "reserved_cost_usd": 0.0,
+        "soft_limit_authorized_by": null,
+        "soft_limit_exceeded": false,
+        "started_at": "2026-12-02T17:15:25.885148+00:00",
+        "steps_started": 1,
+        "wait_credits": {},
+        "wait_credits_schema": 1,
+        "waiting_since": null,
+        "idle_ledger_schema": 2,
+        "idle_intervals": {}
+      },
+      "status": "blocked",
+      "task_version": 12,
+      "plan_revision": 1,
+      "business_outcome": {
+        "basis": "criteria_unknown",
+        "verdict": null,
+        "state": "unresolved",
+        "declared_state": "blocked",
+        "outcome": {
+          "contract_version": 2,
+          "recorded_at": 1796231727.39648,
+          "execution_id": null,
+          "turn_id": null,
+          "objective": "Prepare a customer delivery answer",
+          "objective_state": {
+            "goal": "Prepare a customer delivery answer",
+            "target_entities": [],
+            "requested_attributes": [],
+            "source_constraints": {},
+            "authorized_actions": []
+          },
+          "objective_met": null,
+          "completion_criteria": [
+            {
+              "criterion_id": "required_work_complete:assignment",
+              "kind": "required_work_complete",
+              "required": true,
+              "scope": {
+                "workspace_id": "ws-1"
+              },
+              "verifier": "required_work_complete"
+            },
+            {
+              "criterion_id": "employee_result:objective",
+              "kind": "employee_result",
+              "required": true,
+              "scope": {
+                "workspace_id": "ws-1"
+              },
+              "verifier": "employee_result"
+            }
+          ],
+          "criterion_results": [
+            {
+              "criterion": "required_work_complete",
+              "met": true,
+              "verifier": "required_work_complete",
+              "evidence_refs": []
+            },
+            {
+              "criterion": "employee_result",
+              "met": null,
+              "verifier": "employee_result",
+              "evidence_refs": []
+            }
+          ],
+          "requested": {},
+          "source_constraints": {},
+          "authorized_actions": [
+            "retrieve"
+          ],
+          "tool_outcomes": [
+            {
+              "tool": "document.read",
+              "verified": true,
+              "outcome": "read 36 characters from authorized-note.txt",
+              "required": true,
+              "evidence_refs": [],
+              "criterion_ids": [],
+              "failure_layer": null,
+              "failure_owner": null
+            }
+          ],
+          "evidence_refs": [],
+          "evidence_ledger": {},
+          "gaps": [],
+          "implications": [],
+          "actions": [
+            {
+              "action_type": "retrieve",
+              "criterion_id": "",
+              "status": "applied",
+              "authorized": true,
+              "applied": true,
+              "required": true,
+              "evidence_refs": []
+            }
+          ],
+          "calculation": {},
+          "mutation": {},
+          "business_requirements": [],
+          "business_results": [],
+          "delivery": {},
+          "user_corrections": [],
+          "limitations": [],
+          "latency_s": null,
+          "cost_usd": null,
+          "scope": {
+            "workspace_id": "ws-1",
+            "teaching_revision": "untrained",
+            "plan_revision": 1
+          },
+          "policy_version": null,
+          "candidate_versions": {},
+          "learning_layers": {
+            "general_capability": {
+              "policy_version": null,
+              "candidate_versions": {}
+            },
+            "user_business_configuration": {
+              "scope": {
+                "workspace_id": "ws-1",
+                "teaching_revision": "untrained",
+                "plan_revision": 1
+              }
+            },
+            "task_evidence": {
+              "requested": {},
+              "evidence_refs": [],
+              "evidence_ledger": {},
+              "gap_count": 0,
+              "corrections": []
+            }
+          },
+          "failure_layer": null,
+          "failure_owner": null,
+          "success_kinds": {
+            "task_success": null,
+            "tool_success": null,
+            "delivery_success": null,
+            "task_success_basis": "criteria_unknown"
+          }
+        }
+      },
+      "routing_notice": null
+    },
+    "proposal": {
+      "clarification": null,
+      "evidence_reads": [
+        {
+          "action": "",
+          "arguments": {},
+          "reason": "",
+          "requires": [],
+          "source_id": "fixture:authorized-note.txt",
+          "step_id": "evidence-1",
+          "title": "Read note"
+        }
+      ],
+      "proposal_kind": "evidence_read",
+      "reason": "Read authorized note"
+    },
+    "proposal_source": "controlled_proposal",
+    "technical_fallback": false,
+    "proposal_errors": [],
+    "employee_routing": null,
+    "adaptive_rounds": [],
+    "plan_revision": 1,
+    "teaching_revision": "untrained",
+    "launch_kind": "employee_objective",
+    "launch_operation_id": "assignment-launch:7a286467-c1b0-519c-a011-4b5137cd3155",
+    "launch_identity": {
+      "request_id": "employee-process-original",
+      "actor_id": "lead-1",
+      "workspace_id": "ws-1",
+      "tenant_id": "tenant-1"
+    },
+    "launch_verification": {
+      "status": "verified",
+      "effect": "committed",
+      "audit_id": "assignment-launch:7a286467-c1b0-519c-a011-4b5137cd3155",
+      "effect_scope": "task_admission"
+    }
+  },
+  "writes": [
+    "UPDATE",
+    "INSERT",
+    "INSERT",
+    "UPDATE",
+    "INSERT",
+    "UPDATE",
+    "UPDATE",
+    "INSERT",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE",
+    "UPDATE"
+  ],
+  "proposals": [],
+  "external_network_attempts": []
+}

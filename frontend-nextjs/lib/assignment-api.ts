@@ -254,6 +254,8 @@ export async function createAssignment(payload: {
 }
 
 export async function createEmployeeAssignment(payload: {
+  idempotency_key?: string;
+  original_scope?: { actor_id: string; tenant_id: string; workspace_id: string };
   objective: string;
   conversation_id?: string;
   agent_id?: string;

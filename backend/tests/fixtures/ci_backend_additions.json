@@ -963,6 +963,21 @@
     "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_initial_material_probe.py tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -q --tb=short\n"
   },
   {
+    "name": "Run original employee preparation and dispatch-proof controls",
+    "env": {
+      "TESTING": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/employee_launch_ci.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/employee_launch_ci",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "testing",
+      "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1"
+    },
+    "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_employee_objective_launch_retry_probe.py tests/test_employee_launch_process_recovery.py tests/test_employee_preparation_dispatch_proof_probe.py -q --tb=short\n"
+  },
+  {
     "name": "Run native extraction empty-unit budget controls",
     "env": {
       "TESTING": "1",

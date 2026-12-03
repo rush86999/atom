@@ -1,7 +1,7 @@
 {
   "schema": "controlled-native-extraction-evidence-v1",
   "candidate_source_prefix": "0ea5ee751fc3",
-  "candidate_status": "Controlled hosted qualification passed at0ea; final delivery17/source/main/review pending, not accepted",
+  "candidate_status": "Current-main integration requires fresh qualification and17delivery checks; original0ea153pass proof retained",
   "original_negative": {
     "source_prefix": "0e7db0034412",
     "run": 46990598338,
@@ -72,5 +72,18 @@
     "No OCR/layout/production rollout/PostgreSQL/multiworker/soak/browser/whole-app claim",
     "All17 exact-head checks/source/evidence/main/review remain required"
   ],
-  "app_complete": false
+  "app_complete": false,
+  "current_main_integration": {
+    "main_prefix": "b23440f10211",
+    "document_family_source_blobs_unchanged_except": [
+      ".github/workflows/ci.yml",
+      "backend/tests/fixtures/ci_backend_additions.json",
+      "backend/tests/fixtures/ci_backend_core_extra.json",
+      "backend/tests/fixtures/ci_backend_layout_v2.json"
+    ],
+    "full_backend_tree_unchanged": false,
+    "new_diagnostic": "pending; no new result claimed",
+    "all_accepted_main_ci_steps_preserved": true,
+    "metadata_preservation_controls_passed": 4
+  }
 }
