@@ -30,3 +30,32 @@ Synthetic public API/in-app routing only. No live provider/model/mail/send, vend
 ## Coordination and original scope
 
 This work order serves the existing durable-employee, information-wait and human-review goals. It adds no new original claim or completion score. Read [the canonical goals index](../APP_GOALS_INDEX.json), [current goal map](../CURRENT_GOAL_MAP_2026_11_17.md), and [completion handoff](../APP_COMPLETION_HANDOFF_2026_12_02.md) first. Historical pending statements are dated observations; reconcile actual remote state. Keep the older stock draft preserved until its unique intent has been accounted for.
+
+## Established practice research — December3 preparation
+
+[Temporal message passing](https://docs.temporal.io/encyclopedia/workflow-message-passing) distinguishes read-only queries, asynchronous signals and tracked updates. A sender needing an acceptance/result receipt must not interpret asynchronous transport submission as completed work. Its [handler guidance](https://docs.temporal.io/handling-messages) calls out interleaving, idempotency and message-handler interaction with workflow state.
+
+[Microsoft durable external events](https://learn.microsoft.com/en-us/azure/durable-task/common/durable-task-external-events) describes waiting without keeping a worker active, correlation to a specific instance/event, duplicate delivery, and durable timeouts. These are reference patterns, not dependencies or evidence that Atom implements their guarantees.
+
+**Repo decision:** reuse existing task/question identities, idle ledger, information-wait settlement, notifications and guarded transitions. Do not add Temporal/Azure, another workflow engine, an outbound transport or a second inbox/outbox merely to resemble those references. Map the established concepts to actual fields/routes after1128/1129 integrate. If a necessary delivery/receipt primitive is absent, freeze that measured gap and design-review the smallest addition before claiming it exists.
+
+### Keep delivery routing separate from effect authority
+
+An intended recipient is a real, explicitly resolved person/contact, not a model-written party label. Bind actual identity and current scope for delivery; unresolved or ambiguous recipients remain missing information. The first synthetic probe must record what the ordinary UI/API actually supports, including a missing input/inbox boundary.
+
+Do not silently turn recipient selection into exclusive permission to answer: current authorized workspace collaboration may intentionally allow another current member to supply evidence. Preserve that policy unless an explicit supported requirement justifies a separately reviewed restriction. Routing to a person never grants that person execution, approval or spend authority. An answer is input evidence, not teaching or permission for the downstream effect.
+
+### Generic event contract to map, not a new API schema
+
+- Correlate accepted input to the original task/job, exact unresolved question/wait, current subject material and scope. Use an existing stable receipt/event identity for replay; do not deduplicate merely by answer text or a mutable party label.
+- Verify actor or transport identity through existing trusted mechanisms. Sender/recipient IDs supplied inside an untrusted payload cannot authorize themselves. No external transport is exercised by this work order.
+- Concurrent relevant answers compete through the existing guarded settlement; a winner remains preserved. An unrelated fact, stale source, changed question or cancelled/deadline-expired task cannot wake work.
+- A delivery acknowledgment, input acceptance, task resumption and verified final business result are separate observations. Preserve uncertainty and original operation identity; do not repeat an uncertain external send.
+- Preserve completed obligations and other unanswered facts; resume only unfinished eligible work. Waiting for days must not consume the active-work budget or require model polling.
+- Check early arrival explicitly. Use a proven existing retained-input mechanism if present; otherwise report a typed refusal/unsupported boundary. Do not promise buffering or silently discard a relevant event.
+
+### Additional decisive twins after dependency acceptance
+
+Capture recipient A finding the exact question and authorized colleague B supplying it under the actual collaboration policy; record the real actor and the original question/task identity. Include ambiguous recipient, inactive/reassigned recipient before claim, unrelated event, concurrent answers, early arrival, deadline/cancel before settlement, and restart after accepted input but before unfinished work resumes. Preserve all old negative records and the protected actual48hour clock. Synthetic process/transport doubles do not qualify a live vendor/provider, long-duration competence or final quote/business quality.
+
+This research changes the prepared work order only. No runtime implementation, schema, API, live send/provider action, new original claim or acceptance is added.
