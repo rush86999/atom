@@ -53,6 +53,21 @@ def test_recipient_receives_exact_question_once(question_request):
     task = env["lifecycle"].get_task(run_id)
     question, = open_unresolved_questions(task)
     assert question["recipient_binding"]["recipient_id"] == body["recipient_id"]
+
+    answer_path = f"/api/assignments/{run_id}/gaps/{question_id}/resolve"
+    answer = {"resolution": "Use approved parameter 42"}
+    settled = client.post(answer_path, json=answer)
+    assert settled.status_code == 200, settled.text
+    task_after = env["lifecycle"].get_task(run_id)
+    answered = next(q for q in task_after["task_revision"]["unresolved"]
+                    if q["question_id"] == question_id)
+    assert answered["status"] == "resolved"
+    assert answered["resolution_value"] == answer["resolution"]
+    assert env["users"]["member"].id in answered["resolution"]
+    version_after = task_after["task_version"]
+    assert client.post(answer_path, json=answer).json()["status"] == "already_resolved"
+    assert client.post(answer_path, json={"resolution": "Use 99"}).status_code == 409
+    assert env["lifecycle"].get_task(run_id)["task_version"] == version_after
     assert env["calls"]["send"] == 0
 
 
