@@ -12,6 +12,8 @@ Tests error scenarios including:
 import pytest
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -97,6 +99,40 @@ class TestReadinessErrors:
                 assert engine.pool.checkedout() == 0
         finally:
             engine.dispose()
+
+    def test_blocked_database_probe_times_out_and_does_not_start_another(
+        self, health_client, monkeypatch,
+    ):
+        from api import health_routes
+
+        started, release, closed = Event(), Event(), Event()
+        monkeypatch.setattr(health_routes, "DB_TIMEOUT_SECONDS", 0.05)
+
+        def blocked_query(*_):
+            started.set()
+            assert release.wait(timeout=5)
+            return MagicMock()
+
+        with health_client, patch("core.database.SessionLocal") as factory, ThreadPoolExecutor() as caller:
+            session = factory.return_value
+            session.execute.side_effect = blocked_query
+            session.close.side_effect = closed.set
+            request = caller.submit(health_client.get, "/health/ready")
+            try:
+                assert started.wait(timeout=2)
+                response = request.result(timeout=2)
+                assert response.status_code == 503
+                database = response.json()["detail"]["checks"]["database"]
+                assert database["healthy"] is False
+                assert "timeout" in database["message"].lower()
+                assert health_client.get("/health/ready").status_code == 503
+                assert not closed.is_set()
+                session.execute.assert_called_once()
+                factory.assert_called_once()
+            finally:
+                release.set()
+            assert closed.wait(timeout=2)
+            session.close.assert_called_once()
 
     def test_readiness_503_disk_full(self, health_client, monkeypatch):
         """Test readiness probe returns 503 when disk space is below threshold."""

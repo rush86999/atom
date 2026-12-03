@@ -17,6 +17,7 @@ import logging
 import psutil
 import time
 from datetime import datetime, timezone
+from threading import Lock
 from typing import Dict, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -33,7 +34,8 @@ router = APIRouter(tags=["Health"])
 
 # Constants for health checks
 MIN_DISK_GB = 1.0  # Minimum 1GB free space required
-DB_TIMEOUT_SECONDS = 5.0  # Database query timeout
+DB_TIMEOUT_SECONDS = 5.0  # Database probe response deadline
+_database_probe_lock = Lock()
 
 
 @router.get(
@@ -197,25 +199,19 @@ async def _check_database() -> Dict[str, Any]:
     """
     start_time = datetime.now()
     try:
-        # Run database check with timeout — BUG-115: Previously used
-        # next(get_db()) which suspended the generator and never ran the
-        # finally:db.close() → leaked one session per probe. Now creates
-        # and closes the session explicitly.
-        from core.database import SessionLocal
-        db_session = SessionLocal()
-        try:
-            result = await asyncio.wait_for(
-                _execute_db_query_session(db_session),
-                timeout=DB_TIMEOUT_SECONDS
-            )
-        finally:
-            db_session.close()
-
+        result = await asyncio.wait_for(
+            asyncio.to_thread(_run_database_probe), timeout=DB_TIMEOUT_SECONDS,
+        )
         latency_ms = (datetime.now() - start_time).total_seconds() * 1000
-
+        if result is None:
+            message = "Previous database probe is still running"
+        elif result:
+            message = "Database accessible"
+        else:
+            message = "Database probe returned no row"
         return {
-            "healthy": result,
-            "message": "Database accessible" if result else "Database probe returned no row",
+            "healthy": result is True,
+            "message": message,
             "latency_ms": round(latency_ms, 2),
         }
 
@@ -242,7 +238,24 @@ async def _check_database() -> Dict[str, Any]:
         }
 
 
-async def _execute_db_query_session(db_session) -> bool:
+def _run_database_probe() -> bool | None:
+    # A response timeout does not cancel a blocking driver call. Keep the
+    # session owned by its worker and admit at most one probe per process.
+    if not _database_probe_lock.acquire(blocking=False):
+        return None
+    try:
+        from core.database import SessionLocal
+
+        db_session = SessionLocal()
+        try:
+            return _execute_db_query_session(db_session)
+        finally:
+            db_session.close()
+    finally:
+        _database_probe_lock.release()
+
+
+def _execute_db_query_session(db_session) -> bool:
     """Execute SELECT 1 query to verify database connectivity (BUG-115 fix)."""
     try:
         result = db_session.execute(text("SELECT 1"))
