@@ -196,11 +196,12 @@ async def test_reserved_invoice_plan_preserves_exact_lookup_and_send_review(stor
     assert plan["employee_id"] == IDENTITY["user_id"]
     assert plan["workspace_id"] == IDENTITY["workspace_id"]
     assert plan["tenant_id"] == IDENTITY["tenant_id"]
-    lookup, draft, send, reply, commitment = plan["steps"]
+    lookup, draft, send, reply, commitment, ledger = plan["steps"]
     assert lookup["inputs"] == {"invoice_number": "INV-03"}
     assert draft["inputs"]["expected_invoice_id"] == {"$ref": "lookup.data.invoice_id"}
     assert send["approval"]["required"] is True
     assert send["inputs"]["draft_revision"] == {"$ref": "prepare.artifact.revision"}
     assert reply["depends_on"] == ["send"]
     assert commitment["depends_on"] == ["reply"]
+    assert ledger["depends_on"] == ["commitment", "lookup"]
     assert (await manager.read_invoice_launch_snapshot(execution_id)) == snapshot

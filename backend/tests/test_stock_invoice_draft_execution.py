@@ -18,7 +18,10 @@ from tests.test_assignment_routes import route_env
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("delivery", ["not_approved", "changed_invoice", "accepted_only", "verified_reply"])
+@pytest.mark.parametrize("delivery", [
+    "not_approved", "changed_invoice", "accepted_only", "verified_reply",
+    "recorded_paid", "replacement_paid",
+])
 async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     route_env, monkeypatch, tmp_path, delivery,
 ):
@@ -62,7 +65,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
 
     async def controlled_delivery(self, **payload):
         delivery_calls.append(payload)
-        if delivery == "verified_reply":
+        if delivery in ("verified_reply", "recorded_paid", "replacement_paid"):
             return {
                 "status": "sent_verified", "accepted": True, "verified": True,
                 "sent_items_verified": True, "draft_id": "synthetic-provider-draft",
@@ -124,10 +127,10 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
         await executor.execute(run_id)
         latest = executor.lifecycle.get_task(run_id)
         current = {step["step_id"]: step for step in latest["assignment"]["steps"]}
-        if delivery != "verified_reply":
+        if delivery not in ("verified_reply", "recorded_paid", "replacement_paid"):
             assert current["reply"]["status"] == "pending"
             assert current["commitment"]["status"] == "pending"
-        if delivery == "verified_reply":
+        if delivery in ("verified_reply", "recorded_paid", "replacement_paid"):
             assert current["send"]["status"] == "applied", current["send"]
             assert current["reply"]["status"] == "waiting", current["reply"]
             assert len(reply_probes) == 1
@@ -186,6 +189,32 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             assert commitment["result"]["data"]["settlement_asserted"] is False
             assert len(delivery_calls) == 1
             assert len(reply_probes) == 3
+            settlement = next(step for step in settled_record["assignment"]["steps"]
+                              if step["step_id"] == "ledger_payment")
+            assert settlement["status"] == "waiting", settlement
+            assert settlement["waiting"]["recorded_paid"] is False
+            if delivery in ("recorded_paid", "replacement_paid"):
+                with factory.begin() as db:
+                    paid = db.get(Invoice, "recorded-invoice")
+                    paid.status = InvoiceStatus.PAID
+                    if delivery == "replacement_paid":
+                        paid.id = "unrelated-invoice"
+                now += timedelta(days=1, seconds=1)
+                await executor.execute(run_id)
+                updated = executor.lifecycle.get_task(run_id)["assignment"]
+                settlement = next(step for step in updated["steps"]
+                                  if step["step_id"] == "ledger_payment")
+                if delivery == "recorded_paid":
+                    assert settlement["status"] == "applied", settlement
+                    assert settlement["result"]["data"]["recorded_paid"] is True
+                    assert settlement["result"]["data"]["provider_settlement_verified"] is False
+                    assert updated["status"] == "completed"
+                else:
+                    assert settlement["status"] == "waiting", settlement
+                    assert settlement["gap_ids"]
+                    assert updated["status"] != "completed"
+                assert len(delivery_calls) == 1
+                assert len(reply_probes) == 3
         elif delivery == "accepted_only":
             assert len(delivery_calls) == 1
             assert delivery_calls[0]["to_emails"] == ["invoice-recipient@example.test"]
@@ -210,7 +239,11 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             assert canvas.content["subject"] == "Payment reminder for invoice INV-009"
             amount = re.search(r"for ([0-9.]+) USD", canvas.content["body"])
             assert amount and Decimal(amount.group(1)) == Decimal("364.85")
-            assert db.get(Invoice, "recorded-invoice").status == InvoiceStatus.OPEN
+            if delivery == "replacement_paid":
+                assert db.get(Invoice, "unrelated-invoice").status == InvoiceStatus.PAID
+            else:
+                expected_status = InvoiceStatus.PAID if delivery == "recorded_paid" else InvoiceStatus.OPEN
+                assert db.get(Invoice, "recorded-invoice").status == expected_status
             assert db.query(AuditLog).filter(
                 AuditLog.description == "Original assignment admission recorded"
             ).count() == 1
