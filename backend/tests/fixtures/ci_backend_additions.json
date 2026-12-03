@@ -708,6 +708,19 @@
     "run": "mkdir -p \"${RUNNER_TEMP}/atom-m3-canonical/data\" \"${RUNNER_TEMP}/atom-m3-canonical/lancedb\"\npython -m pytest tests/test_m3_canonical_delivery_contract.py -q --tb=short --timeout=300 --timeout-method=thread\n"
   },
   {
+    "name": "Run workflow template read-only admission controls",
+    "env": {
+      "TESTING": "1",
+      "PYTHON_DOTENV_DISABLED": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/template_admission.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/template_admission",
+      "ATOM_LANCEDB_PATH": "${{ runner.temp }}/template_admission/lance",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "testing"
+    },
+    "run": "python -m pytest -p tests.controlled_network_guard tests/test_workflow_template_execution_admission.py tests/test_round89_workflow_execution_scope.py -q --tb=short --timeout=300 --timeout-method=thread\n"
+  },
+  {
     "name": "Run launcher world-storage preflight controls",
     "env": {
       "TESTING": "1",
