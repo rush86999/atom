@@ -1,7 +1,7 @@
 """Execute a stock invoice assignment against the local accounting ledger."""
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
 from types import SimpleNamespace
@@ -18,7 +18,7 @@ from tests.test_assignment_routes import route_env
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("delivery", ["not_approved", "changed_invoice", "accepted_only"])
+@pytest.mark.parametrize("delivery", ["not_approved", "changed_invoice", "accepted_only", "verified_reply"])
 async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     route_env, monkeypatch, tmp_path, delivery,
 ):
@@ -38,15 +38,43 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
         ))
 
     delivery_calls = []
+    reply_probes = []
+    now = datetime.now(timezone.utc)
+
+    class ControlledDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz is not None else now.replace(tzinfo=None)
+
+    async def controlled_reply(lifecycle, run_id, operation_id, **scope):
+        reply_probes.append((run_id, operation_id, scope))
+        assert scope == {**{"actor_id": "lead-1", "tenant_id": "tenant-1",
+                           "workspace_id": "ws-1"}, "reply": True}
+        if len(reply_probes) == 1:
+            return {"status": "not_found", "verified": False}
+        return {
+            "status": "reply_verified", "kind": "reply", "verified": True,
+            "direct_reply_verified": len(reply_probes) == 3,
+            "operation_id": operation_id, "message_id": "synthetic-provider-draft",
+            "reply_message_id": "synthetic-customer-reply", "conversation_id": "synthetic-thread",
+            "reply_sender": "invoice-recipient@example.test",
+        }
 
     async def controlled_delivery(self, **payload):
         delivery_calls.append(payload)
+        if delivery == "verified_reply":
+            return {
+                "status": "sent_verified", "accepted": True, "verified": True,
+                "sent_items_verified": True, "draft_id": "synthetic-provider-draft",
+            }
         return {
             "status": "send_accepted", "accepted": True,
             "verified": False, "draft_id": "synthetic-provider-draft",
         }
 
     monkeypatch.setattr(EmailCanvasService, "send_email", controlled_delivery)
+    monkeypatch.setattr("core.assignment_invoice.datetime", ControlledDateTime)
+    monkeypatch.setattr("core.outlook_draft_dispatch.read_outlook_dispatch_evidence", controlled_reply)
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'routes.db'}")
     async_sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -64,6 +92,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
         )
         snapshot = await manager.read_invoice_launch_snapshot(execution_id)
         executor = route_env["executor"]
+        executor.clock = lambda: now.timestamp()
         with factory() as db:
             attached = await attach_reserved_invoice(
                 db, actor_user=SimpleNamespace(id="lead-1"), snapshot=snapshot,
@@ -95,9 +124,33 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
         await executor.execute(run_id)
         latest = executor.lifecycle.get_task(run_id)
         current = {step["step_id"]: step for step in latest["assignment"]["steps"]}
-        assert current["reply"]["status"] == "pending"
-        assert current["commitment"]["status"] == "pending"
-        if delivery == "accepted_only":
+        if delivery != "verified_reply":
+            assert current["reply"]["status"] == "pending"
+            assert current["commitment"]["status"] == "pending"
+        if delivery == "verified_reply":
+            assert current["send"]["status"] == "applied", current["send"]
+            assert current["reply"]["status"] == "waiting", current["reply"]
+            assert len(reply_probes) == 1
+            await executor.execute(run_id)
+            assert len(reply_probes) == 1
+
+            now += timedelta(minutes=16)
+            await executor.execute(run_id)
+            current = {step["step_id"]: step for step in executor.lifecycle.get_task(run_id)["assignment"]["steps"]}
+            assert current["reply"]["status"] == "waiting", current["reply"]
+            assert len(reply_probes) == 2
+
+            now += timedelta(minutes=16)
+            await executor.execute(run_id)
+            current = {step["step_id"]: step for step in executor.lifecycle.get_task(run_id)["assignment"]["steps"]}
+            assert current["reply"]["status"] == "applied", current["reply"]
+            evidence = current["reply"]["result"]["data"]
+            assert evidence["reply_message_id"] == "synthetic-customer-reply"
+            assert evidence["settled"] is False
+            assert len(delivery_calls) == 1
+            assert len(reply_probes) == 3
+            assert len({(run, operation) for run, operation, _ in reply_probes}) == 1
+        elif delivery == "accepted_only":
             assert len(delivery_calls) == 1
             assert delivery_calls[0]["to_emails"] == ["invoice-recipient@example.test"]
             assert current["send"]["status"] == "uncertain", current["send"]
