@@ -251,6 +251,73 @@ def _is_matching_invoice_reservation(
     return stored_owner == account_owner_user_id
 
 
+async def _claim_invoice_launch_authority(
+    db: AsyncSession, identity: Dict[str, str], account_owner: Optional[str],
+) -> None:
+    """Bind current invoice launch authority in the reservation transaction."""
+    from core.models import User, Workspace, user_workspaces
+    from core.workflow_event_worker import _actor_has_run_permission, _actor_is_active
+
+    tenant_id = identity["tenant_id"]
+    workspace_id = identity["workspace_id"]
+    workspace = await db.execute(
+        update(Workspace).where(
+            Workspace.id == workspace_id,
+            Workspace.tenant_id == tenant_id,
+            func.lower(func.trim(func.coalesce(Workspace.status, ""))).in_(
+                ("", "active", "trial")),
+        ).values(status=Workspace.status, updated_at=Workspace.updated_at)
+    )
+    if workspace.rowcount != 1:
+        raise PermissionError("Invoice launch workspace is unavailable")
+
+    result = await db.execute(select(User).where(User.id == identity["user_id"]))
+    actor = result.scalar_one_or_none()
+    if (actor is None or actor.tenant_id != tenant_id
+            or actor.workspace_id != workspace_id or not _actor_is_active(actor)
+            or not _actor_has_run_permission(actor)):
+        raise PermissionError("Invoice launch caller authority changed")
+    caller = await db.execute(update(User).where(
+        User.id == actor.id,
+        User.workspace_id == workspace_id,
+        User.tenant_id == tenant_id,
+        User.status == actor.status,
+        User.is_active.is_(True),
+        User.role == actor.role,
+    ).values(status=User.status, updated_at=User.updated_at))
+    if caller.rowcount != 1:
+        raise PermissionError("Invoice launch caller authority changed")
+
+    if account_owner is None:
+        return
+    result = await db.execute(select(User.workspace_id).where(
+        User.id == account_owner,
+        User.tenant_id == tenant_id,
+        User.is_active.is_(True),
+        func.lower(User.status) == "active",
+    ))
+    owner = result.one_or_none()
+    if owner is None:
+        raise PermissionError("Invoice account owner is unavailable")
+    claimed_owner = await db.execute(update(User).where(
+        User.id == account_owner,
+        User.tenant_id == tenant_id,
+        User.workspace_id == owner.workspace_id,
+        User.is_active.is_(True),
+        func.lower(User.status) == "active",
+    ).values(status=User.status, updated_at=User.updated_at))
+    if claimed_owner.rowcount != 1:
+        raise PermissionError("Invoice account owner is unavailable")
+    if owner.workspace_id == workspace_id:
+        return
+    membership = await db.execute(update(user_workspaces).where(
+        user_workspaces.c.user_id == account_owner,
+        user_workspaces.c.workspace_id == workspace_id,
+    ).values(user_id=user_workspaces.c.user_id))
+    if membership.rowcount != 1:
+        raise PermissionError("Invoice account owner is unavailable")
+
+
 def normalize_scope_token(value: Any) -> str:
     """Normalize an authoritative identity value to a JSON/pickle-safe token.
 
@@ -539,7 +606,6 @@ class ExecutionStateManager:
         *,
         identity: Optional[Dict[str, Any]],
         idempotency_key: str,
-        authority_guard,
         account_owner_user_id: Optional[str] = None,
     ) -> Tuple[str, bool]:
         """Reserve one deterministic invoice-launch execution.
@@ -553,8 +619,6 @@ class ExecutionStateManager:
         any review or assignment exists, so a later competing retry cannot
         silently substitute a different owner for the same approved review.
         """
-        if not callable(authority_guard):
-            raise ValueError("Invoice reservation requires an authority guard")
         digest, trusted, account_owner, execution_id = (
             _prepare_invoice_launch_slot(
                 invoice_number, identity, idempotency_key, account_owner_user_id
@@ -569,7 +633,7 @@ class ExecutionStateManager:
         }
         try:
             async with get_async_db_session() as db:
-                await authority_guard(db, dict(trusted), account_owner)
+                await _claim_invoice_launch_authority(db, trusted, account_owner)
                 execution = WorkflowExecution(
                     execution_id=execution_id,
                     workflow_id=INVOICE_LAUNCH_WORKFLOW_ID,
@@ -601,14 +665,14 @@ class ExecutionStateManager:
                 raise
             original = await self.find_invoice_launch_reservation(
                 invoice_number, identity=trusted, idempotency_key=idempotency_key,
-                authority_guard=authority_guard, account_owner_user_id=account_owner)
+                account_owner_user_id=account_owner)
             if original is None:
                 raise
             return original, False
 
         original = await self.find_invoice_launch_reservation(
             invoice_number, identity=trusted, idempotency_key=idempotency_key,
-            authority_guard=authority_guard, account_owner_user_id=account_owner)
+            account_owner_user_id=account_owner)
         if original is None:
             raise RuntimeError("Committed invoice reservation could not be read back")
         return original, True
@@ -619,7 +683,6 @@ class ExecutionStateManager:
         *,
         identity: Optional[Dict[str, Any]],
         idempotency_key: str,
-        authority_guard,
         account_owner_user_id: Optional[str] = None,
     ) -> Optional[str]:
         """Find the durable execution already reserved for this exact intent.
@@ -630,8 +693,6 @@ class ExecutionStateManager:
         or scope raises the same :class:`InvoiceLaunchConflict` as
         :meth:`reserve_invoice_launch`.
         """
-        if not callable(authority_guard):
-            raise ValueError("Invoice reservation requires an authority guard")
         digest, trusted, account_owner, execution_id = (
             _prepare_invoice_launch_slot(
                 invoice_number, identity, idempotency_key, account_owner_user_id
@@ -639,7 +700,7 @@ class ExecutionStateManager:
         )
 
         async with get_async_db_session() as db:
-            await authority_guard(db, dict(trusted), account_owner)
+            await _claim_invoice_launch_authority(db, trusted, account_owner)
             result = await db.execute(select(WorkflowExecution).where(
                 WorkflowExecution.execution_id == execution_id))
             existing = result.scalar_one_or_none()

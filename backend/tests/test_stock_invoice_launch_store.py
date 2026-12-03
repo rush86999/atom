@@ -6,11 +6,11 @@ import json
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import core.execution_state_manager as esm
-from core.models import User, WorkflowExecution
+from core.models import User, WorkflowExecution, Workspace, user_workspaces
 
 IDENTITY = {"user_id": "owner-1", "tenant_id": "tenant-1", "workspace_id": "workspace-1"}
 
@@ -22,8 +22,9 @@ async def store(tmp_path, monkeypatch):
         connect_args={"timeout": 30},
     )
     async with engine.begin() as connection:
-        await connection.run_sync(User.__table__.create)
-        await connection.run_sync(WorkflowExecution.__table__.create)
+        for table in (Workspace.__table__, User.__table__, user_workspaces,
+                      WorkflowExecution.__table__):
+            await connection.run_sync(table.create)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     @asynccontextmanager
@@ -33,11 +34,24 @@ async def store(tmp_path, monkeypatch):
 
     monkeypatch.setattr(esm, "get_async_db_session", session)
     async with sessions.begin() as db:
+        db.add(Workspace(
+            id=IDENTITY["workspace_id"], tenant_id=IDENTITY["tenant_id"],
+            name="Invoice workspace", status="active",
+        ))
         db.add(User(
             id=IDENTITY["user_id"], email="owner@example.test",
             first_name="Fixture", last_name="Owner", role="admin", status="active",
             workspace_id=IDENTITY["workspace_id"], tenant_id=IDENTITY["tenant_id"],
             is_active=True,
+        ))
+        db.add(User(
+            id="owner-2", email="member@example.test",
+            first_name="Fixture", last_name="Recipient", role="member", status="active",
+            workspace_id=None, tenant_id=IDENTITY["tenant_id"], is_active=True,
+        ))
+        await db.flush()
+        await db.execute(user_workspaces.insert().values(
+            user_id="owner-2", workspace_id=IDENTITY["workspace_id"],
         ))
     try:
         yield esm.ExecutionStateManager(), sessions
@@ -45,25 +59,11 @@ async def store(tmp_path, monkeypatch):
         await engine.dispose()
 
 
-async def claim_actor(db, identity, account_owner):
-    """Controlled predicate for testing the real transactional guard boundary."""
-    assert account_owner is None or account_owner in {"owner-1", "owner-2"}
-    claimed = await db.execute(update(User).where(
-        User.id == identity["user_id"],
-        User.workspace_id == identity["workspace_id"],
-        User.tenant_id == identity["tenant_id"],
-        User.status == "active",
-        User.is_active.is_(True),
-    ).values(status=User.status, updated_at=User.updated_at))
-    if claimed.rowcount != 1:
-        raise PermissionError("fixture authority changed")
-
-
 @pytest.mark.asyncio
 async def test_concurrent_replay_binds_one_exact_invoice_and_account_owner(store):
     manager, sessions = store
     options = dict(identity=IDENTITY, idempotency_key="original-click",
-                   authority_guard=claim_actor, account_owner_user_id="owner-1")
+                   account_owner_user_id="owner-1")
     results = await asyncio.gather(*(
         manager.reserve_invoice_launch(" INV-001 ", **options) for _ in range(5)
     ))
@@ -93,8 +93,7 @@ async def test_concurrent_replay_binds_one_exact_invoice_and_account_owner(store
 @pytest.mark.asyncio
 async def test_readback_refuses_mutated_material_and_revoked_authority(store):
     manager, sessions = store
-    options = dict(identity=IDENTITY, idempotency_key="original-click",
-                   authority_guard=claim_actor)
+    options = dict(identity=IDENTITY, idempotency_key="original-click")
     assert await manager.find_invoice_launch_reservation("INV-1", **options) is None
     execution_id, created = await manager.reserve_invoice_launch("INV-1", **options)
     assert created
@@ -111,5 +110,31 @@ async def test_readback_refuses_mutated_material_and_revoked_authority(store):
         await manager.find_invoice_launch_reservation("INV-1", **options)
     with pytest.raises(PermissionError):
         await manager.reserve_invoice_launch("INV-1", **{**options, "idempotency_key": "new-click"})
+    async with sessions() as db:
+        assert await db.scalar(select(func.count()).select_from(WorkflowExecution)) == 1
+
+@pytest.mark.asyncio
+async def test_inactive_workspace_revoked_permission_and_owner_membership_are_refused(store):
+    manager, sessions = store
+    options = dict(identity=IDENTITY, idempotency_key="original-click",
+                   account_owner_user_id="owner-2")
+    execution_id, created = await manager.reserve_invoice_launch("INV-2", **options)
+    assert created
+    assert await manager.find_invoice_launch_reservation("INV-2", **options) == execution_id
+
+    async with sessions.begin() as db:
+        await db.execute(delete(user_workspaces).where(user_workspaces.c.user_id == "owner-2"))
+    with pytest.raises(PermissionError, match="account owner"):
+        await manager.find_invoice_launch_reservation("INV-2", **options)
+
+    async with sessions.begin() as db:
+        await db.execute(update(User).where(User.id == IDENTITY["user_id"]).values(role="viewer"))
+    with pytest.raises(PermissionError, match="caller authority"):
+        await manager.reserve_invoice_launch("INV-2", identity=IDENTITY, idempotency_key="other")
+
+    async with sessions.begin() as db:
+        await db.execute(update(Workspace).values(status="inactive"))
+    with pytest.raises(PermissionError, match="workspace"):
+        await manager.reserve_invoice_launch("INV-2", identity=IDENTITY, idempotency_key="other")
     async with sessions() as db:
         assert await db.scalar(select(func.count()).select_from(WorkflowExecution)) == 1
