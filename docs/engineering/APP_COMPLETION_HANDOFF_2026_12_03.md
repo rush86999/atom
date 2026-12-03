@@ -271,3 +271,12 @@ exact hosted gates to pass.
   count includes an optional check. The exact backend and quickstart gates
   remain queued. The separate hosted browser evidence still matches four
   source identities in the new merge preview and both captured artifacts.
+
+On the same `c7053eefc` checkout, two additional Python 3.14 process
+controls passed. The two recovery workers recorded resume counts of 0
+and 1 after a crash with an accepted answer, leaving one durable task.
+A wait that expired during downtime ended the original job and execution,
+refused a late answer with HTTP 409, and created no task. Logs:
+`/private/tmp/atom-concurrent-wait-314.BI2vGs/result.log` and
+`/private/tmp/atom-wait-expiry-314.NKih4c/result.log`. These runs use
+synthetic inputs and scratch SQLite.
