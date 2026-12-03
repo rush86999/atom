@@ -216,3 +216,12 @@ All 73 relative file targets in the main goal map resolve. The first Mermaid
 block in the training and graduation guide matches the retained diagram.
 [PR #1167](https://github.com/rush86999/atom/pull/1167) clarifies the evidence
 recorded by graduation audits. The broader reference accuracy audit remains open.
+
+The same main source passed 57 Python 3.14 controls in
+`test_autonomy_policy_gate.py`, `test_never_autonomous_task_scope.py` and
+`test_never_autonomous_review_authority.py`. They cover mandatory review for
+mature agents, task-scoped exceptions, reviewer authority and workflow
+resumption. The controlled run is retained locally at
+`/private/tmp/atom-domain-policy-check.gvkKzZ/result.log`. This verifies
+enforcement of current exceptions. End-to-end autonomy across ordinary work
+still requires qualification.
