@@ -35,6 +35,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -207,15 +208,26 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--world", default=None)
+    ap.add_argument("--python", type=Path, default=None,
+                    help="Python with the acceptance dependencies installed")
+    ap.add_argument("--preflight-only", action="store_true",
+                    help="Check the configured test store and interpreter without launching the app")
     ap.add_argument("--backend-port", type=int, default=8061)
     ap.add_argument("--frontend-port", type=int, default=3161)
     args = ap.parse_args()
 
+    nonce = uuid.uuid4().hex[:10]
+    world_name = args.world or f"grad_ordinary_ui_{int(time.time())}_{nonce}"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}", world_name):
+        ap.error("--world must be one directory name without path separators")
+    settings = WSG.load_config()
+    world = settings.root / world_name
+    if args.python is not None:
+        R.VENV_PY = args.python.expanduser().absolute()
+    if not R.VENV_PY.is_file() or not os.access(R.VENV_PY, os.X_OK):
+        ap.error("The acceptance Python is unavailable. Supply --python with an installed interpreter.")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    nonce = uuid.uuid4().hex[:10]
-    world_name = args.world or f"grad_ordinary_ui_6da_{int(time.time())}_{nonce}"
-    world = R.BACKEND / "data" / "acceptance_worlds" / world_name
     result = {
         "status": "STARTED",
         "world": world_name,
@@ -239,16 +251,27 @@ def main() -> int:
     frontend_proc = None
     try:
         R.require_storage_ready()
-        report = WSG.preflight()
+        report = WSG.preflight(settings)
         result["storage_preflight"] = report.summary()
         if not report.ok:
             raise RuntimeError(f"storage preflight failed: {report.summary()}")
         result["runners_before"] = WSG.list_runners()
+        if world.exists() or world.is_symlink():
+            raise RuntimeError(f"refusing to reuse existing world: {world}")
+        if args.preflight_only:
+            space = R._check_disk_before_world(world, full_dev_db=False)
+            result["storage_estimate"] = space.as_dict()
+            interpreter = subprocess.run(
+                [str(R.VENV_PY), "-c", "import fastapi, playwright, sqlalchemy, uvicorn"],
+                capture_output=True, text=True, timeout=30,
+            )
+            if interpreter.returncode:
+                raise RuntimeError("The acceptance Python is missing required dependencies")
+            result["status"] = "PREFLIGHT_PASS"
+            return 0
+
         C5.ensure_port_free(args.backend_port)
         C5.ensure_port_free(args.frontend_port)
-        if world.exists():
-            raise RuntimeError(f"refusing to reuse existing world: {world}")
-
         R.build_world.snapshot_working_tree = True
         R.build_world.full_dev_db = False
         R.build_world(world, refreeze_db=True)
