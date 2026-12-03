@@ -1,0 +1,291 @@
+{
+  "public_artifacts": "derivatives unless explicitly unchanged PNG",
+  "originals": "unchanged private retained records; private full-digest map held by verifier",
+  "entries": [
+    {
+      "artifact": "negative_original/executed-source.txt",
+      "original_name": "executed-source.txt",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "negative_original/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "negative_original/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "negative_dispatch_reset/executed-source.txt",
+      "original_name": "executed-source.txt",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "negative_dispatch_reset/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "negative_dispatch_reset/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/executed-source.txt",
+      "original_name": "executed-source.txt",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/RESULT.json",
+      "original_name": "RESULT.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/inspect.json",
+      "original_name": "inspect.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/inspect.stderr",
+      "original_name": "inspect.stderr",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/inspect.stdout",
+      "original_name": "inspect.stdout",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/retry_original.json",
+      "original_name": "retry_original.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/retry_original.stderr",
+      "original_name": "retry_original.stderr",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/retry_original.stdout",
+      "original_name": "retry_original.stdout",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/stop_after_preparation.json",
+      "original_name": "stop_after_preparation.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/stop_after_preparation.stderr",
+      "original_name": "stop_after_preparation.stderr",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_after_preparation/stop_after_preparation.stdout",
+      "original_name": "stop_after_preparation.stdout",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/RESULT.json",
+      "original_name": "RESULT.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/inspect.json",
+      "original_name": "inspect.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/inspect.stderr",
+      "original_name": "inspect.stderr",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/inspect.stdout",
+      "original_name": "inspect.stdout",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/retry_original.json",
+      "original_name": "retry_original.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/retry_original.stderr",
+      "original_name": "retry_original.stderr",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/retry_original.stdout",
+      "original_name": "retry_original.stdout",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/stop_during_proposal.json",
+      "original_name": "stop_during_proposal.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/stop_during_proposal.stderr",
+      "original_name": "stop_during_proposal.stderr",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/process/stop_during_proposal/stop_during_proposal.stdout",
+      "original_name": "stop_during_proposal.stdout",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "positive_focused/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/COMPARISON.json",
+      "original_name": "COMPARISON.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/RESULTS.json",
+      "original_name": "RESULTS.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/executor_plan/command.json",
+      "original_name": "command.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/executor_plan/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/executor_plan/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/lifecycle/command.json",
+      "original_name": "command.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/lifecycle/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/lifecycle/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/routes/command.json",
+      "original_name": "command.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/routes/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/baseline/routes/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/executor_plan/command.json",
+      "original_name": "command.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/executor_plan/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/executor_plan/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/lifecycle/command.json",
+      "original_name": "command.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/lifecycle/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/lifecycle/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/routes/command.json",
+      "original_name": "command.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/routes/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "affected/candidate/routes/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "served/employee-browser/test_actual_employee_panel_rec0/browser-result.json",
+      "original_name": "browser-result.json",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "served/employee-browser/test_actual_employee_panel_rec0/lost-original.png",
+      "original_name": "lost-original.png",
+      "transformation": "unchanged PNG bytes"
+    },
+    {
+      "artifact": "served/employee-browser/test_actual_employee_panel_rec0/recovered-original.png",
+      "original_name": "recovered-original.png",
+      "transformation": "unchanged PNG bytes"
+    },
+    {
+      "artifact": "served/employee-browser-evidence/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "served/employee-browser-evidence/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "frontend/58ae.log",
+      "original_name": "employee-browser-state-58ae.raw.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "frontend/2816.log",
+      "original_name": "employee-browser-state-2816.raw.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "frontend/b4a.log",
+      "original_name": "employee-browser-state-b4a.raw.log",
+      "transformation": "text derivative: ANSI removed; full40/64hex shortened and labeled prefix; original retained unchanged privately"
+    }
+  ]
+}

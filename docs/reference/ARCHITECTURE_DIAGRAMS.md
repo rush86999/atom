@@ -872,9 +872,9 @@ graph TB
 
 - [Citation System Guide](../intelligence/jit-facts.md) - Business fact management
 - [JIT Fact Provision System](../intelligence/jit-facts.md) - Real-time retrieval
-- [Agent World Model](../backend/core/agent_world_model.py) - Core implementation
-- [LanceDB Handler](../backend/core/lancedb_handler.py) - Vector database
-- [Docling Processor](../backend/core/docling_processor.py) - Document parsing
+- [Agent World Model](../../backend/core/agent_world_model.py) - Core implementation
+- [LanceDB Handler](../../backend/core/lancedb_handler.py) - Vector database
+- [Docling Processor](../../backend/core/docling_processor.py) - Document parsing
 
 ---
 

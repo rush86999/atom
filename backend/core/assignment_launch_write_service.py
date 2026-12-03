@@ -152,7 +152,9 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
     """Atomically stage goal/run/plan and receipt, or inspect the original.
 
     The original payload is captured before preparation can fill derived fields.
-    Preparation uses existing source/planner policies; it never executes work.
+    Preparation uses existing source/planner policies. A model-backed caller
+    must separately admit and retain its proposal dispatch before invoking it;
+    this transaction owns task admission, not exactly-once provider execution.
     """
     if decisions.caller_work_pending(db) or caller_has_orm_writes(db):
         return decisions._not_applied('Finish caller-owned work before starting an assignment')
