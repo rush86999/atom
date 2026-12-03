@@ -64,6 +64,7 @@ def _stale_active_minutes() -> float:
 
 async def _resume_woken_run(
     svc, run_id: str, event: Dict[str, Any], *, assignment_reply: bool = False,
+    expected_wait_revision: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Resume the durable work a wake event unblocked.
 
@@ -98,6 +99,7 @@ async def _resume_woken_run(
                     value=event.get("value"),
                     reply_id=(
                         str(reply_id) if reply_id is not None else None),
+                    expected_wait_revision=expected_wait_revision,
                 )
                 if (result.get("status") not in ("resolved", "resumed")
                         or result.get("replayed")):
@@ -150,14 +152,16 @@ async def ingest_event(event: Dict[str, Any],
             if correlation and (spec.get("match_exact") or {}).get(
                 "correlation_id"
             ) == correlation:
-                if not svc._match_wait(spec, event):
+                revision = run.get("material_revision")
+                if type(revision) is not int or not svc._match_wait(spec, event):
                     skipped += 1
                     continue
                 # An exact event can carry an incomplete or refused answer.
                 # The assignment settles its durable reply before its own
                 # wake projection consumes the GoalRun wait.
                 result = await _resume_woken_run(
-                    svc, run["id"], event, assignment_reply=True)
+                    svc, run["id"], event, assignment_reply=True,
+                    expected_wait_revision=revision)
                 if result.get("assignment_reply_accepted"):
                     woke.append(run["id"])
                 else:

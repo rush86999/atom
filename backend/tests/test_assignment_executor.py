@@ -640,11 +640,12 @@ def test_cancellation_prevents_unstarted_effect(env, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "incomplete_first,interrupt_resume",
-    [(False, False), (True, False), (True, True)],
+    "incomplete_first,interrupt_resume,replace_before_settlement",
+    [(False, False, False), (True, False, False), (True, True, False),
+     (False, False, True)],
 )
 def test_external_reply_matches_exact_correlation_once(
-    env, incomplete_first, interrupt_resume,
+    env, monkeypatch, incomplete_first, interrupt_resume, replace_before_settlement,
 ):
     async def wait_reply(inputs, context):
         step = context.get("step") or {}
@@ -715,6 +716,29 @@ def test_external_reply_matches_exact_correlation_once(
         "source": "outlook",
         "summary": "12.50" if incomplete_first else "approved reference REF-9",
     }
+
+    if replace_before_settlement:
+        original = env["runs"].get_run(run_id)["waiting_on"]
+        before = env["lifecycle"].get_assignment(run_id)
+        settle = AssignmentExecutor.record_external_response
+
+        def replace_then_settle(self, *args, **kwargs):
+            env["runs"].set_wait(run_id, {
+                **original, "match": {"subject": "updated request"},
+            })
+            return settle(self, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(AssignmentExecutor, "record_external_response", replace_then_settle)
+            stale = _run(ingest_event(
+                event, workspace_id="ws_assign", tenant_id="tenant_assign",
+                session_factory=env["factory"]))
+        assert stale["woke"] == []
+        assert env["lifecycle"].get_assignment(run_id) == before
+        assert env["runs"].get_run(run_id)["waiting_on"]["match"] == {
+            "subject": "updated request",
+        }
+        env["runs"].set_wait(run_id, original)
 
     if interrupt_resume:
         worker = """
