@@ -475,7 +475,7 @@ def start_frontend_copy(backend_port: int, fe_port: int,
     log = (world_dir / "preview_frontend.log").open("ab")
     proc = subprocess.Popen(
         ["node", "node_modules/next/dist/bin/next", "dev", "--webpack",
-         "-p", str(fe_port)],
+         "--hostname", "127.0.0.1", "-p", str(fe_port)],
         cwd=str(dst), env=env, stdout=log, stderr=subprocess.STDOUT,
         start_new_session=True)
     import httpx

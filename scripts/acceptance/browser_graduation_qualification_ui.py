@@ -258,6 +258,14 @@ def main() -> int:
         result["runners_before"] = WSG.list_runners()
         if world.exists() or world.is_symlink():
             raise RuntimeError(f"refusing to reuse existing world: {world}")
+        try:
+            with sync_playwright():
+                pass
+        except (OSError, RuntimeError) as exc:
+            raise RuntimeError(
+                "The harness Python cannot start the installed Playwright driver"
+            ) from exc
+
         if args.preflight_only:
             space = R._check_disk_before_world(world, full_dev_db=False)
             result["storage_estimate"] = space.as_dict()
