@@ -1,0 +1,125 @@
+{
+  "all_public_copied_text_is_labeled_derivative": true,
+  "transformations": "ANSI removed; full40/64hex values replaced by labeled12prefixes. Captured log whitespace retained. Selected test-step logs are excerpts, not complete job logs. JSON payload counts/booleans/status semantics unchanged.",
+  "separate_worlds_per_run": true,
+  "source_restored_positive_snapshots_are_byte_identical_originals": true,
+  "raw_dump_and_credentials": "Not uploaded and not a retained user backup. Original JSON proof and developer CI logs retained privately.",
+  "files": [
+    {
+      "path": "negative/7f644/result.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/7f644/diagnostics.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/71782/result.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/71782/diagnostics.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/0075/result.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/0075/diagnostics.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/ab704/result.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/ab704/diagnostics.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/diagnostics.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/restored-snapshot.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 8267,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/result.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 7,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/source-snapshot.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 8267,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "logs/hosted-qualification-steps.log",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": true,
+      "selected_steps": [
+        "Current initializer, exact restore and canonical API restart twins",
+        "Offline guard and hosted-only admission controls"
+      ]
+    },
+    {
+      "path": "negative/ab704/catalog-difference.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 2,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/23431/result.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "negative/23431/diagnostics.json",
+      "ansi_removed": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    }
+  ],
+  "earliest234_cleanup": "not recorded; do not infer historical absence"
+}

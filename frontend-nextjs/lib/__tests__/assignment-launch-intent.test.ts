@@ -54,3 +54,23 @@ it('storage failure prevents any transport', () => {
   const spy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
   try { expect(start).toThrow(); expect(post).not.toHaveBeenCalled(); } finally { spy.mockRestore(); }
 });
+
+it('retains employee mode and reconciles that same original after reload', async () => {
+  const intent = beginLaunchIntent(scope, { objective: 'Original employee work', use_model: true }, 'employee_objective');
+  post.mockRejectedValueOnce(new Error('lost employee response'));
+  await expect(runLaunchIntent(intent, 'submit')).rejects.toThrow();
+  expect(readLaunchIntent(scope)).toEqual(intent);
+  expect(post.mock.calls[0][0]).toBe('/api/assignments/from-objective');
+  const body = { ...result(intent), launch_kind: 'employee_objective' };
+  post.mockResolvedValue({ data: body });
+  await runLaunchIntent(readLaunchIntent(scope)!, 'inspect');
+  expect(post.mock.calls[1][0]).toBe('/api/assignments/from-objective/reconcile-launch');
+  expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+  expect(() => start()).toThrow();
+});
+it('employee recovery refuses a response from another launch mode', async () => {
+  const intent = beginLaunchIntent(scope, { objective: 'Employee work' }, 'employee_objective');
+  post.mockResolvedValue({ data: result(intent) });
+  await expect(runLaunchIntent(intent, 'inspect')).rejects.toThrow();
+  expect(readLaunchIntent(scope)).toEqual(intent);
+});

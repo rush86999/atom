@@ -1,0 +1,26 @@
+[
+  {
+    "log": "initializer.log",
+    "bytes": 441,
+    "traceback_frames": [],
+    "exception_types": []
+  },
+  {
+    "log": "source-api.log",
+    "bytes": 49813,
+    "traceback_frames": [],
+    "exception_types": []
+  },
+  {
+    "log": "restored-api-first.log",
+    "bytes": 49636,
+    "traceback_frames": [],
+    "exception_types": []
+  },
+  {
+    "log": "restored-api-second.log",
+    "bytes": 49634,
+    "traceback_frames": [],
+    "exception_types": []
+  }
+]
