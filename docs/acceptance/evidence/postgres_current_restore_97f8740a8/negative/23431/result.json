@@ -1,0 +1,17 @@
+{
+  "phase": "incomplete",
+  "source_prefix": "23431a8e629f",
+  "scope": "Current-source single-database logical SQL recovery and canonical authenticated API readback in controlled test mode",
+  "app_complete": false,
+  "public_readbacks": [],
+  "process_pids": [
+    3199
+  ],
+  "source_identity": {
+    "database": "atom_restore_source",
+    "version": "15.20 (Debian 15.20-1.pgdg13+1)",
+    "schema": "public"
+  },
+  "last_stage": "single_transaction_restore",
+  "blocked_python_network_attempts": 0
+}

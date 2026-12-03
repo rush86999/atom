@@ -1,0 +1,116 @@
+{
+  "runs": {
+    "baseline": 46964956563,
+    "candidate": 46970052693
+  },
+  "private_originals_retained": true,
+  "files": [
+    {
+      "path": "baseline/original-probe.xml",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/backend/entry_identity.xml",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/backend/entry_profile_isolation.xml",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/backend/result.xml",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/backend/review_authority.xml",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/backend/rule_write_fences.xml",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/backend/rules.xml",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/backend/task_scope.xml",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "positive/frontend/jest.json",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 0,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": false,
+      "selected_steps": null
+    },
+    {
+      "path": "logs/original-test-step.log",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 1,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": true,
+      "selected_steps": [
+        "Existing never-autonomous matching, ownership, review and write-fence files",
+        "Original current-main delete race and unchanged positive"
+      ]
+    },
+    {
+      "path": "logs/candidate-test-steps.log",
+      "kind": "labeled UTF8 text derivative",
+      "ansi_sequences_removed": 0,
+      "synthetic_ci_signing_key_redactions": 2,
+      "full_hex_values_shortened": 0,
+      "step_excerpt": true,
+      "selected_steps": [
+        "Existing never-autonomous matching, ownership, review and write-fence files",
+        "Original current-main delete race and unchanged positive"
+      ]
+    }
+  ],
+  "normalization": "ANSI removed; full40/64hex displayed as labeled12prefix; generated disposable signing-key env values redacted. Test logs are explicit step excerpts, not full job logs. Test names/status/counts unchanged. Known synthetic signing-key env labels are replaced together with values; captured log whitespace is intentionally retained.",
+  "captured_log_whitespace_retained": true
+}

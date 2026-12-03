@@ -404,6 +404,7 @@ describe('AutonomyPanel', () => {
     await waitFor(() =>
       expect(mockApi.delete).toHaveBeenCalledWith('/api/autonomy/never-rules/nar_1', {
         retry: false,
+        params: { expected_revision: 1 },
       })
     );
     expect(String(confirmSpy.mock.calls[0][0])).toMatch(/disable it instead/i);
@@ -736,4 +737,50 @@ describe('AutonomyPanel', () => {
     const results = await axe(container);
     expect(results).toHaveNoViolations();
   });
+});
+
+
+test('stale deletion preserves the card and requires explicit reload', async () => {
+  installRoutes({ rules: [makeRule({ revision: 7 })] });
+  mockApi.delete.mockRejectedValueOnce(httpError(409, { current_revision: 8 }));
+  const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    render(<AutonomyPanel canvasId="c-1" agentId="hire-1" />);
+    await screen.findByTestId('autonomy-never-rule-0');
+    fireEvent.click(screen.getByTestId('autonomy-never-rule-0-delete'));
+    await screen.findByTestId('autonomy-never-conflict');
+    expect(mockApi.delete).toHaveBeenCalledWith('/api/autonomy/never-rules/nar_1', {
+      retry: false, params: { expected_revision: 7 },
+    });
+    expect(screen.getByTestId('autonomy-never-rule-0')).toBeInTheDocument();
+    expect(screen.getByTestId('autonomy-never-rule-0-delete')).toBeDisabled();
+    expect(screen.getByTestId('autonomy-never-rule-0-save')).toBeDisabled();
+    expect(screen.getByText('Server revision: 8')).toBeInTheDocument();
+    expect(screen.queryByText('Rule deleted.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('autonomy-never-rule-0-delete'));
+    expect(mockApi.delete).toHaveBeenCalledTimes(1);
+    installRoutes({ rules: [makeRule({ revision: 8, name: 'Peer policy' })] });
+    fireEvent.click(screen.getByTestId('autonomy-never-rule-0-reload'));
+    await waitFor(() => expect(screen.getByTestId('autonomy-never-rule-0-name')).toHaveValue('Peer policy'));
+    expect(mockApi.delete).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('autonomy-never-rule-0-delete')).toBeEnabled();
+  } finally { confirmSpy.mockRestore(); }
+});
+
+
+test('lost deletion confirmation offers reload without claiming durable presence', async () => {
+  installRoutes({ rules: [makeRule()] });
+  mockApi.delete.mockRejectedValueOnce(new Error('confirmation lost'));
+  const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    render(<AutonomyPanel canvasId="c-1" agentId="hire-1" />);
+    await screen.findByTestId('autonomy-never-rule-0');
+    fireEvent.click(screen.getByTestId('autonomy-never-rule-0-delete'));
+    await screen.findByText(/Deletion could not be confirmed/);
+    expect(screen.getByTestId('autonomy-never-rule-0-delete')).toBeDisabled();
+    expect(screen.getByTestId('autonomy-never-rule-0-reload')).toBeInTheDocument();
+    expect(mockApi.delete).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/The rule is still here/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Rule deleted.')).not.toBeInTheDocument();
+  } finally { confirmSpy.mockRestore(); }
 });

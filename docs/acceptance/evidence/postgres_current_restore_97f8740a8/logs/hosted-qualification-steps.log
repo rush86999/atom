@@ -1,0 +1,28 @@
+current-schema-logical-restore	Offline guard and hosted-only admission controls	﻿2026-12-02T21:51:37.1193606Z ##[group]Run python scripts/tests/test_hosted_restore_guard.py
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.1194115Z ^[[36;1mpython scripts/tests/test_hosted_restore_guard.py^[[0m
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7278404Z shell: /usr/bin/bash -e {0}
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7278964Z env:
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7279449Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7279918Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7280320Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7280673Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7281051Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7281474Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:37.7281805Z ##[endgroup]
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:38.5251890Z .......
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:38.5252651Z ----------------------------------------------------------------------
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:38.5253482Z Ran 7 tests in 0.479s
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:38.5253959Z 
+current-schema-logical-restore	Offline guard and hosted-only admission controls	2026-12-02T21:51:38.5254130Z OK
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	﻿2026-12-02T21:53:17.5095044Z ##[group]Run python scripts/acceptance/current_schema_pg_restore.py
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5095547Z ^[[36;1mpython scripts/acceptance/current_schema_pg_restore.py^[[0m
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5188707Z shell: /usr/bin/bash -e {0}
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5189023Z env:
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5189432Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5189877Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5190245Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5190630Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5190965Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5191315Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:53:17.5191640Z ##[endgroup]
+current-schema-logical-restore	Current initializer, exact restore and canonical API restart twins	2026-12-02T21:55:36.5537617Z {"phase": "passed", "source_prefix": "97f8740a8dde", "sql_tables": 383, "restored_api_processes": 2}

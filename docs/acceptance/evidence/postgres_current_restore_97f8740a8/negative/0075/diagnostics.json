@@ -1,0 +1,14 @@
+[
+  {
+    "log": "initializer.log",
+    "bytes": 441,
+    "traceback_frames": [],
+    "exception_types": []
+  },
+  {
+    "log": "source-api.log",
+    "bytes": 49814,
+    "traceback_frames": [],
+    "exception_types": []
+  }
+]
