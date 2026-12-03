@@ -56,8 +56,9 @@ def http_world(enrollment_world, monkeypatch, tmp_path):
             if provider['content_unavailable']:
                 return {'status': 'error', 'code': 503}
             return {'status': 'success', 'data': {
-                'id': 'message-one', 'subject': provider['subject'],
-                'body': {'contentType': 'text', 'content': 'Synthetic source text'},
+                'id': provider.get('message_id', 'message-one'), 'subject': provider['subject'],
+                'from': {'emailAddress': {'address': provider.get('sender', 'source@example.invalid')}},
+                'body': {'contentType': 'text', 'content': provider.get('content', 'Synthetic source text')},
                 'receivedDateTime': provider.setdefault('received_at', datetime.now(timezone.utc).isoformat()),
                 'user_id': 'forged-recipient', 'workspace_id': 'foreign', 'isRead': False}}
         return await original(method, url, token, data, **request_options)
@@ -92,7 +93,7 @@ def setup_source(client, provider):
     return result, callback.path + '?' + callback.query, item
 
 
-def save_rule(client):
+def save_rule(client, *, condition="${input.event.payload.subject} == 'invoice'"):
     def node(identifier, kind, config):
         return {'id': identifier, 'type': kind, 'title': identifier, 'description': 'Saved rule',
                 'position': {'x': 0, 'y': 0}, 'config': config, 'connections': []}
@@ -106,7 +107,7 @@ def save_rule(client):
                     'parameters': {'title': 'Selected mail', 'message': '${input.event.payload.subject}',
                                    'user_id': 'forged-recipient', 'workspace_id': 'foreign'}})],
         'connections': [{'id': 'edge', 'source': 'source-trigger', 'target': 'notify',
-                         'condition': "${input.event.payload.subject} == 'invoice'"}]})
+                         'condition': condition}]})
     assert result.status_code == 200, result.text
 
 

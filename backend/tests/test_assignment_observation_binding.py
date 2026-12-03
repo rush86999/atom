@@ -15,20 +15,26 @@ from core.assignment_observation_binding import bind_question_source
 from core.assignment_plan import new_assignment, new_step
 from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
-from core.models import TenantSetting
+from core.models import TenantSetting, WorkflowExecution
 from core.task_lifecycle import TaskLifecycle, TaskLifecycleError
 from core.workflow_event_source_enrollment import enroll_source
 from core.workflow_event_observation import store_observation
 from tests.test_workflow_event_reservation import event_db
 from tests.test_workflow_event_source_binding import binding_world
+from tests.test_workflow_event_source_http import http_world, save_rule, setup_source
 from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 
 
-@pytest.mark.parametrize("after_read_change", [False, True])
-def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeypatch, after_read_change):
-    factory, _, args, _ = binding_world
-    enrollment = asyncio.run(enroll_source(**args))
+@pytest.mark.parametrize("delivery", ["sealed", "changed_wait", "webhook", "catchup"])
+def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, delivery):
+    if delivery in ("webhook", "catchup"):
+        mailbox_client, factory, provider, _, adapter = request.getfixturevalue("http_world")
+        enrollment, callback, item = setup_source(mailbox_client, provider)
+        save_rule(mailbox_client, condition=None)
+    else:
+        factory, _, args, _ = request.getfixturevalue("binding_world")
+        enrollment = asyncio.run(enroll_source(**args))
     assert enrollment["status"] == "registered"
     scope = dict(workspace_id="workspace", tenant_id="tenant", session_factory=factory)
     runs = GoalRunService(**scope)
@@ -80,7 +86,7 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
         expected_task_version=task["task_version"],
     )
 
-    if after_read_change:
+    if delivery == "changed_wait":
         from core import workflow_event_source_registration as registrations
 
         read = registrations.read_delivery_registration
@@ -169,6 +175,47 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
         return observation, arguments
 
     def accept(message_id, sender, content):
+        if delivery in ("webhook", "catchup"):
+            provider.update(message_id=message_id, sender=sender, content=content,
+                            subject=f"Re: Price [atom-reply:{token}]")
+            if delivery == "catchup" and message_id == "exact-answer" and not occurred:
+                from core.workflow_event_source_catchup import catchup_source_once
+
+                original = adapter.service._make_graph_request.side_effect
+                provider["received_at"] = datetime.now(timezone.utc).isoformat()
+                occurred[message_id] = provider["received_at"]
+
+                async def missed_message(method, url, access_token, data=None, **options):
+                    if "/messages/delta" in url:
+                        return {"status": "success", "data": {
+                            "value": [{"id": message_id, "createdDateTime": provider["received_at"]}],
+                            "@odata.deltaLink": (
+                                "https://graph.microsoft.com/v1.0/users/mailbox-one/"
+                                "mailFolders/inbox-one/messages/delta?$deltatoken=synthetic"
+                            ),
+                        }}
+                    return await original(method, url, access_token, data, **options)
+
+                adapter.service._make_graph_request.side_effect = missed_message
+                recovered = asyncio.run(catchup_source_once(
+                    "connection", enrollment["operation_id"], adapter, db_factory=factory,
+                ))
+                assert recovered == {"status": "caught_up", "items": 1, "reservations": 0}
+                with factory() as db:
+                    assert db.query(WorkflowExecution).count() == 0
+                return {"status": "assignment_reply_accepted"}
+            response = mailbox_client.post(callback, json={"value": [
+                {**item, "resourceData": {"id": message_id}},
+            ]})
+            assert response.status_code == 200, response.text
+            receipt = response.json()
+            assert receipt["admitted"] == 0
+            with factory() as db:
+                assert db.query(WorkflowExecution).count() == 0
+            statuses = {"assignment_replies": "assignment_reply_accepted",
+                        "duplicates": "already_applied", "ignored": "ignored"}
+            assert sum(receipt.get(key, 0) for key in statuses) == 1
+            return {"status": next(value for key, value in statuses.items() if receipt.get(key))}
         observation, arguments = sealed(message_id, sender, content)
         assert asyncio.run(_receipts(document, observation, None)) == []
         with factory() as db:
