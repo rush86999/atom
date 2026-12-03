@@ -38,19 +38,20 @@ BOARD_ID = os.environ["GENERIC_WAIT_BOARD_ID"]
 COLUMN_ID = os.environ["GENERIC_WAIT_COLUMN_ID"]
 ANSWER = os.environ["GENERIC_WAIT_ANSWER"]
 COORDINATION_MODE = os.environ.get("GENERIC_WAIT_COORDINATION") == "1"
-if COORDINATION_MODE:
-    # Child interpreters do not inherit parent pytest socket patches.
-    import socket
-    import tests.controlled_network_guard as transport_guard
-    assert DB_URL == f"sqlite:///{SCRATCH / 'probe.db'}", "Coordination worker must use its scratch DB"
-    assert socket.socket.connect is transport_guard._connect
-    with socket.socket() as blocked:
-        try:
-            blocked.connect(("192.0.2.1", 9))
-        except AssertionError:
-            pass
-        else:
-            raise AssertionError("Child external transport guard is ineffective")
+# Every actual child must install the existing Python transport guard;
+# parent pytest socket patches do not survive exec into a fresh interpreter.
+# Child interpreters do not inherit parent pytest socket patches.
+import socket
+import tests.controlled_network_guard as transport_guard
+assert DB_URL == f"sqlite:///{SCRATCH / 'probe.db'}", "Process worker must use its scratch DB"
+assert socket.socket.connect is transport_guard._connect
+with socket.socket() as blocked:
+    try:
+        blocked.connect(("192.0.2.1", 9))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("Child external transport guard is ineffective")
 
 TASK_ADMISSION_MODE = os.environ.get("GENERIC_WAIT_TASK_ADMISSION") == "1"
 SOURCE_MODE = str(os.environ.get("GENERIC_WAIT_SOURCE_MODE") or "").strip()
