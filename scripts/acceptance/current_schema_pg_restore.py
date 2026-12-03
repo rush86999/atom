@@ -5,6 +5,7 @@ Never accepts a user URL, container or database name. Does not run locally.
 Raw logs/dump stay private on the disposable runner; upload only proof JSON.
 """
 import hashlib
+import io
 from http.client import HTTPConnection, HTTPException
 import json
 import os
@@ -15,7 +16,8 @@ import socket
 import subprocess
 import sys
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE, TARGET = 'atom_restore_source', 'atom_restore_target'
@@ -27,6 +29,24 @@ def require(value, label):
     if not value:
         raise RuntimeError(label)
 
+
+
+def office_fixture():
+    """Build a self-contained, deterministic-content DOCX using only stdlib."""
+    fixture = io.BytesIO()
+    with ZipFile(fixture, 'w') as doc:
+        doc.writestr('[Content_Types].xml', """<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>""")
+        doc.writestr('_rels/.rels', """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>""")
+        doc.writestr('word/document.xml', """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body><w:p><w:r><w:t>Restored office fixture</w:t></w:r></w:p></w:body>
+</w:document>""")
+    return fixture.getvalue()
 
 
 def command_failure_summary(tool, returncode, stderr):
@@ -90,6 +110,7 @@ def main():
     world = runner / 'current-schema-restore-private'
     require(not out.exists() and not world.exists(), 'Fresh qualification paths required')
     out.mkdir(); world.mkdir()
+    office_probe = os.environ.get('ATOM_RESTORE_OFFICE_FILE_PROBE') == '1'
     executed_source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     require(executed_source == os.environ['GITHUB_SHA'], 'Workflow/source identity mismatch')
     report = {'phase': 'incomplete', 'source_prefix': executed_source[:12],
@@ -233,15 +254,39 @@ def main():
             try: app.wait(timeout=15)
             except subprocess.TimeoutExpired: app.kill(); app.wait(timeout=10)
             app = None
-    def http(method, path, body=None, token=None):
+    def request(method, path, body=None, token=None, content_type='application/json'):
+        headers = {'Content-Type': content_type}
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
         conn = HTTPConnection('127.0.0.1', port, timeout=20)
-        headers = {'Content-Type': 'application/json'}
-        if token: headers['Authorization'] = 'Bearer ' + token
-        conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
-        response = conn.getresponse(); raw = response.read(); status = response.status; conn.close()
-        try: value = json.loads(raw)
-        except ValueError: value = {}
+        try:
+            conn.request(method, path, body=body, headers=headers)
+            response = conn.getresponse()
+            return response.status, response.read()
+        finally:
+            conn.close()
+
+    def http(method, path, body=None, token=None):
+        status, raw = request(method, path, json.dumps(body) if body is not None else None, token)
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            value = {}
         return status, value
+
+    def upload_office(canvas_id, content, token):
+        boundary = 'AtomRestore' + secrets.token_hex(12)
+        multipart = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="canvas_id"\r\n\r\n'
+            f'{canvas_id}\r\n--{boundary}\r\n'
+            'Content-Disposition: form-data; name="file"; filename="restore-fixture.docx"\r\n'
+            'Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n'
+        ).encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+        status, raw = request('POST', '/api/v1/office/upload', multipart, token,
+                              'multipart/form-data; boundary=' + boundary)
+        require(status == 200, 'Office fixture upload refused: ' + str(status))
+        return json.loads(raw)
+
     def ok(method, path, body=None, token=None, expected=(200,)):
         status, value = http(method, path, body, token)
         require(status in expected, 'Public route refused: ' + method + ' ' + path + ' status=' + str(status))
@@ -325,6 +370,22 @@ def main():
         source_canvas=ok('GET','/api/canvas/'+canvas_id,token=token)
         rule=ok('POST','/api/autonomy/never-rules',{'name':'Qualification human decision','match':{'domain':['finance']},'enabled':True},token=token,expected=(201,))['rule']
         source_rules=ok('GET','/api/autonomy/never-rules',token=token)
+        if office_probe:
+            STAGE = 'office_source_upload'
+            content = office_fixture()
+            digest = hashlib.sha256(content).hexdigest()
+            uploaded = upload_office(canvas_id, content, token)
+            require(uploaded['sha256'] == digest, 'Office upload digest mismatch')
+            stored = Path(uploaded['file_path'])
+            require(stored.is_file() and not stored.is_symlink()
+                    and stored.resolve().parent == (world / 'office').resolve(),
+                    'Office fixture is outside owned scratch storage')
+            download = '/api/v1/office/download?' + urlencode({
+                'file_path': str(stored), 'canvas_id': canvas_id,
+            })
+            require(request('GET', download, token=token) == (200, content),
+                    'Source authenticated office readback mismatch')
+            source_canvas = ok('GET', '/api/canvas/' + canvas_id, token=token)
         stop();token=None
         STAGE='seed_changed_lineage_tombstone'
         # Synthetic SQL-only tombstone; no file is advertised as accessible.
@@ -332,6 +393,15 @@ def main():
         STAGE='stopped_source_snapshot'
         require(sql(SOURCE,"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid();").strip()=='0','Source still has application clients')
         before=snapshot(SOURCE)
+        if office_probe:
+            STAGE = 'office_storage_snapshot'
+            office_snapshot = stored.read_bytes()
+            require(office_snapshot == content, 'Stopped source file bytes changed')
+            quarantine = world / 'office-source-original.docx'
+            require(not quarantine.exists(), 'Office quarantine already exists')
+            stored.rename(quarantine)
+            require(not stored.exists() and quarantine.read_bytes() == office_snapshot,
+                    'Original file was not isolated from the restore path')
         require('action_autonomy_rules' in before['tables'] and before['tables']['action_autonomy_rules']['rows']==1,'New autonomy material missing')
         report['source_identity']={k:source_identity[k] for k in ['database','version','schema','encoding','collation','ctype','locale_provider']}
         STAGE='dump_and_empty_target'
@@ -369,8 +439,31 @@ def main():
             token=login();require(scope(token)==principal,'Restored principal/scope changed')
             require(ok('GET','/api/canvas/'+canvas_id,token=token)==source_canvas,'Restored canonical canvas changed')
             require(ok('GET','/api/autonomy/never-rules',token=token)==source_rules,'Restored owner exception changed')
+            if office_probe:
+                require(request('GET', download)[0] == 401,
+                        'Unauthenticated office download must refuse')
+                if label == 'restored-api-first':
+                    require(request('GET', download, token=token)[0] == 404,
+                            'Restored SQL alone unexpectedly served the missing file')
+                    with stored.open('xb') as restored_file:
+                        restored_file.write(office_snapshot)
+                    report['office_file_restore'] = {
+                        'sql_only_status': 404, 'expected_sha256': digest,
+                        'bytes': len(office_snapshot), 'readbacks': [],
+                    }
+                require(request('GET', download, token=token) == (200, office_snapshot),
+                        'Restored authenticated office bytes mismatch')
+                require(quarantine.read_bytes() == office_snapshot,
+                        'Quarantined source file changed')
+                report['office_file_restore']['readbacks'].append({
+                    'phase': label, 'authorized_status': 200,
+                    'unauthenticated_status': 401, 'exact_bytes': True,
+                })
             report['public_readbacks'].append({'phase':label,'login':200,'same_principal_scope':True,'same_canvas':True,'same_never_rules':True,'unauthenticated':401})
             stop();token=None
+        if office_probe:
+            report['scope'] += '; one isolated canvas-bound office file restored from its stopped source snapshot'
+            report['office_file_restore']['original_quarantined'] = True
         require(len(set(report['process_pids']))==3,'Three distinct API processes required')
         require(snapshot(SOURCE)==before,'Source changed after restored API readbacks')
         loads=[json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
@@ -379,7 +472,7 @@ def main():
         report.update(phase='passed',canonical_auth_override=False,model_inference_requested_by_harness=False,
             provider_transport_counter='not instrumented; no provider/model action requested; Python external networking denied',
             auth_bookkeeping='Normal source registration and restored logins write auth/session/audit bookkeeping after the exact restore comparison.',
-            limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','SQL logical recovery only: external files/vectors, roles/ACLs/extensions/PITR/container restart/multiworker/soak are not certified.','Synthetic archive remains private on disposable runner; no user backup was read.'])
+            limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','Only the recorded SQL and optional single office file are covered; other files, vectors, roles/ACLs/extensions/PITR/container restart/multiworker/soak remain outside this run.','Synthetic archive remains private on disposable runner; no user backup was read.'])
     finally:
         stop()
         cleanup_ok = True
