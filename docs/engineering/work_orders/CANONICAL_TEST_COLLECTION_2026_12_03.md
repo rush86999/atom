@@ -28,3 +28,11 @@ The final two collection errors come from 59 tests that instantiate or directly 
 Run 47126743802 ended with exit 139 before collection finished. Its progress file records 3,919 module starts with no import error recorded before the crash. The final timed traceback was truncated, so the cause remains unverified. The next current-main run retains module progress and tracks fatal signals, with no periodic traceback thread and a finite 45-minute process limit. A crash or timeout still fails the run.
 
 The integrated run at `47f29a691` reached its 45-minute process limit and exited 124. Progress was still advancing in the final second, at module start 3,788. It recorded zero import errors or test bodies before the limit. The earlier completed traversal logged 4,121 starts. The next run allows 65 minutes for the same selection and preserves the process exit status. [Integrated run](https://github.com/rush86999/atom/actions/runs/47134184569)
+
+## Successful hosted collection
+
+The run at `52ca00e151db`, integrated with main `b1269de6762b`, completed with Python 3.11.18 and exit 0. The canonical configuration collected **106,627 items**, representing **97,977 distinct test function identities**, with one configured deselection, zero collection or internal errors, and zero test bodies started. The identity count was independently recomputed from file path, class and original function name in the retained report. [Run and artifacts](https://github.com/rush86999/atom/actions/runs/47147497539).
+
+The hosted artifact retains the full item report, module progress, terminal collection log, and six hook-control results. The independently checked SHA-256 prefixes are `94478c59b9a4` for the item report, `f278cb2a8d46` for module progress, `6e829b2cce24` for the terminal log, and `0a0182d6877b` for hook-control JUnit.
+
+The measurement workflow now runs on demand. This evidence update changes neither the collection command nor its configuration. A later main-tree count still requires its own run. No full-suite execution or pass-rate claim is made.

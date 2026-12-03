@@ -1,8 +1,6 @@
 name: Canonical backend collection measurement
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/canonical-test-collection-20261203]
 permissions:
   contents: read
 jobs:
