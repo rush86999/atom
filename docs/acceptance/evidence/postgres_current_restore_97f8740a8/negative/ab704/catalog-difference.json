@@ -1,0 +1,55 @@
+{
+  "source_prefix": "ab704fc0670b",
+  "run": 46971041055,
+  "table_content_equal": true,
+  "heads_equal": true,
+  "sequences_equal": true,
+  "counts": {
+    "columns": 5102,
+    "indexes": 1700,
+    "constraints": 1080
+  },
+  "differences": {
+    "columns": [],
+    "indexes": [],
+    "constraints": [
+      {
+        "object_key": [
+          "canvas_grade_runs",
+          "ck_canvas_grade_runs_status"
+        ],
+        "source": [
+          {
+            "object_key": [
+              "canvas_grade_runs",
+              "ck_canvas_grade_runs_status"
+            ],
+            "attributes": {
+              "type": "c",
+              "validated": true,
+              "deferrable": false,
+              "deferred": false
+            },
+            "definition_sha256": "[hex-prefix:9544137de76c]"
+          }
+        ],
+        "restored": [
+          {
+            "object_key": [
+              "canvas_grade_runs",
+              "ck_canvas_grade_runs_status"
+            ],
+            "attributes": {
+              "type": "c",
+              "validated": true,
+              "deferrable": false,
+              "deferred": false
+            },
+            "definition_sha256": "[hex-prefix:89c57c13d604]"
+          }
+        ]
+      }
+    ]
+  },
+  "basis": "Computed from retained full original source/restored snapshots; originals not regenerated."
+}

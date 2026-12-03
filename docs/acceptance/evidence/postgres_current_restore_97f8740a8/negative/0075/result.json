@@ -1,0 +1,33 @@
+{
+  "phase": "incomplete",
+  "source_prefix": "0075dd049c95",
+  "scope": "Current-source single-database logical SQL recovery and canonical authenticated API readback in controlled test mode",
+  "app_complete": false,
+  "public_readbacks": [],
+  "process_pids": [
+    2628
+  ],
+  "container": {
+    "name": "atom-pg-restore-46963705632-1",
+    "image": "postgres:15",
+    "loopback_only": true,
+    "memory_bytes": 536870912,
+    "nano_cpus": 1000000000,
+    "credential_origin": "runtime generated; private process/container environment, not Git or proof artifacts",
+    "storage": "owned tmpfs only"
+  },
+  "source_identity": {
+    "database": "atom_restore_source",
+    "version": "15.20 (Debian 15.20-1.pgdg13+1)",
+    "schema": "public"
+  },
+  "snapshot_component_equal": {
+    "tables": true,
+    "heads": true,
+    "schema_catalog_sha256": false,
+    "sequence_state_sha256": true
+  },
+  "owned_container_cleanup": "removed_and_absent",
+  "last_stage": "exact_sql_snapshot_comparison",
+  "blocked_python_network_attempts": 0
+}
