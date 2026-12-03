@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
@@ -12,7 +13,9 @@ import core.execution_state_manager as esm
 from core.autonomy_policy import create_never_rule
 from core.assignment_launch_write_service import original_launch_allows_execution
 from core.invoice_launch_attachment import attach_reserved_invoice
-from core.models import AuditLog, GoalRun, WorkflowExecution, Workspace
+from core.models import ActionAutonomyRule, AuditLog, GoalRun, HITLAction, WorkflowExecution, Workspace
+from core.workflow_engine import WorkflowEngine
+from core.intervention_service import intervention_service
 from tests.test_assignment_routes import route_env
 
 
@@ -60,9 +63,28 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert db.query(AuditLog).count() == 0
             assert db.get(WorkflowExecution, execution_id).status == "PENDING"
 
-        from core.models import ActionAutonomyRule
-        with factory.begin() as db:
-            db.query(ActionAutonomyRule).delete()
+        workflow_engine = WorkflowEngine()
+        monkeypatch.setattr("core.workflow_engine.get_db_session", factory)
+        monkeypatch.setattr(
+            "core.workflow_engine.get_connection_manager",
+            lambda: MagicMock(notify_workflow_status=AsyncMock()),
+        )
+        monkeypatch.setattr(workflow_engine, "_notify_workflow_paused", MagicMock())
+        assert await workflow_engine.review_reserved_invoice_launch(execution_id) == "paused"
+        with factory() as db:
+            action = db.query(HITLAction).one()
+            assert action.params["execution_id"] == execution_id
+            assert action.user_id == identity["user_id"]
+            action_id = action.id
+
+        monkeypatch.setattr("core.intervention_service.get_db_session", factory)
+        approved = await intervention_service._approve_intervention_decision(
+            action_id, approver_id="lead-1",
+        )
+        assert approved["success"], approved
+        with factory() as db:
+            assert db.get(HITLAction, action_id).status == "approved"
+            assert db.query(ActionAutonomyRule).one().enabled is True
 
         first = await attach(snapshot)
         assert first["status"] == "verified", first
