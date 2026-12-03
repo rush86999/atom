@@ -41,7 +41,7 @@ Hosted run46998999710/job143886130013 at **e87fc872a0a3**: producer74/74 versus 
 
 Four additional separator-only empty-cell negative controls are pushed at **69817c602**; run47001147959/job143893813591 is active at readback. Do not alter/relabel its executed source. Test-only preparation **8dd03d215** on `codex/document-source-fixture-preparation-20261203` installs the existing deterministic384-vector leaf in each scratch child and carries the same worker to baseline. It has not been executed and claims no embedding quality. Wait for the measured empty-cell negative before any runtime follow-up.
 
-The existing [repair work order](work_orders/DOCUMENT_EMPTY_UNIT_REPAIR_2026_12_02.md) is on those unmerged branches, not assumed present on main. Native extraction scope excludes OCR, arbitrary layout, optional Docling, model grounding and whole-app competence.
+The existing `docs/engineering/work_orders/DOCUMENT_EMPTY_UNIT_REPAIR_2026_12_02.md` is on those unmerged branches, not assumed present on main. Native extraction scope excludes OCR, arbitrary layout, optional Docling, model grounding and whole-app competence.
 
 ## Protected real-time trial
 
