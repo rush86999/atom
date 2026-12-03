@@ -194,3 +194,5 @@ For each child, verify the actual merged parent and current main, then compare t
 - #1160 at `b4dd9477b` on parent #1159 `efd64e1d2` yielded tree `68dfeea0e302f71908d5f8d35d0a582eecec3f98` with 10 child-only paths.
 
 Both simulated trees equal the direct combined previews against `e45f8bb34`, which passed all four CI layout and preservation controls. Neither actual PR was retargeted or changed by this verification.
+
+At the 22:48 UTC queue readback, the required aggregate jobs for #1152 (backend job `144618844761`), #1153 (quickstart job `144646256049`), and #1155 (backend job `144628192375`) had stayed queued for approximately 72, 29, and 58 minutes after their final dependency succeeded. This is measured from GitHub job completion timestamps, and the scheduler's cause remains unverified. The Learning and assignment recovery runs still had upstream jobs in progress. Keep the existing handles and require their aggregate results before merge.
