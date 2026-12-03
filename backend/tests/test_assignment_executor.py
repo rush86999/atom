@@ -10,6 +10,8 @@ import asyncio
 import copy
 import json
 import os
+import subprocess
+import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -642,7 +644,7 @@ def test_cancellation_prevents_unstarted_effect(env, monkeypatch):
     [(False, False), (True, False), (True, True)],
 )
 def test_external_reply_matches_exact_correlation_once(
-    env, monkeypatch, incomplete_first, interrupt_resume,
+    env, incomplete_first, interrupt_resume,
 ):
     async def wait_reply(inputs, context):
         step = context.get("step") or {}
@@ -714,28 +716,70 @@ def test_external_reply_matches_exact_correlation_once(
         "summary": "12.50" if incomplete_first else "approved reference REF-9",
     }
 
-    async def interrupted_resume(self, run_id):
-        raise RuntimeError("interrupted after durable reply settlement")
-
-    with monkeypatch.context() as patch:
-        if interrupt_resume:
-            patch.setattr(AssignmentExecutor, "resume", interrupted_resume)
-        exact = _run(ingest_event(
-            event, workspace_id="ws_assign", tenant_id="tenant_assign",
-            session_factory=env["factory"]))
-
     if interrupt_resume:
-        assert exact["woke"] == []
+        worker = """
+import asyncio
+import json
+import os
+import sys
+
+from tests import controlled_network_guard
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from core.assignment_executor import AssignmentExecutor, default_adapter_registry
+from core.goals.goal_run_events import ingest_event
+from core.goals.goal_run_service import GoalRunService
+from core.task_lifecycle import TaskLifecycle
+
+phase, database_url, raw_event = sys.argv[1:]
+factory = sessionmaker(bind=create_engine(database_url), expire_on_commit=False)
+scope = dict(workspace_id="ws_assign", tenant_id="tenant_assign",
+             session_factory=factory)
+
+async def interrupted_resume(self, run_id):
+    os._exit(79)
+
+async def apply_reply(inputs, context):
+    response = context["step"]["external_response"]
+    assert response["response"] == "12.50"
+    return {"status": "applied", "summary": "reply received as evidence"}
+
+if phase == "accept":
+    AssignmentExecutor.resume = interrupted_resume
+    asyncio.run(ingest_event(json.loads(raw_event), **scope))
+    raise AssertionError("accepted reply did not reach the resume boundary")
+
+registry = default_adapter_registry.clone()
+registry.register("test.wait_reply", apply_reply)
+executor = AssignmentExecutor(TaskLifecycle(GoalRunService(**scope)), adapters=registry)
+asyncio.run(executor.recover_ready_assignments())
+"""
+        database_url = str(env["factory"].kw["bind"].url)
+
+        def run_worker(phase):
+            return subprocess.run(
+                [sys.executable, "-c", worker, phase, database_url, json.dumps(event)],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True, text=True, timeout=90,
+            )
+
+        accepted = run_worker("accept")
+        assert accepted.returncode == 79, accepted.stderr
         settled = step_by_id(env["lifecycle"].get_assignment(run_id), "wait")
         assert settled["status"] == "pending"
         assert settled["external_response"]["response"] == "12.50"
         assert settled["reply_receipts"][-1]["outcome"] == "resolved"
-        restarted = AssignmentExecutor(env["lifecycle"], adapters=env["registry"])
-        _run(restarted.recover_ready_assignments())
+
+        recovered = run_worker("recover")
+        assert recovered.returncode == 0, recovered.stderr
         applied = env["lifecycle"].get_assignment(run_id)
-        _run(restarted.recover_ready_assignments())
+        second = run_worker("recover")
+        assert second.returncode == 0, second.stderr
         assert env["lifecycle"].get_assignment(run_id) == applied
     else:
+        exact = _run(ingest_event(
+            event, workspace_id="ws_assign", tenant_id="tenant_assign",
+            session_factory=env["factory"]))
         assert exact["woke"] == [run_id]
     wait_step = step_by_id(env["lifecycle"].get_assignment(run_id), "wait")
     assert wait_step["status"] == "applied", wait_step.get("failure")
