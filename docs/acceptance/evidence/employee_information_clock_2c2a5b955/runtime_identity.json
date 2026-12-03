@@ -1,0 +1,16 @@
+{
+  "at": "2026-12-02T23:12:00.455628+00:00",
+  "original_executed_source": "[hex-prefix:7955ae7ce638]",
+  "clock_aligned_source": "[hex-prefix:2c2a5b955ad9]",
+  "all_backend_frontend_changed_paths": [
+    "backend/tests/fixtures/ci_backend_additions.json",
+    "backend/tests/fixtures/ci_backend_core_extra.json",
+    "backend/tests/fixtures/ci_backend_layout_v2.json",
+    "backend/tests/test_employee_initial_information_probe.py",
+    "backend/tests/test_workflow_event_reservation.py"
+  ],
+  "runtime_changes": [],
+  "frontend_tree_identical": true,
+  "interpretation": "Historical795 controlled runtime/served proof remains at its own source. Current2c2 diagnostic tests new clock assertion and accepted main fixture; no model/unknown-domain competence or duration proof inferred.",
+  "new_execution_pending": true
+}
