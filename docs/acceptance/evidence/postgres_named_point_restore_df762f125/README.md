@@ -1,0 +1,9 @@
+# PostgreSQL named-point recovery qualification
+
+A disposable hosted PostgreSQL 15.20 instance produced a physical backup, passed `pg_verifybackup`, and archived the WAL segment containing a named recovery point. Recovery used a second PostgreSQL process with its own data directory and reached that point. Two fresh authenticated API processes opened the pre-point Canvas (200), found the post-point Canvas absent (404), and refused unsigned access (401). The owned container was removed and confirmed absent afterward.
+
+The exact measured source is `df762f125602`. [Hosted run and structural artifacts](https://github.com/rush86999/atom/actions/runs/47153522008). The earlier [startup failure](https://github.com/rush86999/atom/actions/runs/47146467784) is retained. That run timed out before accepting connections. The successful successor enforces and checks 0700 permissions on the restored data directory. The failure report does not independently establish its root cause.
+
+The test used synthetic data, controlled application boot, a disposable container, and separate loopback PostgreSQL ports and data directories. It covers a named restore point with restarted API reads. Production volumes, off-site recovery, retention, failover, and soak remain separate qualifications.
+
+The combined workflow keeps the existing SQL, Office, and vector choices and adds an on-demand PITR choice. This integration changes the selector and combines the branch with the Office/vector harness. The recorded physical evidence belongs to the measured source above.
