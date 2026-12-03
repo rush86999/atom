@@ -339,12 +339,42 @@ def main():
         STAGE = 'pitr_restore'
         inside('cp', '-a', '/pitr/base/.', '/pitr/restored/')
         inside('touch', '/pitr/restored/recovery.signal')
-        inside('pg_ctl', '-D', '/pitr/restored', '-l', '/pitr/recovery.log',
-               '-o', "-p 5433 -c archive_mode=off "
-               "-c restore_command='cp /pitr/wal/%f %p' "
-               "-c recovery_target_name=atom_qualification "
-               "-c recovery_target_action=promote",
-               '-W', 'start')
+        def capture_recovery_log():
+            result = subprocess.run(
+                ['docker', 'exec', '--user', 'postgres', container, 'cat', '/pitr/recovery.log'],
+                capture_output=True, timeout=10)
+            log = result.stdout.lower()
+            markers = {
+                'permission_denied': b'permission denied',
+                'configuration_error': b'configuration file',
+                'port_unavailable': b'could not bind',
+                'waiting_for_wal': b'waiting for wal',
+                'archive_file_missing': b'no such file or directory',
+                'restored_wal': b'restored log file',
+                'named_target_reached': b'recovery stopping at restore point',
+                'target_not_reached': b'ends before configured recovery target was reached',
+                'promoted': b'archive recovery complete',
+                'ready': b'database system is ready to accept connections',
+            }
+            report['pitr_recovery_diagnostics'] = {
+                'log_available': result.returncode == 0,
+                'log_bytes': len(log),
+                'markers': sorted(name for name, marker in markers.items() if marker in log),
+            }
+            return log
+
+        STAGE = 'pitr_start_recovery_process'
+        try:
+            inside('pg_ctl', '-D', '/pitr/restored', '-l', '/pitr/recovery.log',
+                   '-o', "-p 5433 -c archive_mode=off "
+                   "-c restore_command='cp /pitr/wal/%f %p' "
+                   "-c recovery_target_name=atom_qualification "
+                   "-c recovery_target_action=promote",
+                   '-W', 'start')
+        except RuntimeError:
+            capture_recovery_log()
+            raise
+        STAGE = 'pitr_wait_for_recovery_target'
         for _ in range(90):
             result = subprocess.run(
                 ['docker', 'exec', '--user', 'postgres', container,
@@ -355,8 +385,12 @@ def main():
                 break
             time.sleep(1)
         else:
+            capture_recovery_log()
+            report['pitr_recovery_diagnostics']['last_probe_returncode'] = result.returncode
+            report['pitr_recovery_diagnostics']['last_probe_said_false'] = result.stdout.strip() == b'f'
             raise RuntimeError('PITR target readiness deadline')
-        replay_log = inside('cat', '/pitr/recovery.log')
+        STAGE = 'pitr_verify_recovery_target'
+        replay_log = capture_recovery_log()
         require(b'recovery stopping at restore point "atom_qualification"' in replay_log,
                 'Named recovery target not observed')
 
