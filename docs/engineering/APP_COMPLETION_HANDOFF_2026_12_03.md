@@ -239,3 +239,19 @@ required CI. A clean source comparison and controlled Python 3.14 run
 confirmed 27 passes across those two suites. The local log is
 `/private/tmp/atom-teaching-source-check.nWRTgm/result.log`.
 The older draft is retained as provenance.
+
+## Main after PR #1152
+
+[#1152](https://github.com/rush86999/atom/pull/1152) merged at
+`08bbac2fdd620da2eb19ac1c57ca280e79f91d06` after all 17 trusted required
+checks passed on head `5870027df`. The merge receipt matches parent
+`e45f8bb34` and reviewed tree `212ae3f349334fc4ef9556412335452c44171ac3`.
+Post-merge [CI](https://github.com/rush86999/atom/actions/runs/47223918432)
+and [Docker](https://github.com/rush86999/atom/actions/runs/47223918630)
+were both queued at readback.
+
+The refreshed merge guards now expect main `08bbac2fd`. The relative patches
+for #1153, #1156 and #1162 are identical to their earlier reviews.
+The #1155 combined tree preserves the main CI additions from #1152 and adds
+only the two reviewed concurrency blocks. All four PRs still require their
+exact hosted gates to pass.
