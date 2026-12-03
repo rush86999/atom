@@ -301,3 +301,17 @@ the Python environment lacks LanceDB's native module. The
 passed with the shared fixtures at `5870027df`. The checked budget service,
 agent runtime, autonomy policy and test fixture files match main `08bbac2fd`.
 Live spend and provider settlement evidence remain open.
+
+### Invoice integration on main 08bbac2fd
+
+The [#1159](https://github.com/rush86999/atom/pull/1159) preview
+`fb7f7b476d742956a5fe4c5538b1648b2a3c721f` passed 29 Python 3.14
+tests across workflow template admission, launch storage and attachment,
+and separate-process launch recovery. All 8,322 tracked backend blobs in
+the copy-on-write scratch checkout matched the preview. The log is
+`/private/tmp/atom-invoice-combined-dne71auw/result.log`.
+The earlier browser capture at `c5df40ec8` used a different template
+route. A fresh combined-tree browser replay is still needed. Its original
+runner and retained results are under
+`/private/tmp/atom-stock-invoice-served.rQJW7b/`.
+The existing evidence worlds were left intact.
