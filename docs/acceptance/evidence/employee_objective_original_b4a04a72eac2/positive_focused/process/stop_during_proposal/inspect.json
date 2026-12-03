@@ -1,0 +1,25 @@
+{
+  "phase": "inspect",
+  "pid": 2653,
+  "status_code": 503,
+  "body": {
+    "detail": {
+      "status": "effect_unknown",
+      "data": null,
+      "message": "The agent decision may have committed, but confirmation was lost. Reconcile the original operation; do not repeat it blindly.",
+      "operation_id": "assignment-launch:7a286467-c1b0-519c-a011-4b5137cd3155",
+      "audit_id": null,
+      "target_id": "3f9fb728-9332-514c-8fbe-b75934ee2d15",
+      "verification": {
+        "status": "unavailable",
+        "effect": "unknown",
+        "replay": "do_not_repeat",
+        "error": "COMMIT_OUTCOME_UNKNOWN",
+        "effect_scope": "task_admission"
+      }
+    }
+  },
+  "writes": [],
+  "proposals": [],
+  "external_network_attempts": []
+}

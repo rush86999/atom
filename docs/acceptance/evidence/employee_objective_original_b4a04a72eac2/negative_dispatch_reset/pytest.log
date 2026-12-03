@@ -1,0 +1,59 @@
+F.                                                                       [100%]
+=================================== FAILURES ===================================
+________ test_reset_proposal_ledger_preserves_original_dispatch_refusal ________
+
+objective_launch = ({'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x72ed00afde90>, 'current': {'user': <cor...riginal-dispatch-must-survive-reset', 'objective': 'Prepare a delivery answer for the customer', ...}, {'proposal': 2})
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x72ed047dac10>
+
+    def test_reset_proposal_ledger_preserves_original_dispatch_refusal(objective_launch, monkeypatch):
+        from core import assignment_launch_write_service as admission
+        from core.employee_launch_preparation import KIND
+        env, body, calls = objective_launch
+        body['idempotency_key'] = 'original-dispatch-must-survive-reset'
+        original = admission._material
+        monkeypatch.setattr(admission, '_material', lambda *_args: None)
+        first = env['client'].post('/api/assignments/from-objective', json=body)
+        assert first.status_code == 409, first.text
+        assert (_count(env), calls['proposal']) == (0, 1)
+        monkeypatch.setattr(admission, '_material', original)
+        with env['factory']() as db:
+            row = db.query(TaskOperationRecord).filter(TaskOperationRecord.operation_type == KIND).one()
+            row.status = 'claimed'
+            row.result_json = None
+            db.commit()
+        second = env['client'].post('/api/assignments/from-objective', json=body)
+        observed = {'status': second.status_code, 'goal_runs': _count(env), 'proposal_calls': calls['proposal']}
+>       assert observed == {'status': 503, 'goal_runs': 0, 'proposal_calls': 1}, observed
+E       AssertionError: {'goal_runs': 1, 'proposal_calls': 2, 'status': 200}
+E       assert {'goal_runs':...'status': 200} == {'goal_runs':...'status': 503}
+E         Differing items:
+E         {'proposal_calls': 2} != {'proposal_calls': 1}
+E         {'status': 200} != {'status': 503}
+E         {'goal_runs': 1} != {'goal_runs': 0}
+E         Full diff:
+E         - {'goal_runs': 0, 'proposal_calls': 1, 'status': 503}
+E         ?               ^                    ^            ^ ^
+E         + {'goal_runs': 1, 'proposal_calls': 2, 'status': 200}
+E         ?               ^                    ^            ^ ^
+
+tests/test_employee_preparation_dispatch_proof_probe.py:25: AssertionError
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/employee-launch-results/junit.xml -
+=========================== short test summary info ============================
+FAILED ../../../../../../dev/::test_reset_proposal_ledger_preserves_original_dispatch_refusal - AssertionError: {'goal_runs': 1, 'proposal_calls': 2, 'status': 200}
+assert {'goal_runs':...'status': 200} == {'goal_runs':...'status': 503}
+  Differing items:
+  {'proposal_calls': 2} != {'proposal_calls': 1}
+  {'status': 200} != {'status': 503}
+  {'goal_runs': 1} != {'goal_runs': 0}
+  Full diff:
+  - {'goal_runs': 0, 'proposal_calls': 1, 'status': 503}
+  ?               ^                    ^            ^ ^
+  + {'goal_runs': 1, 'proposal_calls': 2, 'status': 200}
+  ?               ^                    ^            ^ ^
+1 failed, 1 passed, 1 warning in 11.33s

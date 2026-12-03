@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="2" time="11.333" timestamp="2026-12-02T15:21:19.394032" hostname="runnervm3lb7s"><testcase classname="" name="test_reset_proposal_ledger_preserves_original_dispatch_refusal" time="6.688"><failure message="AssertionError: {'goal_runs': 1, 'proposal_calls': 2, 'status': 200}&#10;assert {'goal_runs':...'status': 200} == {'goal_runs':...'status': 503}&#10;  Differing items:&#10;  {'proposal_calls': 2} != {'proposal_calls': 1}&#10;  {'status': 200} != {'status': 503}&#10;  {'goal_runs': 1} != {'goal_runs': 0}&#10;  Full diff:&#10;  - {'goal_runs': 0, 'proposal_calls': 1, 'status': 503}&#10;  ?               ^                    ^            ^ ^&#10;  + {'goal_runs': 1, 'proposal_calls': 2, 'status': 200}&#10;  ?               ^                    ^            ^ ^">objective_launch = ({'calls': {'send': 0}, 'client': &lt;starlette.testclient.TestClient object at 0x72ed00afde90&gt;, 'current': {'user': &lt;cor...riginal-dispatch-must-survive-reset', 'objective': 'Prepare a delivery answer for the customer', ...}, {'proposal': 2})
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x72ed047dac10&gt;
+
+    def test_reset_proposal_ledger_preserves_original_dispatch_refusal(objective_launch, monkeypatch):
+        from core import assignment_launch_write_service as admission
+        from core.employee_launch_preparation import KIND
+        env, body, calls = objective_launch
+        body['idempotency_key'] = 'original-dispatch-must-survive-reset'
+        original = admission._material
+        monkeypatch.setattr(admission, '_material', lambda *_args: None)
+        first = env['client'].post('/api/assignments/from-objective', json=body)
+        assert first.status_code == 409, first.text
+        assert (_count(env), calls['proposal']) == (0, 1)
+        monkeypatch.setattr(admission, '_material', original)
+        with env['factory']() as db:
+            row = db.query(TaskOperationRecord).filter(TaskOperationRecord.operation_type == KIND).one()
+            row.status = 'claimed'
+            row.result_json = None
+            db.commit()
+        second = env['client'].post('/api/assignments/from-objective', json=body)
+        observed = {'status': second.status_code, 'goal_runs': _count(env), 'proposal_calls': calls['proposal']}
+&gt;       assert observed == {'status': 503, 'goal_runs': 0, 'proposal_calls': 1}, observed
+E       AssertionError: {'goal_runs': 1, 'proposal_calls': 2, 'status': 200}
+E       assert {'goal_runs':...'status': 200} == {'goal_runs':...'status': 503}
+E         Differing items:
+E         {'proposal_calls': 2} != {'proposal_calls': 1}
+E         {'status': 200} != {'status': 503}
+E         {'goal_runs': 1} != {'goal_runs': 0}
+E         Full diff:
+E         - {'goal_runs': 0, 'proposal_calls': 1, 'status': 503}
+E         ?               ^                    ^            ^ ^
+E         + {'goal_runs': 1, 'proposal_calls': 2, 'status': 200}
+E         ?               ^                    ^            ^ ^
+
+tests/test_employee_preparation_dispatch_proof_probe.py:25: AssertionError</failure></testcase><testcase classname="" name="test_fresh_employee_preparation_still_runs_once" time="2.037" /></testsuite></testsuites>
