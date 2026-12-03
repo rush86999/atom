@@ -200,3 +200,19 @@ At the 22:48 UTC queue readback, the required aggregate jobs for #1152 (backend 
 ## Quote pricing and source disconnection
 
 On main `e45f8bb342f616f50f9409315398c64213da771d`, Python 3.14 passed 69 controlled tests across `test_assignment_quote.py`, `test_quote_evidence.py`, `test_quote_discount_evidence.py`, and `test_task_wait_source_revocation.py`. The source cohort includes the public Microsoft 365 disconnect route and verifies that a revoked source cannot answer the pending task. Two additional `test_brennan_joint_quote_campaign.py` cases passed with controlled connected actions, covering the quote total, draft creation and the executor outcome. The backend checkout differed from main only in two unrelated process-test files. Runs used scratch SQLite and the controlled network guard. Live supplier replies and customer delivery still require separate evidence.
+
+## Process recovery and graduation reference follow-up
+
+On main source `e45f8bb34`, all three controlled cases in
+`backend/tests/test_task_wait_process_recovery.py` passed on Python 3.14
+in 40.92 seconds. The checkout differed only in the two unrelated generic
+information-wait test files. Real child processes verified no model polling
+while a prerequisite is absent, recovery after durable source acceptance,
+and lease takeover after a recovery process crashes. The private local log
+and three checkpoints remain under
+`/private/tmp/atom-wait-lease-check.golahN/`. This run used scratch SQLite.
+
+All 73 relative file targets in the main goal map resolve. The first Mermaid
+block in the training and graduation guide matches the retained diagram.
+[PR #1167](https://github.com/rush86999/atom/pull/1167) clarifies the evidence
+recorded by graduation audits. The broader reference accuracy audit remains open.
