@@ -278,12 +278,14 @@ def main() -> int:
         pre = R.preflight(world)
         result["world_preflight"] = pre
 
+        backend_base = f"http://127.0.0.1:{args.backend_port}"
+        frontend_base = f"http://127.0.0.1:{args.frontend_port}"
+        os.environ["ADDITIONAL_ALLOWED_ORIGINS"] = frontend_base
+        os.environ["BACKEND_URL"] = backend_base
         server_proc = R.launch_server(args.backend_port, world)
         run_dir = R.launch_server.last_run_dir
         result["run_dir"] = str(run_dir)
         result["db_path"] = str(run_dir / "data" / "atom.db")
-        backend_base = f"http://127.0.0.1:{args.backend_port}"
-        frontend_base = f"http://127.0.0.1:{args.frontend_port}"
 
         credential_dir = world / "backend_root" / "logs"
 
@@ -775,7 +777,7 @@ def main() -> int:
     finally:
         try:
             if frontend_proc is not None:
-                C5._terminate(frontend_proc)
+                R.stop_server(frontend_proc)
         except Exception:
             pass
         try:
