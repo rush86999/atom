@@ -315,3 +315,28 @@ route. A fresh combined-tree browser replay is still needed. Its original
 runner and retained results are under
 `/private/tmp/atom-stock-invoice-served.rQJW7b/`.
 The existing evidence worlds were left intact.
+
+## Main after PR #1155
+
+[#1155](https://github.com/rush86999/atom/pull/1155) merged as
+`f60798a36e03936891565ba6cdd090e1d4069d70` after 17 trusted exact-head
+checks passed on `00fa12c24`. The merge receipt matches the reviewed tree
+`8c9fee37fc5f560f2c763dade44324f2c75b8bf7` and parent `08bbac2fd`.
+The new CI and Docker concurrency groups cancel superseded runs for the
+same PR. Main and manual runs keep unique groups. Post-merge
+[CI](https://github.com/rush86999/atom/actions/runs/47229628008) and
+[Docker](https://github.com/rush86999/atom/actions/runs/47229627965) were queued.
+
+The local guards for #1153, #1156, #1162 and #1163 now bind this main
+revision and their reviewed preview trees. Their relative patches were
+byte-identical after rebasing the previews.
+
+The [#1160](https://github.com/rush86999/atom/pull/1160) combined preview
+on `08bbac2fd`, tree `9a0287e6776d990e7a6f0fac1cdaa0773ce4091a`,
+passed 39 Python 3.14 controlled checks, including governed draft
+execution and process recovery. Its backend matches the newer preview
+`9b611367b802a5ba838c36f90f71d91a4036e36e` byte-for-byte.
+The #1159 backend preview also stayed byte-identical across main's
+concurrency-only advance. The successor remains stacked and must receive
+fresh hosted checks after retargeting. Local log:
+`/private/tmp/atom-invoice-draft-combined-fzfz2f11/result.log`.
