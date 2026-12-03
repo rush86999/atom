@@ -14,6 +14,7 @@ pytestmark = pytest.mark.skipif(os.getenv('ATOM_LEARNING_REVIEW_BROWSER') != '1'
 @pytest.mark.parametrize('confirmation',['normal','lost'])
 def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,monkeypatch,confirmation):
     import uvicorn
+    from fastapi import Request
     from playwright.sync_api import sync_playwright
     from starlette.middleware.cors import CORSMiddleware
     from core.world_storage_guard import assert_worlds_root_usable
@@ -36,7 +37,13 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
     def request_db():
         with factory() as db:yield db
     app.dependency_overrides[get_db]=request_db
-    app.dependency_overrides[get_current_user]=lambda:SimpleNamespace(id='user-1')
+    def fixture_actor(request: Request):
+        fixture_scope = request.headers.get('X-Learning-Fixture-Scope')
+        return SimpleNamespace(id={'foreign': 'user-empty', 'viewer': 'user-viewer'}.get(
+            fixture_scope, 'user-1',
+        ))
+
+    app.dependency_overrides[get_current_user] = fixture_actor
     from api.product_profile_routes import router as profile_router
     app.include_router(profile_router)
     monkeypatch.setenv('ATOM_PRODUCT_PROFILE','core')
@@ -196,6 +203,34 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                     assert len([url for url in writes if url.endswith('/confirm')]) == 2
                     assert len([url for url in writes if url.endswith('/promote')]) == 2
                     correction_verified = True
+                history_verified = False
+                if correction_verified:
+                    history_path = f"/api/conversation-learning/candidates/{row['candidate_id']}/history"
+                    with factory() as db:
+                        before_history = db.query(ConversationEvent).count()
+
+                    with page.expect_response(
+                        lambda response: history_path in response.url and response.request.method == 'GET',
+                    ) as history:
+                        page.get_by_test_id('learning-history-toggle').press('Enter')
+                    assert history.value.status == 200
+                    revisions = history.value.json()
+                    assert revisions['coverage']['returned'] >= 5
+                    assert {event['revision'] for event in revisions['events']} == {1, 2}
+                    page.get_by_test_id('learning-history-event').first.wait_for(timeout=15000)
+                    assert page.get_by_test_id('learning-history-toggle').get_attribute('aria-expanded') == 'true'
+
+                    for scope, code in (('foreign', 404), ('viewer', 403)):
+                        refused = page.request.get(
+                            backend + history_path,
+                            params={'thread_id': 'thread-1', 'source_kind': 'email'},
+                            headers={'X-Learning-Fixture-Scope': scope},
+                        )
+                        assert refused.status == code
+                        assert 'events' not in refused.json() and 'coverage' not in refused.json()
+                    with factory() as db:
+                        assert db.query(ConversationEvent).count() == before_history
+                    history_verified = True
                 assert not outbound_attempts
                 (tmp_path/'learning-browser.json').write_text(json.dumps({
                     'source':subprocess.check_output(['git','rev-parse','--short=12','HEAD'],cwd=root,text=True).strip(),
@@ -203,6 +238,7 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                     'confirm_events':2 if correction_verified else 1,
                     'promote_posts':2 if correction_verified else 1,'initial_lessons':1,
                     'keyboard_correction_and_renewed_review':correction_verified,
+                    'keyboard_history_and_current_access':history_verified,
                     'reload_confirmed_and_promoted':True,'explicit_original_readback':confirmation=='lost',
                     'typed_method_result':'15 USD','identity_transport':'synthetic','model_provider_calls':0,
                     'generated_code_execution':False,'live_source':False,'external_connect_attempts':len(outbound_attempts)},indent=2)+'\n')
