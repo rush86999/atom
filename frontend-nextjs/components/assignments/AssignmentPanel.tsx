@@ -1720,7 +1720,7 @@ export function AssignmentPanel({
                       runId={detail.run_id}
                       questionId={gap.question_id}
                       taskVersion={detail.task_version}
-                      binding={gap.verified_source_binding}
+                      replySourceBound={gap.verified_reply_source_bound}
                     />
                   ) : null}
                   {mapping && candidates.length ? (

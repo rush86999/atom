@@ -127,9 +127,17 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         recovery = client.post(endpoint, json=payload)
         assert recovery.status_code == 200, recovery.text
         assert recovery.json() == result
+        readback = client.get(endpoint)
+        assert readback.status_code == 200
+        assert readback.headers["Cache-Control"] == "no-store"
+        assert readback.json() == {**result, "answer_kind": "number"}
+        public_gap = executor.status(run_id)["open_gaps"][0]
+        assert public_gap["verified_reply_source_bound"] is True
+        assert "verified_source_binding" not in public_gap
         assert client.post(endpoint, json={**payload, "answer_kind": "text"}).status_code == 409
         app.dependency_overrides[assignment_routes.get_current_user] = lambda: SimpleNamespace(id="peer")
         assert client.post(endpoint, json=payload).status_code == 404
+        assert client.get(endpoint).status_code == 404
     assert lifecycle.get_task(run_id) == bound_task
     token = result["correlation_token"]
     key = "assignment_observation_wait:" + hashlib.sha256(token.encode("ascii")).hexdigest()

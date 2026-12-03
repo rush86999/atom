@@ -497,3 +497,14 @@ export async function bindAssignmentReplySource(
   );
   return data;
 }
+
+export async function recoverAssignmentReplySource(runId: string, questionId: string) {
+  const { data } = await apiClient.get<{
+    correlation_token: string;
+    expires_at: string;
+    answer_kind: string;
+  }>(
+    `/api/assignments/${encodeURIComponent(runId)}/questions/${encodeURIComponent(questionId)}/reply-source`,
+  );
+  return data;
+}

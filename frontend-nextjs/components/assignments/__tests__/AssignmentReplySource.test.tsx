@@ -1,12 +1,13 @@
 import React from "react";
 import "@testing-library/jest-dom";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { bindAssignmentReplySource, listAssignmentReplySources } from "@/lib/assignment-api";
+import { bindAssignmentReplySource, listAssignmentReplySources, recoverAssignmentReplySource } from "@/lib/assignment-api";
 import { AssignmentReplySource } from "../AssignmentReplySource";
 
 jest.mock("@/lib/assignment-api", () => ({
   bindAssignmentReplySource: jest.fn(),
   listAssignmentReplySources: jest.fn(),
+  recoverAssignmentReplySource: jest.fn(),
 }));
 
 const props = { runId: "run-1", questionId: "q-1", taskVersion: 9 };
@@ -37,15 +38,11 @@ test("an interrupted setup retries with the exact mailbox, answer and deadline",
   expect(bind.mock.calls[1]).toEqual(bind.mock.calls[0]);
 });
 
-test("reload recovers the marker using the stored setup version", async () => {
-  const bind = jest.mocked(bindAssignmentReplySource);
-  bind.mockClear().mockResolvedValueOnce(response);
-  render(<AssignmentReplySource {...props} binding={{
-    connection_id: "mail", registration_id: "enrollment",
-    expected_sender: "vendor@example.invalid", answer_kind: "number",
-    expires_at: response.expires_at, setup_task_version: 8,
-  }} />);
+test("reload recovers the marker through the read-only owner endpoint", async () => {
+  const recover = jest.mocked(recoverAssignmentReplySource);
+  recover.mockResolvedValueOnce({ ...response, answer_kind: "number" });
+  render(<AssignmentReplySource {...props} replySourceBound />);
   fireEvent.click(screen.getByRole("button", { name: "Recover reply marker" }));
   expect(await screen.findByText("[atom-reply:opaque-marker]")).toBeInTheDocument();
-  expect(bind).toHaveBeenCalledWith("run-1", "q-1", expect.objectContaining({ expected_task_version: 8 }));
+  expect(recover).toHaveBeenCalledWith("run-1", "q-1");
 });

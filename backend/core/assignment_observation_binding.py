@@ -25,6 +25,7 @@ def observation_enrollment_digest(document):
 def bind_question_source(
     lifecycle, run_id, question_id, *, actor_id, connection_id, registration_id,
     event_type, expected_sender, expires_at, expected_task_version, answer_kind="text",
+    recover_only=False,
 ):
     """Issue an opaque correlation for the owner's existing open question."""
     try:
@@ -129,6 +130,9 @@ def bind_question_source(
     if previous is not None:
         return previous
 
+    if recover_only:
+        raise TaskLifecycleError("Source binding recovery is unavailable")
+
     token = secrets.token_urlsafe(24)
     token_key = _PREFIX + hashlib.sha256(token.encode("ascii")).hexdigest()
     binding = dict(requested, binding_id=str(uuid.uuid4()), key=token_key, bound_at=now.isoformat())
@@ -153,3 +157,21 @@ def bind_question_source(
     if result is None:
         raise TaskLifecycleError("Source binding recovery is unavailable")
     return result
+
+
+def recover_question_source(lifecycle, run_id, question_id, *, actor_id):
+    """Recover a saved marker without passing binding proof through the browser."""
+    task = lifecycle.get_task(run_id) or {}
+    questions = (task.get("task_revision") or {}).get("unresolved") or []
+    binding = next((item.get("verified_source_binding") for item in questions
+                    if item.get("question_id") == question_id and item.get("status") == "open"), None)
+    if not isinstance(binding, dict) or type(binding.get("setup_task_version")) is not int:
+        raise TaskLifecycleError("Source binding recovery is unavailable")
+    result = bind_question_source(
+        lifecycle, run_id, question_id, actor_id=actor_id,
+        connection_id=binding["connection_id"], registration_id=binding["registration_id"],
+        event_type=binding["event_type"], expected_sender=binding["expected_sender"],
+        expires_at=binding["expires_at"], expected_task_version=binding["setup_task_version"],
+        answer_kind=binding["answer_kind"], recover_only=True,
+    )
+    return {**result, "answer_kind": binding["answer_kind"]}

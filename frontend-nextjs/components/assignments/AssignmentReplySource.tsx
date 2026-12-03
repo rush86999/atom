@@ -6,6 +6,7 @@ import {
   AssignmentReplySourceInput,
   bindAssignmentReplySource,
   listAssignmentReplySources,
+  recoverAssignmentReplySource,
 } from "@/lib/assignment-api";
 
 type Mailbox = Awaited<ReturnType<typeof listAssignmentReplySources>>[number];
@@ -14,14 +15,12 @@ export function AssignmentReplySource({
   runId,
   questionId,
   taskVersion,
-  binding,
+  replySourceBound,
 }: {
   runId: string;
   questionId: string;
   taskVersion: number;
-  binding?: (Omit<AssignmentReplySourceInput, "expected_task_version"> & {
-    setup_task_version: number;
-  }) | null;
+  replySourceBound?: boolean;
 }) {
   const [mailboxes, setMailboxes] = useState<Mailbox[] | null>(null);
   const [connection, setConnection] = useState("");
@@ -29,7 +28,7 @@ export function AssignmentReplySource({
   const [kind, setKind] = useState("text");
   const [deadline, setDeadline] = useState("");
   const [pending, setPending] = useState<AssignmentReplySourceInput | null>(null);
-  const [result, setResult] = useState<{ correlation_token: string; expires_at: string } | null>(null);
+  const [result, setResult] = useState<{ correlation_token: string; expires_at: string; answer_kind: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -50,9 +49,22 @@ export function AssignmentReplySource({
     setBusy(true);
     setError("");
     try {
-      setResult(await bindAssignmentReplySource(runId, questionId, input));
+      const saved = await bindAssignmentReplySource(runId, questionId, input);
+      setResult({ ...saved, answer_kind: input.answer_kind });
     } catch {
       setError("Reply setup could not be confirmed. Retry the same setup or reload the assignment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recover() {
+    setBusy(true);
+    setError("");
+    try {
+      setResult(await recoverAssignmentReplySource(runId, questionId));
+    } catch {
+      setError("The saved reply marker is unavailable. Reload the assignment to check its current wait.");
     } finally {
       setBusy(false);
     }
@@ -65,26 +77,17 @@ export function AssignmentReplySource({
         <>
           <p>Ask the sender to include this marker in the reply subject.</p>
           <code className="select-all break-all">[atom-reply:{result.correlation_token}]</code>
-          <p>Start the reply with <code>Answer: </code> followed by the {pending?.answer_kind} answer.</p>
+          <p>Start the reply with <code>Answer: </code> followed by the {result.answer_kind} answer.</p>
           <p>Reply deadline {new Date(result.expires_at).toLocaleString()}</p>
         </>
       ) : pending ? (
         <Button size="sm" variant="outline" type="button" disabled={busy} onClick={() => void save(pending)}>
           Retry reply setup
         </Button>
-      ) : binding?.setup_task_version ? (
-        <Button size="sm" variant="outline" type="button" disabled={busy} onClick={() => void save({
-          connection_id: binding.connection_id,
-          registration_id: binding.registration_id,
-          expected_sender: binding.expected_sender,
-          expires_at: binding.expires_at,
-          answer_kind: binding.answer_kind,
-          expected_task_version: binding.setup_task_version,
-        })}>
+      ) : replySourceBound ? (
+        <Button size="sm" variant="outline" type="button" disabled={busy} onClick={() => void recover()}>
           Recover reply marker
         </Button>
-      ) : binding ? (
-        <p>A verified reply source is already bound.</p>
       ) : mailboxes === null ? (
         <Button size="sm" variant="outline" type="button" disabled={busy} onClick={() => void loadMailboxes()}>
           Wait for a mailbox reply

@@ -3807,6 +3807,28 @@ async def cancel_assignment(
     return executor.status(run_id)
 
 
+@router.get("/{run_id}/questions/{question_id}/reply-source")
+def recover_assignment_reply_source(
+    run_id: str,
+    question_id: str,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    from core.assignment_observation_binding import recover_question_source
+    from core.workflow_event_source_registration import SourceRegistrationError
+
+    run = _scoped_run(run_id, current_user)
+    actor_id = str(current_user.id)
+    if run.get("created_by") != actor_id:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    try:
+        result = recover_question_source(_executor(run).lifecycle, run_id, question_id, actor_id=actor_id)
+    except (TaskLifecycleError, SourceRegistrationError) as exc:
+        raise HTTPException(status_code=409, detail="Verified reply source is unavailable or changed") from exc
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.post("/{run_id}/questions/{question_id}/reply-source")
 def bind_assignment_reply_source(
     run_id: str,

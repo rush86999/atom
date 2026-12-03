@@ -2571,6 +2571,17 @@ def assignment_run_projection(assignment: Dict[str, Any]) -> List[Dict[str, Any]
     return plan
 
 
+def _public_open_questions(record):
+    questions = []
+    for question in open_unresolved_questions(record):
+        item = dict(question)
+        binding = item.pop("verified_source_binding", None)
+        if binding:
+            item["verified_reply_source_bound"] = True
+        questions.append(item)
+    return questions
+
+
 class AssignmentExecutor:
     """Advance one durable assignment plan through supported operations."""
 
@@ -2845,7 +2856,7 @@ class AssignmentExecutor:
         return {
             "run_id": run_id,
             "assignment": projected,
-            "open_gaps": open_unresolved_questions(record),
+            "open_gaps": _public_open_questions(record),
             "operations": [
                 {
                     "operation_id": operation.get("operation_id"),
@@ -4878,7 +4889,7 @@ class AssignmentExecutor:
                     raise _ExternalReplyStop({
                         "status": "already_resolved",
                         "assignment": assignment_projection(assignment),
-                        "open_gaps": open_unresolved_questions(record),
+                        "open_gaps": _public_open_questions(record),
                     })
                 raise AssignmentError("The question was settled with a different answer")
             material_keys = (
