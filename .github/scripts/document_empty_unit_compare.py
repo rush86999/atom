@@ -23,6 +23,9 @@ COHORTS={
 # identities remain negative controls. No production implementation is copied.
 for name in sorted({p for group in COHORTS.values()for p in group}|{'extraction_fixtures.py'}):
  shutil.copy2(root/'backend/tests'/name,base/'backend/tests'/name)
+# The same test-only child-interpreter leaf is carried to baseline as well.
+worker = Path("backend/tests/process_support/generic_information_wait_process_worker.py")
+shutil.copy2(root/worker, base/worker)
 results={}
 for variant,source in [('baseline',base),('candidate',root)]:
  results[variant]={}

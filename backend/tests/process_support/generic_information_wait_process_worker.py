@@ -3,8 +3,9 @@
 The parent pytest process launches this file as a *separate* interpreter. A
 worker owns one phase of the scenario and serves the real public
 ``api.agent_routes`` router in a real uvicorn process against a scratch SQLite
-store. Only ``LLMService.generate_structured`` is scripted (from a phase file
-shared across processes), so the production ``GenericAgent._react_step``
+store. ``LLMService.generate_structured`` is scripted (from a phase file
+shared across processes), and an explicitly enabled deterministic embedding
+leaf avoids model downloads for storage-only fixtures. The production ``GenericAgent._react_step``
 schema/prompt/validation consumer and every lifecycle/registry seam run
 unpatched. No provider, network, live credential or shared DB is used.
 
@@ -58,6 +59,21 @@ SOURCE_MARKER = str(os.environ.get("GENERIC_WAIT_SOURCE_MARKER") or "")
 os.environ.setdefault("ENVIRONMENT", "development")
 os.environ.setdefault("LANCEDB_URI", str(SCRATCH / "lance"))
 os.environ.setdefault("LANCEDB_URI_BASE", str(SCRATCH / "lance"))
+
+# Test-only leaf control, installed in every fresh interpreter before indexing.
+# Parent pytest monkeypatches cannot cross an OS-process boundary. Keep real
+# parsing/storage/identity/resume consumers; this is no embedding-quality proof.
+if os.environ.get("GENERIC_WAIT_CONTROLLED_EMBEDDING") == "1":
+    assert os.environ.get("TESTING") == "1"
+    assert DB_URL == f"sqlite:///{SCRATCH / 'probe.db'}"
+    os.environ["EMBEDDING_PROVIDER"] = "fastembed"
+    from core.embedding_service import EmbeddingService
+
+    async def _controlled_source_embedding(self, text):
+        return [0.0] * 384
+
+    EmbeddingService.generate_embedding = _controlled_source_embedding
+
 
 from fastapi import FastAPI  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402

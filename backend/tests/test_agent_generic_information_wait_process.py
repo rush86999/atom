@@ -101,6 +101,7 @@ def _child_env(scratch: Path, port: int, extra: dict | None = None) -> dict:
         "GENERIC_WAIT_COLUMN_ID": COLUMN_ID,
         "GENERIC_WAIT_ANSWER": ANSWER,
         "GENERIC_WAIT_PORT": str(port),
+        "GENERIC_WAIT_CONTROLLED_EMBEDDING": "1",
     })
     if extra:
         env.update({str(key): str(value) for key, value in extra.items()})
