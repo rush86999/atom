@@ -138,3 +138,38 @@ async def test_inactive_workspace_revoked_permission_and_owner_membership_are_re
         await manager.reserve_invoice_launch("INV-2", identity=IDENTITY, idempotency_key="other")
     async with sessions() as db:
         assert await db.scalar(select(func.count()).select_from(WorkflowExecution)) == 1
+
+@pytest.mark.asyncio
+async def test_recovery_snapshot_requires_a_server_reserved_execution(store):
+    manager, sessions = store
+    execution_id, created = await manager.reserve_invoice_launch(
+        "INV-1", identity=IDENTITY, idempotency_key="stock-click",
+        account_owner_user_id="owner-2",
+    )
+    assert created
+    assert await manager.read_invoice_launch_snapshot(execution_id) == {
+        "execution_id": execution_id,
+        "invoice_number": "INV-1",
+        "identity": IDENTITY,
+        "account_owner_user_id": "owner-2",
+        "status": "PENDING",
+        "version": 1,
+    }
+    normal = await manager.create_execution(
+        esm.INVOICE_LAUNCH_WORKFLOW_ID,
+        {"invoice_number": "INV-1", esm._INVOICE_LAUNCH_CONTEXT_KEY: {
+            "schema": esm._INVOICE_LAUNCH_SCHEMA, "execution_id": execution_id,
+        }},
+        identity=IDENTITY,
+    )
+    with pytest.raises(esm.InvoiceLaunchConflict, match="not verified"):
+        await manager.read_invoice_launch_snapshot(normal)
+
+    async with sessions.begin() as db:
+        execution = await db.get(WorkflowExecution, execution_id)
+        context = json.loads(execution.context)
+        context[esm._INVOICE_LAUNCH_CONTEXT_KEY]["execution_id"] = normal
+        execution.context = json.dumps(context)
+    with pytest.raises(esm.InvoiceLaunchConflict, match="not verified"):
+        await manager.read_invoice_launch_snapshot(execution_id)
+    assert await manager.read_invoice_launch_snapshot("absent") is None

@@ -44,6 +44,8 @@ _EVENT_ID_PREFIX = "evt_"
 
 
 INVOICE_LAUNCH_WORKFLOW_ID = "htn_invoice_followup"
+_INVOICE_LAUNCH_CONTEXT_KEY = "_atom_stock_invoice_launch"
+_INVOICE_LAUNCH_SCHEMA = "stock_invoice_launch.v1"
 # Reserved execution-input key for the server-stamped invoice intent digest.
 INVOICE_INTENT_KEY = "_atom_invoice_intent"
 #: The exact invoice number reserved with an invoice-launch execution.
@@ -219,6 +221,12 @@ def _is_matching_invoice_reservation(
     if execution is None:
         return False
     if execution.workflow_id != INVOICE_LAUNCH_WORKFLOW_ID:
+        return False
+    context = decode_json_object(execution.context)
+    if context.get(_INVOICE_LAUNCH_CONTEXT_KEY) != {
+        "schema": _INVOICE_LAUNCH_SCHEMA,
+        "execution_id": execution.execution_id,
+    }:
         return False
 
     actor = trusted.get("user_id") or ""
@@ -647,12 +655,14 @@ class ExecutionStateManager:
                     ),
                     steps=json.dumps({}),
                     outputs=json.dumps({}),
-                    context=json.dumps(
-                        {
-                            INVOICE_ACCOUNT_OWNER_CONTEXT_KEY: account_owner,
-                        }
-                        if account_owner is not None else {}
-                    ),
+                    context=json.dumps({
+                        _INVOICE_LAUNCH_CONTEXT_KEY: {
+                            "schema": _INVOICE_LAUNCH_SCHEMA,
+                            "execution_id": execution_id,
+                        },
+                        **({INVOICE_ACCOUNT_OWNER_CONTEXT_KEY: account_owner}
+                           if account_owner is not None else {}),
+                    }),
                     version=1,
                     created_at=now,
                     updated_at=now,
@@ -713,6 +723,49 @@ class ExecutionStateManager:
                 raise InvoiceLaunchConflict(_INVOICE_LAUNCH_CONFLICT_MESSAGE)
             await db.rollback()
             return execution_id
+
+    async def read_invoice_launch_snapshot(
+        self, execution_id: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Reconstruct a server-owned reservation for approval or recovery.
+
+        A normal execution sharing the public catalogue ID has no stock
+        reservation marker and cannot enter this continuation.
+        """
+        statement = select(WorkflowExecution).where(
+            WorkflowExecution.execution_id == execution_id)
+        async with get_async_db_session() as db:
+            original = (await db.execute(statement)).scalar_one_or_none()
+            if original is None or original.workflow_id != INVOICE_LAUNCH_WORKFLOW_ID:
+                return None
+            inputs = decode_json_object(original.input_data)
+            trusted = frozen_execution_identity(inputs)
+            if not all(trusted.get(key) for key in _SCOPE_KEYS):
+                raise InvoiceLaunchConflict("Invoice reservation scope is invalid")
+            digest = inputs.get(INVOICE_INTENT_KEY)
+            try:
+                account_owner = _stored_invoice_account_owner(original)
+            except ValueError as exc:
+                raise InvoiceLaunchConflict("Invoice reservation context is invalid") from exc
+            if not _is_matching_invoice_reservation(original, digest, trusted, account_owner):
+                raise InvoiceLaunchConflict("Invoice reservation is not verified")
+
+            await _claim_invoice_launch_authority(db, trusted, account_owner)
+            current = (await db.execute(
+                statement.execution_options(populate_existing=True)
+            )).scalar_one_or_none()
+            if not _is_matching_invoice_reservation(current, digest, trusted, account_owner):
+                raise InvoiceLaunchConflict("Invoice reservation changed during readback")
+            snapshot = {
+                "execution_id": execution_id,
+                "invoice_number": inputs[INVOICE_NUMBER_KEY],
+                "identity": trusted,
+                "account_owner_user_id": account_owner,
+                "status": current.status,
+                "version": current.version,
+            }
+            await db.rollback()
+            return snapshot
 
     async def verify_event_authority(self, authority_guard) -> None:
         """Recheck receipt-only source authority against this store's session factory."""
