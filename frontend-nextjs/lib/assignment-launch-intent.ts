@@ -1,8 +1,9 @@
-/** Retain the exact guided submission before transport; uncertainty never permits replacement. */
+/** Retain either exact task submission before transport; uncertainty never permits replacement. */
 import { apiClient } from './api-client';
 
 export interface LaunchScope { actor_id: string; tenant_id: string; workspace_id: string }
 export interface LaunchIntent {
+  kind?: 'employee_objective';
   version: 1; scope: LaunchScope; requestId: string; request: Record<string, unknown>;
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -30,17 +31,19 @@ export function readLaunchIntent(scopeValue: LaunchScope): LaunchIntent | null {
   if (raw === null) return null;
   const value = JSON.parse(raw);
   if (!value || value.version !== 1 || !same(launchScope(value.scope), scope)
-      || Object.keys(value).sort().join(',') !== 'request,requestId,scope,version'
+      || (Object.keys(value).sort().join(',') !== 'request,requestId,scope,version'
+          && !(Object.keys(value).sort().join(',') === 'kind,request,requestId,scope,version' && value.kind === 'employee_objective'))
       || typeof value.requestId !== 'string' || !/^assignment:[a-f0-9-]{36}$/.test(value.requestId)
       || !same(requestMaterial(value.request), value.request)) throw new Error(message);
   return value;
 }
-export function beginLaunchIntent(scopeValue: LaunchScope, request: Record<string, unknown>): LaunchIntent {
+export function beginLaunchIntent(scopeValue: LaunchScope, request: Record<string, unknown>, kind: 'guided' | 'employee_objective' = 'guided'): LaunchIntent {
   const scope = launchScope(scopeValue);
+  if (kind !== 'guided' && kind !== 'employee_objective') throw new Error(message);
   if (readLaunchIntent(scope)) throw new Error(message);
   const nonce = globalThis.crypto?.randomUUID?.();
   if (!nonce) throw new Error('A task request identity could not be retained. Nothing was submitted.');
-  const intent: LaunchIntent = { version: 1, scope, requestId: `assignment:${nonce}`, request: requestMaterial(request) };
+  const intent: LaunchIntent = { version: 1, scope, requestId: `assignment:${nonce}`, request: requestMaterial(request), ...(kind === 'employee_objective' ? { kind } : {}) };
   sessionStorage.setItem(storageKey(scope), JSON.stringify(intent));
   if (!same(readLaunchIntent(scope), intent)) throw new Error('The task request was not retained. Nothing was submitted.');
   return intent;
@@ -55,9 +58,12 @@ export async function currentLaunchScope(): Promise<LaunchScope> {
 export async function runLaunchIntent(intent: LaunchIntent, action: 'submit' | 'inspect' | 'discard'): Promise<any> {
   retained(intent);
   const path = action === 'submit' ? '' : action === 'inspect' ? '/reconcile-launch' : '/cancel-launch';
-  const { data } = await apiClient.post('/api/assignments' + path,
+  const employee = intent.kind === 'employee_objective';
+  const { data } = await apiClient.post('/api/assignments' + (employee ? '/from-objective' : '') + path,
     { ...intent.request, idempotency_key: intent.requestId, original_scope: intent.scope },
-    { timeout: 60000, retry: false });
+    { timeout: employee && action === 'submit' ? 300000 : 60000, retry: false });
+  if (employee && data?.launch_kind !== 'employee_objective') throw new Error(message);
+  if (!employee && data?.launch_kind === 'employee_objective') throw new Error(message);
   const proof = data?.launch_verification;
   const identity = data?.launch_identity;
   if (!identity || identity.request_id !== intent.requestId || !same(launchScope(identity), intent.scope)

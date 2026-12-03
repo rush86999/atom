@@ -1,0 +1,439 @@
+﻿2026-12-02T17:19:24.6804086Z Current runner version: '2.338.2'
+2026-12-02T17:19:24.6820662Z ##[group]Runner Image Provisioner
+2026-12-02T17:19:24.6821281Z Hosted Compute Agent
+2026-12-02T17:19:24.6821633Z Version: 20261111.635
+2026-12-02T17:19:24.6822011Z Commit: [prefix:b8a594ea514f]
+2026-12-02T17:19:24.6822463Z Build Date: 2026-11-11T01:49:01Z
+2026-12-02T17:19:24.6822878Z Worker ID: {a19b0043-00fa-432e-bcfb-ed190c5e6d18}
+2026-12-02T17:19:24.6823303Z Region: southcentralus
+2026-12-02T17:19:24.6823643Z Cloud: Azure
+2026-12-02T17:19:24.6823956Z ##[endgroup]
+2026-12-02T17:19:24.6824861Z ##[group]Operating System
+2026-12-02T17:19:24.6825209Z Ubuntu
+2026-12-02T17:19:24.6825577Z 26.04.1
+2026-12-02T17:19:24.6825930Z LTS
+2026-12-02T17:19:24.6826254Z ##[endgroup]
+2026-12-02T17:19:24.6826599Z ##[group]Runner Image
+2026-12-02T17:19:24.6826966Z Image: ubuntu-26.04
+2026-12-02T17:19:24.6827282Z Version: 20261122.9.1
+2026-12-02T17:19:24.6828024Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-02T17:19:24.6828862Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+2026-12-02T17:19:24.6829417Z ##[endgroup]
+2026-12-02T17:19:24.6830343Z ##[group]GITHUB_TOKEN Permissions
+2026-12-02T17:19:24.6831491Z Contents: read
+2026-12-02T17:19:24.6831803Z Metadata: read
+2026-12-02T17:19:24.6832180Z ##[endgroup]
+2026-12-02T17:19:24.6833431Z Secret source: Actions
+2026-12-02T17:19:24.6834003Z Cache mode: write
+2026-12-02T17:19:24.6834543Z Prepare workflow directory
+2026-12-02T17:19:24.7066506Z Prepare all required actions
+2026-12-02T17:19:24.7107070Z Getting action download info
+2026-12-02T17:19:25.0335132Z Download action repository 'actions/checkout@v4' (SHA:[prefix:11d5960a3267])
+2026-12-02T17:19:25.1017885Z Download action repository 'actions/setup-node@v4' (SHA:[prefix:49933ea5288c])
+2026-12-02T17:19:25.2418828Z Complete job name: employee-browser-state
+2026-12-02T17:19:25.2928823Z ##[group]Run actions/checkout@v4
+2026-12-02T17:19:25.2929288Z with:
+2026-12-02T17:19:25.2929545Z   repository: rush86999/atom
+2026-12-02T17:19:25.2931578Z   token: ***
+2026-12-02T17:19:25.2931830Z   ssh-strict: true
+2026-12-02T17:19:25.2932086Z   ssh-user: git
+2026-12-02T17:19:25.2932348Z   persist-credentials: true
+2026-12-02T17:19:25.2932629Z   clean: true
+2026-12-02T17:19:25.2932894Z   sparse-checkout-cone-mode: true
+2026-12-02T17:19:25.2933198Z   fetch-depth: 1
+2026-12-02T17:19:25.2933456Z   fetch-tags: false
+2026-12-02T17:19:25.2933717Z   show-progress: true
+2026-12-02T17:19:25.2933987Z   lfs: false
+2026-12-02T17:19:25.2934231Z   submodules: false
+2026-12-02T17:19:25.2934619Z   set-safe-directory: true
+2026-12-02T17:19:25.2934911Z   allow-unsafe-pr-checkout: false
+2026-12-02T17:19:25.2935375Z ##[endgroup]
+2026-12-02T17:19:25.4678522Z Syncing repository: rush86999/atom
+2026-12-02T17:19:25.4679718Z ##[group]Getting Git version info
+2026-12-02T17:19:25.4680227Z Working directory is '/home/runner/work/atom/atom'
+2026-12-02T17:19:25.4680832Z [command]/usr/bin/git version
+2026-12-02T17:19:25.4697262Z git version 2.56.1
+2026-12-02T17:19:25.4713059Z ##[endgroup]
+2026-12-02T17:19:25.4717474Z Temporarily overriding HOME='/home/runner/work/_temp/9cdecbca-cff4-46f6-af65-bd941793d603' before making global git config changes
+2026-12-02T17:19:25.4718456Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-02T17:19:25.4729144Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/atom/atom
+2026-12-02T17:19:25.4774812Z Deleting the contents of '/home/runner/work/atom/atom'
+2026-12-02T17:19:25.4783690Z ##[group]Initializing the repository
+2026-12-02T17:19:25.4784752Z [command]/usr/bin/git init /home/runner/work/atom/atom
+2026-12-02T17:19:25.4849030Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-02T17:19:25.4850083Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-02T17:19:25.4850931Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-02T17:19:25.4851541Z hint: call:
+2026-12-02T17:19:25.4851779Z hint:
+2026-12-02T17:19:25.4852119Z hint: 	git config --global init.defaultBranch <name>
+2026-12-02T17:19:25.4852481Z hint:
+2026-12-02T17:19:25.4852812Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-02T17:19:25.4853337Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-02T17:19:25.4853748Z hint:
+2026-12-02T17:19:25.4853992Z hint: 	git branch -m <name>
+2026-12-02T17:19:25.4854265Z hint:
+2026-12-02T17:19:25.4854776Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-02T17:19:25.4859276Z Initialized empty Git repository in /home/runner/work/atom/atom/.git/
+2026-12-02T17:19:25.4866413Z [command]/usr/bin/git remote add origin https://github.com/rush86999/atom
+2026-12-02T17:19:25.4912068Z ##[endgroup]
+2026-12-02T17:19:25.4912845Z ##[group]Disabling automatic garbage collection
+2026-12-02T17:19:25.4913495Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-02T17:19:25.4936439Z ##[endgroup]
+2026-12-02T17:19:25.4937140Z ##[group]Setting up auth
+2026-12-02T17:19:25.4941182Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-02T17:19:25.4967901Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-02T17:19:25.5322354Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-02T17:19:25.5350187Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-02T17:19:25.5563029Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-02T17:19:25.5590326Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-02T17:19:25.5796129Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-02T17:19:25.5826811Z ##[endgroup]
+2026-12-02T17:19:25.5827274Z ##[group]Fetching the repository
+2026-12-02T17:19:25.5832536Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +[prefix:b4a04a72eac2]:refs/remotes/origin/codex/employee-objective-original-repair-20261202
+2026-12-02T17:19:35.5686883Z From https://github.com/rush86999/atom
+2026-12-02T17:19:35.5687667Z  * [new ref]           [prefix:b4a04a72eac2] -> origin/codex/employee-objective-original-repair-20261202
+2026-12-02T17:19:35.5691454Z ##[endgroup]
+2026-12-02T17:19:35.5691745Z ##[group]Determining the checkout info
+2026-12-02T17:19:35.5694119Z ##[endgroup]
+2026-12-02T17:19:35.5699476Z [command]/usr/bin/git sparse-checkout disable
+2026-12-02T17:19:35.5742711Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-02T17:19:35.5767453Z ##[group]Checking out the ref
+2026-12-02T17:19:35.5771008Z [command]/usr/bin/git checkout --progress --force -B codex/employee-objective-original-repair-20261202 refs/remotes/origin/codex/employee-objective-original-repair-20261202
+2026-12-02T17:19:36.5941629Z Updating files:  61% (12674/20462)
+2026-12-02T17:19:36.6064631Z Updating files:  62% (12687/20462)
+2026-12-02T17:19:36.6186540Z Updating files:  63% (12892/20462)
+2026-12-02T17:19:36.6304207Z Updating files:  64% (13096/20462)
+2026-12-02T17:19:36.6424052Z Updating files:  65% (13301/20462)
+2026-12-02T17:19:36.6529993Z Updating files:  66% (13505/20462)
+2026-12-02T17:19:36.6660296Z Updating files:  67% (13710/20462)
+2026-12-02T17:19:36.6732213Z Updating files:  68% (13915/20462)
+2026-12-02T17:19:36.6830598Z Updating files:  69% (14119/20462)
+2026-12-02T17:19:36.6928394Z Updating files:  70% (14324/20462)
+2026-12-02T17:19:36.7026738Z Updating files:  71% (14529/20462)
+2026-12-02T17:19:36.7115061Z Updating files:  72% (14733/20462)
+2026-12-02T17:19:36.7190663Z Updating files:  73% (14938/20462)
+2026-12-02T17:19:36.7310785Z Updating files:  74% (15142/20462)
+2026-12-02T17:19:36.7541072Z Updating files:  75% (15347/20462)
+2026-12-02T17:19:36.7716219Z Updating files:  76% (15552/20462)
+2026-12-02T17:19:36.8042886Z Updating files:  77% (15756/20462)
+2026-12-02T17:19:36.8452820Z Updating files:  78% (15961/20462)
+2026-12-02T17:19:36.8970996Z Updating files:  79% (16165/20462)
+2026-12-02T17:19:36.9082767Z Updating files:  80% (16370/20462)
+2026-12-02T17:19:36.9243910Z Updating files:  81% (16575/20462)
+2026-12-02T17:19:36.9342897Z Updating files:  82% (16779/20462)
+2026-12-02T17:19:36.9449908Z Updating files:  83% (16984/20462)
+2026-12-02T17:19:36.9613262Z Updating files:  84% (17189/20462)
+2026-12-02T17:19:36.9740575Z Updating files:  85% (17393/20462)
+2026-12-02T17:19:36.9909395Z Updating files:  86% (17598/20462)
+2026-12-02T17:19:37.0030692Z Updating files:  87% (17802/20462)
+2026-12-02T17:19:37.0140124Z Updating files:  88% (18007/20462)
+2026-12-02T17:19:37.0252388Z Updating files:  89% (18212/20462)
+2026-12-02T17:19:37.0385312Z Updating files:  90% (18416/20462)
+2026-12-02T17:19:37.0499935Z Updating files:  91% (18621/20462)
+2026-12-02T17:19:37.0570972Z Updating files:  92% (18826/20462)
+2026-12-02T17:19:37.0651860Z Updating files:  93% (19030/20462)
+2026-12-02T17:19:37.0937388Z Updating files:  94% (19235/20462)
+2026-12-02T17:19:37.1054593Z Updating files:  95% (19439/20462)
+2026-12-02T17:19:37.1136152Z Updating files:  96% (19644/20462)
+2026-12-02T17:19:37.1339129Z Updating files:  97% (19849/20462)
+2026-12-02T17:19:37.1462692Z Updating files:  98% (20053/20462)
+2026-12-02T17:19:37.1588148Z Updating files:  99% (20258/20462)
+2026-12-02T17:19:37.1588460Z Updating files: 100% (20462/20462)
+2026-12-02T17:19:37.1588739Z Updating files: 100% (20462/20462), done.
+2026-12-02T17:19:37.1720958Z Switched to a new branch 'codex/employee-objective-original-repair-20261202'
+2026-12-02T17:19:37.1726334Z branch 'codex/employee-objective-original-repair-20261202' set up to track 'origin/codex/employee-objective-original-repair-20261202'.
+2026-12-02T17:19:37.1813520Z ##[endgroup]
+2026-12-02T17:19:37.1855457Z [command]/usr/bin/git log -1 --format=%H
+2026-12-02T17:19:37.1876674Z [prefix:b4a04a72eac2]
+2026-12-02T17:19:37.2067401Z ##[group]Run actions/setup-node@v4
+2026-12-02T17:19:37.2067563Z with:
+2026-12-02T17:19:37.2067687Z   node-version: 20
+2026-12-02T17:19:37.2067811Z   cache: npm
+2026-12-02T17:19:37.2067971Z   cache-dependency-path: frontend-nextjs/package-lock.json
+2026-12-02T17:19:37.2068160Z   always-auth: false
+2026-12-02T17:19:37.2068288Z   check-latest: false
+2026-12-02T17:19:37.2069486Z   token: ***
+2026-12-02T17:19:37.2069610Z ##[endgroup]
+2026-12-02T17:19:37.2932488Z Attempting to download 20...
+2026-12-02T17:19:37.3027714Z (node:2200) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-02T17:19:37.3028260Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-02T17:19:38.1939665Z Acquiring 20.20.2 - x64 from https://github.com/actions/node-versions/releases/download/20.20.2-23521894959/node-20.20.2-linux-x64.tar.gz
+2026-12-02T17:19:38.6426498Z Extracting ...
+2026-12-02T17:19:38.6519658Z [command]/usr/bin/tar xz --strip 1 --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/9b0e100e-2cac-439a-974d-e8516449f855 -f /home/runner/work/_temp/949ee495-cdfc-4f6c-8704-b9d62f1d851e
+2026-12-02T17:19:39.1112509Z Adding to the cache ...
+2026-12-02T17:19:40.6023319Z ##[group]Environment details
+2026-12-02T17:19:40.7520858Z node: v20.20.2
+2026-12-02T17:19:40.7521146Z npm: 10.8.2
+2026-12-02T17:19:40.7521321Z yarn: 1.22.22
+2026-12-02T17:19:40.7521775Z ##[endgroup]
+2026-12-02T17:19:40.7533113Z [command]/opt/hostedtoolcache/node/20.20.2/x64/bin/npm config get cache
+2026-12-02T17:19:40.8178304Z /home/runner/.npm
+2026-12-02T17:19:40.9900110Z Cache hit for: node-cache-Linux-x64-npm-[prefix:f186cefa9bb4]
+2026-12-02T17:19:40.9962955Z (node:2200) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-02T17:19:42.1728714Z Received 134217728 of 540717706 (24.8%), 126.0 MBs/sec
+2026-12-02T17:19:43.1709110Z Received 390070272 of 540717706 (72.1%), 184.5 MBs/sec
+2026-12-02T17:19:43.8822093Z Received 540717706 of 540717706 (100.0%), 189.0 MBs/sec
+2026-12-02T17:19:43.8822483Z Cache Size: ~516 MB (540717706 B)
+2026-12-02T17:19:43.8839368Z [command]/usr/bin/tar -xf /home/runner/work/_temp/d0ecbfbb-2f39-43f8-beaf-ac93260809a4/cache.tzst -P -C /home/runner/work/atom/atom --use-compress-program unzstd
+2026-12-02T17:19:44.9674537Z Cache restored successfully
+2026-12-02T17:19:44.9906389Z Cache restored from key: node-cache-Linux-x64-npm-[prefix:f186cefa9bb4]
+2026-12-02T17:19:45.0265942Z ##[group]Run npm ci --ignore-scripts
+2026-12-02T17:19:45.0266196Z npm ci --ignore-scripts
+2026-12-02T17:19:45.0299138Z shell: /usr/bin/bash -e {0}
+2026-12-02T17:19:45.0299312Z ##[endgroup]
+2026-12-02T17:19:54.8602437Z npm warn deprecated @types/commons-validator-js@1.0.1269: This is a stub types definition. commons-validator-js provides its own type definitions, so you do not need this installed.
+2026-12-02T17:19:54.9193723Z npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+2026-12-02T17:19:55.0456862Z npm warn deprecated @babel/plugin-proposal-optional-catch-binding@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-optional-catch-binding instead.
+2026-12-02T17:19:55.0460816Z npm warn deprecated @babel/plugin-proposal-numeric-separator@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-numeric-separator instead.
+2026-12-02T17:19:55.0462612Z npm warn deprecated @babel/plugin-proposal-nullish-coalescing-operator@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-nullish-coalescing-operator instead.
+2026-12-02T17:19:55.0465175Z npm warn deprecated @babel/plugin-proposal-export-namespace-from@7.18.9: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-export-namespace-from instead.
+2026-12-02T17:19:55.0467677Z npm warn deprecated @babel/plugin-proposal-class-properties@7.18.6: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-class-properties instead.
+2026-12-02T17:19:55.1751840Z npm warn deprecated rimraf@2.7.1: Rimraf versions prior to v4 are no longer supported
+2026-12-02T17:19:55.1779255Z npm warn deprecated rimraf@2.6.3: Rimraf versions prior to v4 are no longer supported
+2026-12-02T17:19:55.1975643Z npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+2026-12-02T17:19:55.2742559Z npm warn deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported
+2026-12-02T17:19:55.3197355Z npm warn deprecated @babel/plugin-proposal-optional-chaining@7.21.0: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-optional-chaining instead.
+2026-12-02T17:19:55.3199027Z npm warn deprecated @babel/plugin-proposal-async-generator-functions@7.20.7: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-async-generator-functions instead.
+2026-12-02T17:19:55.3900527Z npm warn deprecated acorn-import-assertions@1.9.0: package has been renamed to acorn-import-attributes
+2026-12-02T17:19:55.6528008Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:55.6529279Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:55.6532437Z npm warn deprecated rimraf@2.2.8: Rimraf versions prior to v4 are no longer supported
+2026-12-02T17:19:55.6547725Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:55.6552559Z npm warn deprecated glob@8.1.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:55.6567481Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:55.6626179Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:55.6631697Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:55.6635426Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:55.6686096Z npm warn deprecated sudo-prompt@9.2.1: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+2026-12-02T17:19:55.7059838Z npm warn deprecated @babel/plugin-proposal-object-rest-spread@7.20.7: This proposal has been merged to the ECMAScript standard and thus this plugin is no longer maintained. Please use @babel/plugin-transform-object-rest-spread instead.
+2026-12-02T17:19:55.7287933Z npm warn deprecated metro-react-native-babel-preset@0.76.9: Use @react-native/babel-preset instead
+2026-12-02T17:19:55.7600427Z npm warn deprecated metro-react-native-babel-preset@0.73.10: Use @react-native/babel-preset instead
+2026-12-02T17:19:55.7605242Z npm warn deprecated metro-react-native-babel-preset@0.73.10: Use @react-native/babel-preset instead
+2026-12-02T17:19:55.9480693Z npm warn deprecated google-p12-pem@4.0.1: Package is no longer maintained
+2026-12-02T17:19:57.8913289Z npm warn deprecated uglify-es@3.3.10: support for ECMAScript is superseded by `uglify-js` as of v3.13.0
+2026-12-02T17:19:58.4069498Z npm warn deprecated glob@9.3.5: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:19:58.4713311Z npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-02T17:20:00.8045337Z npm warn deprecated react-beautiful-dnd@13.1.1: react-beautiful-dnd is now deprecated. Context and options: https://github.com/atlassian/react-beautiful-dnd/issues/2672
+2026-12-02T17:20:01.2454523Z npm warn deprecated react-native-vector-icons@9.2.0: react-native-vector-icons package has moved to a new model of per-icon-family packages. See the https://github.com/oblador/react-native-vector-icons/blob/master/MIGRATION.md on how to migrate
+2026-12-02T17:20:01.2971284Z npm warn deprecated @opentelemetry/otlp-proto-exporter-base@0.48.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+2026-12-02T17:20:01.2976027Z npm warn deprecated @opentelemetry/otlp-proto-exporter-base@0.46.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+2026-12-02T17:20:01.8978984Z npm warn deprecated eslint@9.39.1: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+2026-12-02T17:20:02.2815501Z npm warn deprecated react-flow-renderer@10.3.17: react-flow-renderer has been renamed to reactflow, please use this package from now on https://reactflow.dev/docs/guides/migrate-to-v11/
+2026-12-02T17:20:40.8427181Z 
+2026-12-02T17:20:40.8428101Z added 3263 packages, and audited 3264 packages in 56s
+2026-12-02T17:20:40.8428386Z 
+2026-12-02T17:20:40.8428546Z 487 packages are looking for funding
+2026-12-02T17:20:40.8428830Z   run `npm fund` for details
+2026-12-02T17:20:41.3684604Z 
+2026-12-02T17:20:41.3685438Z 171 vulnerabilities (16 low, 86 moderate, 63 high, 6 critical)
+2026-12-02T17:20:41.3685660Z 
+2026-12-02T17:20:41.3685793Z To address issues that do not require attention, run:
+2026-12-02T17:20:41.3686056Z   npm audit fix
+2026-12-02T17:20:41.3686143Z 
+2026-12-02T17:20:41.3686293Z To address all issues possible (including breaking changes), run:
+2026-12-02T17:20:41.3686524Z   npm audit fix --force
+2026-12-02T17:20:41.3686613Z 
+2026-12-02T17:20:41.3686727Z Some issues need review, and may require choosing
+2026-12-02T17:20:41.3686924Z a different dependency.
+2026-12-02T17:20:41.3687014Z 
+2026-12-02T17:20:41.3687091Z Run `npm audit` for details.
+2026-12-02T17:20:41.6945746Z ##[group]Run npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
+2026-12-02T17:20:41.6946557Z npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --ci
+2026-12-02T17:20:41.6973834Z shell: /usr/bin/bash -e {0}
+2026-12-02T17:20:41.6974001Z ##[endgroup]
+2026-12-02T17:20:44.3669031Z PASS components/assignments/__tests__/AssignmentPanel.test.tsx
+2026-12-02T17:20:44.3742174Z   ● Console
+2026-12-02T17:20:44.3742302Z 
+2026-12-02T17:20:44.3742398Z     console.log
+2026-12-02T17:20:44.3742715Z       MSW server detected - fetch will be intercepted by MSW
+2026-12-02T17:20:44.3742935Z 
+2026-12-02T17:20:44.3743106Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T17:20:44.3743311Z 
+2026-12-02T17:20:44.6099234Z PASS lib/__tests__/assignment-launch-intent.test.ts
+2026-12-02T17:20:44.6105973Z   ● Console
+2026-12-02T17:20:44.6106142Z 
+2026-12-02T17:20:44.6106251Z     console.log
+2026-12-02T17:20:44.6106655Z       MSW server detected - fetch will be intercepted by MSW
+2026-12-02T17:20:44.6106908Z 
+2026-12-02T17:20:44.6107066Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T17:20:44.6107270Z 
+2026-12-02T17:20:44.9292541Z PASS tests/components/AssignmentPanel.test.tsx
+2026-12-02T17:20:44.9297565Z   ● Console
+2026-12-02T17:20:44.9298161Z 
+2026-12-02T17:20:44.9298540Z     console.log
+2026-12-02T17:20:44.9298848Z       MSW server detected - fetch will be intercepted by MSW
+2026-12-02T17:20:44.9299063Z 
+2026-12-02T17:20:44.9299206Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T17:20:44.9299398Z 
+2026-12-02T17:20:44.9318247Z 
+2026-12-02T17:20:44.9324866Z Test Suites: 3 passed, 3 total
+2026-12-02T17:20:44.9325225Z Tests:       29 passed, 29 total
+2026-12-02T17:20:44.9325505Z Snapshots:   0 total
+2026-12-02T17:20:44.9325767Z Time:        2.722 s
+2026-12-02T17:20:44.9326440Z Ran all test suites matching lib/__tests__/assignment-launch-intent.test.ts|components/assignments/__tests__/AssignmentPanel.test.tsx|tests/components/AssignmentPanel.test.tsx.
+2026-12-02T17:20:45.0398768Z ##[group]Run set -e
+2026-12-02T17:20:45.0398955Z set -e
+2026-12-02T17:20:45.0399087Z for sample in 1 2 3 4 5; do
+2026-12-02T17:20:45.0399448Z   npx jest components/assignments/__tests__/AssignmentPanel.test.tsx --testNamePattern="uncertain discard keeps the original" --runInBand --ci
+2026-12-02T17:20:45.0399802Z done
+2026-12-02T17:20:45.0427479Z shell: /usr/bin/bash -e {0}
+2026-12-02T17:20:45.0427637Z ##[endgroup]
+2026-12-02T17:20:46.0079519Z   console.log
+2026-12-02T17:20:46.0079877Z     MSW server detected - fetch will be intercepted by MSW
+2026-12-02T17:20:46.0080037Z 
+2026-12-02T17:20:46.0080136Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T17:20:46.0080268Z 
+2026-12-02T17:20:46.2467637Z PASS components/assignments/__tests__/AssignmentPanel.test.tsx
+2026-12-02T17:20:46.2469621Z   ✓ uncertain discard keeps the original and blocks a replacement (110 ms)
+2026-12-02T17:20:46.2470330Z   ○ skipped shows objective, completed work, gaps, waiting party and approval payload
+2026-12-02T17:20:46.2470930Z   ○ skipped shows a business-safe configuration notice without model branding
+2026-12-02T17:20:46.2471615Z   ○ skipped shows the unresolved business result after the question is answered
+2026-12-02T17:20:46.2472158Z   ○ skipped approve sends the concrete step identity
+2026-12-02T17:20:46.2472711Z   ○ skipped resolving a gap posts the answer and resumes through the backend
+2026-12-02T17:20:46.2473280Z   ○ skipped uncertain effect reconciliation sends evidence and verdict
+2026-12-02T17:20:46.2473891Z   ○ skipped provider-verifiable uncertain invoice offers only Outlook verification
+2026-12-02T17:20:46.2474640Z   ○ skipped uncertain non-provider step keeps manual reconciliation
+2026-12-02T17:20:46.2475244Z   ○ skipped employee-decides starts objective-only work without a supplied DAG
+2026-12-02T17:20:46.2475830Z   ○ skipped answers an open prerequisite with the selected authorized source
+2026-12-02T17:20:46.2476385Z   ○ skipped explains a durable wait and delivers the source-bound answer
+2026-12-02T17:20:46.2476990Z   ○ skipped lost guided response survives remount and Check original never posts another launch
+2026-12-02T17:20:46.2477702Z   ○ skipped first task arrival preserves an in-progress original recovery click
+2026-12-02T17:20:46.2478347Z   ○ skipped lost employee response survives remount without switching to guided transport
+2026-12-02T17:20:46.2478705Z 
+2026-12-02T17:20:46.2493854Z Test Suites: 1 passed, 1 total
+2026-12-02T17:20:46.2494576Z Tests:       14 skipped, 1 passed, 15 total
+2026-12-02T17:20:46.2494897Z Snapshots:   0 total
+2026-12-02T17:20:46.2495169Z Time:        0.825 s, estimated 2 s
+2026-12-02T17:20:46.2495930Z Ran all test suites matching components/assignments/__tests__/AssignmentPanel.test.tsx with tests matching "uncertain discard keeps the original".
+2026-12-02T17:20:47.3243941Z   console.log
+2026-12-02T17:20:47.3244243Z     MSW server detected - fetch will be intercepted by MSW
+2026-12-02T17:20:47.3244553Z 
+2026-12-02T17:20:47.3244709Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T17:20:47.3244839Z 
+2026-12-02T17:20:47.5674238Z PASS components/assignments/__tests__/AssignmentPanel.test.tsx
+2026-12-02T17:20:47.5675535Z   ✓ uncertain discard keeps the original and blocks a replacement (114 ms)
+2026-12-02T17:20:47.5676682Z   ○ skipped shows objective, completed work, gaps, waiting party and approval payload
+2026-12-02T17:20:47.5677291Z   ○ skipped shows a business-safe configuration notice without model branding
+2026-12-02T17:20:47.5677870Z   ○ skipped shows the unresolved business result after the question is answered
+2026-12-02T17:20:47.5678365Z   ○ skipped approve sends the concrete step identity
+2026-12-02T17:20:47.5678859Z   ○ skipped resolving a gap posts the answer and resumes through the backend
+2026-12-02T17:20:47.5679431Z   ○ skipped uncertain effect reconciliation sends evidence and verdict
+2026-12-02T17:20:47.5680512Z   ○ skipped provider-verifiable uncertain invoice offers only Outlook verification
+2026-12-02T17:20:47.5681082Z   ○ skipped uncertain non-provider step keeps manual reconciliation
+2026-12-02T17:20:47.5681642Z   ○ skipped employee-decides starts objective-only work without a supplied DAG
+2026-12-02T17:20:47.5682220Z   ○ skipped answers an open prerequisite with the selected authorized source
+2026-12-02T17:20:47.5682786Z   ○ skipped explains a durable wait and delivers the source-bound answer
+2026-12-02T17:20:47.5683412Z   ○ skipped lost guided response survives remount and Check original never posts another launch
+2026-12-02T17:20:47.5684030Z   ○ skipped first task arrival preserves an in-progress original recovery click
+2026-12-02T17:20:47.5684789Z   ○ skipped lost employee response survives remount without switching to guided transport
+2026-12-02T17:20:47.5685087Z 
+2026-12-02T17:20:47.5700792Z Test Suites: 1 passed, 1 total
+2026-12-02T17:20:47.5701463Z Tests:       14 skipped, 1 passed, 15 total
+2026-12-02T17:20:47.5701787Z Snapshots:   0 total
+2026-12-02T17:20:47.5702065Z Time:        0.814 s, estimated 1 s
+2026-12-02T17:20:47.5702733Z Ran all test suites matching components/assignments/__tests__/AssignmentPanel.test.tsx with tests matching "uncertain discard keeps the original".
+2026-12-02T17:20:48.6822930Z   console.log
+2026-12-02T17:20:48.6823372Z     MSW server detected - fetch will be intercepted by MSW
+2026-12-02T17:20:48.6823664Z 
+2026-12-02T17:20:48.6823809Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T17:20:48.6824000Z 
+2026-12-02T17:20:48.9152877Z PASS components/assignments/__tests__/AssignmentPanel.test.tsx
+2026-12-02T17:20:48.9154777Z   ✓ uncertain discard keeps the original and blocks a replacement (109 ms)
+2026-12-02T17:20:48.9155408Z   ○ skipped shows objective, completed work, gaps, waiting party and approval payload
+2026-12-02T17:20:48.9155985Z   ○ skipped shows a business-safe configuration notice without model branding
+2026-12-02T17:20:48.9156526Z   ○ skipped shows the unresolved business result after the question is answered
+2026-12-02T17:20:48.9157055Z   ○ skipped approve sends the concrete step identity
+2026-12-02T17:20:48.9157520Z   ○ skipped resolving a gap posts the answer and resumes through the backend
+2026-12-02T17:20:48.9158036Z   ○ skipped uncertain effect reconciliation sends evidence and verdict
+2026-12-02T17:20:48.9158605Z   ○ skipped provider-verifiable uncertain invoice offers only Outlook verification
+2026-12-02T17:20:48.9159132Z   ○ skipped uncertain non-provider step keeps manual reconciliation
+2026-12-02T17:20:48.9159664Z   ○ skipped employee-decides starts objective-only work without a supplied DAG
+2026-12-02T17:20:48.9160204Z   ○ skipped answers an open prerequisite with the selected authorized source
+2026-12-02T17:20:48.9160711Z   ○ skipped explains a durable wait and delivers the source-bound answer
+2026-12-02T17:20:48.9161302Z   ○ skipped lost guided response survives remount and Check original never posts another launch
+2026-12-02T17:20:48.9161906Z   ○ skipped first task arrival preserves an in-progress original recovery click
+2026-12-02T17:20:48.9162289Z   ○ skipped lost employee response survives remount without switching to guided transport
+2026-12-02T17:20:48.9162490Z 
+2026-12-02T17:20:48.9180607Z Test Suites: 1 passed, 1 total
+2026-12-02T17:20:48.9180979Z Tests:       14 skipped, 1 passed, 15 total
+2026-12-02T17:20:48.9181769Z Snapshots:   0 total
+2026-12-02T17:20:48.9182029Z Time:        0.823 s, estimated 1 s
+2026-12-02T17:20:48.9182685Z Ran all test suites matching components/assignments/__tests__/AssignmentPanel.test.tsx with tests matching "uncertain discard keeps the original".
+2026-12-02T17:20:49.9975063Z   console.log
+2026-12-02T17:20:49.9975484Z     MSW server detected - fetch will be intercepted by MSW
+2026-12-02T17:20:49.9975707Z 
+2026-12-02T17:20:49.9975844Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T17:20:49.9976025Z 
+2026-12-02T17:20:50.2386044Z PASS components/assignments/__tests__/AssignmentPanel.test.tsx
+2026-12-02T17:20:50.2387860Z   ✓ uncertain discard keeps the original and blocks a replacement (111 ms)
+2026-12-02T17:20:50.2388585Z   ○ skipped shows objective, completed work, gaps, waiting party and approval payload
+2026-12-02T17:20:50.2389234Z   ○ skipped shows a business-safe configuration notice without model branding
+2026-12-02T17:20:50.2389825Z   ○ skipped shows the unresolved business result after the question is answered
+2026-12-02T17:20:50.2390346Z   ○ skipped approve sends the concrete step identity
+2026-12-02T17:20:50.2390851Z   ○ skipped resolving a gap posts the answer and resumes through the backend
+2026-12-02T17:20:50.2391400Z   ○ skipped uncertain effect reconciliation sends evidence and verdict
+2026-12-02T17:20:50.2392003Z   ○ skipped provider-verifiable uncertain invoice offers only Outlook verification
+2026-12-02T17:20:50.2392558Z   ○ skipped uncertain non-provider step keeps manual reconciliation
+2026-12-02T17:20:50.2393102Z   ○ skipped employee-decides starts objective-only work without a supplied DAG
+2026-12-02T17:20:50.2393668Z   ○ skipped answers an open prerequisite with the selected authorized source
+2026-12-02T17:20:50.2394186Z   ○ skipped explains a durable wait and delivers the source-bound answer
+2026-12-02T17:20:50.2394929Z   ○ skipped lost guided response survives remount and Check original never posts another launch
+2026-12-02T17:20:50.2395537Z   ○ skipped first task arrival preserves an in-progress original recovery click
+2026-12-02T17:20:50.2396117Z   ○ skipped lost employee response survives remount without switching to guided transport
+2026-12-02T17:20:50.2396436Z 
+2026-12-02T17:20:50.2411041Z Test Suites: 1 passed, 1 total
+2026-12-02T17:20:50.2411688Z Tests:       14 skipped, 1 passed, 15 total
+2026-12-02T17:20:50.2412199Z Snapshots:   0 total
+2026-12-02T17:20:50.2412569Z Time:        0.824 s, estimated 1 s
+2026-12-02T17:20:50.2413281Z Ran all test suites matching components/assignments/__tests__/AssignmentPanel.test.tsx with tests matching "uncertain discard keeps the original".
+2026-12-02T17:20:51.3380761Z   console.log
+2026-12-02T17:20:51.3381241Z     MSW server detected - fetch will be intercepted by MSW
+2026-12-02T17:20:51.3381473Z 
+2026-12-02T17:20:51.3381624Z       at Object.<anonymous> (tests/setup.ts:92:13)
+2026-12-02T17:20:51.3381814Z 
+2026-12-02T17:20:51.5773983Z PASS components/assignments/__tests__/AssignmentPanel.test.tsx
+2026-12-02T17:20:51.5775132Z   ✓ uncertain discard keeps the original and blocks a replacement (115 ms)
+2026-12-02T17:20:51.5775816Z   ○ skipped shows objective, completed work, gaps, waiting party and approval payload
+2026-12-02T17:20:51.5776450Z   ○ skipped shows a business-safe configuration notice without model branding
+2026-12-02T17:20:51.5777057Z   ○ skipped shows the unresolved business result after the question is answered
+2026-12-02T17:20:51.5777567Z   ○ skipped approve sends the concrete step identity
+2026-12-02T17:20:51.5778088Z   ○ skipped resolving a gap posts the answer and resumes through the backend
+2026-12-02T17:20:51.5778672Z   ○ skipped uncertain effect reconciliation sends evidence and verdict
+2026-12-02T17:20:51.5779288Z   ○ skipped provider-verifiable uncertain invoice offers only Outlook verification
+2026-12-02T17:20:51.5779873Z   ○ skipped uncertain non-provider step keeps manual reconciliation
+2026-12-02T17:20:51.5780442Z   ○ skipped employee-decides starts objective-only work without a supplied DAG
+2026-12-02T17:20:51.5781432Z   ○ skipped answers an open prerequisite with the selected authorized source
+2026-12-02T17:20:51.5782003Z   ○ skipped explains a durable wait and delivers the source-bound answer
+2026-12-02T17:20:51.5782632Z   ○ skipped lost guided response survives remount and Check original never posts another launch
+2026-12-02T17:20:51.5783271Z   ○ skipped first task arrival preserves an in-progress original recovery click
+2026-12-02T17:20:51.5783845Z   ○ skipped lost employee response survives remount without switching to guided transport
+2026-12-02T17:20:51.5784149Z 
+2026-12-02T17:20:51.5798788Z Test Suites: 1 passed, 1 total
+2026-12-02T17:20:51.5799408Z Tests:       14 skipped, 1 passed, 15 total
+2026-12-02T17:20:51.5799697Z Snapshots:   0 total
+2026-12-02T17:20:51.5799947Z Time:        0.828 s, estimated 1 s
+2026-12-02T17:20:51.5800622Z Ran all test suites matching components/assignments/__tests__/AssignmentPanel.test.tsx with tests matching "uncertain discard keeps the original".
+2026-12-02T17:20:51.7066468Z ##[group]Run npx tsc --noEmit
+2026-12-02T17:20:51.7066754Z npx tsc --noEmit
+2026-12-02T17:20:51.7100454Z shell: /usr/bin/bash -e {0}
+2026-12-02T17:20:51.7100614Z ##[endgroup]
+2026-12-02T17:21:13.6159940Z Post job cleanup.
+2026-12-02T17:21:13.6950261Z (node:2452) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-02T17:21:13.6950721Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-02T17:21:13.6952766Z Cache hit occurred on the primary key node-cache-Linux-x64-npm-[prefix:f186cefa9bb4], not saving cache.
+2026-12-02T17:21:13.7071317Z Post job cleanup.
+2026-12-02T17:21:13.7647841Z [command]/usr/bin/git version
+2026-12-02T17:21:13.7683452Z git version 2.56.1
+2026-12-02T17:21:13.7707709Z Temporarily overriding HOME='/home/runner/work/_temp/c212e12e-e3f5-4cd5-801c-df2178d7bfed' before making global git config changes
+2026-12-02T17:21:13.7708712Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-02T17:21:13.7711066Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/atom/atom
+2026-12-02T17:21:13.7744200Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-02T17:21:13.7773635Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-02T17:21:13.8070714Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-02T17:21:13.8108770Z http.https://github.com/.extraheader
+2026-12-02T17:21:13.8116356Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-02T17:21:13.8151740Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-02T17:21:13.8485605Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-02T17:21:13.8518136Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-02T17:21:13.8893300Z Cleaning up orphan processes
+2026-12-02T17:21:13.9125388Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
