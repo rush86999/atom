@@ -482,3 +482,20 @@ def test_empty_cells_do_not_become_separator_only_source(
     before = _storage_snapshot(exported)
     response = _post(exported, payload, "empty-cells." + kind, mime)
     _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+@pytest.mark.parametrize("kind", ["csv", "docx"])
+def test_real_separator_character_is_source_content(
+        exported, monkeypatch, tmp_path, kind):
+    """A literal source pipe is valid; generated cell separators are not evidence."""
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    if kind == "csv":
+        monkeypatch.setattr("core.sheet_dataset_service.sheet_datasets_enabled", lambda: False)
+        payload, mime = b"|\n", "text/csv"
+    else:
+        payload, mime = _docx_bytes(table_text="|"), None
+    response = _post(exported, payload, "real-punctuation." + kind, mime)
+    assert response.status_code == 200, response.text
+    opened = _read(exported, response.json()["id"])
+    assert opened["content"].strip() == "|"
