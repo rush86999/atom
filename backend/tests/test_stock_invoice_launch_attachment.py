@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import core.execution_state_manager as esm
 from core.autonomy_policy import create_never_rule
+from core.assignment_launch_write_service import original_launch_allows_execution
 from core.invoice_launch_attachment import attach_reserved_invoice
 from core.models import AuditLog, GoalRun, WorkflowExecution, Workspace
 from tests.test_assignment_routes import route_env
@@ -66,6 +67,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         first = await attach(snapshot)
         assert first["status"] == "verified", first
         run_id = first["data"]["run_id"]
+        assert original_launch_allows_execution(run_id, factory)
         latest = await manager.read_invoice_launch_snapshot(execution_id)
         assert latest["status"] == "ATTACHED"
         replay = await attach(latest)
@@ -81,6 +83,11 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             row.context = json.dumps(context)
             db.commit()
 
+        assert not original_launch_allows_execution(run_id, factory)
+        held = await route_env["executor"].execute(run_id)
+        assert held["launch_hold"] == {
+            "code": "ASSIGNMENT_LAUNCH_UNVERIFIED", "dispatch": "not_attempted",
+        }
         broken_link = await attach(latest)
         assert broken_link["status"] not in ("verified", "already_applied")
         with factory() as db:

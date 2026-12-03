@@ -70,17 +70,12 @@ async def attach_reserved_invoice(db, *, actor_user, snapshot, executor_factory)
         row.context = json.dumps(context)
         row.status = "ATTACHED"
         row.version += 1
-
-    def verify_source_link(fresh, run_id):
-        row = fresh.get(WorkflowExecution, execution_id)
-        return (
-            _is_matching_invoice_reservation(
-                row, _invoice_intent_digest(snapshot["invoice_number"]),
-                identity, snapshot["account_owner_user_id"],
-            )
-            and row.status == "ATTACHED"
-            and decode_json_object(row.context).get(_LINK) == run_id
-        )
+        return {
+            "kind": "stock_invoice",
+            "execution_id": execution_id,
+            "invoice_digest": _invoice_intent_digest(snapshot["invoice_number"]),
+            "account_owner_user_id": snapshot["account_owner_user_id"],
+        }
 
     return await admit_original_launch(
         db, actor_user=actor_user, key="stock-invoice:" + execution_id,
@@ -91,5 +86,24 @@ async def attach_reserved_invoice(db, *, actor_user, snapshot, executor_factory)
             "workspace_id": identity["workspace_id"],
         },
         stage_source_link=stage_source_link,
-        verify_source_link=verify_source_link,
+    )
+
+
+def verify_invoice_assignment_link(db, run_id, actor, source):
+    """Read the same receipt-bound stock link on replay and cold execution."""
+    if (not isinstance(source, dict) or source.get("kind") != "stock_invoice"
+            or not source.get("execution_id") or not source.get("invoice_digest")):
+        return False
+    row = db.get(WorkflowExecution, source["execution_id"])
+    identity = {
+        "user_id": actor["id"],
+        "tenant_id": actor["tenant_id"],
+        "workspace_id": actor["workspace_id"],
+    }
+    return (
+        _is_matching_invoice_reservation(
+            row, source["invoice_digest"], identity, source.get("account_owner_user_id"),
+        )
+        and row.status == "ATTACHED"
+        and decode_json_object(row.context).get(_LINK) == run_id
     )
