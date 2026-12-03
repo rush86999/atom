@@ -236,7 +236,7 @@
   },
   "current_handoff_2026_12_03": {
     "path": "APP_COMPLETION_HANDOFF_2026_12_03.md",
-    "main_at_reconciliation": "2d16f56c166b",
+    "main_at_reconciliation": "87cfb4bceeba",
     "scope": "Authoritative merged/pending delivery readback and original objective;143 claims/18 goals/historical111of123 unchanged; app_complete:false. Hosted extraction result and protected actual24hour checkpoint are bounded, not app completion."
   }
 }

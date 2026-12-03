@@ -1,6 +1,17 @@
 # App completion handoff — December 3, 2026 (UTC)
 
-## Read this reconciliation first
+## Latest verified checkpoint — December3,01:00UTC
+
+This checkpoint supersedes the earlier queue instructions below; retain them as dated history, not new assignments. Current main is **87cfb4bceeba**, the accepted employee-original integration. All143 original claims/18 goals/historical111of123/app_complete:false remain unchanged.
+
+- **#1128 merged87cfb4bce** at00:57:56UTC after17trusted required successes,87Git locators and final source/main/review checks. Entire merged tree4919899c matches the reviewed union. Post-merge CI47007570925/Docker47007571124 are queued, not claimed passed.
+- **#1129 now targets main at364e234b2**. Actual parent87cf has the exact reviewed c98 tree. Eight duplicate squash hunks resolve to qualified child treea07ae5747: the entire source/test/CI tree is unchanged from actual2c2, with only20intended initial-information family differences from main. Original34 controls remain executed2c2; no new execution is fabricated. FreshCI47008109917/Docker47008109778/diagnostic47008104610 queued; final17 still required. Evidence#1133 remains separate and unaccepted.
+- **#1138 submitted atd69a20f24**: final native extraction runtime0ea5ee751 has153/153 controlled passes (80producer,19budget,54sources) versus133/153 baseline; samecaseIDs/no errors/skips. Complete producer-file29/budget-file19 pass. Original0e7/e87/698 records remain separate; controlled child embedding leaf is carried to both compared runtimes.28source/66artifact locators94verified; entire backendtree matches executed0ea. Final delivery17/current-main integration/review pending; no app/model/production acceptance. Earlier instructions to await698 or final0ea are superseded.
+- The intended-recipient coordination work order advances to5c40a5109 with official Temporal/Microsoft durable-event research; reuse existing mechanisms and separate delivery routing from effect/answer authority. It remains prepared, not implemented; dependency1129 is still pending.
+- Main web first/mobile last, single-tenant safety, unresolved unpublished-source export authority, no deployment and protected real48hour clock are unchanged. Latest internal space14.17GiB; heavy checks remain hosted.
+
+
+## Earlier December3 reconciliation — historical snapshot
 
 Remote main verified at `2d16f56c166b`. This dated checkpoint supersedes only older delivery-state observations, including the December2 handoff. Preserve **143 original claim identities**, **18 canonical goals**, historical **111/123**, and **app_complete: false**. The [original audit](APP_COMPLETION_REQUIREMENT_AUDIT_2026_11_07.json) and [current goal map](CURRENT_GOAL_MAP_2026_11_17.md) retain the full completion scope. Single tenant; main web first, mobile last. No new completion percentage or deadline is established.
 
