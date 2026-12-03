@@ -84,24 +84,25 @@ def main():
             persist()
     persist()
     # Record where discovery is spending time before the hosted job limit.
-    faulthandler.dump_traceback_later(600, repeat=True)
-    try:
-        exit_code = int(pytest.main(args, plugins=[Observe()]))
-        result['exit_code'] = exit_code
-        unique_functions = {(i['path'], i['class_qualname'], i['original_function_name'])
-                            for i in result['items'] if i['original_function_name']}
-        result['collected_items'] = len(result['items'])
-        result['unique_function_identities'] = len(unique_functions)
-        result['complete_without_errors'] = (exit_code == 0 and result['collection_finished']
-            and result['session_finished'] and not result['collection_errors'] and not result['internal_errors']
-            and result['test_bodies_started'] == 0)
-        result['claim_85000_functions_verified'] = (result['complete_without_errors']
-            and len(unique_functions) >= 85000)
-        return exit_code
-    finally:
-        faulthandler.cancel_dump_traceback_later()
-        result['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        persist()
+    with output.with_name('collection-watchdog.log').open('x') as watchdog:
+        faulthandler.dump_traceback_later(600, repeat=True, file=watchdog)
+        try:
+            exit_code = int(pytest.main(args, plugins=[Observe()]))
+            result['exit_code'] = exit_code
+            unique_functions = {(i['path'], i['class_qualname'], i['original_function_name'])
+                                for i in result['items'] if i['original_function_name']}
+            result['collected_items'] = len(result['items'])
+            result['unique_function_identities'] = len(unique_functions)
+            result['complete_without_errors'] = (exit_code == 0 and result['collection_finished']
+                and result['session_finished'] and not result['collection_errors'] and not result['internal_errors']
+                and result['test_bodies_started'] == 0)
+            result['claim_85000_functions_verified'] = (result['complete_without_errors']
+                and len(unique_functions) >= 85000)
+            return exit_code
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+            result['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            persist()
 
 
 if __name__ == '__main__':

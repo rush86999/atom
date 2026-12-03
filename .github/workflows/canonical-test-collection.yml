@@ -41,6 +41,8 @@ jobs:
           HF_HUB_OFFLINE: '1'
           TRANSFORMERS_OFFLINE: '1'
           ATOM_RUN_CANONICAL_COLLECTION: '1'
+          # The SQS worker initializes its SDK client during import.
+          AWS_EC2_METADATA_DISABLED: 'true'
         run: |
           set -o pipefail
           export ATOM_COLLECTION_SCRATCH="$RUNNER_TEMP/atom-canonical-collection-$GITHUB_RUN_ID"
