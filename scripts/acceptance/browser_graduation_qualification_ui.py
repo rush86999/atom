@@ -339,35 +339,6 @@ def main() -> int:
             if not login.get("ok"):
                 raise RuntimeError(f"UI login failed: {login}")
 
-            # Complete the ordinary onboarding dialog if it opened.
-            page.goto(f"{frontend_base}/dashboard", wait_until="domcontentloaded")
-            page.wait_for_timeout(2500)
-            onboarding_seen = page.get_by_text("Welcome to Atom", exact=True).count() > 0
-            result["ui"]["onboarding_seen"] = onboarding_seen
-            if onboarding_seen:
-                finished = False
-                for _ in range(6):
-                    finish = page.get_by_role(
-                        "button", name="Start Automating", exact=True)
-                    if finish.count():
-                        finish.first.click()
-                        page.wait_for_timeout(1800)
-                        finished = page.get_by_text(
-                            "Welcome to Atom", exact=True).count() == 0
-                        break
-                    nxt = page.get_by_role("button", name="Next", exact=True)
-                    if nxt.count() == 0:
-                        break
-                    nxt.first.click()
-                    page.wait_for_timeout(900)
-                if not finished:
-                    # Ordinary dialog dismissal: the wizard's own Escape/onClose
-                    # path sets the session-scoped dismissal key.
-                    page.keyboard.press("Escape")
-                    page.wait_for_timeout(800)
-            result["ui"]["onboarding_completed"] = (
-                page.get_by_text("Welcome to Atom", exact=True).count() == 0)
-
             token = page.evaluate(
                 "() => localStorage.getItem('auth_token') || localStorage.getItem('token')")
             if not token:
@@ -426,6 +397,26 @@ def main() -> int:
             # Agents page: the unique card and the ordinary Teach control.
             page.goto(f"{frontend_base}/agents", wait_until="domcontentloaded")
             page.wait_for_selector(f'[data-testid="agent-card-{agent_name}"]')
+            status_response = client.get("/api/onboarding/status")
+            if status_response.status_code != 200:
+                raise RuntimeError("could not read the signed-in onboarding status")
+            needs_onboarding = api_json(status_response).get("onboarding_completed") is not True
+            result["ui"]["onboarding_seen"] = False
+            if needs_onboarding:
+                wizard = page.get_by_role("dialog").filter(
+                    has=page.get_by_text("Welcome to Atom", exact=True))
+                wizard.wait_for(state="visible", timeout=30000)
+                result["ui"]["onboarding_seen"] = True
+                for _ in range(3):
+                    wizard.get_by_role("button", name="Next", exact=True).click()
+                wizard.get_by_role("button", name="Start Automating", exact=True).click()
+                wizard.wait_for(state="hidden", timeout=30000)
+            status_response = client.get("/api/onboarding/status")
+            completed = (status_response.status_code == 200 and
+                         api_json(status_response).get("onboarding_completed") is True)
+            result["ui"]["onboarding_completed"] = completed
+            if not completed:
+                raise RuntimeError("onboarding was not marked complete")
             guide_button = page.locator(
                 '[data-testid="active-agent-maturity-guide-button"]')
             result["ui"]["maturity_guide_button"] = {
