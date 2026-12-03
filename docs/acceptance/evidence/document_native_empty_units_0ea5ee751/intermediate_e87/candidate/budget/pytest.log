@@ -1,0 +1,40 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /home/runner/work/atom/atom/backend
+configfile: ../../../../../../dev/null
+asyncio: mode=Mode.STRICT
+collecting ... collected 16 items
+
+backend/tests/test_extraction_budget_and_versioning.py::test_xlsx_all_sheets_and_rows_extract PASSED [  6%]
+backend/tests/test_extraction_budget_and_versioning.py::test_xlsx_structured_context_preserved PASSED [ 12%]
+backend/tests/test_extraction_budget_and_versioning.py::test_xlsx_budget_truncates_with_note PASSED [ 18%]
+backend/tests/test_extraction_budget_and_versioning.py::test_csv_beyond_1000_rows_extracts PASSED [ 25%]
+backend/tests/test_extraction_budget_and_versioning.py::test_pdf_beyond_50_pages_extracts PASSED [ 31%]
+backend/tests/test_extraction_budget_and_versioning.py::test_extraction_hash_changes_with_version PASSED [ 37%]
+backend/tests/test_extraction_budget_and_versioning.py::test_upsert_replaces_stale_extractor_row PASSED [ 43%]
+backend/tests/test_extraction_budget_and_versioning.py::test_source_side_update_refreshes_in_hybrid_mode PASSED [ 50%]
+backend/tests/test_extraction_budget_and_versioning.py::test_previous_extractor_revision_is_not_current_evidence PASSED [ 56%]
+backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[csv] PASSED [ 62%]
+backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[pdf] PASSED [ 68%]
+backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[docx] PASSED [ 75%]
+backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[csv] PASSED [ 81%]
+backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[pdf] PASSED [ 87%]
+backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[docx] PASSED [ 93%]
+backend/tests/test_extraction_budget_and_versioning.py::test_docx_partially_read_table_reports_unread_rows PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_extraction_budget_and_versioning.py::test_xlsx_all_sheets_and_rows_extract
+  /home/runner/work/atom/atom/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/native-extraction-results/candidate/budget/junit.xml -
+======================== 16 passed, 3 warnings in 1.56s ========================

@@ -991,5 +991,23 @@
       "TRANSFORMERS_OFFLINE": "1"
     },
     "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_employee_initial_information_probe.py tests/test_initial_information_patch_terminal.py tests/test_initial_information_process_recovery.py -q --tb=short\n"
+  },
+  {
+    "name": "Run native extraction empty-unit budget controls",
+    "env": {
+      "TESTING": "1",
+      "PYTEST_VERSION": "ci",
+      "PYTHON_DOTENV_DISABLED": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/native_extraction_budget.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/native_extraction_budget",
+      "LANCEDB_URI": "${{ runner.temp }}/native_extraction_budget/lance",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "testing",
+      "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1"
+    },
+    "run": "python -m pytest -p tests.controlled_network_guard -p pytest_asyncio.plugin -p pytest_timeout tests/test_extraction_budget_and_versioning.py -q --tb=short --timeout=300 --timeout-method=thread\n"
   }
 ]
