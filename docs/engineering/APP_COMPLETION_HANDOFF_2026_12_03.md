@@ -225,3 +225,17 @@ resumption. The controlled run is retained locally at
 `/private/tmp/atom-domain-policy-check.gvkKzZ/result.log`. This verifies
 enforcement of current exceptions. End-to-end autonomy across ordinary work
 still requires qualification.
+
+## Teaching source freshness draft reconciliation
+
+Draft [#1116](https://github.com/rush86999/atom/pull/1116) at `45f0a5318`
+has its teaching behavior and evidence on main through
+[#1122](https://github.com/rush86999/atom/pull/1122) (`cd7cc5888`).
+Against `e45f8bb34`, 69 of its 76 changed files match exactly. The
+remaining files are CI layout and navigation updates plus the teaching
+service, whose main version validates reviewed dataset scope and legacy
+promotion provenance. Both original source-freshness suites remain in
+required CI. A clean source comparison and controlled Python 3.14 run
+confirmed 27 passes across those two suites. The local log is
+`/private/tmp/atom-teaching-source-check.nWRTgm/result.log`.
+The older draft is retained as provenance.
