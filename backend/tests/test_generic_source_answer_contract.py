@@ -6,6 +6,8 @@ document.text reader. No live provider/account/browser action.
 """
 from __future__ import annotations
 
+from tests.extraction_fixtures import current_extraction_prefix
+
 import hashlib
 import json
 from types import SimpleNamespace
@@ -33,7 +35,7 @@ def _source_fixture(real_env, tmp_path, monkeypatch):
     path = tmp_path / "source.json"
     payload = {"po_id": "PO-SOURCE-1", "quantity": "2", "unit_price": "5.00"}
     path.write_text(json.dumps(payload))
-    version = "ev4:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    version = current_extraction_prefix() + hashlib.sha256(path.read_bytes()).hexdigest()
     doc = IngestedDocument(
         id="generic-source-doc",
         workspace_id="ws1",
@@ -240,7 +242,7 @@ def test_duplicate_exact_source_is_idempotent_and_changed_material_refuses(
     changed_payload = {"po_id": "PO-SOURCE-1", "quantity": "3", "unit_price": "9.00"}
     changed_path = tmp_path / "changed.json"
     changed_path.write_text(json.dumps(changed_payload))
-    changed_version = "ev4:" + hashlib.sha256(changed_path.read_bytes()).hexdigest()
+    changed_version = current_extraction_prefix() + hashlib.sha256(changed_path.read_bytes()).hexdigest()
     with real_env.SessionLocal() as db:
         row = db.get(IngestedDocument, doc.id)
         row.source_content_hash = changed_version
@@ -292,7 +294,7 @@ def test_source_authority_failures_do_not_wake_or_effect(
             row.workspace_id = "ws-foreign"
             db.commit()
     elif failure == "stale":
-        requested_version = "ev4:" + "0" * 64
+        requested_version = current_extraction_prefix() + "0" * 64
     else:
         with real_env.SessionLocal() as db:
             row = db.get(IngestedDocument, doc.id)

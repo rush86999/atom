@@ -1,0 +1,51 @@
+name: Real PDF document fallback boundary diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/document-pdf-fallback-20261202]
+permissions:
+  contents: read
+jobs:
+  real-pdf-public-producer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install existing dependencies on hosted runner
+        run: python -m pip install -r requirements.txt
+      - name: Complete extraction-refusal suite with real PDF twins
+        env:
+          TESTING: '1'
+          PYTEST_VERSION: ci
+          PYTHON_DOTENV_DISABLED: '1'
+          ENVIRONMENT: testing
+          SECRET_KEY: ci-test-secret-key
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          DATABASE_URL: sqlite:///${{ runner.temp }}/pdf-bootstrap.db
+          ATOM_DATA_DIR: ${{ runner.temp }}/pdf-data
+          ATOM_LANCEDB_PATH: ${{ runner.temp }}/pdf-lance
+          ATOM_OFFICE_DIR: ${{ runner.temp }}/pdf-office
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/pdf-results"
+          git rev-parse HEAD > "$RUNNER_TEMP/pdf-results/executed-source.txt"
+          python -m pytest -p pytest_asyncio.plugin tests/test_document_extraction_refusal_contract.py --basetemp="$RUNNER_TEMP/pdf-cases" --junitxml="$RUNNER_TEMP/pdf-results/result.xml" -q --tb=short 2>&1 | tee "$RUNNER_TEMP/pdf-results/pytest.log"
+      - name: Retain test results, not databases or source files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-pdf-document-fallback-python311
+          path: ${{ runner.temp }}/pdf-results/
+          if-no-files-found: warn
+          retention-days: 30

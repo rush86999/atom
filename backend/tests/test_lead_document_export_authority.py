@@ -1,10 +1,12 @@
+
+from tests.extraction_fixtures import current_extraction_prefix
 import pytest
 from tests.test_document_export import exported, _seed_vector, _seed_sql
 
 @pytest.mark.parametrize('change', ['matching','indexed_workspace','indexed_tenant','unknown_freshness'])
 def test_export_rejects_contradictory_extraction_scope_and_unknown_freshness(exported,change):
     doc_id='lead-export-'+change
-    version='ev4:'+'a'*64
+    version=current_extraction_prefix()+'a'*64
     meta={'pg_document_id':doc_id,'source_content_hash':version,'workspace_id':exported.workspace,'tenant_id':'t1'}
     if change=='indexed_workspace': meta['workspace_id']='foreign-workspace'
     if change=='indexed_tenant': meta['tenant_id']='foreign-tenant'

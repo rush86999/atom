@@ -6,6 +6,8 @@ the upload route stores the real OOXML path on the authoritative
 matching extraction revision. ``document.text`` must therefore read that
 version-matched indexed text rather than decoding the ZIP container as text.
 """
+
+from tests.extraction_fixtures import current_extraction_prefix
 import asyncio
 import hashlib
 import os
@@ -49,7 +51,8 @@ def test_valid_indexed_source_version_is_not_a_binary_file_digest(route_env, tmp
     import core.lancedb_handler as lance
     binary = tmp_path/'original.bin'
     binary.write_bytes(b'original binary source bytes distinct from extracted text')
-    version = ('ev4:'+hashlib.sha256(binary.read_bytes()).hexdigest()) if revision_kind=='ev4' else 'manual-revision-17'
+    # Preserve the historical 'ev4' case label; seed the runtime's current version.
+    version = (current_extraction_prefix()+hashlib.sha256(binary.read_bytes()).hexdigest()) if revision_kind=='ev4' else 'manual-revision-17'
     doc = IngestedDocument(id='lead-indexed-current', workspace_id='ws-1', tenant_id='tenant-1', file_name=binary.name, file_path=str(binary), file_type='pdf', integration_id='upload', external_id='lead-indexed-current', source_content_hash=version, freshness_status='fresh')
     route_env['db'].add(doc); route_env['db'].commit()
     indexed = {'id':doc.id,'text':'{"po_id":"PO-INDEXED","quantity":"2"}','source':binary.name,'metadata':{'source_content_hash':version,'pg_document_id':doc.id,'workspace_id':'ws-1','tenant_id':'tenant-1'}}

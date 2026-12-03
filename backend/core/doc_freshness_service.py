@@ -100,7 +100,9 @@ def hash_text(text: str) -> str:
 # never satisfy hash-dedup as "unchanged" — every ingest/sync re-extracts
 # exactly once after a bump, then dedup resumes (see
 # extraction_content_hash / has_current_extraction_version).
-EXTRACTION_VERSION = "4"
+# v5: empty native PDF/DOCX/CSV units do not stop later source text or
+# become marker-only evidence. Existing v4 extractions require re-ingestion.
+EXTRACTION_VERSION = "5"
 
 
 def extraction_content_hash(text: str) -> str:

@@ -25,6 +25,8 @@ the real catalog read paths against scratch SQLite/Parquet state. They pin:
 """
 from __future__ import annotations
 
+from tests.extraction_fixtures import current_extraction_prefix
+
 import hashlib
 from contextlib import contextmanager
 from pathlib import Path
@@ -204,7 +206,7 @@ def _seed_document(
         integration_id=integration_id,
         file_size_bytes=len(content),
         external_id=external_id or f"upload_{doc_id}",
-        source_content_hash="ev4:" + hashlib.sha256(content).hexdigest(),
+        source_content_hash=current_extraction_prefix() + hashlib.sha256(content).hexdigest(),
         freshness_status=freshness,
     )
     scratch["db"].add(row)
