@@ -1,0 +1,80 @@
+{
+  "product_executed_source_prefix": "7955ae7ce638",
+  "delivery_ci_source_prefix": "92d76465a128",
+  "candidate_pr": 1129,
+  "status": "Submitted evidence only; dependency/current-main/final17/review remain open",
+  "hosted_run": 46944188458,
+  "jobs": {
+    "backend": 143687450627,
+    "frontend": 143687451143,
+    "served": 143687451264,
+    "affected": 143694805973
+  },
+  "python": "3.11 only",
+  "focused": {
+    "passed": 34,
+    "failed": 0,
+    "skipped": 0,
+    "new_controls_registered_permanently": 18
+  },
+  "frontend": {
+    "passed": 30,
+    "suites": 3,
+    "typecheck": "passed"
+  },
+  "affected": {
+    "baseline_passed": 470,
+    "candidate_passed": 470,
+    "failures_each": 0,
+    "same_original_case_ids": true,
+    "same_original_failure_ids": true,
+    "cohorts": 4,
+    "note": "Comparison verified against original records before public text normalization; conservative raw COMPARISON zero_failure_claim field retained unchanged."
+  },
+  "process": {
+    "twins": 2,
+    "distinct_pids_each": 4,
+    "same_original_task_question": true,
+    "inspection_writes": 0,
+    "startup_added_work": false,
+    "actual_model_calls": 0
+  },
+  "time": "Virtual72hour idle accounting only; independent real48hour trial is separate and still pending.",
+  "continuation": "Actual ordinary adaptation consumer invoked on accepted source; controlled proposal asks next business fact; duplicate arrival does not invoke again. No live model quality claim.",
+  "served": {
+    "passed": 1,
+    "admission_posts": 1,
+    "goal_runs": 1,
+    "launch_receipts": 1,
+    "outbound_calls": 0,
+    "actual_model_calls": 0,
+    "same_task_after_source": true,
+    "duplicate_source": "already_present",
+    "read_steps": 1,
+    "visual_review": "Current lost-response PNG shows When available and retained pending task. Initial waiting PNG/after-source recovered PNG show original task blocked/unresolved, not a completed business report."
+  },
+  "negatives": {
+    "546d78aa0cfe": "2failed/1passed; initial question/no-source launch refused before durable task; legacy twin passed.",
+    "d6617bb310fe": "18passed/9failed; preparation/zero-step admission defects.",
+    "6e1db593b4bf": "17passed/13failed; strict projection still rejected legitimate initial question plan; one test also changed narrative-only patch reason.",
+    "c65efd0bc3ab": "29passed/1failed; original question preserved, existing executor added legitimate failed-read gap; over-strict test expected only original. Earlier browser test passed despite contradictory upload-first copy, found by visual review.",
+    "cf710fd03f49": "32passed/1failed; remaining expected generic source_access where actual reader used document_resource. Correct typed expectation, preserve exact original and separate read gap."
+  },
+  "delivery_change": {
+    "files": [
+      ".github/workflows/ci.yml",
+      "backend/tests/fixtures/ci_backend_additions.json",
+      "backend/tests/fixtures/ci_backend_core_extra.json",
+      "backend/tests/fixtures/ci_backend_layout_v2.json"
+    ],
+    "runtime_and_test_files_unchanged_since_execution": true,
+    "local_metadata_checks": "4existing preservation/negative functions passed in verifier transcript; not hosted application qualification."
+  },
+  "limits": [
+    "Synthetic auth/session/source/proposal transports; not canonical-auth browser/model/provider competence",
+    "No final business-result quality, PostgreSQL/multi-worker/soak or real-duration qualification",
+    "No new engine/schema/deployment; legacy unkeyed behavior preserved",
+    "Original143claims/18goals/historical111of123 unchanged"
+  ],
+  "app_complete": false
+}

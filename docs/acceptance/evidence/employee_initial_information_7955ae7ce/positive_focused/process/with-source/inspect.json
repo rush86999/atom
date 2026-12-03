@@ -1,0 +1,20 @@
+{
+  "phase": "inspect",
+  "pid": 2680,
+  "snapshot": {
+    "run_id": "b1f1422a-43d9-5bc2-9560-d100cf227e5d",
+    "question_ids": [
+      "ea7dd767-16fe-49e7-94f5-170af52ac32f"
+    ],
+    "status": "blocked",
+    "steps": 0,
+    "idle_open": true,
+    "operations": 0
+  },
+  "result": {
+    "status_code": 200
+  },
+  "writes": [],
+  "proposals": [],
+  "external_network_attempts": []
+}
