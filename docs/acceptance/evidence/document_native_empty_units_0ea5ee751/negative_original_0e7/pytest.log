@@ -1,0 +1,327 @@
+
+tests/test_document_extraction_refusal_contract.py::test_docx_without_extracted_content_refuses_before_side_effects[malformed] 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] AgentTaskRegistry initialized
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763953106640. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [   ERROR] DOCX parse error: File is not a zip file
+2026-12-02 23:24:26 [ WARNING] API Error: DOCUMENT_EXTRACTION_EMPTY - No source text could be extracted from this file, so it was not added to the document store. The file may be empty, malformed, or require an optional parser that is not available.
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [  6%]
+tests/test_document_extraction_refusal_contract.py::test_docx_without_extracted_content_refuses_before_side_effects[empty] 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763953529936. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [ WARNING] API Error: DOCUMENT_EXTRACTION_EMPTY - No source text could be extracted from this file, so it was not added to the document store. The file may be empty, malformed, or require an optional parser that is not available.
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 12%]
+tests/test_document_extraction_refusal_contract.py::test_docx_without_extracted_content_refuses_before_side_effects[whitespace] 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763953527248. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [ WARNING] API Error: DOCUMENT_EXTRACTION_EMPTY - No source text could be extracted from this file, so it was not added to the document store. The file may be empty, malformed, or require an optional parser that is not available.
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 18%]
+tests/test_document_extraction_refusal_contract.py::test_missing_docx_parser_is_absence_not_factual_content 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763942484048. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [ WARNING] python-docx not available
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [ WARNING] python-docx not available
+2026-12-02 23:24:26 [ WARNING] API Error: DOCUMENT_EXTRACTION_EMPTY - No source text could be extracted from this file, so it was not added to the document store. The file may be empty, malformed, or require an optional parser that is not available.
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 25%]
+tests/test_document_extraction_refusal_contract.py::test_malformed_workbook_refusal_dispatches_no_sheet_background_work 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763953969552. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [ WARNING] openpyxl cannot read /tmp/tmprzyk765w.xlsx (File is not a zip file) — trying raw-XML formula fallback
+2026-12-02 23:24:26 [   ERROR] Raw-XML formula fallback failed for /tmp/tmprzyk765w.xlsx: File is not a zip file
+2026-12-02 23:24:26 [   ERROR] Excel parse error: Excel file format cannot be determined, you must specify an engine manually.
+2026-12-02 23:24:26 [   ERROR] Raw-XML Excel fallback failed: File is not a zip file
+2026-12-02 23:24:26 [ WARNING] API Error: DOCUMENT_EXTRACTION_EMPTY - No source text could be extracted from this file, so it was not added to the document store. The file may be empty, malformed, or require an optional parser that is not available.
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 31%]
+tests/test_document_extraction_refusal_contract.py::test_real_docx_fallback_content_is_retained_and_authoritative 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763942022416. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [    INFO] Table 'documents' created successfully
+2026-12-02 23:24:26 [    INFO] Document added to 'documents': doc_e033cf5132507302215d9c0d
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_e033cf5132507302215d9c0d "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_e033cf5132507302215d9c0d "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_e033cf5132507302215d9c0d/export?format=text "HTTP/1.1 200 OK"
+PASSED                                                                   [ 37%]
+tests/test_document_extraction_refusal_contract.py::test_literal_old_placeholder_text_is_real_user_content 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763940887504. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [    INFO] Document added to 'documents': doc_693b78b4b33552c29bb395f7
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_693b78b4b33552c29bb395f7 "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_693b78b4b33552c29bb395f7/export?format=json "HTTP/1.1 200 OK"
+PASSED                                                                   [ 43%]
+tests/test_document_extraction_refusal_contract.py::test_valid_txt_upload_is_retained 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763943768656. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [    INFO] Document added to 'documents': doc_717c464f78b1ddfdfff91e82
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_717c464f78b1ddfdfff91e82 "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_717c464f78b1ddfdfff91e82/export?format=text "HTTP/1.1 200 OK"
+PASSED                                                                   [ 50%]
+tests/test_document_extraction_refusal_contract.py::test_parallel_ingestion_upload_whitespace_refuses_before_writes 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763942445904. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/document-ingestion/upload "HTTP/1.1 400 Bad Request"
+PASSED                                                                   [ 56%]
+tests/test_document_extraction_refusal_contract.py::test_parallel_ingestion_upload_nonempty_is_retained 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763942024592. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [    INFO] Document added to 'documents': 8f57e1f5-a32a-42a7-ac32-5215aebb9cc9
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/document-ingestion/upload "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/8f57e1f5-a32a-42a7-ac32-5215aebb9cc9 "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/8f57e1f5-a32a-42a7-ac32-5215aebb9cc9/export?format=json "HTTP/1.1 200 OK"
+PASSED                                                                   [ 62%]
+tests/test_document_extraction_refusal_contract.py::test_valid_structured_workbook_is_retained 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763826372944. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:26 [    INFO] Extracted 0 formulas from /tmp/tmpphowrrcp.xlsx
+2026-12-02 23:24:26 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:26 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:26 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:26 [    INFO] Document added to 'documents': doc_56dd6a7022116a4db70e87d6
+2026-12-02 23:24:26 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_56dd6a7022116a4db70e87d6 "HTTP/1.1 200 OK"
+2026-12-02 23:24:26 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_56dd6a7022116a4db70e87d6/export?format=text "HTTP/1.1 200 OK"
+PASSED                                                                   [ 68%]
+tests/test_document_extraction_refusal_contract.py::test_real_pdf_fallback_pages_survive_upload_read_and_export 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:26 [    INFO] EscalationManager initialized
+2026-12-02 23:24:26 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:26 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:26 [    INFO] LanceDBHandler initialized. ID: 139763826790416. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:27 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:27 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:27 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:27 [    INFO] Document added to 'documents': doc_2fc2b293225c1d63aec01da1
+2026-12-02 23:24:27 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 200 OK"
+2026-12-02 23:24:27 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_2fc2b293225c1d63aec01da1 "HTTP/1.1 200 OK"
+2026-12-02 23:24:27 [    INFO] HTTP Request: GET http://testserver/api/documents/doc_2fc2b293225c1d63aec01da1/export?format=json "HTTP/1.1 200 OK"
+FAILED                                                                   [ 75%]
+tests/test_document_extraction_refusal_contract.py::test_pdf_without_fallback_text_refuses_before_storage[malformed] 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:27 [    INFO] EscalationManager initialized
+2026-12-02 23:24:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:27 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:27 [    INFO] LanceDBHandler initialized. ID: 139763870865616. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:27 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:27 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:27 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:27 [ WARNING] invalid pdf header: b'not a'
+2026-12-02 23:24:27 [ WARNING] EOF marker not found
+2026-12-02 23:24:27 [   ERROR] PDF parse error: Stream has ended unexpectedly
+2026-12-02 23:24:27 [ WARNING] API Error: DOCUMENT_EXTRACTION_EMPTY - No source text could be extracted from this file, so it was not added to the document store. The file may be empty, malformed, or require an optional parser that is not available.
+2026-12-02 23:24:27 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 81%]
+tests/test_document_extraction_refusal_contract.py::test_pdf_without_fallback_text_refuses_before_storage[blank] 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:27 [    INFO] EscalationManager initialized
+2026-12-02 23:24:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:27 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:27 [    INFO] LanceDBHandler initialized. ID: 139763826789392. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:27 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:27 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:27 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:27 [    INFO] Document added to 'documents': doc_3b531c317fa514b34f1596a8
+2026-12-02 23:24:27 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 200 OK"
+FAILED                                                                   [ 87%]
+tests/test_document_extraction_refusal_contract.py::test_pdf_without_fallback_text_refuses_before_storage[whitespace] 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:27 [    INFO] EscalationManager initialized
+2026-12-02 23:24:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:27 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:27 [    INFO] LanceDBHandler initialized. ID: 139763870261648. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:27 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:27 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:27 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:27 [ WARNING] API Error: DOCUMENT_EXTRACTION_EMPTY - No source text could be extracted from this file, so it was not added to the document store. The file may be empty, malformed, or require an optional parser that is not available.
+2026-12-02 23:24:27 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [ 93%]
+tests/test_document_extraction_refusal_contract.py::test_missing_pdf_fallback_dependency_is_not_stored_as_source 
+-------------------------------- live log setup --------------------------------
+2026-12-02 23:24:27 [    INFO] EscalationManager initialized
+2026-12-02 23:24:27 [    INFO] CognitiveTierService initialized for workspace: default
+2026-12-02 23:24:27 [    INFO] Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+2026-12-02 23:24:27 [    INFO] LanceDBHandler initialized. ID: 139763870069776. LANCEDB_AVAILABLE: True
+-------------------------------- live log call ---------------------------------
+2026-12-02 23:24:27 [    INFO] Lazy loading LanceDB connection...
+2026-12-02 23:24:27 [    INFO] Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+2026-12-02 23:24:27 [    INFO] LanceDB connected successfully
+2026-12-02 23:24:27 [ WARNING] pypdf not available, PDF parsing disabled
+2026-12-02 23:24:27 [ WARNING] API Error: DOCUMENT_EXTRACTION_EMPTY - No source text could be extracted from this file, so it was not added to the document store. The file may be empty, malformed, or require an optional parser that is not available.
+2026-12-02 23:24:27 [    INFO] HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 422 Unprocessable Entity"
+PASSED                                                                   [100%]
+
+=================================== FAILURES ===================================
+_________ test_real_pdf_fallback_pages_survive_upload_read_and_export __________
+tests/test_document_extraction_refusal_contract.py:346: in test_real_pdf_fallback_pages_survive_upload_read_and_export
+    assert payload["source_version_kind"] == "opaque"
+E   AssertionError: assert 'versioned' == 'opaque'
+E     - opaque
+E     + versioned
+------------------------------ Captured log setup ------------------------------
+INFO     core.llm.escalation_manager:escalation_manager.py:165 EscalationManager initialized
+INFO     core.llm.cognitive_tier_service:cognitive_tier_service.py:64 CognitiveTierService initialized for workspace: default
+INFO     core.embedding_service:embedding_service.py:131 Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+INFO     core.lancedb_handler:lancedb_handler.py:235 LanceDBHandler initialized. ID: 139763826790416. LANCEDB_AVAILABLE: True
+------------------------------ Captured log call -------------------------------
+INFO     core.lancedb_handler:lancedb_handler.py:243 Lazy loading LanceDB connection...
+INFO     core.lancedb_handler:lancedb_handler.py:340 Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+INFO     core.lancedb_handler:lancedb_handler.py:345 LanceDB connected successfully
+INFO     core.lancedb_handler:lancedb_handler.py:1551 Document added to 'documents': doc_2fc2b293225c1d63aec01da1
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/documents/doc_2fc2b293225c1d63aec01da1 "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/documents/doc_2fc2b293225c1d63aec01da1/export?format=json "HTTP/1.1 200 OK"
+_________ test_pdf_without_fallback_text_refuses_before_storage[blank] _________
+tests/test_document_extraction_refusal_contract.py:359: in test_pdf_without_fallback_text_refuses_before_storage
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+tests/test_document_extraction_refusal_contract.py:85: in _assert_refused_without_side_effects
+    assert response.status_code == 422, response.text
+E   AssertionError: {"id":"doc_3b531c317fa514b34f1596a8","title":"blank.pdf","type":"application/pdf","metadata":{"source":"upload","size":1308,"title":"blank.pdf","filename":"blank.pdf","file_type":"pdf","ingested_at":"2026-12-02T23:24:27.344177","doc_id":"doc_3b531c317fa514b34f1596a8","pg_document_id":"doc_3b531c317fa514b34f1596a8","source_type":"upload","integration_id":"manual_upload","source_content_hash":"ev4:[prefix:c1c6a23447fe]","author":"next03-f526ae80e0@example.com"},"ingested_at":"2026-12-02T23:24:27.344177","chunk_count":1}
+E   assert 200 == 422
+E    +  where 200 = <Response [200 OK]>.status_code
+------------------------------ Captured log setup ------------------------------
+INFO     core.llm.escalation_manager:escalation_manager.py:165 EscalationManager initialized
+INFO     core.llm.cognitive_tier_service:cognitive_tier_service.py:64 CognitiveTierService initialized for workspace: default
+INFO     core.embedding_service:embedding_service.py:131 Initialized EmbeddingService: provider=fastembed, model=BAAI/bge-small-en-v1.5, workspace=default
+INFO     core.lancedb_handler:lancedb_handler.py:235 LanceDBHandler initialized. ID: 139763826789392. LANCEDB_AVAILABLE: True
+------------------------------ Captured log call -------------------------------
+INFO     core.lancedb_handler:lancedb_handler.py:243 Lazy loading LanceDB connection...
+INFO     core.lancedb_handler:lancedb_handler.py:340 Connecting to LanceDB at /home/runner/work/atom/atom/backend/data/atom_memory with storage_options=None
+INFO     core.lancedb_handler:lancedb_handler.py:345 LanceDB connected successfully
+INFO     core.lancedb_handler:lancedb_handler.py:1551 Document added to 'documents': doc_3b531c317fa514b34f1596a8
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/documents/upload "HTTP/1.1 200 OK"
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_document_extraction_refusal_contract.py::test_docx_without_extracted_content_refuses_before_side_effects[malformed]
+  /home/runner/work/atom/atom/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+------ generated xml file: /home/runner/work/_temp/pdf-results/result.xml ------
+======================== WARNING: Low Assertion Density ========================
+  tests/test_round54_workspace_identity.py: 0.048 (target: 0.15)
+  tests/test_covpush_miniapp.py: 0.148 (target: 0.15)
+  tests/test_fleet_orchestration_deadlock_fixes.py: 0.125 (target: 0.15)
+  tests/test_canvas_assessment_routes.py: 0.109 (target: 0.15)
+  tests/test_integration_access.py: 0.115 (target: 0.15)
+=========================== short test summary info ============================
+FAILED tests/test_document_extraction_refusal_contract.py::test_real_pdf_fallback_pages_survive_upload_read_and_export - AssertionError: assert 'versioned' == 'opaque'
+  - opaque
+  + versioned
+FAILED tests/test_document_extraction_refusal_contract.py::test_pdf_without_fallback_text_refuses_before_storage[blank] - AssertionError: {"id":"doc_3b531c317fa514b34f1596a8","title":"blank.pdf","type":"application/pdf","metadata":{"source":"upload","size":1308,"title":"blank.pdf","filename":"blank.pdf","file_type":"pdf","ingested_at":"2026-12-02T23:24:27.344177","doc_id":"doc_3b531c317fa514b34f1596a8","pg_document_id":"doc_3b531c317fa514b34f1596a8","source_type":"upload","integration_id":"manual_upload","source_content_hash":"ev4:[prefix:c1c6a23447fe]","author":"next03-f526ae80e0@example.com"},"ingested_at":"2026-12-02T23:24:27.344177","chunk_count":1}
+assert 200 == 422
+ +  where 200 = <Response [200 OK]>.status_code
+=========================== warnings summary (final) ===========================
+<unknown>:314
+  <unknown>:314: DeprecationWarning: invalid escape sequence '\$'
+
+<unknown>:1
+  <unknown>:1: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:131
+  <unknown>:131: DeprecationWarning: invalid escape sequence '\ '
+
+<unknown>:925
+  <unknown>:925: DeprecationWarning: invalid escape sequence '\.'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 2 failed, 14 passed, 8 warnings in 23.97s ===================

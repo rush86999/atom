@@ -1,0 +1,35 @@
+name: Native extraction empty-unit repair comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/document-empty-unit-repair-20261202]
+permissions:
+  contents: read
+jobs:
+  native-extraction-baseline-and-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install existing dependencies on hosted runner
+        run: python -m pip install -r backend/requirements.txt
+      - name: Check complete CI lane preservation metadata
+        working-directory: backend
+        run: python -m pytest -c /dev/null --noconftest tests/test_ci_backend_lane_contract.py -q
+      - name: Real native producers and affected source controls on both runtimes
+        run: python .github/scripts/document_empty_unit_compare.py
+      - name: Retain raw comparisons and tests, not databases or credentials
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-empty-unit-comparison-python311
+          path: ${{ runner.temp }}/native-extraction-results/
+          if-no-files-found: warn
+          retention-days: 30

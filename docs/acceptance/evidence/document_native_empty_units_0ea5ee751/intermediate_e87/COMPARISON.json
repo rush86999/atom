@@ -1,0 +1,36 @@
+{
+  "comparison": {
+    "producer": {
+      "same_case_ids": true,
+      "no_new_failure_ids": true,
+      "no_new_error_ids": true,
+      "same_skip_ids": true
+    },
+    "budget": {
+      "same_case_ids": true,
+      "no_new_failure_ids": true,
+      "no_new_error_ids": true,
+      "same_skip_ids": true
+    },
+    "sources": {
+      "same_case_ids": true,
+      "no_new_failure_ids": true,
+      "no_new_error_ids": true,
+      "same_skip_ids": true
+    }
+  },
+  "critical_complete_files": {
+    "test_document_extraction_refusal_contract": {
+      "cases": 23,
+      "expected": 23,
+      "all_passed": true
+    },
+    "test_extraction_budget_and_versioning": {
+      "cases": 16,
+      "expected": 16,
+      "all_passed": true
+    }
+  },
+  "matched": true,
+  "scope": "Same carried controls; current-version fixture prefix is runtime-relative, not byte-identical across version4/5. Baseline failures remain raw. No whole-app/model/live-provider proof."
+}

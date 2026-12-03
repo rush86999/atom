@@ -309,3 +309,193 @@ def test_valid_structured_workbook_is_retained(exported, monkeypatch, tmp_path):
     assert export.status_code == 200, export.text
     assert export.text == opened["content"]
     assert export.headers["X-Document-Provenance"] == "authoritative"
+
+
+def _real_pdf_bytes(pages):
+    """Synthetic PDF bytes from the existing reportlab dependency, not text doubles."""
+    from reportlab.pdfgen import canvas
+
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, invariant=1)
+    for text in pages:
+        if text is not None:
+            pdf.drawString(72, 720, text)
+        pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def test_real_pdf_fallback_pages_survive_upload_read_and_export(
+        exported, monkeypatch, tmp_path):
+    """Real pypdf extraction through the public producer; no OCR/model seam."""
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    text = ["Reference Alpha: seventeen units.", "Reference Beta: a separate page."]
+    response = _post(exported, _real_pdf_bytes(text), "reference.pdf", "application/pdf")
+    assert response.status_code == 200, response.text
+    doc_id = response.json()["id"]
+    opened = _read(exported, doc_id)
+    for line in text:
+        assert line in opened["content"]
+    assert opened["content"].index(text[0]) < opened["content"].index(text[1])
+    download = exported.client.get(f"/api/documents/{doc_id}/export?format=json")
+    assert download.status_code == 200, download.text
+    payload = json.loads(download.content)
+    assert payload["content"] == opened["content"]
+    assert payload["provenance_status"] == "authoritative"
+    assert payload["source_version_kind"] == "versioned"
+    assert payload["source_version_status"] == "matched"
+
+
+@pytest.mark.parametrize("shape", ["malformed", "blank", "whitespace"])
+def test_pdf_without_fallback_text_refuses_before_storage(
+        exported, monkeypatch, tmp_path, shape):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    payload = (b"not a PDF container" if shape == "malformed"
+               else _real_pdf_bytes([None if shape == "blank" else "   "]))
+    before = _storage_snapshot(exported)
+    response = _post(exported, payload, shape + ".pdf", "application/pdf")
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+def test_missing_pdf_fallback_dependency_is_not_stored_as_source(
+        exported, monkeypatch, tmp_path):
+    payload = _real_pdf_bytes(["Readable only when the PDF parser is available."])
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "pypdf", None)
+    before = _storage_snapshot(exported)
+    response = _post(exported, payload, "parser-unavailable.pdf", "application/pdf")
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+def test_pdf_blank_leading_page_does_not_hide_later_source_text(
+        exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    actual = "This text follows a genuinely empty first PDF page."
+    response = _post(exported, _real_pdf_bytes([None, actual]), "blank-first.pdf", "application/pdf")
+    assert response.status_code == 200, response.text
+    opened = _read(exported, response.json()["id"])
+    assert actual in opened["content"]
+    assert "extraction budget reached" not in opened["content"]
+
+
+def test_docx_empty_paragraph_is_not_source_evidence(exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    before = _storage_snapshot(exported)
+    response = _post(exported, _docx_bytes(""), "empty-paragraph.docx")
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+def test_docx_empty_leading_paragraph_does_not_hide_later_source_text(
+        exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    document = Document()
+    document.add_paragraph("")
+    actual = "This paragraph follows an intentionally empty paragraph."
+    document.add_paragraph(actual)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    response = _post(exported, buffer.getvalue(), "blank-first.docx")
+    assert response.status_code == 200, response.text
+    opened = _read(exported, response.json()["id"])
+    assert actual in opened["content"]
+    assert "extraction budget reached" not in opened["content"]
+
+
+def test_csv_empty_record_is_not_source_evidence(exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    # Keep this producer probe off the optional sheet-index background lane.
+    monkeypatch.setattr("core.sheet_dataset_service.sheet_datasets_enabled", lambda: False)
+    before = _storage_snapshot(exported)
+    response = _post(exported, b"\n", "empty-record.csv", "text/csv")
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+def test_csv_empty_leading_record_does_not_hide_later_source_text(
+        exported, monkeypatch, tmp_path):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    monkeypatch.setattr("core.sheet_dataset_service.sheet_datasets_enabled", lambda: False)
+    response = _post(exported, b"\nLabel,Value\nItem,42\n", "blank-first.csv", "text/csv")
+    assert response.status_code == 200, response.text
+    opened = _read(exported, response.json()["id"])
+    assert "Label | Value" in opened["content"]
+    assert "Item | 42" in opened["content"]
+    assert "extraction budget reached" not in opened["content"]
+
+
+@pytest.mark.parametrize("file_type", ["txt", "pdf"])
+def test_literal_budget_marker_is_real_source_when_present_in_file(
+        exported, monkeypatch, tmp_path, file_type):
+    """Do not repair missing evidence by censoring legitimate quoted text."""
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    literal = ("... (extraction budget reached: showing 0 of 1 sections; "
+               "raise ATOM_EXTRACTION_MAX_CHARS to extract more)")
+    payload = literal.encode() if file_type == "txt" else _real_pdf_bytes([literal])
+    content_type = "text/plain" if file_type == "txt" else "application/pdf"
+    response = _post(exported, payload, "quoted-marker." + file_type, content_type)
+    assert response.status_code == 200, response.text
+    doc_id = response.json()["id"]
+    opened = _read(exported, doc_id)
+    assert literal in opened["content"]
+    if file_type == "txt":
+        assert opened["content"] == literal
+    download = exported.client.get(f"/api/documents/{doc_id}/export?format=json")
+    assert download.status_code == 200, download.text
+    exported_payload = json.loads(download.content)
+    assert exported_payload["content"] == opened["content"]
+    assert exported_payload["provenance_status"] == "authoritative"
+    assert exported_payload["source_version_status"] == "matched"
+
+
+@pytest.mark.parametrize("kind,cell", [
+    ("csv", ""), ("csv", " \t "),
+    ("docx", ""), ("docx", " \t "),
+])
+def test_empty_cells_do_not_become_separator_only_source(
+        exported, monkeypatch, tmp_path, kind, cell):
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    if kind == "csv":
+        monkeypatch.setattr("core.sheet_dataset_service.sheet_datasets_enabled", lambda: False)
+        buffer = io.StringIO()
+        import csv
+        csv.writer(buffer).writerow([cell, cell])
+        payload = buffer.getvalue().encode()
+        mime = "text/csv"
+    else:
+        document = Document()
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = cell
+        table.cell(0, 1).text = cell
+        buffer = io.BytesIO()
+        document.save(buffer)
+        payload = buffer.getvalue()
+        mime = None
+    before = _storage_snapshot(exported)
+    response = _post(exported, payload, "empty-cells." + kind, mime)
+    _assert_refused_without_side_effects(exported, tmp_path, response, before)
+
+
+@pytest.mark.parametrize("kind", ["csv", "docx"])
+def test_real_separator_character_is_source_content(
+        exported, monkeypatch, tmp_path, kind):
+    """A literal source pipe is valid; generated cell separators are not evidence."""
+    monkeypatch.setattr(DocumentParser, "_docling_processor", False)
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    if kind == "csv":
+        monkeypatch.setattr("core.sheet_dataset_service.sheet_datasets_enabled", lambda: False)
+        payload, mime = b"|\n", "text/csv"
+    else:
+        payload, mime = _docx_bytes(table_text="|"), None
+    response = _post(exported, payload, "real-punctuation." + kind, mime)
+    assert response.status_code == 200, response.text
+    opened = _read(exported, response.json()["id"])
+    assert opened["content"].strip() == "|"

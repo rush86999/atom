@@ -1,0 +1,109 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /home/runner/work/_temp/native-extraction-baseline/backend
+configfile: ../../../../../../dev/null
+asyncio: mode=Mode.STRICT
+collecting ... collected 19 items
+
+backend/tests/test_extraction_budget_and_versioning.py::test_xlsx_all_sheets_and_rows_extract PASSED [  5%]
+backend/tests/test_extraction_budget_and_versioning.py::test_xlsx_structured_context_preserved PASSED [ 10%]
+backend/tests/test_extraction_budget_and_versioning.py::test_xlsx_budget_truncates_with_note PASSED [ 15%]
+backend/tests/test_extraction_budget_and_versioning.py::test_csv_beyond_1000_rows_extracts PASSED [ 21%]
+backend/tests/test_extraction_budget_and_versioning.py::test_pdf_beyond_50_pages_extracts PASSED [ 26%]
+backend/tests/test_extraction_budget_and_versioning.py::test_extraction_hash_changes_with_version PASSED [ 31%]
+backend/tests/test_extraction_budget_and_versioning.py::test_upsert_replaces_stale_extractor_row PASSED [ 36%]
+backend/tests/test_extraction_budget_and_versioning.py::test_source_side_update_refreshes_in_hybrid_mode PASSED [ 42%]
+backend/tests/test_extraction_budget_and_versioning.py::test_previous_extractor_revision_is_not_current_evidence PASSED [ 47%]
+backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[csv] FAILED [ 52%]
+backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[pdf] FAILED [ 57%]
+backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[docx] FAILED [ 63%]
+backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[csv] FAILED [ 68%]
+backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[pdf] FAILED [ 73%]
+backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[docx] FAILED [ 78%]
+backend/tests/test_extraction_budget_and_versioning.py::test_docx_partially_read_table_reports_unread_rows FAILED [ 84%]
+backend/tests/test_extraction_budget_and_versioning.py::test_whitespace_only_units_do_not_hide_later_source_at_budget[csv] FAILED [ 89%]
+backend/tests/test_extraction_budget_and_versioning.py::test_whitespace_only_units_do_not_hide_later_source_at_budget[pdf] FAILED [ 94%]
+backend/tests/test_extraction_budget_and_versioning.py::test_whitespace_only_units_do_not_hide_later_source_at_budget[docx] FAILED [100%]
+
+=================================== FAILURES ===================================
+____ test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[csv] _____
+backend/tests/test_extraction_budget_and_versioning.py:327: in test_empty_units_do_not_spend_budget_or_hide_the_real_truncation
+    assert "first-sentinel" in text
+E   AssertionError: assert 'first-sentinel' in '\n... (extraction budget reached: showing 0 of 1 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+____ test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[pdf] _____
+backend/tests/test_extraction_budget_and_versioning.py:327: in test_empty_units_do_not_spend_budget_or_hide_the_real_truncation
+    assert "first-sentinel" in text
+E   AssertionError: assert 'first-sentinel' in '\n\n... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+____ test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[docx] ____
+backend/tests/test_extraction_budget_and_versioning.py:327: in test_empty_units_do_not_spend_budget_or_hide_the_real_truncation
+    assert "first-sentinel" in text
+E   AssertionError: assert 'first-sentinel' in '\n... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+________ test_zero_text_budget_cannot_create_marker_only_evidence[csv] _________
+backend/tests/test_extraction_budget_and_versioning.py:339: in test_zero_text_budget_cannot_create_marker_only_evidence
+    assert await _parse_native(kind, _empty_prefix_native_document(kind), 0) == ""
+E   AssertionError: assert '\n... (extraction budget reached: showing 0 of 1 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)' == ''
+E     + 
+E     + ... (extraction budget reached: showing 0 of 1 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)
+________ test_zero_text_budget_cannot_create_marker_only_evidence[pdf] _________
+backend/tests/test_extraction_budget_and_versioning.py:339: in test_zero_text_budget_cannot_create_marker_only_evidence
+    assert await _parse_native(kind, _empty_prefix_native_document(kind), 0) == ""
+E   AssertionError: assert '\n\n... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)' == ''
+E     + 
+E     + 
+E     + ... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)
+________ test_zero_text_budget_cannot_create_marker_only_evidence[docx] ________
+backend/tests/test_extraction_budget_and_versioning.py:339: in test_zero_text_budget_cannot_create_marker_only_evidence
+    assert await _parse_native(kind, _empty_prefix_native_document(kind), 0) == ""
+E   AssertionError: assert '\n... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)' == ''
+E     + 
+E     + ... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)
+______________ test_docx_partially_read_table_reports_unread_rows ______________
+backend/tests/test_extraction_budget_and_versioning.py:356: in test_docx_partially_read_table_reports_unread_rows
+    assert "extraction budget reached: showing 1 of 3 sections" in text
+E   AssertionError: assert 'extraction budget reached: showing 1 of 3 sections' in 'first-sentinel'
+______ test_whitespace_only_units_do_not_hide_later_source_at_budget[csv] ______
+backend/tests/test_extraction_budget_and_versioning.py:363: in test_whitespace_only_units_do_not_hide_later_source_at_budget
+    assert "first-sentinel" in text
+E   AssertionError: assert 'first-sentinel' in '   \n... (extraction budget reached: showing 1 of 2 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+______ test_whitespace_only_units_do_not_hide_later_source_at_budget[pdf] ______
+backend/tests/test_extraction_budget_and_versioning.py:363: in test_whitespace_only_units_do_not_hide_later_source_at_budget
+    assert "first-sentinel" in text
+E   AssertionError: assert 'first-sentinel' in '   \n\n\n... (extraction budget reached: showing 1 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+_____ test_whitespace_only_units_do_not_hide_later_source_at_budget[docx] ______
+backend/tests/test_extraction_budget_and_versioning.py:363: in test_whitespace_only_units_do_not_hide_later_source_at_budget
+    assert "first-sentinel" in text
+E   AssertionError: assert 'first-sentinel' in '   \n... (extraction budget reached: showing 1 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_extraction_budget_and_versioning.py::test_xlsx_all_sheets_and_rows_extract
+  /home/runner/work/_temp/native-extraction-baseline/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/native-extraction-results/baseline/budget/junit.xml -
+=========================== short test summary info ============================
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[csv] - AssertionError: assert 'first-sentinel' in '\n... (extraction budget reached: showing 0 of 1 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[pdf] - AssertionError: assert 'first-sentinel' in '\n\n... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_empty_units_do_not_spend_budget_or_hide_the_real_truncation[docx] - AssertionError: assert 'first-sentinel' in '\n... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[csv] - AssertionError: assert '\n... (extraction budget reached: showing 0 of 1 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)' == ''
+  + 
+  + ... (extraction budget reached: showing 0 of 1 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[pdf] - AssertionError: assert '\n\n... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)' == ''
+  + 
+  + 
+  + ... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_zero_text_budget_cannot_create_marker_only_evidence[docx] - AssertionError: assert '\n... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)' == ''
+  + 
+  + ... (extraction budget reached: showing 0 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_docx_partially_read_table_reports_unread_rows - AssertionError: assert 'extraction budget reached: showing 1 of 3 sections' in 'first-sentinel'
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_whitespace_only_units_do_not_hide_later_source_at_budget[csv] - AssertionError: assert 'first-sentinel' in '   \n... (extraction budget reached: showing 1 of 2 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_whitespace_only_units_do_not_hide_later_source_at_budget[pdf] - AssertionError: assert 'first-sentinel' in '   \n\n\n... (extraction budget reached: showing 1 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+FAILED backend/tests/test_extraction_budget_and_versioning.py::test_whitespace_only_units_do_not_hide_later_source_at_budget[docx] - AssertionError: assert 'first-sentinel' in '   \n... (extraction budget reached: showing 1 of 3 sections; raise ATOM_EXTRACTION_MAX_CHARS to extract more)'
+=================== 10 failed, 9 passed, 3 warnings in 1.63s ===================

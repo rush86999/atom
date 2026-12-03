@@ -1,5 +1,7 @@
 # App completion handoff — December 2, 2026
 
+> Later delivery reconciliation: [December3 handoff](APP_COMPLETION_HANDOFF_2026_12_03.md). Preserve this file as dated history; resolve actual remote state before acting.
+
 ## Current reconciliation — 2026-12-02T15:51:15.638500+00:00
 
 Current remote main is `96600aaf4`. This section supersedes delivery-state
