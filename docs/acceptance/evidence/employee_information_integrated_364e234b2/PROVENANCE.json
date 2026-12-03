@@ -1,0 +1,250 @@
+[
+  {
+    "artifact": "employee-initial-information-python311/executed-source.txt",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/RESULT.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/inspect.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/inspect.stderr",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/inspect.stdout",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/inspect_after_boot.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/inspect_after_boot.stderr",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/inspect_after_boot.stdout",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/startup_hold.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/startup_hold.stderr",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/startup_hold.stdout",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/stop_after_question_admission.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/stop_after_question_admission.stderr",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/no-source/stop_after_question_admission.stdout",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/RESULT.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/inspect.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/inspect.stderr",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/inspect.stdout",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/inspect_after_boot.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/inspect_after_boot.stderr",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/inspect_after_boot.stdout",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/startup_hold.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/startup_hold.stderr",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/startup_hold.stdout",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/stop_after_question_admission.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/stop_after_question_admission.stderr",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/process/with-source/stop_after_question_admission.stdout",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "employee-initial-information-python311/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/COMPARISON.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/RESULTS.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/employee_proposal_patch/command.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/employee_proposal_patch/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/employee_proposal_patch/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/executor_plan/command.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/executor_plan/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/executor_plan/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/lifecycle/command.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/lifecycle/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/lifecycle/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/routes/command.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/routes/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/baseline/routes/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/employee_proposal_patch/command.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/employee_proposal_patch/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/employee_proposal_patch/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/executor_plan/command.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/executor_plan/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/executor_plan/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/lifecycle/command.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/lifecycle/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/lifecycle/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/routes/command.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/routes/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-affected-python311/affected/candidate/routes/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-served-browser-python311/employee-browser/test_actual_initial_informatio0/browser-result.json",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-served-browser-python311/employee-browser/test_actual_initial_informatio0/initial-source-wait.png",
+    "transformation": "unchanged PNG"
+  },
+  {
+    "artifact": "initial-information-served-browser-python311/employee-browser/test_actual_initial_informatio0/lost-original.png",
+    "transformation": "unchanged PNG"
+  },
+  {
+    "artifact": "initial-information-served-browser-python311/employee-browser/test_actual_initial_informatio0/recovered-original.png",
+    "transformation": "unchanged PNG"
+  },
+  {
+    "artifact": "initial-information-served-browser-python311/employee-browser-evidence/junit.xml",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "initial-information-served-browser-python311/employee-browser-evidence/pytest.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  },
+  {
+    "artifact": "frontend.log",
+    "transformation": "ANSI removed; full40/64hex replaced with labeled12prefix. Original bytes unchanged privately retained."
+  }
+]

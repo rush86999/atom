@@ -2551,7 +2551,19 @@ def assignment_run_projection(assignment: Dict[str, Any]) -> List[Dict[str, Any]
             "depends_on": list(step.get("depends_on") or []),
             "status": step.get("status"),
         })
-    projection_errors = validate_assignment_projection(plan)
+    # An initial information obligation is a real task with no executable
+    # steps yet. Use the existing non-executable projection option only for
+    # validated questions; ordinary/executable goal plans keep their guard.
+    require_non_empty = True
+    if not plan and assignment.get("initial_questions"):
+        from core.task_lifecycle import normalize_initial_questions
+        try:
+            require_non_empty = not bool(normalize_initial_questions(
+                assignment["initial_questions"]))
+        except TaskLifecycleError as exc:
+            raise AssignmentError("invalid initial information questions") from exc
+    projection_errors = validate_assignment_projection(
+        plan, require_non_empty=require_non_empty)
     if projection_errors:
         raise AssignmentError(
             "invalid assignment projection: "

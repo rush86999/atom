@@ -626,6 +626,12 @@ def apply_plan_patch(
                 }
             raise PlanPatchError(
                 "patch identity has no material digest; refresh the proposal")
+        # A cancellation can win after a route's initial read. Check in the
+        # same task/plan CAS callback before adopting any new work. Exact
+        # already-applied replay above is a read and retains terminal state.
+        if (str(assignment.get("status") or "") == "cancelled"
+                or str((record.get("task_revision") or {}).get("authorization") or "") == "cancelled"):
+            raise PlanPatchError("a cancelled task cannot accept new work")
         # Re-check inside the CAS callback: another writer may have changed
         # the plan after the pre-check. task_version is the lifecycle CAS
         # state version; task_revision.revision is the objective revision and

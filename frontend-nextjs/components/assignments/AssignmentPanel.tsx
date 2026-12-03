@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -23,6 +23,7 @@ import {
 import { useProductProfile } from "@/lib/product-profile";
 import {
   approveAssignmentStep,
+  assignQuestionRecipient,
   AssignmentAgent,
   AssignmentDetail,
   AssignmentSource,
@@ -119,16 +120,21 @@ function authorityLabel(authority: string): string {
 export function AssignmentPanel({
   className = "",
   agentId = null,
+  linkedRunId = null,
+  linkedQuestionId = null,
 }: {
   className?: string;
   agentId?: string | null;
+  linkedRunId?: string | null;
+  linkedQuestionId?: string | null;
 }) {
   const { isCapabilityEnabled } = useProductProfile();
   const connectorsEnabled = isCapabilityEnabled("connectors");
   const [summaries, setSummaries] = useState<AssignmentSummary[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState(linkedRunId);
   const [detail, setDetail] = useState<AssignmentDetail | null>(null);
   const [gapDrafts, setGapDrafts] = useState<Record<string, string>>({});
+  const [recipientDrafts, setRecipientDrafts] = useState<Record<string, string>>({});
   const [correction, setCorrection] = useState<{
     concept: string;
     column: string;
@@ -195,11 +201,17 @@ export function AssignmentPanel({
     }
   }, []);
 
+  const detailRequest = useRef(0);
   const refreshDetail = useCallback(async (runId: string) => {
+    const request = ++detailRequest.current;
+    setDetail((current) => current?.run_id === runId ? current : null);
     try {
-      setDetail(await getAssignment(runId));
+      const result = await getAssignment(runId);
+      if (request === detailRequest.current) setDetail(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load assignment");
+      if (request === detailRequest.current) {
+        setError(err instanceof Error ? err.message : "Could not load assignment");
+      }
     }
   }, []);
 
@@ -266,8 +278,17 @@ export function AssignmentPanel({
   }, [refreshList, refreshSources, refreshAgents, refreshLaunch]);
 
   useEffect(() => {
+    if (linkedRunId) setSelected(linkedRunId);
+  }, [linkedRunId]);
+
+  useEffect(() => {
     if (selected) refreshDetail(selected);
   }, [selected, refreshDetail]);
+
+  useEffect(() => {
+    if (!linkedRunId || !linkedQuestionId || detail?.run_id !== linkedRunId) return;
+    document.getElementById(`assignment-question-${linkedQuestionId}`)?.focus();
+  }, [detail, linkedRunId, linkedQuestionId]);
 
   const act = async (fn: () => Promise<unknown>, runId: string) => {
     setBusy(true);
@@ -292,7 +313,7 @@ export function AssignmentPanel({
     setError(null);
     try {
       if (!launchReady || pendingLaunch) {
-        throw new Error("Check the original submission before starting another guided task.");
+        throw new Error("Check the original submission before starting another task.");
       }
       const chosenSources = startDraft.employeeDecides
         ? selectedSourceKeys
@@ -571,7 +592,7 @@ export function AssignmentPanel({
         <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 space-y-2">
           <p className="font-medium">An original task submission needs confirmation</p>
           <p>{String(pendingLaunch.request.objective)}</p>
-          <p>Check it before starting another guided task. Discarding checks whether it already started.</p>
+          <p>Check it before starting another task. Discarding checks whether it already started.</p>
           <Button disabled={busy} onClick={() => recoverLaunch("inspect")}>Check original submission</Button>
           <Button disabled={busy} onClick={() => recoverLaunch("submit")}>Retry original submission</Button>
           <Button disabled={busy} onClick={() => recoverLaunch("discard")}>Discard pending submission</Button>
@@ -728,12 +749,12 @@ export function AssignmentPanel({
         </select>
         )}
         {!sourcesLoading && !sources.length ? (
-          <p className="text-[10px] text-muted-foreground">
-            Upload a CSV or workbook in{" "}
+          <p className="text-[10px] text-muted-foreground" data-testid="assignment-empty-source-notice">
+            {startDraft.employeeDecides ? "When available, upload a CSV or workbook in " : "Upload a CSV or workbook in "}
             <a className="text-indigo-600 underline" href="/documents">
               Data
-            </a>{" "}
-            first{connectorsEnabled ? (
+            </a>{startDraft.employeeDecides ? "" : " first"}
+            {connectorsEnabled ? (
               <>
                 , or connect a source in{" "}
                 <a className="text-indigo-600 underline" href="/integrations">
@@ -744,6 +765,12 @@ export function AssignmentPanel({
             ) : (
               "."
             )}
+          </p>
+        ) : null}
+        {startDraft.employeeDecides && !sourcesLoading && !sources.length ? (
+          <p className="text-[10px] text-muted-foreground">
+            You can save the task now. The employee will ask for an authorized
+            source before reading data or preparing a result.
           </p>
         ) : null}
         <div className="flex gap-1">
@@ -975,8 +1002,6 @@ export function AssignmentPanel({
             !startDraft.objective.trim() ||
             (!startDraft.discover && !startDraft.employeeDecides
               && !selectedSource) ||
-            (!startDraft.discover && startDraft.employeeDecides
-              && !selectedSourceKeys.length) ||
             (startDraft.discover && !startDraft.scopeQuery.trim())
           }
           onClick={start}
@@ -1634,7 +1659,12 @@ export function AssignmentPanel({
                   ? mapping.candidates
                   : [];
                 return (
-                <div key={gap.question_id} className="rounded border p-2">
+                <div
+                  key={gap.question_id}
+                  id={`assignment-question-${gap.question_id}`}
+                  tabIndex={-1}
+                  className="rounded border p-2"
+                >
                   <p>{gap.question}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {gap.reason || gap.concept || ""}
@@ -1643,6 +1673,45 @@ export function AssignmentPanel({
                       : ""}
                     {gap.resolver ? ` · Resolver: ${gap.resolver}` : ""}
                   </p>
+                  {gap.recipient_binding ? (
+                    <p className="mt-2 text-xs">Routed to a workspace member</p>
+                  ) : detail.can_assign_question_recipient && detail.task_version ? (
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <label className="space-y-1 text-xs">
+                        <span className="block">Workspace member email</span>
+                        <input
+                          type="email"
+                          className="rounded border px-2 py-1"
+                          value={recipientDrafts[gap.question_id] || ""}
+                          onChange={(event) =>
+                            setRecipientDrafts((current) => ({
+                              ...current,
+                              [gap.question_id]: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        type="button"
+                        disabled={busy || !recipientDrafts[gap.question_id]?.trim()}
+                        onClick={() => {
+                          const expectedVersion = detail.task_version;
+                          if (!expectedVersion) return;
+                          void act(async () => {
+                            await assignQuestionRecipient(
+                              detail.run_id, gap.question_id,
+                              recipientDrafts[gap.question_id].trim(), expectedVersion,
+                            );
+                            setNotice("Question routed to the member’s inbox.");
+                          }, detail.run_id);
+                        }}
+                      >
+                        Ask in app
+                      </Button>
+                    </div>
+                  ) : null}
                   {mapping && candidates.length ? (
                     <div className="mt-2 space-y-1" data-testid="mapping-candidates">
                       <p className="text-[10px] text-muted-foreground">

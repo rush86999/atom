@@ -433,6 +433,7 @@ def plan_assignment(
     budget: Optional[Dict[str, Any]] = None,
     facts: Optional[Sequence[Dict[str, Any]]] = None,
     workload_scope: Optional[Any] = None,
+    initial_questions: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Build and validate an assignment plan from opaque descriptors.
 
@@ -774,6 +775,9 @@ def plan_assignment(
                 if authorized_sources is not None else sources or []),
         },
     )
+    if initial_questions:
+        from core.task_lifecycle import normalize_initial_questions
+        assignment["initial_questions"] = normalize_initial_questions(initial_questions)
     validate_proposed_plan(assignment)
     return assignment
 
@@ -790,8 +794,11 @@ def validate_proposed_plan(
         raise AssignmentPlanError(
             "the assignment must carry an explicit workspace scope")
     if not assignment.get("sources"):
-        raise AssignmentPlanError(
-            "the assignment must identify at least one authorized source")
+        from core.task_lifecycle import normalize_initial_questions
+        questions = normalize_initial_questions(assignment.get("initial_questions") or [])
+        if assignment.get("steps") or not questions:
+            raise AssignmentPlanError(
+                "the assignment must identify at least one authorized source")
     if len(assignment.get("steps") or []) > int(
             (assignment.get("budget") or {}).get("max_steps") or 40):
         raise AssignmentPlanError("the plan exceeds its step budget")

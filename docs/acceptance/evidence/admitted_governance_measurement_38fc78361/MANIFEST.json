@@ -1,0 +1,64 @@
+{
+  "executed_source": "38fc78361fc5",
+  "run": 47013519124,
+  "sources": [
+    {
+      "path": "scripts/measurements/test_admitted_governance_decision.py",
+      "git_blob_prefix": "e8c7031e5857"
+    },
+    {
+      "path": ".github/workflows/governance-decision-measurement.yml",
+      "git_blob_prefix": "6c85a4258ba7"
+    },
+    {
+      "path": "backend/tests/test_agent_run_outcome_join_contract.py",
+      "git_blob_prefix": "af3b9293c56e"
+    },
+    {
+      "path": "backend/core/agent_governance_service.py",
+      "git_blob_prefix": "f6e910e05204"
+    },
+    {
+      "path": "backend/core/governance_tier.py",
+      "git_blob_prefix": "6cf58fe2ba3b"
+    },
+    {
+      "path": "backend/core/autonomy_policy.py",
+      "git_blob_prefix": "495f09eab83e"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "junit-1.xml",
+      "git_blob_prefix": "8c5522ac919f"
+    },
+    {
+      "path": "junit-2.xml",
+      "git_blob_prefix": "47c892ed3392"
+    },
+    {
+      "path": "junit-3.xml",
+      "git_blob_prefix": "535757de0a11"
+    },
+    {
+      "path": "result-1.json",
+      "git_blob_prefix": "3d865626ba4c"
+    },
+    {
+      "path": "result-2.json",
+      "git_blob_prefix": "97e96bc2dc96"
+    },
+    {
+      "path": "result-3.json",
+      "git_blob_prefix": "24972f5f1250"
+    },
+    {
+      "path": "verification.json",
+      "git_blob_prefix": "eb1106e4a188"
+    },
+    {
+      "path": "README.md",
+      "git_blob_prefix": "2d4bc9a9022a"
+    }
+  ]
+}
