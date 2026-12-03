@@ -4,6 +4,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,7 @@ from core.assignment_observation_binding import bind_question_source
 from core.assignment_plan import new_assignment, new_step
 from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
-from core.models import TenantSetting, WorkflowExecution
+from core.models import TenantSetting, User, WorkflowExecution
 from core.task_lifecycle import TaskLifecycle, TaskLifecycleError
 from core.workflow_event_source_enrollment import enroll_source
 from core.workflow_event_observation import store_observation
@@ -26,9 +27,15 @@ from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 
 
-@pytest.mark.parametrize("delivery", ["sealed", "changed_wait", "webhook", "catchup"])
-def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, delivery):
-    if delivery in ("webhook", "catchup"):
+@pytest.mark.parametrize("delivery", [
+    "sealed", "changed_wait", "webhook", "catchup",
+    pytest.param("served", marks=pytest.mark.skipif(
+        os.getenv("ATOM_ASSIGNMENT_REPLY_BROWSER") != "1",
+        reason="explicit isolated served assignment browser world required",
+    )),
+])
+def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, tmp_path, delivery):
+    if delivery in ("webhook", "catchup", "served"):
         mailbox_client, factory, provider, _, adapter = request.getfixturevalue("http_world")
         enrollment, callback, item = setup_source(mailbox_client, provider)
         save_rule(mailbox_client, condition=None)
@@ -111,13 +118,64 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     from fastapi.testclient import TestClient
     from api import assignment_routes
 
-    app = FastAPI()
+    app = mailbox_client.app if delivery == "served" else FastAPI()
     app.include_router(assignment_routes.router)
     app.dependency_overrides[assignment_routes.get_current_user] = lambda: SimpleNamespace(id="owner")
-    monkeypatch.setattr(assignment_routes, "_scoped_run", lambda *_: runs.get_run(run_id))
+    if delivery != "served":
+        monkeypatch.setattr(assignment_routes, "_scoped_run", lambda *_: runs.get_run(run_id))
     monkeypatch.setattr(assignment_routes, "_executor", lambda _: executor)
     endpoint = f"{assignment_routes.router.prefix}/{run_id}/questions/{question['question_id']}/reply-source"
     payload = {key: value for key, value in kwargs.items() if key not in {"actor_id", "event_type"}}
+    if delivery == "served":
+        from tests.test_assignment_launch_browser_recovery import _actual_panel_recovers_original
+
+        with factory() as db:
+            owner = db.get(User, "owner")
+        app.dependency_overrides[assignment_routes.get_current_user] = lambda: owner
+        browser_setup = {}
+
+        def qualify(page, origin, _open_context):
+            from playwright.sync_api import expect
+
+            def lose_response(route):
+                if route.request.method != "POST":
+                    route.continue_()
+                    return
+                response = route.fetch()
+                browser_setup["status"] = response.status
+                browser_setup["input"] = route.request.post_data_json
+                browser_setup["saved"] = response.json()
+                route.abort("failed")
+
+            page.route("**" + endpoint, lose_response)
+            page.goto(f"{origin}/assignments?run={run_id}&question={question['question_id']}",
+                      wait_until="domcontentloaded", timeout=90000)
+            page.get_by_role("button", name="Wait for a mailbox reply").click(timeout=60000)
+            page.get_by_label("Enrolled mailbox").select_option("connection")
+            page.get_by_label("Expected sender email").fill("vendor@example.invalid")
+            page.get_by_label("Answer type").select_option("number")
+            deadline = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
+            page.get_by_label("Reply deadline").fill(deadline)
+            page.get_by_role("button", name="Set up reply").click()
+            expect(page.get_by_role("button", name="Retry reply setup")).to_be_enabled(timeout=30000)
+            assert browser_setup.get("status") == 200
+            page.unroute("**" + endpoint)
+            page.reload(wait_until="domcontentloaded")
+            with page.expect_response(
+                lambda response: endpoint in response.url and response.request.method == "GET",
+            ) as recovered:
+                page.get_by_role("button", name="Recover reply marker").click(timeout=60000)
+            assert recovered.value.status == 200
+            token = browser_setup["saved"]["correlation_token"]
+            assert recovered.value.json()["correlation_token"] == token
+            expect(page.get_by_text(f"[atom-reply:{token}]", exact=True)).to_be_visible()
+
+        _actual_panel_recovers_original(
+            {"client": mailbox_client, "current": {"user": owner}, "factory": factory},
+            tmp_path, monkeypatch, recipient_request=qualify,
+        )
+        payload = browser_setup["input"]
+
     with TestClient(app) as client:
         setup = client.post(endpoint, json=payload)
         assert setup.status_code == 200, setup.text
@@ -135,7 +193,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         assert public_gap["verified_reply_source_bound"] is True
         assert "verified_source_binding" not in public_gap
         assert client.post(endpoint, json={**payload, "answer_kind": "text"}).status_code == 409
-        app.dependency_overrides[assignment_routes.get_current_user] = lambda: SimpleNamespace(id="peer")
+        app.dependency_overrides[assignment_routes.get_current_user] = lambda: SimpleNamespace(id="peer", workspace_id="workspace", tenant_id="tenant")
         assert client.post(endpoint, json=payload).status_code == 404
         assert client.get(endpoint).status_code == 404
     assert lifecycle.get_task(run_id) == bound_task
@@ -183,7 +241,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         return observation, arguments
 
     def accept(message_id, sender, content):
-        if delivery in ("webhook", "catchup"):
+        if delivery in ("webhook", "catchup", "served"):
             provider.update(message_id=message_id, sender=sender, content=content,
                             subject=f"Re: Price [atom-reply:{token}]",
                             message_body={"contentType": "html", "content": "<p>Answer: 999.00</p>"})
