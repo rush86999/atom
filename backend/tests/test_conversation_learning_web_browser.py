@@ -151,11 +151,24 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                 if confirmation == 'normal':
                     page.get_by_test_id('learning-revise').press('Enter')
                     lesson = page.get_by_test_id('learning-edit-lesson')
+                    original_lesson = lesson.input_value()
                     lesson.press('End')
                     lesson.press('Space')
                     lesson.press('x')
-                    page.get_by_test_id('learning-revise-save').press('Enter')
-                    page.get_by_text('Revision 2 saved (draft).', exact=True).wait_for(timeout=15000)
+                    assert lesson.input_value() != original_lesson
+                    with page.expect_response(
+                        lambda response: response.request.method == 'POST'
+                        and '/api/conversation-learning/candidates/' in response.url
+                        and '/revise' in response.url,
+                        timeout=15000,
+                    ) as revision:
+                        page.get_by_test_id('learning-revise-save').press('Enter')
+                    assert revision.value.status == 200
+                    page.get_by_text(
+                        'Revision 2 saved (draft). The previous confirmation was cleared; '
+                        'confirm this revision again before promotion.',
+                        exact=True,
+                    ).wait_for(timeout=15000)
                     assert page.get_by_test_id('learning-promote').is_disabled()
                     with factory() as db:
                         current = load_candidate(db, 'thread-1', row['candidate_id'])
