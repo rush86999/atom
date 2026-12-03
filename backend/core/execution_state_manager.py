@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import uuid
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from core.database import get_async_db_session
 from core.models import WorkflowExecution
@@ -259,8 +259,8 @@ def _is_matching_invoice_reservation(
     return stored_owner == account_owner_user_id
 
 
-async def _claim_invoice_launch_authority(
-    db: AsyncSession, identity: Dict[str, str], account_owner: Optional[str],
+def _claim_invoice_launch_authority(
+    db: Session, identity: Dict[str, str], account_owner: Optional[str],
 ) -> None:
     """Bind current invoice launch authority in the reservation transaction."""
     from core.models import User, Workspace, user_workspaces
@@ -268,7 +268,7 @@ async def _claim_invoice_launch_authority(
 
     tenant_id = identity["tenant_id"]
     workspace_id = identity["workspace_id"]
-    workspace = await db.execute(
+    workspace = db.execute(
         update(Workspace).where(
             Workspace.id == workspace_id,
             Workspace.tenant_id == tenant_id,
@@ -279,13 +279,13 @@ async def _claim_invoice_launch_authority(
     if workspace.rowcount != 1:
         raise PermissionError("Invoice launch workspace is unavailable")
 
-    result = await db.execute(select(User).where(User.id == identity["user_id"]))
+    result = db.execute(select(User).where(User.id == identity["user_id"]))
     actor = result.scalar_one_or_none()
     if (actor is None or actor.tenant_id != tenant_id
             or actor.workspace_id != workspace_id or not _actor_is_active(actor)
             or not _actor_has_run_permission(actor)):
         raise PermissionError("Invoice launch caller authority changed")
-    caller = await db.execute(update(User).where(
+    caller = db.execute(update(User).where(
         User.id == actor.id,
         User.workspace_id == workspace_id,
         User.tenant_id == tenant_id,
@@ -298,7 +298,7 @@ async def _claim_invoice_launch_authority(
 
     if account_owner is None:
         return
-    result = await db.execute(select(User.workspace_id).where(
+    result = db.execute(select(User.workspace_id).where(
         User.id == account_owner,
         User.tenant_id == tenant_id,
         User.is_active.is_(True),
@@ -307,7 +307,7 @@ async def _claim_invoice_launch_authority(
     owner = result.one_or_none()
     if owner is None:
         raise PermissionError("Invoice account owner is unavailable")
-    claimed_owner = await db.execute(update(User).where(
+    claimed_owner = db.execute(update(User).where(
         User.id == account_owner,
         User.tenant_id == tenant_id,
         User.workspace_id == owner.workspace_id,
@@ -318,12 +318,50 @@ async def _claim_invoice_launch_authority(
         raise PermissionError("Invoice account owner is unavailable")
     if owner.workspace_id == workspace_id:
         return
-    membership = await db.execute(update(user_workspaces).where(
+    membership = db.execute(update(user_workspaces).where(
         user_workspaces.c.user_id == account_owner,
         user_workspaces.c.workspace_id == workspace_id,
     ).values(user_id=user_workspaces.c.user_id))
     if membership.rowcount != 1:
         raise PermissionError("Invoice account owner is unavailable")
+
+
+def _claim_invoice_launch_snapshot(
+    db: Session, execution_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Attest the stock reservation using the caller's transaction."""
+    statement = select(WorkflowExecution).where(
+        WorkflowExecution.execution_id == execution_id)
+    original = (db.execute(statement)).scalar_one_or_none()
+    if original is None or original.workflow_id != INVOICE_LAUNCH_WORKFLOW_ID:
+        return None
+    inputs = decode_json_object(original.input_data)
+    trusted = frozen_execution_identity(inputs)
+    if not all(trusted.get(key) for key in _SCOPE_KEYS):
+        raise InvoiceLaunchConflict("Invoice reservation scope is invalid")
+    digest = inputs.get(INVOICE_INTENT_KEY)
+    try:
+        account_owner = _stored_invoice_account_owner(original)
+    except ValueError as exc:
+        raise InvoiceLaunchConflict("Invoice reservation context is invalid") from exc
+    if not _is_matching_invoice_reservation(original, digest, trusted, account_owner):
+        raise InvoiceLaunchConflict("Invoice reservation is not verified")
+
+    _claim_invoice_launch_authority(db, trusted, account_owner)
+    current = (db.execute(
+        statement.with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if not _is_matching_invoice_reservation(current, digest, trusted, account_owner):
+        raise InvoiceLaunchConflict("Invoice reservation changed during readback")
+    snapshot = {
+        "execution_id": execution_id,
+        "invoice_number": inputs[INVOICE_NUMBER_KEY],
+        "identity": trusted,
+        "account_owner_user_id": account_owner,
+        "status": current.status,
+        "version": current.version,
+    }
+    return snapshot
 
 
 def normalize_scope_token(value: Any) -> str:
@@ -641,7 +679,7 @@ class ExecutionStateManager:
         }
         try:
             async with get_async_db_session() as db:
-                await _claim_invoice_launch_authority(db, trusted, account_owner)
+                await db.run_sync(_claim_invoice_launch_authority, trusted, account_owner)
                 execution = WorkflowExecution(
                     execution_id=execution_id,
                     workflow_id=INVOICE_LAUNCH_WORKFLOW_ID,
@@ -710,7 +748,7 @@ class ExecutionStateManager:
         )
 
         async with get_async_db_session() as db:
-            await _claim_invoice_launch_authority(db, trusted, account_owner)
+            await db.run_sync(_claim_invoice_launch_authority, trusted, account_owner)
             result = await db.execute(select(WorkflowExecution).where(
                 WorkflowExecution.execution_id == execution_id))
             existing = result.scalar_one_or_none()
@@ -732,38 +770,8 @@ class ExecutionStateManager:
         A normal execution sharing the public catalogue ID has no stock
         reservation marker and cannot enter this continuation.
         """
-        statement = select(WorkflowExecution).where(
-            WorkflowExecution.execution_id == execution_id)
         async with get_async_db_session() as db:
-            original = (await db.execute(statement)).scalar_one_or_none()
-            if original is None or original.workflow_id != INVOICE_LAUNCH_WORKFLOW_ID:
-                return None
-            inputs = decode_json_object(original.input_data)
-            trusted = frozen_execution_identity(inputs)
-            if not all(trusted.get(key) for key in _SCOPE_KEYS):
-                raise InvoiceLaunchConflict("Invoice reservation scope is invalid")
-            digest = inputs.get(INVOICE_INTENT_KEY)
-            try:
-                account_owner = _stored_invoice_account_owner(original)
-            except ValueError as exc:
-                raise InvoiceLaunchConflict("Invoice reservation context is invalid") from exc
-            if not _is_matching_invoice_reservation(original, digest, trusted, account_owner):
-                raise InvoiceLaunchConflict("Invoice reservation is not verified")
-
-            await _claim_invoice_launch_authority(db, trusted, account_owner)
-            current = (await db.execute(
-                statement.execution_options(populate_existing=True)
-            )).scalar_one_or_none()
-            if not _is_matching_invoice_reservation(current, digest, trusted, account_owner):
-                raise InvoiceLaunchConflict("Invoice reservation changed during readback")
-            snapshot = {
-                "execution_id": execution_id,
-                "invoice_number": inputs[INVOICE_NUMBER_KEY],
-                "identity": trusted,
-                "account_owner_user_id": account_owner,
-                "status": current.status,
-                "version": current.version,
-            }
+            snapshot = await db.run_sync(_claim_invoice_launch_snapshot, execution_id)
             await db.rollback()
             return snapshot
 
