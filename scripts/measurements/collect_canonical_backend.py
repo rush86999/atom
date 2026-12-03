@@ -29,15 +29,15 @@ def main():
     sys.path.insert(0, str(repo / 'backend'))
     import pytest
     source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
-    args = ['--collect-only', '-q', '-p', 'no:cacheprovider', '-p', 'tests.controlled_network_guard',
+    args = ['--collect-only', '-q', '-p', 'no:cacheprovider', '-p', 'tests.controlled_network_guard', '-p', 'pytest_asyncio.plugin', '-p', 'pytest_timeout',
             '--basetemp', str(scratch / 'cases')]
     result = {'schema': 'canonical-backend-collection-v1', 'source_prefix': source[:12],
               'python': platform.python_version(), 'platform': platform.platform(),
               'command': ['python', 'scripts/measurements/collect_canonical_backend.py'],
-              'pytest_args': args, 'config_path': 'backend/pytest.ini',
+              'requested_pytest_args': list(args), 'pytest_args': args, 'config_path': 'backend/pytest.ini',
               'configured_addopts': None, 'configured_testpaths': None,
               'collection_finished': False, 'session_finished': False, 'test_bodies_started': 0,
-              'collection_errors': [], 'deselected_nodeids': [], 'items': [],
+              'collection_errors': [], 'internal_errors': [], 'deselected_nodeids': [], 'items': [],
               'exit_code': None, 'complete_without_errors': False,
               'claim_85000_functions_verified': False,
               'scope': 'Canonical backend config with all existing ignores/deselections preserved; Python transport guard and plugin autoload disabled; collection, not test execution/performance/whole-app proof.'}
@@ -54,6 +54,9 @@ def main():
             if report.failed:
                 result['collection_errors'].append({'nodeid': report.nodeid, 'diagnostic': str(report.longrepr)})
                 persist()
+        def pytest_internalerror(self, excrepr, excinfo):
+            result['internal_errors'].append(str(excrepr))
+            persist()
         def pytest_deselected(self, items):
             result['deselected_nodeids'].extend(item.nodeid for item in items)
         def pytest_collection_finish(self, session):
@@ -84,7 +87,7 @@ def main():
         result['collected_items'] = len(result['items'])
         result['unique_function_identities'] = len(unique_functions)
         result['complete_without_errors'] = (exit_code == 0 and result['collection_finished']
-            and result['session_finished'] and not result['collection_errors']
+            and result['session_finished'] and not result['collection_errors'] and not result['internal_errors']
             and result['test_bodies_started'] == 0)
         result['claim_85000_functions_verified'] = (result['complete_without_errors']
             and len(unique_functions) >= 85000)

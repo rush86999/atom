@@ -18,6 +18,14 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install existing hosted dependencies
         run: python -m pip install -r backend/requirements.txt
+      - name: Verify failed-collector hook and real discovery-item controls
+        working-directory: backend
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/canonical-collection-hook-evidence"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider tests/test_collection_failure_hook_boundary.py -q --tb=short --basetemp "$RUNNER_TEMP/collection-hook-cases" --junitxml "$RUNNER_TEMP/canonical-collection-hook-evidence/junit.xml"
       - name: Collect canonical config without executing tests
         working-directory: backend
         env:
@@ -49,6 +57,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: canonical-backend-collection-python311
-          path: ${{ runner.temp }}/canonical-collection-evidence/
+          path: |
+            ${{ runner.temp }}/canonical-collection-evidence/
+            ${{ runner.temp }}/canonical-collection-hook-evidence/
           if-no-files-found: warn
           retention-days: 30
