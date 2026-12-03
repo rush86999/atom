@@ -39,7 +39,7 @@ jobs:
           export ATOM_OFFICE_DIR="$RUNNER_TEMP/employee-launch-office"
           mkdir -p "$RUNNER_TEMP/employee-launch-results"
           git rev-parse HEAD > "$RUNNER_TEMP/employee-launch-results/executed-source.txt"
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_assignment_question_recipient.py --basetemp="$RUNNER_TEMP/employee-launch-unit" --junitxml="$RUNNER_TEMP/employee-launch-results/junit.xml" -q 2>&1 | tee "$RUNNER_TEMP/employee-launch-results/pytest.log"
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_assignment_question_recipient.py tests/test_assignment_question_recipient_restart.py --basetemp="$RUNNER_TEMP/employee-launch-unit" --junitxml="$RUNNER_TEMP/employee-launch-results/junit.xml" -q 2>&1 | tee "$RUNNER_TEMP/employee-launch-results/pytest.log"
       - name: Retain actual negative and positive controls
         if: always()
         uses: actions/upload-artifact@v4
