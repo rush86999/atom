@@ -1,5 +1,36 @@
 # App completion handoff — December 3, 2026 (UTC)
 
+## Latest verified checkpoint — December 3, 19:58 UTC
+
+The goal inventory retains all 143 claims, 18 goals, the historical 111/123 result, and `app_complete: false`. Main web remains the priority. This checkpoint supersedes earlier delivery states in this handoff.
+
+| Delivery | Verified state | Next gate |
+| --- | --- | --- |
+| [#1145](https://github.com/rush86999/atom/pull/1145) In-app task question recipient | Merged at `e78bc374bf71` after 17 required exact-head checks and exact integration-tree review. | Post-merge CI run `47188008247` and Docker run `47188008031` were queued at readback. |
+| [#1156](https://github.com/rush86999/atom/pull/1156) Incomplete external replies | `61d3b43aa1ab` reconciles the merged recipient change with the exact wait-revision fence. Ten focused integration tests passed on the combined source. | Fresh hosted checks. Durable provider event intake remains a separate qualification. |
+| [#1159](https://github.com/rush86999/atom/pull/1159) Stock invoice admission | `a27899833dd3` includes eight controlled backend checks, 20 editor checks and served Chrome proof at runtime `c5df40ec84249`. Reloading after a lost commit response returned the original execution and assignment. The separate-process tests cover exits after reservation and after approval. | Required hosted checks and final review. Browser proof covers admission through verified attachment. |
+| [#1160](https://github.com/rush86999/atom/pull/1160) Stock invoice follow-up | `887e59111` passed the exact 21-case backend CI command in a controlled environment. It binds send review to the exact draft, advances after a verified reply and commitment review, escalates once in app, and reads recorded payment for the original ledger row. | Stacked behind #1159. After its parent merges, inspect the actual main tree, retarget the reviewed downstream delta and obtain fresh required checks. Live delivery, processor settlement and elapsed-day timing for this invoice flow remain unverified. |
+| [#1147](https://github.com/rush86999/atom/pull/1147), [#1148](https://github.com/rush86999/atom/pull/1148), [#1149](https://github.com/rush86999/atom/pull/1149) | Split evidence preserves the original #1133 artifacts for independent scanning. | Verify each exact head and current-main integration separately. Reconcile #1133 only after all three land. |
+| [#1144](https://github.com/rush86999/atom/pull/1144), [#1154](https://github.com/rush86999/atom/pull/1154) | #1144 holds the controlled Office and vector restore evidence. #1154 holds the named-point PostgreSQL recovery evidence. | Complete #1144 review against live main first, then retarget #1154 and rerun its required checks. |
+| Learning keyboard recovery | Hosted run `47176895762` at `1d1d3ac50865` was queued. | Read that exact run before classifying it or submitting the candidate. |
+| Original 48-hour wait | The original start was December 1 at 21:34:17.517239 UTC. | Verify after December 3 at 21:34:17.517239 UTC. Preserve the clock and world. Inspect the original run identity, durable effect, and duplicate and changed-answer behavior. |
+
+Keep evidence scopes separate. Controlled provider responses qualify the tested
+application decisions without establishing live provider delivery. The invoice
+ledger result records local accounting status. No payment is initiated.
+
+Use the exact-head merge gate and the current main tree for each PR. The owner
+authorized a review-only override with all 17 trusted checks green, verified
+source and no unresolved review threads. Hosted CI observation can run while
+implementation continues. The latest recorded space check had 12.46 GiB free
+on the shared development volume. Preserve original negative evidence and
+active worlds.
+
+OpenCode Go source-free advisory work has a verified tool-denied path. ZCode
+tool isolation remains unverified. Keep unpublished code, private evidence and
+credentials out of external model prompts unless separately authorized and the
+tool boundary is verified.
+
 ## Latest delivery checkpoint — December 3, after 11:00 UTC
 
 The original 143 claims, 18 goals, historical 111/123 result and `app_complete: false` still define the audit. Earlier sections are historical.
