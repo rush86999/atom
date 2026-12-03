@@ -147,10 +147,45 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                 with factory() as db:
                     assert load_candidate(db,'thread-1',row['candidate_id']).promoted_entry_id==lesson_id
                     assert db.query(ConversationEvent).filter(ConversationEvent.kind=='learning_candidate_promoted').count()==1
+                correction_verified = False
+                if confirmation == 'normal':
+                    page.get_by_test_id('learning-revise').press('Enter')
+                    lesson = page.get_by_test_id('learning-edit-lesson')
+                    lesson.press('End')
+                    lesson.press('Space')
+                    lesson.press('x')
+                    page.get_by_test_id('learning-revise-save').press('Enter')
+                    page.get_by_text('Revision 2 saved (draft).', exact=True).wait_for(timeout=15000)
+                    assert page.get_by_test_id('learning-promote').is_disabled()
+                    with factory() as db:
+                        current = load_candidate(db, 'thread-1', row['candidate_id'])
+                        assert current.revision == 2
+                        assert current.confirmed_revision is None
+                        assert current.status == 'draft'
+                    page.get_by_test_id('learning-confirm').press('Enter')
+                    page.wait_for_function(
+                        "!document.querySelector('[data-testid=learning-promote]')?.disabled",
+                        timeout=15000,
+                    )
+                    page.get_by_test_id('learning-promote').press('Enter')
+                    page.get_by_test_id('learning-apply').wait_for(timeout=15000)
+                    with factory() as db:
+                        current = load_candidate(db, 'thread-1', row['candidate_id'])
+                        assert current.revision == current.confirmed_revision == 2
+                        assert current.status == 'promoted'
+                        assert current.promoted_entry_id != lesson_id
+                        assert db.query(ConversationEvent).filter(
+                            ConversationEvent.kind == 'learning_candidate_revised').count() == 1
+                    assert len([url for url in writes if url.endswith('/confirm')]) == 2
+                    assert len([url for url in writes if url.endswith('/promote')]) == 2
+                    correction_verified = True
                 assert not outbound_attempts
                 (tmp_path/'learning-browser.json').write_text(json.dumps({
                     'source':subprocess.check_output(['git','rev-parse','--short=12','HEAD'],cwd=root,text=True).strip(),
-                    'case':confirmation,'confirm_posts':1,'confirm_events':1,'promote_posts':1,'lessons':1,
+                    'case':confirmation,'confirm_posts':2 if correction_verified else 1,
+                    'confirm_events':2 if correction_verified else 1,
+                    'promote_posts':2 if correction_verified else 1,'initial_lessons':1,
+                    'keyboard_correction_and_renewed_review':correction_verified,
                     'reload_confirmed_and_promoted':True,'explicit_original_readback':confirmation=='lost',
                     'typed_method_result':'15 USD','identity_transport':'synthetic','model_provider_calls':0,
                     'generated_code_execution':False,'live_source':False,'external_connect_attempts':len(outbound_attempts)},indent=2)+'\n')
