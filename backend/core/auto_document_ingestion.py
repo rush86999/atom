@@ -549,7 +549,9 @@ class DocumentParser:
                 except StopIteration:
                     complete = True
                     break
-                budget.add(" | ".join(row))
+                # Generated separators do not turn blank source cells into text.
+                if any(cell.strip() for cell in row):
+                    budget.add(" | ".join(row))
                 consumed_rows += 1
             text = budget.join()
             if not text.strip():
@@ -577,7 +579,9 @@ class DocumentParser:
                     break
                 # An empty page is visited, not an exhausted budget. Keep
                 # reading later pages and never turn a notice into evidence.
-                budget.add(page.extract_text() or "")
+                part = page.extract_text() or ""
+                if part.strip():
+                    budget.add(part)
                 consumed_pages += 1
             text = budget.join("\n\n")
             if not text.strip():
@@ -613,7 +617,8 @@ class DocumentParser:
             for para in doc.paragraphs:
                 if budget.exhausted:
                     break
-                budget.add(para.text)
+                if para.text.strip():
+                    budget.add(para.text)
                 consumed += 1
 
             # Preserve the existing paragraph/table extraction ordering.
@@ -622,7 +627,9 @@ class DocumentParser:
                     for row in table.rows:
                         if budget.exhausted:
                             break
-                        budget.add(" | ".join(cell.text for cell in row.cells))
+                        cells = [cell.text for cell in row.cells]
+                        if any(cell.strip() for cell in cells):
+                            budget.add(" | ".join(cells))
                         consumed += 1
                     if budget.exhausted:
                         break
