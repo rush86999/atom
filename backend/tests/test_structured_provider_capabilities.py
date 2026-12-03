@@ -671,7 +671,10 @@ def test_ollama_local_route_uses_json_for_chat_turn_interpretation(
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("user_id", ["member-1", None])
-def test_structured_fallback_keeps_original_prompt_for_larger_route(monkeypatch, user_id):
+@pytest.mark.parametrize("repetitions", [100, 400], ids=["reserved-budget", "long-prompt"])
+def test_structured_fallback_keeps_original_prompt_for_larger_route(
+    monkeypatch, user_id, repetitions
+):
     provider, smaller = "openai", "gpt-4o-mini"
     fallback, larger = "opencode-go", "deepseek-v4-pro"
     _clear_pair_memos(provider, smaller)
@@ -680,7 +683,7 @@ def test_structured_fallback_keeps_original_prompt_for_larger_route(monkeypatch,
     extraction = MagicMock()
     monkeypatch.setattr("core.turn_fact_queue.get_extraction_queue", lambda: extraction)
     seen = {}
-    prompt = "HEAD " + "retained context " * 400 + " TAIL"
+    prompt = "HEAD " + "retained context " * repetitions + " TAIL"
 
     def respond(request):
         body = json.loads(request.content)

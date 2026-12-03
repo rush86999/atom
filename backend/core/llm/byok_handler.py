@@ -11612,7 +11612,9 @@ class BYOKHandler:
                     # fallback still starts from the caller's full prompt.
                     route_prompt = prompt
                     context_window = self.get_context_window(model)
-                    if not messages and len(prompt) > context_window * 3:
+                    reserve_context_tokens = 1500
+                    available_chars = max(0, context_window - reserve_context_tokens) * 4
+                    if not messages and len(prompt) > min(context_window * 3, available_chars):
                         extraction_user_id = getattr(self, "user_id", None)
                         extraction_scope = (self.workspace_id, self.tenant_id, extraction_user_id)
                         if not _precompress_attempted and all(
@@ -11636,7 +11638,7 @@ class BYOKHandler:
                                 logger.debug("turn fact pre-compress enqueue skipped: %s", exc)
 
                         route_prompt = self.truncate_to_context(
-                            prompt, model, reserve_tokens=1500)
+                            prompt, model, reserve_tokens=reserve_context_tokens)
                         logger.info("Truncated prompt for %s (%s context tokens)",
                                     model, context_window)
 
