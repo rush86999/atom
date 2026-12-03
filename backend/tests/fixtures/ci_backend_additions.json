@@ -979,6 +979,24 @@
     "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_initial_material_probe.py tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -q --tb=short\n"
   },
   {
+    "name": "Run recipient question and crash-recovery controls",
+    "env": {
+      "TESTING": "1",
+      "ENVIRONMENT": "testing",
+      "SECRET_KEY": "ci-test-secret-key",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/assignment_recipient_ci.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/assignment_recipient_ci/data",
+      "ATOM_OFFICE_DIR": "${{ runner.temp }}/assignment_recipient_ci/office",
+      "ATOM_LANCEDB_PATH": "${{ runner.temp }}/assignment_recipient_ci/lance",
+      "LANCEDB_URI": "${{ runner.temp }}/assignment_recipient_ci/lance",
+      "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1"
+    },
+    "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_assignment_question_recipient.py tests/test_assignment_question_recipient_restart.py -q --tb=short\n"
+  },
+  {
     "name": "Run original employee preparation and dispatch-proof controls",
     "env": {
       "TESTING": "1",

@@ -18,7 +18,11 @@ export default function AssignmentsPage() {
           See saved progress, review results, and respond when an assignment
           needs more information.
         </p>
-        <AssignmentPanel agentId={agentId} />
+        <AssignmentPanel
+          agentId={agentId}
+          linkedRunId={typeof router.query.run === "string" ? router.query.run : null}
+          linkedQuestionId={typeof router.query.question === "string" ? router.query.question : null}
+        />
       </main>
     </>
   );

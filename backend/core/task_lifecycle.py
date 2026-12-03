@@ -1570,7 +1570,8 @@ class TaskLifecycle:
 
     def _cas_write(self, run_id: str, expected_version: int,
                    lifecycle: Dict[str, Any],
-                   decision: Optional[Dict[str, Any]]) -> bool:
+                   decision: Optional[Dict[str, Any]], *,
+                   before_commit=None) -> bool:
         """Single conditional UPDATE of parameters + decision log.
         Returns True iff exactly one row matched (version unchanged)."""
         from datetime import datetime, timezone
@@ -1633,8 +1634,104 @@ class TaskLifecycle:
                     "material_revision": GoalRun.material_revision + 1,
                 },
                 synchronize_session=False)
+            if updated != 1:
+                return False
+            if before_commit is not None:
+                before_commit(session, row)
             session.commit()
-            return updated == 1
+            return True
+
+    def assign_question_recipient(
+        self, run_id: str, question_id: str, *, recipient_id: str,
+        actor_id: str, expected_task_version: int,
+        recipient_email: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Bind one open question and its inbox record in the same transaction."""
+        from urllib.parse import quote
+
+        from core.models import User, UserStatus
+        from core.notification_service import _workflow_notification_insert_statement
+
+        with self._lock:
+            record = self.get_task(run_id)
+            if record is None:
+                raise TaskLifecycleError("Assignment not found")
+            revision = copy.deepcopy(record["task_revision"])
+            question = next((q for q in revision.get("unresolved", [])
+                             if q.get("question_id") == question_id), None)
+            if (question is None or question.get("status") != "open"
+                    or str(revision.get("authorization") or "").lower() == "cancelled"):
+                raise TaskLifecycleError("Question is no longer open")
+
+            binding = question.get("recipient_binding")
+            if binding:
+                if (binding["recipient_id"] == recipient_id
+                        and binding["assigned_by"] == actor_id
+                        and binding["prior_task_version"] == expected_task_version):
+                    return {"status": "already_assigned", **binding}
+                raise TaskLifecycleError("Question already has a recipient")
+
+            if record["task_version"] != expected_task_version:
+                raise TaskLifecycleConcurrencyError("Task changed; reload the question")
+            binding = {
+                "recipient_id": recipient_id,
+                "assigned_by": actor_id,
+                "prior_task_version": expected_task_version,
+                "notification_id": str(uuid.uuid4()),
+            }
+            question["recipient_binding"] = binding
+            revision["revision"] += 1
+            validate_task_revision(revision)
+            lifecycle = {
+                "task_version": expected_task_version + 1,
+                "task_revision": revision,
+                "operations": record["operations"],
+                "deliveries": record.get("deliveries") or [],
+                "conversation_id": record.get("conversation_id"),
+                "assignment": record.get("assignment"),
+            }
+
+            def stage_inbox(session, run):
+                actor = (session.query(User).filter(User.id == actor_id)
+                         .with_for_update().first())
+                if (actor is None or run.created_by != actor.id
+                        or actor.status != UserStatus.ACTIVE.value
+                        or actor.is_active is False
+                        or actor.workspace_id != run.workspace_id
+                        or actor.tenant_id != run.tenant_id):
+                    raise TaskLifecycleError("Assignment owner authority changed")
+                statement = _workflow_notification_insert_statement(
+                    notification_id=binding["notification_id"],
+                    user_id=recipient_id,
+                    workspace_id=run.workspace_id,
+                    tenant_id=run.tenant_id,
+                    title="An assignment needs your answer",
+                    message=question["question"],
+                    metadata={
+                        "notification_type": "assignment_question",
+                        "run_id": run_id,
+                        "question_id": question_id,
+                    },
+                    action_url=(f"/assignments?run={quote(run_id, safe='')}"
+                                f"&question={quote(question_id, safe='')}"),
+                    action_label="Open task",
+                    expected_recipient_email=recipient_email,
+                    require_current_workspace=True,
+                )
+                if session.execute(statement).rowcount != 1:
+                    raise TaskLifecycleError("Recipient is not active in this workspace")
+
+            decision = {
+                "kind": "assign_question_recipient",
+                "question_id": question_id,
+                **binding,
+            }
+            if not self._cas_write(
+                run_id, expected_task_version, lifecycle, decision,
+                before_commit=stage_inbox,
+            ):
+                raise TaskLifecycleConcurrencyError("Task changed; reload the question")
+            return {"status": "assigned", **binding}
 
     # ----------------------------------------------------------- transitions
 

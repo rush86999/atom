@@ -61,6 +61,8 @@ export interface AssignmentDeliverable {
 
 export interface AssignmentDetail {
   run_id: string;
+  task_version?: number | null;
+  can_assign_question_recipient?: boolean;
   assignment: {
     assignment_id: string;
     objective: string;
@@ -341,6 +343,19 @@ export async function cancelAssignment(
   const { data } = await apiClient.post<AssignmentDetail>(
     `/api/assignments/${encodeURIComponent(runId)}/cancel`,
     { reason }
+  );
+  return data;
+}
+
+export async function assignQuestionRecipient(
+  runId: string,
+  questionId: string,
+  recipientEmail: string,
+  expectedTaskVersion: number,
+) {
+  const { data } = await apiClient.post<{ status: "assigned" | "already_assigned" }>(
+    `/api/assignments/${encodeURIComponent(runId)}/gaps/${encodeURIComponent(questionId)}/recipient`,
+    { recipient_email: recipientEmail, expected_task_version: expectedTaskVersion },
   );
   return data;
 }

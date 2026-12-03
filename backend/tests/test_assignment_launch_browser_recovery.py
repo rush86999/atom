@@ -29,13 +29,13 @@ def test_actual_employee_panel_recovers_lost_response_after_reload(route_env, tm
     _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, employee=True)
 
 
-def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employee=False, initial_information=False):
+def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employee=False, initial_information=False, recipient_request=None):
     import uvicorn
     from playwright.sync_api import sync_playwright, expect
     from starlette.middleware.cors import CORSMiddleware
     from api.product_profile_routes import router as profile_router
 
-    if not initial_information:
+    if not initial_information and recipient_request is None:
         _multi_quote_catalog(route_env, tmp_path, monkeypatch)
     proposal_calls = []
     if employee:
@@ -54,8 +54,9 @@ def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employe
 
     @app.get('/api/auth/me')
     def identity():
-        return {'id': 'lead-1', 'email': 'lead@example.com', 'role': 'team_lead',
-                'status': 'active', 'workspace_id': 'ws-1', 'tenant_id': 'tenant-1'}
+        user = route_env['current']['user']
+        return {'id': user.id, 'email': user.email, 'role': user.role,
+                'status': user.status, 'workspace_id': user.workspace_id, 'tenant_id': user.tenant_id}
 
     # Backend runs on another thread: use a fresh request session, never share
     # the fixture's caller-owned session across concurrent served requests.
@@ -82,7 +83,8 @@ def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employe
         NEXT_PUBLIC_ATOM_PRODUCT_PROFILE='core', NEXT_TELEMETRY_DISABLED='1')
     # Existing next.config.js supports a separate output tree. The required
     # journey runner already serves its ordinary frontend in .next.
-    dist_dir = ('.next-initial-information-browser' if initial_information else
+    dist_dir = ('.next-assignment-recipient-browser' if recipient_request is not None else
+                '.next-initial-information-browser' if initial_information else
                 '.next-employee-launch-browser' if employee else '.next-assignment-launch-browser')
     assert not (frontend / dist_dir).exists(), 'browser output tree is already owned'
     env['NEXT_DIST_DIR'] = dist_dir
@@ -99,17 +101,28 @@ def _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, *, employe
                     if response.status == 200: break
             except Exception: time.sleep(.5)
         else: pytest.fail('frontend health deadline')
-        encoded = subprocess.check_output(['node', '-e',
-            "require('next-auth/jwt').encode({secret:process.env.NEXTAUTH_SECRET,token:{id:'lead-1',sub:'lead-1',backendToken:'synthetic-session'}}).then(v=>process.stdout.write(v))"],
-            cwd=frontend, env=env, text=True)
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
-                context = browser.new_context(viewport={'width': 1440, 'height': 1000})
-                context.add_cookies([{'name': 'next-auth.session-token', 'value': encoded,
-                    'url': origin, 'httpOnly': True}])
-                context.add_init_script("localStorage.setItem('auth_token','synthetic-session');localStorage.setItem('onboarding_completed','true')")
+                def open_fixture_context(user_id):
+                    encoded = subprocess.check_output([
+                        'node', '-e',
+                        "const id=process.argv[1]; require('next-auth/jwt').encode({"
+                        "secret:process.env.NEXTAUTH_SECRET,token:{id,sub:id,"
+                        "backendToken:'synthetic-session'}}).then(v=>process.stdout.write(v))",
+                        str(user_id),
+                    ], cwd=frontend, env=env, text=True)
+                    context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+                    context.add_cookies([{'name': 'next-auth.session-token', 'value': encoded,
+                        'url': origin, 'httpOnly': True}])
+                    context.add_init_script("localStorage.setItem('auth_token','synthetic-session');localStorage.setItem('onboarding_completed','true')")
+                    return context
+
+                context = open_fixture_context(route_env['current']['user'].id)
                 page = context.new_page()
+                if recipient_request is not None:
+                    recipient_request(page, origin, open_fixture_context)
+                    return
                 attempts = []; lost = {}
                 def discard_response(route):
                     if route.request.method != 'POST':
