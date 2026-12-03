@@ -786,6 +786,21 @@ jobs:
         run: |
           python -m pytest tests/test_agent_complete_output_readback.py -q --tb=short --timeout=60 --timeout-method=thread
 
+      - name: Run tight prompt context budget controls
+        env:
+          TESTING: "1"
+          ENVIRONMENT: "testing"
+          SECRET_KEY: "ci-test-secret-key"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/context_budget_ci.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/context_budget_ci/data"
+          LANCEDB_URI: "${{ runner.temp }}/context_budget_ci/lance"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/core/llm/test_byok_handler.py::TestTokenCounting -q --tb=short
+
   backend-core-extra:
     runs-on: ubuntu-latest
     defaults:
