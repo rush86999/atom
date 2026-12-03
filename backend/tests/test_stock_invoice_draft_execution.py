@@ -150,6 +150,42 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             assert len(delivery_calls) == 1
             assert len(reply_probes) == 3
             assert len({(run, operation) for run, operation, _ in reply_probes}) == 1
+            assert current["commitment"]["status"] == "waiting", current["commitment"]
+            review_path = f"/api/assignments/{run_id}/invoice-commitment/reply"
+            review = {
+                "expected_revision": 0,
+                "expected_reply_id": "synthetic-customer-reply",
+                "verdict": "confirmed",
+                "commitment_date": (now + timedelta(days=5)).date().isoformat(),
+            }
+            client = route_env["client"]
+            route_env["current"]["user"] = route_env["users"]["member"]
+            refused = client.put(review_path, json=review)
+            assert refused.status_code in (403, 404), refused.text
+            route_env["current"]["user"] = route_env["users"]["lead"]
+
+            unrelated = client.put(review_path, json={**review, "expected_reply_id": "other-reply"})
+            assert unrelated.status_code == 409, unrelated.text
+            assert client.get(review_path).json()["revision"] == 0
+
+            confirmed = client.put(review_path, json=review)
+            assert confirmed.status_code == 200, confirmed.text
+            receipt = confirmed.json()
+            assert receipt["revision"] == 1
+            assert receipt["current"]["reply_message_id"] == "synthetic-customer-reply"
+            duplicate = client.put(review_path, json=review)
+            assert duplicate.status_code == 409, duplicate.text
+            assert len(client.get(review_path).json()["history"]) == 1
+
+            await executor.execute(run_id)
+            settled_record = executor.lifecycle.get_task(run_id)
+            commitment = next(step for step in settled_record["assignment"]["steps"]
+                              if step["step_id"] == "commitment")
+            assert commitment["status"] == "applied", commitment
+            assert commitment["result"]["data"]["commitment_date"] == review["commitment_date"]
+            assert commitment["result"]["data"]["settlement_asserted"] is False
+            assert len(delivery_calls) == 1
+            assert len(reply_probes) == 3
         elif delivery == "accepted_only":
             assert len(delivery_calls) == 1
             assert delivery_calls[0]["to_emails"] == ["invoice-recipient@example.test"]
