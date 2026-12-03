@@ -411,6 +411,17 @@ jobs:
           ENVIRONMENT: "development"
         run: |
           python -m pytest tests/test_nav_stub_task_crud.py tests/test_web_projects_durable_boundary.py -q --tb=short --timeout=300 --timeout-method=thread
+      - name: Run workflow template read-only admission controls
+        env:
+          TESTING: "1"
+          PYTHON_DOTENV_DISABLED: "1"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/template_admission.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/template_admission"
+          ATOM_LANCEDB_PATH: "${{ runner.temp }}/template_admission/lance"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "testing"
+        run: |
+          python -m pytest -p tests.controlled_network_guard tests/test_workflow_template_execution_admission.py tests/test_round89_workflow_execution_scope.py -q --tb=short --timeout=300 --timeout-method=thread
       - name: Run document browser prerequisite controls
         env:
           TESTING: "1"
