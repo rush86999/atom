@@ -455,6 +455,21 @@ jobs:
         run: |
           python -m pytest ../scripts/tests/test_browser_invoice_partial_evidence_live.py ../scripts/tests/test_browser_invoice_partial_evidence_observer.py ../scripts/tests/test_browser_invoice_partial_evidence_preflight.py ../scripts/tests/test_browser_agent_job_wait_identity.py -q --tb=short --timeout=300 --timeout-method=thread
 
+      - name: Run scoped invoice lookup and reminder identity controls
+        env:
+          TESTING: "1"
+          ENVIRONMENT: testing
+          SECRET_KEY: ci-test-secret-key
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/invoice_lookup_ci.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/invoice_lookup_ci/data"
+          LANCEDB_URI: "${{ runner.temp }}/invoice_lookup_ci/lance"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/test_invoice_assignment_lookup.py -q --tb=short
+
       # Joined ordinary-agent dispatch for reviewed executable skills
       # (additive): one public GenericAgent.execute run selects
       # skills.execute with a deterministic model stub, the real action/MCP
