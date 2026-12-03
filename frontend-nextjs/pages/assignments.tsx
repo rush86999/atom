@@ -13,10 +13,10 @@ export default function AssignmentsPage() {
         <title>Assignments · ATOM</title>
       </Head>
       <main className="mx-auto max-w-3xl p-6">
-        <h1 className="mb-4 text-lg font-semibold">Durable assignments</h1>
+        <h1 className="mb-4 text-lg font-semibold">Assignments</h1>
         <p className="mb-4 text-sm text-muted-foreground">
-          This view reads the durable assignment projection. It does not infer
-          progress from chat text and does not run restart recovery on load.
+          See saved progress, review results, and respond when an assignment
+          needs more information.
         </p>
         <AssignmentPanel agentId={agentId} />
       </main>
