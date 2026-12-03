@@ -148,7 +148,8 @@ def original_launch_allows_execution(run_id, session_factory):
 
 
 async def admit_original_launch(db, *, actor_user, key, payload, prepare,
-                                executor_factory, read_only=False, cancel_only=False, expected_scope=None):
+                                executor_factory, read_only=False, cancel_only=False, expected_scope=None,
+                                stage_source_link=None, verify_source_link=None):
     """Atomically stage goal/run/plan and receipt, or inspect the original.
 
     The original payload is captured before preparation can fill derived fields.
@@ -217,6 +218,9 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
             if state is None or decisions._state_digest(
                     {'state': state, 'decision': expected['extra']}) != expected['result_digest']:
                 return None
+            if not cancelled and verify_source_link is not None:
+                if not verify_source_link(fresh, run_id):
+                    return None
             common = {'run_id': run_id, 'actor_id': actor['id'],
                       'workspace_id': actor['workspace_id'], 'tenant_id': actor['tenant_id']}
             if cancelled:
@@ -292,6 +296,8 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
                 run_id, sealed_frame, parameters['task_lifecycle'])
             parameters['original_assignment_launch'] = sealed_frame
             staged.parameters = parameters
+            if stage_source_link is not None:
+                stage_source_link(run_id)
             state = _material(db, run_id, actor)
             success = {**common, 'plan_revision': frame['plan_revision'],
                        'teaching_revision': frame['teaching_revision']}

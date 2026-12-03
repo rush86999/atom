@@ -99,3 +99,28 @@ def build_invoice_reminder_plan(
         authorized_actions=["edit", "outbound", "retrieve"],
         steps=steps,
     )
+
+
+def stock_invoice_review_material(snapshot):
+    """Build the same task material for review and attachment."""
+    from core.execution_state_manager import INVOICE_LAUNCH_WORKFLOW_ID
+
+    identity = snapshot["identity"]
+    plan = build_invoice_reminder_plan(
+        invoice_number=snapshot["invoice_number"],
+        user_id=identity["user_id"],
+        workspace_id=identity["workspace_id"],
+        tenant_id=identity["tenant_id"],
+    )
+    workflow = {
+        "id": INVOICE_LAUNCH_WORKFLOW_ID,
+        "name": "Stock invoice follow-up",
+        "objective": plan["objective"],
+        "description": (
+            f"Selected account owner ID: {snapshot['account_owner_user_id']!r}"
+        ),
+        "created_by": identity["user_id"],
+        "agent_id": plan["employee_id"],
+        "steps": plan["steps"],
+    }
+    return workflow, plan

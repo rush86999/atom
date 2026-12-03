@@ -1,0 +1,90 @@
+"""Stock reservation, task review and original assignment attachment."""
+
+from contextlib import asynccontextmanager
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import core.execution_state_manager as esm
+from core.autonomy_policy import create_never_rule
+from core.invoice_launch_attachment import attach_reserved_invoice
+from core.models import AuditLog, GoalRun, WorkflowExecution, Workspace
+from tests.test_assignment_routes import route_env
+
+
+@pytest.mark.asyncio
+async def test_stock_invoice_attaches_once_after_transactional_review(
+    route_env, tmp_path, monkeypatch,
+):
+    factory = route_env["factory"]
+    identity = {"user_id": "lead-1", "workspace_id": "ws-1", "tenant_id": "tenant-1"}
+    with factory.begin() as db:
+        db.add(Workspace(id="ws-1", tenant_id="tenant-1", name="Invoices", status="active"))
+    with factory() as db:
+        rule = create_never_rule(
+            db, "lead-1", name="Review invoices", match={"domain": ["finance"]},
+        )
+        assert rule
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'routes.db'}")
+    async_sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def session():
+        async with async_sessions() as db:
+            yield db
+
+    monkeypatch.setattr(esm, "get_async_db_session", session)
+    manager = esm.get_state_manager()
+    try:
+        execution_id, _ = await manager.reserve_invoice_launch(
+            "INV-041", identity=identity, idempotency_key="first",
+        )
+        snapshot = await manager.read_invoice_launch_snapshot(execution_id)
+
+        async def attach(material):
+            with factory() as db:
+                return await attach_reserved_invoice(
+                    db, actor_user=SimpleNamespace(id="lead-1"),
+                    snapshot=material, executor_factory=lambda _: route_env["executor"],
+                )
+
+        with pytest.raises(HTTPException, match="Invoice task review is required"):
+            await attach(snapshot)
+        with factory() as db:
+            assert db.query(GoalRun).count() == 0
+            assert db.query(AuditLog).count() == 0
+            assert db.get(WorkflowExecution, execution_id).status == "PENDING"
+
+        from core.models import ActionAutonomyRule
+        with factory.begin() as db:
+            db.query(ActionAutonomyRule).delete()
+
+        first = await attach(snapshot)
+        assert first["status"] == "verified", first
+        run_id = first["data"]["run_id"]
+        latest = await manager.read_invoice_launch_snapshot(execution_id)
+        assert latest["status"] == "ATTACHED"
+        replay = await attach(latest)
+        assert replay["status"] == "already_applied", replay
+        assert replay["data"]["run_id"] == run_id
+        with factory() as db:
+            assert db.query(GoalRun).count() == 1
+            assert db.query(AuditLog).count() == 1
+            row = db.get(WorkflowExecution, execution_id)
+            assert json.loads(row.context)["_atom_stock_invoice_assignment"] == run_id
+            context = json.loads(row.context)
+            context["_atom_stock_invoice_assignment"] = "other-run"
+            row.context = json.dumps(context)
+            db.commit()
+
+        broken_link = await attach(latest)
+        assert broken_link["status"] not in ("verified", "already_applied")
+        with factory() as db:
+            assert db.query(GoalRun).count() == 1
+            assert db.query(AuditLog).count() == 1
+    finally:
+        await engine.dispose()

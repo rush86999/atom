@@ -1,0 +1,95 @@
+"""Attach a verified stock invoice reservation to its original assignment."""
+
+import json
+
+from fastapi import HTTPException
+
+from core.assignment_launch_write_service import admit_original_launch
+from core.autonomy_policy import evaluate_task_admission, warm_task_admission_receipt_denial
+from core.execution_state_manager import (
+    InvoiceLaunchConflict,
+    _claim_invoice_launch_snapshot,
+    _invoice_intent_digest,
+    _is_matching_invoice_reservation,
+    decode_json_object,
+)
+from core.invoice_reminder_plan import stock_invoice_review_material
+from core.models import WorkflowExecution
+from core.task_classification import build_workflow_task_profile
+
+_LINK = "_atom_stock_invoice_assignment"
+
+
+async def attach_reserved_invoice(db, *, actor_user, snapshot, executor_factory):
+    """Stage the assignment, original receipt and source link in one commit."""
+    execution_id = snapshot["execution_id"]
+    identity = snapshot["identity"]
+    payload = {
+        "launch_kind": "stock_invoice",
+        "execution_id": execution_id,
+        "invoice_number": snapshot["invoice_number"],
+        "account_owner_user_id": snapshot["account_owner_user_id"],
+    }
+    workflow, plan = stock_invoice_review_material(snapshot)
+    payload["objective"] = plan["objective"]
+
+    async def prepare(principal):
+        try:
+            current = _claim_invoice_launch_snapshot(db, execution_id)
+        except (InvoiceLaunchConflict, PermissionError) as exc:
+            raise HTTPException(409, "Invoice reservation is no longer eligible") from exc
+        if (str(principal.id) != identity["user_id"] or current is None
+                or current["status"] not in ("PENDING", "PAUSED")
+                or any(current[key] != snapshot[key] for key in (
+                    "identity", "invoice_number", "account_owner_user_id",
+                ))):
+            raise HTTPException(409, "Invoice reservation changed before attachment")
+        decision = evaluate_task_admission(
+            db, build_workflow_task_profile(workflow),
+            task_material=" ".join(workflow[key] for key in (
+                "name", "description", "objective",
+            )),
+            agent_id=workflow["agent_id"], user_id=identity["user_id"],
+            execution_id=execution_id, tenant_id=identity["tenant_id"],
+            workspace_id=identity["workspace_id"],
+        )
+        if decision.get("outcome") == "review":
+            action_id = (decision.get("durable_admission") or {}).get("hitl_action_id")
+            if not action_id or warm_task_admission_receipt_denial(
+                decision, decision, hitl_action_id=action_id,
+            ):
+                raise HTTPException(409, "Invoice task review is required")
+        return plan, plan["employee_id"]
+
+    def stage_source_link(run_id):
+        row = db.get(WorkflowExecution, execution_id, populate_existing=True)
+        context = decode_json_object(row.context)
+        if _LINK in context:
+            raise InvoiceLaunchConflict("Invoice reservation already has an assignment")
+        context[_LINK] = run_id
+        row.context = json.dumps(context)
+        row.status = "ATTACHED"
+        row.version += 1
+
+    def verify_source_link(fresh, run_id):
+        row = fresh.get(WorkflowExecution, execution_id)
+        return (
+            _is_matching_invoice_reservation(
+                row, _invoice_intent_digest(snapshot["invoice_number"]),
+                identity, snapshot["account_owner_user_id"],
+            )
+            and row.status == "ATTACHED"
+            and decode_json_object(row.context).get(_LINK) == run_id
+        )
+
+    return await admit_original_launch(
+        db, actor_user=actor_user, key="stock-invoice:" + execution_id,
+        payload=payload, prepare=prepare, executor_factory=executor_factory,
+        expected_scope={
+            "actor_id": identity["user_id"],
+            "tenant_id": identity["tenant_id"],
+            "workspace_id": identity["workspace_id"],
+        },
+        stage_source_link=stage_source_link,
+        verify_source_link=verify_source_link,
+    )

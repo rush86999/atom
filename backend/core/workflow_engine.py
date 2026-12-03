@@ -1675,10 +1675,8 @@ class WorkflowEngine:
 
     async def review_reserved_invoice_launch(self, execution_id: str) -> str:
         """Evaluate task-level review for a verified stock invoice reservation."""
-        from core.execution_state_manager import (
-            INVOICE_LAUNCH_WORKFLOW_ID, InvoiceLaunchConflict,
-        )
-        from core.invoice_reminder_plan import build_invoice_reminder_plan
+        from core.execution_state_manager import InvoiceLaunchConflict
+        from core.invoice_reminder_plan import stock_invoice_review_material
         from core.task_classification import (
             begin_task_profile_boundary,
             bind_task_profile,
@@ -1692,23 +1690,7 @@ class WorkflowEngine:
             raise InvoiceLaunchConflict("Invoice reservation is not awaiting admission")
 
         identity = snapshot["identity"]
-        plan = build_invoice_reminder_plan(
-            invoice_number=snapshot["invoice_number"],
-            user_id=identity["user_id"],
-            workspace_id=identity["workspace_id"],
-            tenant_id=identity["tenant_id"],
-        )
-        workflow = {
-            "id": INVOICE_LAUNCH_WORKFLOW_ID,
-            "name": "Stock invoice follow-up",
-            "objective": plan["objective"],
-            "description": (
-                f"Selected account owner ID: {snapshot['account_owner_user_id']!r}"
-            ),
-            "created_by": identity["user_id"],
-            "agent_id": plan["employee_id"],
-            "steps": plan["steps"],
-        }
+        workflow, _ = stock_invoice_review_material(snapshot)
         boundary = begin_task_profile_boundary(None)
         token = None
         try:
