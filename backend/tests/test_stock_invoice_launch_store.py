@@ -173,3 +173,31 @@ async def test_recovery_snapshot_requires_a_server_reserved_execution(store):
     with pytest.raises(esm.InvoiceLaunchConflict, match="not verified"):
         await manager.read_invoice_launch_snapshot(execution_id)
     assert await manager.read_invoice_launch_snapshot("absent") is None
+
+
+@pytest.mark.asyncio
+async def test_reserved_invoice_plan_preserves_exact_lookup_and_send_review(store):
+    from core.assignment_plan import validate_assignment
+    from core.invoice_reminder_plan import build_invoice_reminder_plan
+
+    manager, _ = store
+    execution_id, _ = await manager.reserve_invoice_launch(
+        "INV-03", identity=IDENTITY, idempotency_key="plan-click",
+    )
+    snapshot = await manager.read_invoice_launch_snapshot(execution_id)
+    plan = build_invoice_reminder_plan(
+        invoice_number=snapshot["invoice_number"], **snapshot["identity"],
+    )
+
+    validate_assignment(plan)
+    assert plan["employee_id"] == IDENTITY["user_id"]
+    assert plan["workspace_id"] == IDENTITY["workspace_id"]
+    assert plan["tenant_id"] == IDENTITY["tenant_id"]
+    lookup, draft, send, reply, commitment = plan["steps"]
+    assert lookup["inputs"] == {"invoice_number": "INV-03"}
+    assert draft["inputs"]["expected_invoice_id"] == {"$ref": "lookup.data.invoice_id"}
+    assert send["approval"]["required"] is True
+    assert send["inputs"]["draft_revision"] == {"$ref": "prepare.artifact.revision"}
+    assert reply["depends_on"] == ["send"]
+    assert commitment["depends_on"] == ["reply"]
+    assert (await manager.read_invoice_launch_snapshot(execution_id)) == snapshot
