@@ -637,8 +637,13 @@ def test_cancellation_prevents_unstarted_effect(env, monkeypatch):
     assert not outbox.exists() or not outbox.read_text().strip()
 
 
-@pytest.mark.parametrize("incomplete_first", [False, True])
-def test_external_reply_matches_exact_correlation_once(env, incomplete_first):
+@pytest.mark.parametrize(
+    "incomplete_first,interrupt_resume",
+    [(False, False), (True, False), (True, True)],
+)
+def test_external_reply_matches_exact_correlation_once(
+    env, monkeypatch, incomplete_first, interrupt_resume,
+):
     async def wait_reply(inputs, context):
         step = context.get("step") or {}
         if step.get("external_response"):
@@ -703,13 +708,35 @@ def test_external_reply_matches_exact_correlation_once(env, incomplete_first):
         assert partial["woke"] == []
         assert env["runs"].get_run(run_id)["status"] == "waiting"
 
-    exact = _run(ingest_event(
-        {"event": "email", "correlation_id": "thread-1",
-         "message_id": "msg-1", "source": "outlook",
-         "summary": "12.50" if incomplete_first else "approved reference REF-9"},
-        workspace_id="ws_assign", tenant_id="tenant_assign",
-        session_factory=env["factory"]))
-    assert exact["woke"] == [run_id]
+    event = {
+        "event": "email", "correlation_id": "thread-1", "message_id": "msg-1",
+        "source": "outlook",
+        "summary": "12.50" if incomplete_first else "approved reference REF-9",
+    }
+
+    async def interrupted_resume(self, run_id):
+        raise RuntimeError("interrupted after durable reply settlement")
+
+    with monkeypatch.context() as patch:
+        if interrupt_resume:
+            patch.setattr(AssignmentExecutor, "resume", interrupted_resume)
+        exact = _run(ingest_event(
+            event, workspace_id="ws_assign", tenant_id="tenant_assign",
+            session_factory=env["factory"]))
+
+    if interrupt_resume:
+        assert exact["woke"] == []
+        settled = step_by_id(env["lifecycle"].get_assignment(run_id), "wait")
+        assert settled["status"] == "pending"
+        assert settled["external_response"]["response"] == "12.50"
+        assert settled["reply_receipts"][-1]["outcome"] == "resolved"
+        restarted = AssignmentExecutor(env["lifecycle"], adapters=env["registry"])
+        _run(restarted.recover_ready_assignments())
+        applied = env["lifecycle"].get_assignment(run_id)
+        _run(restarted.recover_ready_assignments())
+        assert env["lifecycle"].get_assignment(run_id) == applied
+    else:
+        assert exact["woke"] == [run_id]
     wait_step = step_by_id(env["lifecycle"].get_assignment(run_id), "wait")
     assert wait_step["status"] == "applied", wait_step.get("failure")
     duplicate = _run(ingest_event(
