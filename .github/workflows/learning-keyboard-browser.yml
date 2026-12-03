@@ -45,6 +45,9 @@ jobs:
         run: |
           export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          learning_world=$(mktemp -d "$RUNNER_TEMP/learning-world.XXXXXX")
+          python ../scripts/acceptance/provision_isolated_world_store.py --base "$learning_world"
+          export ATOM_WORLD_STORAGE_PATHS="$learning_world/isolated-config"
           export DATABASE_URL="sqlite:///$RUNNER_TEMP/learning-bootstrap.db"
           export ATOM_DATA_DIR="$RUNNER_TEMP/learning-data"
           export ATOM_LANCEDB_PATH="$RUNNER_TEMP/learning-lance"
