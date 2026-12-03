@@ -1,0 +1,19 @@
+{
+  "passed": true,
+  "source": "c5df40ec8424977075e46ff53bb223687f1faf5f",
+  "browser": "Chrome",
+  "canonicalLogin": true,
+  "firstCommitResponseDropped": true,
+  "attempts": 2,
+  "identicalRequestKey": true,
+  "sameExecution": true,
+  "sameAssignment": true,
+  "linkedAssignment": true,
+  "retained_database_counts": {
+    "workflow_reservations": 1,
+    "assignments": 1,
+    "original_admission_receipts": 1,
+    "approval_requests": 0
+  },
+  "scope": "Local full-profile frontend, canonical scratch login, real workflow template API, controlled response loss after commit. Admission only; no invoice-provider operation."
+}
