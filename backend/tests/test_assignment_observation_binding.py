@@ -10,6 +10,7 @@ import pytest
 
 from core.assignment_executor import AssignmentExecutor, NeedsContext, default_adapter_registry
 from core.assignment_launch_write_service import admit_original_launch
+from core import assignment_observation_intake as intake
 from core.assignment_observation_binding import bind_question_source
 from core.assignment_plan import new_assignment, new_step
 from core.goals.goal_run_service import GoalRunService
@@ -17,6 +18,7 @@ from core.goals.goal_service import GoalService
 from core.models import TenantSetting
 from core.task_lifecycle import TaskLifecycle, TaskLifecycleError
 from core.workflow_event_source_enrollment import enroll_source
+from core.workflow_event_observation import store_observation
 from tests.test_workflow_event_reservation import event_db
 from tests.test_workflow_event_source_binding import binding_world
 from tests.test_workflow_event_source_enrollment import enrollment_world
@@ -34,6 +36,9 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
     registry = default_adapter_registry.clone()
 
     async def missing_price(inputs, context):
+        reply = (context.get("step") or {}).get("external_response")
+        if reply:
+            return {"status": "applied", "value": reply["response"], "summary": "Unit price received"}
         raise NeedsContext({
             "concept": "unit_price",
             "reason": "Waiting for the supplier price",
@@ -70,7 +75,7 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
     kwargs = dict(
         actor_id="owner", connection_id="connection",
         registration_id=enrollment["operation_id"], event_type="message.created",
-        expected_sender="Vendor@example.invalid",
+        expected_sender="Vendor@example.invalid", answer_kind="number",
         expires_at=(datetime.now(timezone.utc) + timedelta(days=3)).isoformat(),
         expected_task_version=task["task_version"],
     )
@@ -108,3 +113,53 @@ def test_bind_verified_mailbox_to_exact_original_question(binding_world, monkeyp
         indexed = db.query(TenantSetting).filter_by(setting_key=key).one()
         assert json.loads(indexed.setting_value) == binding
         assert token not in indexed.setting_value
+
+
+    from core import workflow_event_source_registration as registrations
+    document = registrations.read_delivery_registration(
+        "connection", enrollment["operation_id"], db_factory=factory,
+    )
+    monkeypatch.setattr(
+        intake, "AssignmentExecutor", lambda lifecycle: AssignmentExecutor(lifecycle, adapters=registry),
+    )
+
+    occurred = {}
+
+    def sealed(message_id, sender, content):
+        arguments = dict(
+            document=document, event_type="message.created", provider_event_id=message_id,
+            guard=lambda db: registrations.claim_delivery_registration(db, document),
+        )
+        observation = store_observation(
+            db_factory=factory, **arguments,
+            payload={
+                "subject": f"Re: Price [atom-reply:{token}]",
+                "from": {"emailAddress": {"address": sender}},
+                "body": {"contentType": "text", "content": content},
+                "run_id": "forged-routing-input",
+            },
+            occurred_at=occurred.setdefault(message_id, datetime.now(timezone.utc)),
+        )
+        return observation, arguments
+
+    def accept(message_id, sender, content):
+        observation, arguments = sealed(message_id, sender, content)
+        return asyncio.run(intake.admit_bound_assignment_observation(
+            observation, arguments, sessions=factory,
+        ))
+
+    waiting = lifecycle.get_task(run_id)
+    assert accept("wrong-sender", "unrelated@example.invalid", "Answer: 12.50")["status"] == "ignored"
+    assert accept("incomplete-answer", "vendor@example.invalid", "Answer: later")["status"] == "ignored"
+    assert lifecycle.get_task(run_id) == waiting
+    assert runs.get_run(run_id)["status"] == "waiting"
+    result = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
+    assert result == {"status": "resolved", "run_id": run_id}
+    executed = lifecycle.get_task(run_id)
+    step = executed["assignment"]["steps"][0]
+    assert step["status"] == "applied"
+    assert step["result"]["value"] == "12.50"
+    assert step["external_response"]["reply_id"].startswith("provider-observation:")
+    replay = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
+    assert replay == {"status": "already_applied", "run_id": run_id}
+    assert lifecycle.get_task(run_id) == executed

@@ -13,20 +13,31 @@ from core.task_lifecycle import TaskLifecycleError
 _PREFIX = "assignment_observation_wait:"
 
 
+def observation_enrollment_digest(document):
+    """Bind the mailbox lineage while allowing its lease and cursor to advance."""
+    return registrations._digest({name: document.get(name) for name in (
+        "identity", "connection_id", "source", "operation_id", "request_digest",
+        "provider_binding", "source_options", "event_observation_version",
+    )})
+
+
 def bind_question_source(
     lifecycle, run_id, question_id, *, actor_id, connection_id, registration_id,
-    event_type, expected_sender, expires_at, expected_task_version,
+    event_type, expected_sender, expires_at, expected_task_version, answer_kind="text",
 ):
     """Issue an opaque correlation for the owner's existing open question."""
     try:
         expiry = datetime.fromisoformat(expires_at)
     except (TypeError, ValueError) as exc:
         raise TaskLifecycleError("A timezone-aware source deadline is required") from exc
-    if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    if expiry.tzinfo is None or expiry <= now:
         raise TaskLifecycleError("The source deadline must be in the future")
     sender = expected_sender.strip().casefold() if isinstance(expected_sender, str) else ""
     if not sender or len(sender) > 254 or "@" not in sender:
         raise TaskLifecycleError("An exact expected sender is required")
+    if answer_kind not in ("text", "number", "boolean"):
+        raise TaskLifecycleError("An exact answer kind is required")
     if type(expected_task_version) is not int or expected_task_version < 1:
         raise TaskLifecycleError("The current task version is required")
 
@@ -61,9 +72,11 @@ def bind_question_source(
         "question_id": question_id,
         "connection_id": connection_id,
         "registration_id": registration_id,
-        "registration_digest": registrations._digest(document),
+        "registration_digest": observation_enrollment_digest(document),
         "event_type": event_type,
         "expected_sender": sender,
+        "answer_kind": answer_kind,
+        "bound_at": now.isoformat(),
         "expires_at": expiry.astimezone(timezone.utc).isoformat(),
     }
 
