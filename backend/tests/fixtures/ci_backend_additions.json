@@ -20,6 +20,23 @@
     "run": "python -m pytest tests/test_nav_stub_task_crud.py tests/test_web_projects_durable_boundary.py -q --tb=short --timeout=300 --timeout-method=thread\n"
   },
   {
+    "name": "Run database health endpoint controls",
+    "env": {
+      "TESTING": "1",
+      "ENVIRONMENT": "testing",
+      "SECRET_KEY": "ci-test-secret-key",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/health_endpoint_ci.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/health_endpoint_ci/data",
+      "ATOM_LANCEDB_PATH": "${{ runner.temp }}/health_endpoint_ci/lance",
+      "PYTHON_DOTENV_DISABLED": "1",
+      "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1"
+    },
+    "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/api/test_health_routes_error_paths.py -q --tb=short\n"
+  },
+  {
     "name": "Run invoice replay transport guard controls",
     "env": {
       "TESTING": "1",
