@@ -121,6 +121,7 @@
       "Run shared teaching source-freshness controls",
       "Run reviewed dataset scope and legacy-provenance controls",
       "Run original assignment launch and request-cancellation controls",
+      "Run recipient question and crash-recovery controls",
       "Run original employee preparation and dispatch-proof controls",
       "Run initial employee information-wait and source-trigger controls"
     ],
@@ -252,6 +253,7 @@
       "Run shared teaching source-freshness controls",
       "Run reviewed dataset scope and legacy-provenance controls",
       "Run original assignment launch and request-cancellation controls",
+      "Run recipient question and crash-recovery controls",
       "Run original employee preparation and dispatch-proof controls",
       "Run initial employee information-wait and source-trigger controls"
     ]
