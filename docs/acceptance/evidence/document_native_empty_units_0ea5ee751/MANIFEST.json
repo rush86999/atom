@@ -1,9 +1,9 @@
 {
   "schema": "git-blob-prefix-locators-v1",
-  "source_checkpoint": "0ea5ee751fc3",
+  "source_checkpoint": "9010a52d70ed",
   "sources": {
     ".github/scripts/document_empty_unit_compare.py": "d8e1c12b5be7",
-    ".github/workflows/ci.yml": "f6661342f1c1",
+    ".github/workflows/ci.yml": "9d9aa941202a",
     ".github/workflows/document-empty-unit-repair.yml": "0f2be25667ef",
     ".github/workflows/document-pdf-fallback-probe.yml": "4cd4bf2b813d",
     "backend/api/document_ingestion_routes.py": "7ca8f1f64854",
@@ -14,9 +14,9 @@
     "backend/core/vector_upsert.py": "8dc75c054fd2",
     "backend/tests/controlled_network_guard.py": "78c4fde2015a",
     "backend/tests/extraction_fixtures.py": "ed1faa3e8b88",
-    "backend/tests/fixtures/ci_backend_additions.json": "84323116b342",
-    "backend/tests/fixtures/ci_backend_core_extra.json": "d5e1676527b2",
-    "backend/tests/fixtures/ci_backend_layout_v2.json": "1f1d1e408f21",
+    "backend/tests/fixtures/ci_backend_additions.json": "b33a5bcbac60",
+    "backend/tests/fixtures/ci_backend_core_extra.json": "787117f75260",
+    "backend/tests/fixtures/ci_backend_layout_v2.json": "9ab9fae54741",
     "backend/tests/process_support/generic_information_wait_process_worker.py": "653f378cab92",
     "backend/tests/test_agent_generic_information_wait_process.py": "aaee808f994a",
     "backend/tests/test_document_content_namespace_identity.py": "6474d6be8d22",
@@ -32,8 +32,8 @@
     "backend/tests/test_uploaded_source_continuation_identity.py": "46ea77f3d5a4"
   },
   "artifacts": {
-    "PROVENANCE.json": "ab6201ef4109",
-    "README.md": "5afae97c3a61",
+    "PROVENANCE.json": "91ea70938fc3",
+    "README.md": "4d5c495265c2",
     "final_0ea/COMPARISON.json": "8fe477c63f2b",
     "final_0ea/RESULTS.json": "2505327bf123",
     "final_0ea/baseline/budget/command.json": "223e3ce51bc0",
@@ -54,6 +54,26 @@
     "final_0ea/candidate/sources/command.json": "16a818eae82b",
     "final_0ea/candidate/sources/junit.xml": "de859041a35a",
     "final_0ea/candidate/sources/pytest.log": "53d294c127a8",
+    "integrated_901/COMPARISON.json": "8fe477c63f2b",
+    "integrated_901/RESULTS.json": "1973d0ea903b",
+    "integrated_901/baseline/budget/command.json": "223e3ce51bc0",
+    "integrated_901/baseline/budget/junit.xml": "13ba1352f12f",
+    "integrated_901/baseline/budget/pytest.log": "ce71aff06b68",
+    "integrated_901/baseline/producer/command.json": "3403a0fd78e4",
+    "integrated_901/baseline/producer/junit.xml": "7064f8a4c585",
+    "integrated_901/baseline/producer/pytest.log": "c99d90df85ab",
+    "integrated_901/baseline/sources/command.json": "643abee00b89",
+    "integrated_901/baseline/sources/junit.xml": "7ba5fdb69c83",
+    "integrated_901/baseline/sources/pytest.log": "4b80332e2378",
+    "integrated_901/candidate/budget/command.json": "31902f217a8f",
+    "integrated_901/candidate/budget/junit.xml": "1e9e6da68108",
+    "integrated_901/candidate/budget/pytest.log": "743c2616052b",
+    "integrated_901/candidate/producer/command.json": "894b740c2aef",
+    "integrated_901/candidate/producer/junit.xml": "6a7da16dc94b",
+    "integrated_901/candidate/producer/pytest.log": "2c12e0c66d7f",
+    "integrated_901/candidate/sources/command.json": "16a818eae82b",
+    "integrated_901/candidate/sources/junit.xml": "a6402174f3cd",
+    "integrated_901/candidate/sources/pytest.log": "2a8fd53da036",
     "intermediate_e87/COMPARISON.json": "351df766a096",
     "intermediate_e87/RESULTS.json": "8401e54d1102",
     "intermediate_e87/baseline/budget/command.json": "223e3ce51bc0",
@@ -97,6 +117,22 @@
     "negative_original_0e7/executed-source.txt": "18d567d72fa3",
     "negative_original_0e7/pytest.log": "232dbffdec93",
     "negative_original_0e7/result.xml": "fac1d3e57d9a",
-    "verification.json": "bdc6931ec567"
+    "verification.json": "ffc7306754bc"
+  },
+  "historical_source_checkpoints": [
+    "0e7db0034412",
+    "e87fc872a0a3",
+    "69817c60259d",
+    "0ea5ee751fc3"
+  ],
+  "runtime_trees": {
+    "backend": {
+      "source_checkpoint": "9010a52d70ed",
+      "git_tree_prefix": "c33160533be2"
+    },
+    ".github": {
+      "source_checkpoint": "9010a52d70ed",
+      "git_tree_prefix": "58c159c4a9f9"
+    }
   }
 }

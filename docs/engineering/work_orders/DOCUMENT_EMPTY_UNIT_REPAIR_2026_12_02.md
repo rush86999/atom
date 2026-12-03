@@ -55,3 +55,7 @@ Raw JUnit counts and case identities were independently inspected. Public deriva
 ## Current-main integration follow-through
 
 Mainb23440f10211 contains accepted employee1128 and reference1136. Integration conflicts are four additive CI metadata files only: preserve every main command/environment/setup/order and add the same native-budget step once. Four existing pure CI preservation/negative functions pass. Document-family source blobs are unchanged except those four metadata files; full backend changes with accepted parent code. Original0ea153-pass evidence remains actual0ea, with fresh integrated diagnostic/final17 pending.
+
+## Integrated-source qualification
+
+Actual9010a52d70ed aftermainb234 join, run47009716171/job143924100669:153candidate passes (80producer,19budget,54sources) versus133baseline; samecaseIDs,no errors/skips,completefiles29/19. Fresh raw JUnit independently checked. Original0ea and all negatives stay separate. Evidence-only delivery edits preserve executed901 backend/.github trees; fresh17andfinalreview still required.

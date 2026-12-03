@@ -315,6 +315,106 @@
       "artifact": "final_0ea/candidate/sources/pytest.log",
       "original_name": "pytest.log",
       "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original retained unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/COMPARISON.json",
+      "original_name": "COMPARISON.json",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/RESULTS.json",
+      "original_name": "RESULTS.json",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/budget/command.json",
+      "original_name": "command.json",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/budget/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/budget/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/producer/command.json",
+      "original_name": "command.json",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/producer/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/producer/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/sources/command.json",
+      "original_name": "command.json",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/sources/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/baseline/sources/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/budget/command.json",
+      "original_name": "command.json",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/budget/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/budget/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/producer/command.json",
+      "original_name": "command.json",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/producer/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/producer/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/sources/command.json",
+      "original_name": "command.json",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/sources/junit.xml",
+      "original_name": "junit.xml",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
+    },
+    {
+      "artifact": "integrated_901/candidate/sources/pytest.log",
+      "original_name": "pytest.log",
+      "transformation": "Text derivative: ANSI removed; full40/64hex replaced with labeled12prefix; original unchanged privately"
     }
   ]
 }

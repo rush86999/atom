@@ -1,7 +1,7 @@
 {
   "schema": "controlled-native-extraction-evidence-v1",
   "candidate_source_prefix": "0ea5ee751fc3",
-  "candidate_status": "Current-main integration requires fresh qualification and17delivery checks; original0ea153pass proof retained",
+  "candidate_status": "Integrated901 controlled qualification passed; final delivery17/review pending, not accepted",
   "original_negative": {
     "source_prefix": "0e7db0034412",
     "run": 46990598338,
@@ -82,8 +82,61 @@
       "backend/tests/fixtures/ci_backend_layout_v2.json"
     ],
     "full_backend_tree_unchanged": false,
-    "new_diagnostic": "pending; no new result claimed",
+    "new_diagnostic": "Passed at901;153candidate/133baseline; prior0ea remains separately labeled",
     "all_accepted_main_ci_steps_preserved": true,
     "metadata_preservation_controls_passed": 4
+  },
+  "integrated_candidate": {
+    "source_prefix": "9010a52d70ed",
+    "main_prefix": "b23440f10211",
+    "run": 47009716171,
+    "job": 143924100669,
+    "artifact": 15674511624,
+    "candidate_passed": 153,
+    "baseline_passed": 133,
+    "results": {
+      "baseline": {
+        "producer": {
+          "tests": 80,
+          "passed": 70,
+          "failures": 10
+        },
+        "budget": {
+          "tests": 19,
+          "passed": 9,
+          "failures": 10
+        },
+        "sources": {
+          "tests": 54,
+          "passed": 54,
+          "failures": 0
+        }
+      },
+      "candidate": {
+        "producer": {
+          "tests": 80,
+          "passed": 80,
+          "failures": 0
+        },
+        "budget": {
+          "tests": 19,
+          "passed": 19,
+          "failures": 0
+        },
+        "sources": {
+          "tests": 54,
+          "passed": 54,
+          "failures": 0
+        }
+      }
+    },
+    "all_case_ids_match": true,
+    "errors_each": 0,
+    "skips_each": 0,
+    "critical_complete_files": {
+      "producer": 29,
+      "budget": 19
+    },
+    "raw_junit_independently_reviewed": true
   }
 }
