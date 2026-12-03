@@ -1711,7 +1711,8 @@ class TaskLifecycle:
                         "run_id": run_id,
                         "question_id": question_id,
                     },
-                    action_url=f"/goal-runs/{quote(run_id, safe='')}",
+                    action_url=(f"/assignments?run={quote(run_id, safe='')}"
+                                f"&question={quote(question_id, safe='')}"),
                     action_label="Open task",
                 )
                 if session.execute(statement).rowcount != 1:

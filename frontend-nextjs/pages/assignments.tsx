@@ -18,7 +18,11 @@ export default function AssignmentsPage() {
           This view reads the durable assignment projection. It does not infer
           progress from chat text and does not run restart recovery on load.
         </p>
-        <AssignmentPanel agentId={agentId} />
+        <AssignmentPanel
+          agentId={agentId}
+          linkedRunId={typeof router.query.run === "string" ? router.query.run : null}
+          linkedQuestionId={typeof router.query.question === "string" ? router.query.question : null}
+        />
       </main>
     </>
   );

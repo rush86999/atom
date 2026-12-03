@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -119,14 +119,18 @@ function authorityLabel(authority: string): string {
 export function AssignmentPanel({
   className = "",
   agentId = null,
+  linkedRunId = null,
+  linkedQuestionId = null,
 }: {
   className?: string;
   agentId?: string | null;
+  linkedRunId?: string | null;
+  linkedQuestionId?: string | null;
 }) {
   const { isCapabilityEnabled } = useProductProfile();
   const connectorsEnabled = isCapabilityEnabled("connectors");
   const [summaries, setSummaries] = useState<AssignmentSummary[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState(linkedRunId);
   const [detail, setDetail] = useState<AssignmentDetail | null>(null);
   const [gapDrafts, setGapDrafts] = useState<Record<string, string>>({});
   const [correction, setCorrection] = useState<{
@@ -195,11 +199,17 @@ export function AssignmentPanel({
     }
   }, []);
 
+  const detailRequest = useRef(0);
   const refreshDetail = useCallback(async (runId: string) => {
+    const request = ++detailRequest.current;
+    setDetail((current) => current?.run_id === runId ? current : null);
     try {
-      setDetail(await getAssignment(runId));
+      const result = await getAssignment(runId);
+      if (request === detailRequest.current) setDetail(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load assignment");
+      if (request === detailRequest.current) {
+        setError(err instanceof Error ? err.message : "Could not load assignment");
+      }
     }
   }, []);
 
@@ -266,8 +276,17 @@ export function AssignmentPanel({
   }, [refreshList, refreshSources, refreshAgents, refreshLaunch]);
 
   useEffect(() => {
+    if (linkedRunId) setSelected(linkedRunId);
+  }, [linkedRunId]);
+
+  useEffect(() => {
     if (selected) refreshDetail(selected);
   }, [selected, refreshDetail]);
+
+  useEffect(() => {
+    if (!linkedRunId || !linkedQuestionId || detail?.run_id !== linkedRunId) return;
+    document.getElementById(`assignment-question-${linkedQuestionId}`)?.focus();
+  }, [detail, linkedRunId, linkedQuestionId]);
 
   const act = async (fn: () => Promise<unknown>, runId: string) => {
     setBusy(true);
@@ -1638,7 +1657,12 @@ export function AssignmentPanel({
                   ? mapping.candidates
                   : [];
                 return (
-                <div key={gap.question_id} className="rounded border p-2">
+                <div
+                  key={gap.question_id}
+                  id={`assignment-question-${gap.question_id}`}
+                  tabIndex={-1}
+                  className="rounded border p-2"
+                >
                   <p>{gap.question}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {gap.reason || gap.concept || ""}

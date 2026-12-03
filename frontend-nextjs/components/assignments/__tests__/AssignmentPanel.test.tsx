@@ -650,3 +650,15 @@ test("employee can retain an initial source question without inventing a source"
   expect(options.retry).toBe(false);
   await waitFor(() => expect(readLaunchIntent(launchScope)).toBeNull());
 });
+
+
+test("an inbox link opens and focuses the exact question", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    { run_id: "different-run", status: "waiting" },
+  ]);
+  render(<AssignmentPanel linkedRunId="run-1" linkedQuestionId="q-1" />);
+  await waitFor(() => expect(getAssignment).toHaveBeenCalledWith("run-1"));
+  expect(getAssignment).not.toHaveBeenCalledWith("different-run");
+  const question = await screen.findByText("What expiry applies?");
+  await waitFor(() => expect(question.parentElement).toHaveFocus());
+});
