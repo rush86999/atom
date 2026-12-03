@@ -28,6 +28,7 @@ from core.conversation_learning import (
     candidate_history,
     candidate_readiness,
     candidate_visible_to_user,
+    is_private_learning_source,
     collect_thread_evidence,
     confirm_candidate,
     list_candidates,
@@ -452,11 +453,14 @@ def export_candidate_history(candidate_id: str, thread_id: str,
 
 def _read_candidate_history(db, current_user, candidate_id, thread_id, source_kind, **options):
     user, _ = _require_learning_authority(db, current_user)
-    _load_scoped(db, user, thread_id, candidate_id, source_kind)
+    candidate = _load_scoped(db, user, thread_id, candidate_id, source_kind)
     workspace_id, tenant_id = _scope(user)
     return candidate_history(
         db, thread_id=thread_id, candidate_id=candidate_id,
-        source_kind=source_kind, workspace_id=workspace_id, tenant_id=tenant_id, **options,
+        source_kind=source_kind, workspace_id=workspace_id, tenant_id=tenant_id,
+        viewer_user_id=str(user.id),
+        private_source=is_private_learning_source(candidate.source_kind, candidate.source_scope),
+        **options,
     )
 
 

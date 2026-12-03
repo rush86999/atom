@@ -1263,18 +1263,23 @@ def test_history_export_reads_beyond_one_page_and_reports_scope_and_scan_limits(
     db = route_env["db"]
     first = db.query(ConversationEvent).filter_by(kind="learning_candidate_created").one()
 
-    def append_record(index, workspace, lesson):
+    def append_record(index, workspace, lesson, *, recorded_scope=None, **source):
         db.add(ConversationEvent(
             conversation_id="thread-1", kind="learning_candidate_revised",
-            workspace_id=workspace, tenant_id="t-1",
+            workspace_id=recorded_scope or workspace, tenant_id="t-1",
             created_at=first.created_at - timedelta(seconds=index),
             payload_json=json.dumps({"candidate": {
-                **candidate, "workspace_id": workspace, "proposed_lesson": lesson,
+                **candidate, "workspace_id": workspace, "proposed_lesson": lesson, **source,
             }}),
         ))
 
     append_record(1, "ws-foreign", "Foreign revision should never export")
-    for index in range(2, 55):
+    append_record(2, "ws-1", "Conflicting ledger scope should never export", recorded_scope="ws-foreign")
+    append_record(3, "ws-1", "Private revision should never export",
+                  source_scope="user_global", source_owner_id="different-member")
+    append_record(4, "ws-1", "Owners can export their private revision",
+                  source_scope="user_global", source_owner_id="user-1")
+    for index in range(5, 57):
         append_record(index, "ws-1", f"Recorded history entry {index}")
     db.commit()
     original_count = db.query(ConversationEvent).count()
@@ -1294,12 +1299,16 @@ def test_history_export_reads_beyond_one_page_and_reports_scope_and_scan_limits(
     exported = download.json()
     assert len(exported["events"]) == 54
     assert exported["events"][:50] == page["events"]
-    assert exported["coverage"]["out_of_scope_events_excluded"] == 1
+    assert exported["coverage"]["out_of_scope_events_excluded"] == 3
     assert exported["coverage"]["history_complete"] is False
     assert exported["coverage"]["has_more"] is False
     assert "Foreign revision should never export" not in download.text
 
-    monkeypatch.setattr(learning, "HISTORY_SCAN_LIMIT", 52)
+    assert "Conflicting ledger scope should never export" not in download.text
+    assert "Private revision should never export" not in download.text
+    assert "Owners can export their private revision" in download.text
+
+    monkeypatch.setattr(learning, "HISTORY_SCAN_LIMIT", 54)
     limited = route_env["client"].get(endpoint + "/export", params={"thread_id": "thread-1"})
     assert limited.status_code == 200
     limited_events = limited.json()["events"]
