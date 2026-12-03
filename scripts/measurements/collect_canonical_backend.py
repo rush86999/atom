@@ -30,7 +30,7 @@ def main():
     import pytest
     source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
     args = ['--collect-only', '-q', '-p', 'no:cacheprovider', '-p', 'tests.controlled_network_guard', '-p', 'pytest_asyncio.plugin', '-p', 'pytest_timeout',
-            '-p', 'anyio.pytest_plugin', '-p', 'pytest_freezegun',
+            '-p', 'anyio.pytest_plugin', '-p', 'pytest_freezegun', '-p', 'pytest_repeat',
             '--basetemp', str(scratch / 'cases')]
     result = {'schema': 'canonical-backend-collection-v1', 'source_prefix': source[:12],
               'python': platform.python_version(), 'platform': platform.platform(),
