@@ -49,7 +49,7 @@ def command_failure_summary(tool, returncode, stderr):
         'not_null_violation': 'violates not-null constraint',
         'lock_limit': 'max_locks_per_transaction',
     }
-    return {'tool': tool if tool in {'psql','pg_dump','pg_restore','createdb'} else 'other',
+    return {'tool': tool if tool in {'psql','pg_dump','pg_restore','createdb','pg_basebackup','pg_verifybackup','pg_ctl'} else 'other',
         'returncode': returncode, 'stderr_bytes': len(stderr),
         'categories': sorted(key for key, phrase in signatures.items() if phrase in text)}
 
@@ -285,20 +285,28 @@ def main():
         global STAGE
         nonlocal host_port
 
-        def inside(*args, postgres=True):
+        def inside(*args, postgres=True, password=False):
             command = ['docker', 'exec']
             if postgres:
                 command.extend(['--user', 'postgres'])
+            if password:
+                command.extend(['--env', 'PGPASSWORD'])
             command.extend([container, *args])
-            process = subprocess.run(command, capture_output=True, timeout=180)
+            process = subprocess.run(
+                command, capture_output=True, env=pg_env if password else None, timeout=180)
+            if process.returncode:
+                report['command_failure'] = command_failure_summary(
+                    args[0], process.returncode, process.stderr)
             require(process.returncode == 0, 'Owned PITR command refused at ' + STAGE)
             return process.stdout
 
-        STAGE = 'physical_backup'
+        STAGE = 'physical_backup_directories'
         inside('install', '-d', '-o', 'postgres', '-g', 'postgres',
                '/pitr/wal', '/pitr/base', '/pitr/restored', postgres=False)
-        pg('pg_basebackup', ['-h', '127.0.0.1', '-U', 'postgres',
-                            '-D', '/pitr/base', '-X', 'stream', '-c', 'fast'])
+        STAGE = 'physical_backup_copy'
+        inside('pg_basebackup', '-h', '127.0.0.1', '-U', 'postgres',
+               '-D', '/pitr/base', '-X', 'stream', '-c', 'fast', password=True)
+        STAGE = 'physical_backup_manifest'
         inside('pg_verifybackup', '/pitr/base')
 
         STAGE = 'pitr_source_material'
