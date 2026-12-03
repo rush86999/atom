@@ -469,7 +469,7 @@ jobs:
           TRANSFORMERS_OFFLINE: "1"
         run: |
           python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/test_invoice_assignment_lookup.py -q --tb=short
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_stock_invoice_launch_store.py tests/test_stock_invoice_launch_attachment.py tests/test_stock_invoice_launch_process_recovery.py -q --tb=short
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_stock_invoice_launch_store.py tests/test_stock_invoice_launch_attachment.py tests/test_stock_invoice_launch_process_recovery.py tests/test_stock_invoice_draft_execution.py tests/test_invoice_outlook_staged_dispatch.py -q --tb=short
 
       # Joined ordinary-agent dispatch for reviewed executable skills
       # (additive): one public GenericAgent.execute run selects
