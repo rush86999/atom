@@ -43,7 +43,7 @@ Rather than global prompt changes, the engine proposes micro-patches targeted at
 Validation runs inside a `SandboxTransaction`. By default it checks patch structure and scope. A caller can supply a behavioral test. A failed check rejects the patch and rolls back sandbox changes.
 
 ### 4. Configuration Deployment
-When a caller invokes deployment, `deploy_harness_patch` attempts a rollback snapshot and saves the patch in `AgentRegistry.configuration["harness_patches"]`. Snapshot failure is caught and does not block the SQL commit, so a successful return is not proof that rollback material exists. The method does not call `validate_mutation_in_sandbox` itself: its caller must complete the separate validation gate shown above. Neither storing a patch nor passing a structural check proves a learned capability, behavioral improvement or graduation.
+When a caller invokes deployment, `deploy_harness_patch` repeats structural validation and requires a rollback snapshot before saving the patch in `AgentRegistry.configuration["harness_patches"]`. Missing governance rules or snapshot failure leave the configuration unchanged. The snapshot registry is process-local, so this does not establish rollback after a restart. A caller still owns any separate behavioral validation. Storing a structurally valid patch establishes neither runtime activation nor improvement.
 
 Implementation: [harness service](../../backend/core/harness_evolution_service.py). The current Chat integration exposes weakness mining; a source review found no production call site for `deploy_harness_patch`. That is a repository call-site observation, not permission to invoke it or a qualified live deployment path.
 
