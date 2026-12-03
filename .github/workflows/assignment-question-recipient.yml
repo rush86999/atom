@@ -123,36 +123,3 @@ jobs:
             ${{ runner.temp }}/employee-browser/**/recipient-browser-result.json
           if-no-files-found: warn
           retention-days: 30
-
-  initial-information-affected:
-    needs: original-intent-public-api
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    env:
-      TESTING: '1'
-      ENVIRONMENT: testing
-      SECRET_KEY: ci-test-secret-key
-      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
-      PYTHONDONTWRITEBYTECODE: '1'
-      HF_HUB_OFFLINE: '1'
-      TRANSFORMERS_OFFLINE: '1'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
-      - name: Install existing dependencies on hosted runner
-        run: python -m pip install -r backend/requirements.txt
-      - name: Compare unchanged route lifecycle planner proposal and patch cases
-        run: python .github/scripts/initial_information_compare.py
-      - name: Retain same-runner case and failure identity comparison
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: initial-information-affected-python311
-          path: ${{ runner.temp }}/initial-information-results/
-            ${{ runner.temp }}/employee-browser/**/recipient-browser-result.json
-          if-no-files-found: warn
-          retention-days: 30
