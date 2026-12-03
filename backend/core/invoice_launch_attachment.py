@@ -256,3 +256,75 @@ def read_stock_invoice_receipt(db, row, *, actor_id, execution_id):
             return {**view, "success": False, "status": "ATTACHMENT_UNVERIFIED"}
         view.update(run_id=run_id, assignment_status=run.status)
     return view
+
+
+def stock_invoice_needs_owner_attention(assignment):
+    """Recognize the terminal collection signals the existing steps persist."""
+    for step in assignment.get("steps") or ():
+        waiting = step.get("waiting") or {}
+        result = (step.get("result") or {}).get("data") or {}
+        if step.get("adapter") == "invoice.wait_for_reply":
+            if waiting.get("event") == "invoice_reply_expired":
+                return True
+        if step.get("adapter") == "invoice.await_commitment":
+            if (waiting.get("event") == "invoice_commitment_review_expired"
+                    or (step.get("status") == "applied"
+                        and result.get("requires_owner_attention") is True)):
+                return True
+    return False
+
+
+async def deliver_stock_invoice_owner_attention(run_id, sessions):
+    """Deliver the existing in-app notification against the sealed stock run."""
+    import uuid
+
+    from sqlalchemy import select
+
+    from core.assignment_launch_write_service import original_task_material_matches
+    from core.models import AuditLog, GoalRun
+    from core.notification_service import NotificationService
+
+    with sessions() as db:
+        row = db.get(GoalRun, run_id)
+        frame = (row.parameters or {}).get("original_assignment_launch") if row else None
+        original_id = frame.get("operation_id") if isinstance(frame, dict) else None
+        audit = db.get(AuditLog, original_id) if original_id else None
+        extra = decode_json_object(audit.metadata_json).get("extra") if audit else None
+        source = extra.get("source_link") if isinstance(extra, dict) else None
+        if (not isinstance(source, dict) or source.get("kind") != "stock_invoice"
+                or not source.get("execution_id")):
+            return
+        try:
+            snapshot = _claim_invoice_launch_snapshot(db, source["execution_id"])
+        except (InvoiceLaunchConflict, PermissionError):
+            return
+        if snapshot is None or snapshot["status"] != "ATTACHED":
+            return
+        current = db.execute(select(GoalRun).where(GoalRun.id == run_id)
+                             .with_for_update().execution_options(populate_existing=True)).scalar_one_or_none()
+        if current is None or not original_task_material_matches(current):
+            return
+        task = (current.parameters or {}).get("task_lifecycle") or {}
+        revision = task.get("task_revision") or {}
+        if (current.status == "cancelled" or revision.get("authorization") == "cancelled"
+                or "edit" not in (revision.get("authorized_actions") or ())
+                or not stock_invoice_needs_owner_attention(task.get("assignment") or {})):
+            return
+        identity = snapshot["identity"]
+        if (current.created_by != identity["user_id"]
+                or current.tenant_id != identity["tenant_id"]
+                or current.workspace_id != identity["workspace_id"]
+                or not verify_invoice_assignment_link(db, run_id, {
+                    "id": identity["user_id"],
+                    "tenant_id": identity["tenant_id"],
+                    "workspace_id": identity["workspace_id"],
+                }, source)):
+            return
+        recipient = snapshot["account_owner_user_id"] or identity["user_id"]
+        return await NotificationService(db).send_workflow_notification(
+            user_id=recipient, tenant_id=identity["tenant_id"],
+            workspace_id=identity["workspace_id"],
+            operation_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom:invoice-owner:{run_id}")),
+            title="Invoice follow-up needs attention",
+            message=f"Review the original assignment for invoice {snapshot['invoice_number']}.",
+        )

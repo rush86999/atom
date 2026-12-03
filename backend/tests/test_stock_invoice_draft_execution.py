@@ -13,14 +13,14 @@ from accounting.models import Entity, EntityType, Invoice, InvoiceStatus
 import core.execution_state_manager as esm
 from core.invoice_launch_attachment import attach_reserved_invoice
 from core.canvas_email_service import EmailCanvasService
-from core.models import AuditLog, Canvas, Workspace
+from core.models import AuditLog, Canvas, Notification, Workspace
 from tests.test_assignment_routes import route_env
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("delivery", [
     "not_approved", "changed_invoice", "accepted_only", "verified_reply",
-    "recorded_paid", "replacement_paid",
+    "recorded_paid", "replacement_paid", "owner_attention",
 ])
 async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     route_env, monkeypatch, tmp_path, delivery,
@@ -65,7 +65,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
 
     async def controlled_delivery(self, **payload):
         delivery_calls.append(payload)
-        if delivery in ("verified_reply", "recorded_paid", "replacement_paid"):
+        if delivery in ("verified_reply", "recorded_paid", "replacement_paid", "owner_attention"):
             return {
                 "status": "sent_verified", "accepted": True, "verified": True,
                 "sent_items_verified": True, "draft_id": "synthetic-provider-draft",
@@ -92,6 +92,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     try:
         execution_id, _ = await manager.reserve_invoice_launch(
             "INV-009", identity=identity, idempotency_key="draft-proof",
+            account_owner_user_id="member-1" if delivery == "owner_attention" else None,
         )
         snapshot = await manager.read_invoice_launch_snapshot(execution_id)
         executor = route_env["executor"]
@@ -127,10 +128,10 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
         await executor.execute(run_id)
         latest = executor.lifecycle.get_task(run_id)
         current = {step["step_id"]: step for step in latest["assignment"]["steps"]}
-        if delivery not in ("verified_reply", "recorded_paid", "replacement_paid"):
+        if delivery not in ("verified_reply", "recorded_paid", "replacement_paid", "owner_attention"):
             assert current["reply"]["status"] == "pending"
             assert current["commitment"]["status"] == "pending"
-        if delivery in ("verified_reply", "recorded_paid", "replacement_paid"):
+        if delivery in ("verified_reply", "recorded_paid", "replacement_paid", "owner_attention"):
             assert current["send"]["status"] == "applied", current["send"]
             assert current["reply"]["status"] == "waiting", current["reply"]
             assert len(reply_probes) == 1
@@ -161,6 +162,8 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
                 "verdict": "confirmed",
                 "commitment_date": (now + timedelta(days=5)).date().isoformat(),
             }
+            if delivery == "owner_attention":
+                review.update(verdict="no_commitment", commitment_date=None)
             client = route_env["client"]
             route_env["current"]["user"] = route_env["users"]["member"]
             refused = client.put(review_path, json=review)
@@ -189,6 +192,15 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             assert commitment["result"]["data"]["settlement_asserted"] is False
             assert len(delivery_calls) == 1
             assert len(reply_probes) == 3
+            if delivery == "owner_attention":
+                await executor.execute(run_id)
+                with factory() as db:
+                    notice = db.query(Notification).filter(
+                        Notification.title == "Invoice follow-up needs attention"
+                    ).one()
+                    assert notice.user_id == "member-1"
+                    assert notice.tenant_id == "tenant-1"
+                    assert notice.workspace_id == "ws-1"
             settlement = next(step for step in settled_record["assignment"]["steps"]
                               if step["step_id"] == "ledger_payment")
             assert settlement["status"] == "waiting", settlement
