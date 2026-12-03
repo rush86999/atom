@@ -1,0 +1,123 @@
+{
+  "at": "2026-12-03T01:50:36.523800+00:00",
+  "run": 47013519124,
+  "job": 143937115968,
+  "source": "38fc78361fc5",
+  "processes": 3,
+  "cohorts_per_process": 6,
+  "measured_decisions": 5400,
+  "reports": [
+    {
+      "file": "result-1.json",
+      "pid": 2447,
+      "milliseconds": {
+        "allow": {
+          "p50_ns": 7.668,
+          "p95_ns": 7.911,
+          "p99_ns": 8.108
+        },
+        "policy_review": {
+          "p50_ns": 7.694,
+          "p95_ns": 7.868,
+          "p99_ns": 8.044
+        },
+        "budget_refusal": {
+          "p50_ns": 7.723,
+          "p95_ns": 7.929,
+          "p99_ns": 8.077
+        },
+        "demoted": {
+          "p50_ns": 7.752,
+          "p95_ns": 7.993,
+          "p99_ns": 8.403
+        },
+        "actor_revoked": {
+          "p50_ns": 0.925,
+          "p95_ns": 0.985,
+          "p99_ns": 1.018
+        },
+        "agent_disabled": {
+          "p50_ns": 2.313,
+          "p95_ns": 2.388,
+          "p99_ns": 2.504
+        }
+      }
+    },
+    {
+      "file": "result-2.json",
+      "pid": 2467,
+      "milliseconds": {
+        "allow": {
+          "p50_ns": 7.772,
+          "p95_ns": 8.408,
+          "p99_ns": 8.726
+        },
+        "policy_review": {
+          "p50_ns": 7.693,
+          "p95_ns": 7.934,
+          "p99_ns": 8.227
+        },
+        "budget_refusal": {
+          "p50_ns": 7.739,
+          "p95_ns": 8.251,
+          "p99_ns": 9.526
+        },
+        "demoted": {
+          "p50_ns": 7.735,
+          "p95_ns": 7.948,
+          "p99_ns": 8.229
+        },
+        "actor_revoked": {
+          "p50_ns": 0.945,
+          "p95_ns": 1.005,
+          "p99_ns": 1.088
+        },
+        "agent_disabled": {
+          "p50_ns": 2.355,
+          "p95_ns": 2.438,
+          "p99_ns": 2.672
+        }
+      }
+    },
+    {
+      "file": "result-3.json",
+      "pid": 2490,
+      "milliseconds": {
+        "allow": {
+          "p50_ns": 7.59,
+          "p95_ns": 7.807,
+          "p99_ns": 8.023
+        },
+        "policy_review": {
+          "p50_ns": 7.633,
+          "p95_ns": 7.797,
+          "p99_ns": 7.913
+        },
+        "budget_refusal": {
+          "p50_ns": 7.644,
+          "p95_ns": 7.814,
+          "p99_ns": 7.916
+        },
+        "demoted": {
+          "p50_ns": 7.652,
+          "p95_ns": 7.916,
+          "p99_ns": 8.343
+        },
+        "actor_revoked": {
+          "p50_ns": 0.911,
+          "p95_ns": 0.969,
+          "p99_ns": 1.017
+        },
+        "agent_disabled": {
+          "p50_ns": 2.292,
+          "p95_ns": 2.361,
+          "p99_ns": 2.436
+        }
+      }
+    }
+  ],
+  "all_raw_percentiles_recomputed": true,
+  "all_cases_passed": true,
+  "scope": "Synthetic admitted per-action verifier with real scratch SQL/policy/budget; controlled auth, model, memory and outer admission preflight. Instrumentation included. No universal performance or historical27microsecond acceptance.",
+  "accepted": false
+}
