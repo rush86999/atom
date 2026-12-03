@@ -50,6 +50,8 @@ Welcome to the Atom User Guide! This comprehensive guide helps you get started w
   - Project management
   - Smart prioritization
 
+- **[Wait for an Outlook reply in an assignment](guides/ASSIGNMENT_MAILBOX_REPLIES.md)**
+
 ### AI Agents & Automation
 
 - **[Multi-Agent System](guides/USER_GUIDE.md#-multi-agent-system)**

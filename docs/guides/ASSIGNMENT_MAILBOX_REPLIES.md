@@ -1,0 +1,50 @@
+# Wait for an Outlook reply in an assignment
+
+When an assignment is waiting for a specific fact, its owner can tell Atom
+which mailbox and sender to watch. For example, if an assignment needs a
+vendor's unit price, it can wait for that price and continue on the same
+assignment once the expected reply arrives.
+
+## Set up the wait
+
+1. Connect Outlook or Microsoft 365 in Atom and enroll the connection for
+   incoming message events. This requires workflow management access and a
+   reachable public callback configured by your operator. The workflow
+   editor's **Connected event** control manages enrollment where the
+   Automations feature is available.
+2. Open the assignment. Under **Missing information**, choose **Wait for a
+   mailbox reply** on the question that is waiting for external evidence.
+3. Choose the enrolled mailbox, enter the expected sender's email address,
+   select **Text**, **Number**, or **True or false**, and set a reply deadline.
+   Then choose **Set up reply**.
+4. Include the displayed `[atom-reply:…]` marker in the subject when you ask
+   for the information. Ask the sender to begin their reply with
+   `Answer: ` and the value, for example `Answer: 12.50`. Setup only configures
+   the wait. You send the request separately.
+
+Atom reads the current Outlook reply text. The answer must be on its first
+nonblank line. For numbers, use digits with an optional sign and decimal
+point. For true or false, use `true` or `false`. A reply from a different
+mailbox or sender, or one that is incomplete or late, leaves the wait open
+unless the assignment has already moved on.
+
+## Recover and check the result
+
+If setup reports that it could not confirm the response, use **Retry reply
+setup** to submit the same settings. If you reload after setup saved, choose
+**Recover reply marker** on the same question. Recovery preserves the
+original marker and deadline.
+
+Open the original assignment to see whether the answer was accepted and
+whether additional work is still waiting. Accepting an answer satisfies its
+matching question. It does not approve a later action or establish that the
+whole assignment succeeded. Captured replies are used once even if Outlook
+redelivers a notification or Atom catches up after an interruption.
+
+## Verification scope
+
+The [implementation and review record](https://github.com/rush86999/atom/pull/1161)
+covers a served browser, the real assignment and webhook handlers, and
+scratch-database startup recovery with simulated Microsoft Graph responses.
+Live mailbox delivery, stronger sender authentication, and an elapsed
+multi-day run with a live provider are still open.
