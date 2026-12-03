@@ -263,7 +263,7 @@ def test_generated_definition_preserves_declared_binding(tmp_path):
 
 
 def test_editor_route_refuses_before_orchestrator_dispatch(
-        capability_sources, monkeypatch):
+        capability_sources, monkeypatch, tmp_path):
     try:
         import api.workflow_template_routes as routes
     except ModuleNotFoundError as exc:  # partial public-code packet
@@ -273,33 +273,17 @@ def test_editor_route_refuses_before_orchestrator_dispatch(
     if execute is None:
         pytest.skip("governance decorator does not expose the route body")
 
-    invoice_steps = _invoice_steps()
-
-    class FakeManager:
-        def get_template(self, _template_id):
-            return SimpleNamespace(steps=invoice_steps)
-
-        def create_workflow_from_template(
-                self, *args, **kwargs):
-            return {
-                "workflow_id": "workflow-should-not-run",
-                "workflow_definition": {
-                    "name": "Invoice Follow-up",
-                    "steps": [
-                        {
-                            **step,
-                            "step_id": step.get("step_id") or step.get("id"),
-                        }
-                        for step in invoice_steps
-                    ],
-                },
-            }
+    template_file = tmp_path / TEMPLATE_FILE.name
+    original = TEMPLATE_FILE.read_bytes()
+    template_file.write_bytes(original)
+    manager = WorkflowTemplateManager(template_dir=str(tmp_path))
+    original_usage = manager.get_template("htn_invoice_followup").usage_count
 
     async def allow_executor(*_args, **_kwargs):
         return None
 
     monkeypatch.setattr(
-        routes, "get_template_manager", lambda: FakeManager())
+        routes, "get_template_manager", lambda: manager)
     monkeypatch.setattr(
         routes, "require_workflow_executor_definition", allow_executor)
 
@@ -319,6 +303,8 @@ def test_editor_route_refuses_before_orchestrator_dispatch(
     assert getattr(error, "status_code", None) == 422
     assert error.detail["error"] == "execution_blocked"
     assert len(error.detail["blockers"]) == 6
+    assert manager.get_template("htn_invoice_followup").usage_count == original_usage
+    assert template_file.read_bytes() == original
 
 
 @pytest.mark.parametrize("step_type", ["action", "api_call"])

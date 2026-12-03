@@ -182,6 +182,9 @@ def test_execute_template_stamps_caller_identity(client, db, monkeypatch):
     captured = {}
 
     class _FakeOrch:
+        def register_workflow(self, definition):
+            captured["registered_id"] = definition.workflow_id
+
         async def execute_workflow(self, workflow_id, input_data=None, execution_context=None):
             captured["execution_context"] = execution_context
             captured["workflow_id"] = workflow_id
@@ -194,16 +197,36 @@ def test_execute_template_stamps_caller_identity(client, db, monkeypatch):
             return _S()
 
     import asyncio
+    from types import SimpleNamespace
 
     import api.workflow_template_routes as wtr
 
     class _FakeManager:
-        def create_workflow_from_template(self, *a, **k):
+        step = {
+            "step_id": "delay",
+            "step_type": "delay",
+            "parameters": {"seconds": 0},
+        }
+        template = SimpleNamespace(template_id="tpl-1", steps=[step])
+
+        def get_template(self, template_id):
+            assert template_id == "tpl-1"
+            return self.template
+
+        def create_workflow_from_template(self, *args, **kwargs):
+            assert kwargs["selected_template"] == self.template
+            assert kwargs["selected_template"] is not self.template
+            assert kwargs["record_usage"] is False
             return {
                 "workflow_id": "wf-new",
-                "workflow_definition": {},
+                "workflow_definition": {"steps": [self.step]},
                 "workflow_name": "x",
             }
+
+        def record_template_usage(self, template):
+            assert template is self.template
+            assert captured.get("workflow_id") == "wf-new"
+            captured["usage_recorded"] = True
 
     async def _noop(*a, **k):
         return None
@@ -230,3 +253,5 @@ def test_execute_template_stamps_caller_identity(client, db, monkeypatch):
     assert result["status"] == "success"
     assert captured["execution_context"]["user_id"] == "user-alice"
     assert captured["execution_context"]["tenant_id"] == "tenant-1"
+    assert captured["registered_id"] == "wf-new"
+    assert captured["usage_recorded"] is True
