@@ -8,7 +8,7 @@ permissions:
 jobs:
   collect-documented-suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,7 +55,7 @@ jobs:
           export ATOM_OFFICE_DIR="$ATOM_COLLECTION_SCRATCH/office"
           export ATOM_COLLECTION_OUTPUT="$RUNNER_TEMP/canonical-collection-evidence/collection.json"
           export PYTHONPATH="$GITHUB_WORKSPACE/backend:$GITHUB_WORKSPACE"
-          timeout --kill-after=10s 45m python ../scripts/measurements/collect_canonical_backend.py 2>&1 | tee "$RUNNER_TEMP/canonical-collection-evidence/collection.log"
+          timeout --kill-after=10s 65m python ../scripts/measurements/collect_canonical_backend.py 2>&1 | tee "$RUNNER_TEMP/canonical-collection-evidence/collection.log"
       - name: Retain original partial counts and errors without databases
         if: always()
         uses: actions/upload-artifact@v4
