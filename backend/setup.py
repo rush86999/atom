@@ -20,6 +20,7 @@ if readme_file.exists():
 install_requires = [
     # Core framework
     "fastapi>=0.100.0",
+    "opentelemetry-api<1.46",  # Keep the logger signature used by FastAPI native telemetry.
     "uvicorn[standard]>=0.20.0",
     "pydantic>=2.0.0",
     "python-multipart>=0.0.5",
