@@ -715,7 +715,7 @@ assert result.malicious == True
 - **Package Governance** - Approval workflow and access control
 - **Community Skills Security** - Overall skill security
 - **Code Quality Standards** - Secure coding practices
-- **[Security Tests](../backend/tests/test_package_security.py)** - Complete security test suite
+- **[Security Tests](../../backend/tests/test_package_security.py)** - Complete security test suite
 
 ---
 
