@@ -14,5 +14,14 @@
   "asset_rows": 1,
   "record_rows": 0,
   "record_result": "db_disabled",
-  "operation_id_present": false
+  "operation_id_present": false,
+  "direct_tool_retry": {
+    "result": "1 passed in 3.21s",
+    "probe_sha256": "f28a5786996ce27bee0bc881eadab250bbf712314c491ffe702dc7501afe7565",
+    "first_state_version": 2,
+    "retry_state_version": 3,
+    "first_records": 1,
+    "retry_records": 2,
+    "guest_invocations": 2
+  }
 }
