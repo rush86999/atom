@@ -5315,9 +5315,11 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert ambiguous_lead.status_code == 200, ambiguous_lead.text
         assert ambiguous_lead.json()["conflict"]
         assert active_wait() == lead_wait
-        lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
-            "response": "7 business days", "source": "named supplier contact", "reply_id": "supplier-confirmed-lead",
-        })
+        lead_reply = {
+            "response": "7 business days", "source": "named supplier contact",
+            "reply_id": "supplier-confirmed-lead",
+        }
+        lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json=lead_reply)
         assert lead.status_code == 200, lead.text
     final = lifecycle.get_assignment(run_id)
     quote = next((step for step in final["steps"] if step["adapter"] == "quote.calculate"), None)
@@ -5345,9 +5347,29 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert lead_receipt["correlation_id"] == lead_wait
         assert lead_receipt["lead_time"] == "7 business days"
         deliverable, = final["deliverables"]
-        document = docx.Document(deliverable["artifact_path"])
-        contents = "\n".join(paragraph.text for paragraph in document.paragraphs)
+        quote_document = docx.Document(deliverable["artifact_path"])
+        contents = "\n".join(paragraph.text for paragraph in quote_document.paragraphs)
         assert "Lead time for SC-1: 7 business days" in contents
         assert "131.25 USD" in contents
         assert "landed_cost" not in contents
         assert "supplier-confirmed-lead" not in contents
+
+        # A sender can miss the acknowledgement after the quote is durable.
+        # Retrying that last reply must leave the same document and receipt.
+        artifact = Path(deliverable["artifact_path"])
+        original_bytes = artifact.read_bytes()
+        if mailbox:
+            assert observe(lead_token, "supplier-lead", "7 business days", supplier) == "already_applied"
+        else:
+            replay = client.post(
+                f"/api/assignments/{run_id}/responses/{lead_wait}", json=lead_reply)
+            assert replay.status_code == 200, replay.text
+            assert replay.json()["status"] == "already_applied"
+        reloaded = lifecycle.get_assignment(run_id)
+        assert reloaded["status"] == "completed"
+        assert reloaded["deliverables"] == [deliverable]
+        replayed_quote, = (
+            step for step in reloaded["steps"] if step["adapter"] == "quote.calculate")
+        assert replayed_quote["result"] == quote["result"]
+        assert artifact.read_bytes() == original_bytes
+        assert called == ["await_evidence", "await_evidence", "quote_calculation"]
