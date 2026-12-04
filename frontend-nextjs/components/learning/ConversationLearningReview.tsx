@@ -196,6 +196,14 @@ const COMMERCIAL_TERM_FIELDS: Array<{
     placeholder: "e.g. 150.00",
   },
   {
+    key: "gross_margin",
+    label: "Gross margin",
+    hint: "Share of the selling price after landed costs. Enter 20% or 0.20.",
+    testId: "gross-margin",
+    monetary: false,
+    placeholder: "e.g. 0.20",
+  },
+  {
     key: "tax_rate",
     label: "Tax rate",
     formLabel: "Tax rate (decimal 0 to 1)",
@@ -223,10 +231,12 @@ const COMMERCIAL_TERM_FIELDS: Array<{
 ];
 
 /**
- * The server stores tax_rate as a decimal fraction between 0 and 1. Accept a
- * typed percent for convenience, but always encode the canonical fraction.
+ * Store decimal fractions. Accept a typed percent for convenience.
  */
-function normalizeTaxRate(raw: string): string | null {
+function normalizeCommercialRate(
+  raw: string,
+  key: "tax_rate" | "gross_margin",
+): string | null {
   const text = String(raw || "").trim();
   if (!text) return null;
   const isPercent = text.endsWith("%");
@@ -235,7 +245,9 @@ function normalizeTaxRate(raw: string): string | null {
   const parsed = Number(numericText);
   if (!Number.isFinite(parsed)) return null;
   const fraction = isPercent ? parsed / 100 : parsed;
-  if (fraction < 0 || fraction > 1) return null;
+  if (fraction < 0 || fraction > 1 || (key === "gross_margin" && fraction === 1)) {
+    return null;
+  }
   return String(fraction);
 }
 
@@ -261,6 +273,7 @@ function blankCommercialTerms(): CommercialTermsForm {
   return {
     currency: { value: "", currency: "" },
     freight: { value: "", currency: "" },
+    gross_margin: { value: "", currency: "" },
     tax_rate: { value: "", currency: "" },
     tax_amount: { value: "", currency: "" },
     tax_basis: { value: "", currency: "" },
@@ -277,8 +290,8 @@ function commercialTermsFromReview(
     if (!saved || typeof saved !== "object") continue;
     const rawValue = typeof saved.value === "string" ? saved.value : "";
     let value = rawValue;
-    if (field.key === "tax_rate") {
-      value = normalizeTaxRate(rawValue) ?? rawValue;
+    if (field.key === "tax_rate" || field.key === "gross_margin") {
+      value = normalizeCommercialRate(rawValue, field.key) ?? rawValue;
     } else if (field.key === "tax_basis") {
       value = normalizeTaxBasis(rawValue);
     }
@@ -291,7 +304,7 @@ function commercialTermsFromReview(
 }
 
 /**
- * Serialize only the five allowed keys. Empty values are not saved, so an
+ * Serialize the allowed terms. Empty values are not saved, so an
  * explicitly cleared section becomes {} while an untouched form stays absent
  * from the request entirely.
  */
@@ -306,13 +319,12 @@ function commercialTermsPayload(
     const rawValue = entry.value.trim();
     if (!rawValue) continue;
     let value = rawValue;
-    if (field.key === "tax_rate") {
-      const normalized = normalizeTaxRate(rawValue);
+    if (field.key === "tax_rate" || field.key === "gross_margin") {
+      const normalized = normalizeCommercialRate(rawValue, field.key);
       if (normalized == null) {
-        throw new Error(
-          "Tax rate must be a decimal fraction from 0 to 1 "
-          + "(for example 0.0825).",
-        );
+        throw new Error(field.key === "gross_margin"
+          ? "Gross margin must be at least 0% and below 100%."
+          : "Tax rate must be a decimal fraction from 0 to 1 (for example 0.0825).");
       }
       value = normalized;
     } else if (field.key === "tax_basis") {
@@ -389,7 +401,9 @@ function CommercialTermsFields({
                   className="min-w-0 flex-1 rounded border p-1"
                   data-testid={`${prefix}-${field.testId}`}
                   aria-label={label}
-                  inputMode={field.key === "tax_rate" ? "decimal" : undefined}
+                  inputMode={field.key === "tax_rate" || field.key === "gross_margin"
+                    ? "decimal"
+                    : undefined}
                   value={entry.value}
                   onChange={(event) => onChange(field.key, {
                     ...entry,
@@ -1878,8 +1892,8 @@ function ScopedConversationLearningReview({
               <dl className="mt-1 grid gap-x-3 gap-y-1 sm:grid-cols-2">
                 {savedTermFields.map((field) => {
                   const term = savedCommercialTerms[field.key]!;
-                  const displayValue = field.key === "tax_rate"
-                    ? normalizeTaxRate(term.value) ?? term.value
+                  const displayValue = field.key === "tax_rate" || field.key === "gross_margin"
+                    ? normalizeCommercialRate(term.value, field.key) ?? term.value
                     : field.key === "tax_basis"
                       ? (normalizeTaxBasis(term.value) === "none"
                         ? "No tax applies"

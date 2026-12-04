@@ -2325,18 +2325,23 @@ def _expected_terms():
     }
 
 
-def test_commercial_terms_review_confirm_and_promote_exact_values(db):
+@pytest.mark.parametrize("margin", [None, "0.20"])
+def test_commercial_terms_review_confirm_and_promote_exact_values(db, margin):
     _agent(db)
+    terms = _commercial_terms()
+    expected = _expected_terms()
+    if margin is not None:
+        terms["gross_margin"] = {"value": margin}
+        expected["gross_margin"] = {"value": margin}
     candidate = _candidate(
         lesson="Apply the reviewed freight and tax terms.",
         method={},
         method_status="unresolved",
         context={"customer": "Customer-A"},
-        commercial_terms=_commercial_terms(),
+        commercial_terms=terms,
     )
     # A pure terms lesson is structured guidance, not an unresolved method.
     assert candidate.method_status == "not_applicable"
-    expected = _expected_terms()
     assert candidate.commercial_terms == expected
     readiness = candidate_readiness(candidate)
     assert readiness["review_ready"] is True
