@@ -424,12 +424,14 @@ export ENVIRONMENT=production
 
 **Diagnosis**:
 ```bash
-# Check security status
-curl http://localhost:8001/api/webhooks/security-status
+# Check whether the webhook router responds
+curl http://localhost:8001/api/webhooks/health
 
-# Check environment variable
-echo $SLACK_SIGNING_SECRET
+# Check whether the secret is set without printing it
+test -n "$SLACK_SIGNING_SECRET" && echo "Slack signing secret is set"
 ```
+
+The health response reports router availability. Check configuration in the backend service environment and use a verified delivery to confirm signature handling.
 
 **Solutions**:
 1. Set environment variable: `export SLACK_SIGNING_SECRET="..."`
@@ -524,8 +526,4 @@ ab -n 1000 -c 10 -p webhook.json -T application/json \
 - DEVELOPMENT.md - Security Configuration section
 - [SECURITY/AUTHENTICATION.md](AUTHENTICATION.md) - Authentication system
 - [backend/core/webhook_handlers.py](../../backend/core/webhook_handlers.py) - Implementation
-- [backend/api/security_routes.py](../../backend/api/security_routes.py) - Security endpoints
-
-### Security Endpoints
-- `GET /api/webhooks/security-status` - Check webhook security status
-- `GET /api/security/configuration` - Check security configuration
+- [Webhook routes](../../backend/api/webhook_routes.py) - Delivery routes and `GET /api/webhooks/health`

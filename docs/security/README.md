@@ -28,7 +28,7 @@ Security best practices, compliance, and package security.
 
 ### Package Security
 - **[Packages](packages.md)** - Package security overview
-- **[Python Packages](python-packages-guide.md)** - Python package support (350K+ packages)
+- **[Python Packages](package-governance.md)** - Python package support (350K+ packages)
 - **[npm Packages](npm-packages.md)** - npm package support (2M+ packages)
 - **[Package Governance](package-governance.md)** - Maturity-based access control
 

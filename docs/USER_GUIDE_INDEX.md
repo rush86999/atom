@@ -40,31 +40,31 @@ Welcome to the Atom User Guide! This comprehensive guide helps you get started w
 
 ### Calendar & Task Management
 
-- **[Calendar Management](guides/USER_GUIDE.md#-calendar-management)**
+- **Calendar Management**
   - Smart scheduling
   - Event templates
   - Multi-calendar support
 
-- **[Task Management](guides/USER_GUIDE.md#-task-management)**
+- **Task Management**
   - Task creation and organization
   - Project management
   - Smart prioritization
 
 ### AI Agents & Automation
 
-- **[Multi-Agent System](guides/USER_GUIDE.md#-multi-agent-system)**
+- **[Multi-Agent System](guides/USER_GUIDE.md#-multi-agent-workforce)**
   - Agent management
   - Role configuration
   - Agent coordination
 
-- **[Automation Workflows](guides/USER_GUIDE.md#-automation-workflows)**
+- **[Automation Workflows](guides/USER_GUIDE.md#-ai-generated-workflow-automation)**
   - Visual workflow editor
   - Trigger configuration
   - Workflow monitoring
 
 ### Voice & AI Features
 
-- **[Voice Commands](guides/USER_GUIDE.md#-voice--ai-features)**
+- **Voice Commands**
   - Natural language control
   - Wake word detection
   - AI chat interface
@@ -92,7 +92,7 @@ Welcome to the Atom User Guide! This comprehensive guide helps you get started w
 
 ### Service Integrations
 
-- **[Integration Setup](guides/USER_GUIDE.md#integration-setup)**
+- **[Business Integrations](guides/USER_GUIDE.md#-46-business-integrations)**
   - 46+ platform integrations
   - OAuth configuration
   - Sync preferences
@@ -265,7 +265,7 @@ Welcome to the Atom User Guide! This comprehensive guide helps you get started w
 1. Read [Quick Start Guide](getting_started/quick-start.md)
 2. Complete [User Training Guide](guides/USER_TRAINING_GUIDE.md)
 3. Explore [Use Cases](guides/USE_CASES.md)
-4. Set up [Integrations](guides/USER_GUIDE.md#integration-setup)
+4. Explore [Business Integrations](guides/USER_GUIDE.md#-46-business-integrations)
 
 ### For Workflow Creators
 

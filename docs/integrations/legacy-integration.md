@@ -41,7 +41,7 @@ Platform integrations, automation capabilities, and third-party connections.
 - **MCP Setup** - MCP server configuration ([architecture/MCP_SERVER.md](../architecture/MCP_SERVER.md))
 
 ### Package Support
-- **Python Packages** - Python package governance ([security/python-packages.md](../security/python-packages.md))
+- **Python Packages** - Python package governance ([Package Governance](../security/package-governance.md))
 - **Python Packages Deployment** - Deployment guide
 - **NPM Package Support** - Node.js package support ([security/npm-packages.md](../security/npm-packages.md))
 

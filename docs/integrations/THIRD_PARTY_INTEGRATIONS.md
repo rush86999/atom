@@ -499,10 +499,10 @@ curl http://localhost:8000/api/governance/interventions
 ## Related Documentation
 
 - [Integration Overview](OVERVIEW.md) — High-level ecosystem
-- [Universal Integration Service](../backend/integrations/universal_integration_service.py) — Code reference
-- [Integration Registry](../core/integration_registry.py) — Token management
-- [Governance Middleware](../middleware/governance_middleware.py) — Security layer
-- [Circuit Breaker](../core/circuit_breaker.py) — Failure isolation
+- [Universal Integration Service](../../backend/integrations/universal_integration_service.py) — Code reference
+- [Integration Registry](../../backend/core/integration_registry.py) — Token management
+- [Governance Middleware](../../backend/middleware/governance_middleware.py) — Security layer
+- [Circuit Breaker](../../backend/core/circuit_breaker.py) — Failure isolation
 - [OAuth Quick Setup](../guides/OAUTH_QUICK_SETUP_GUIDE.md) — 5-minute OAuth
 - [OAuth Setup Checklist](../guides/OAUTH_SETUP_CHECKLIST.md) — Complete config
 - [Execution Sandbox](../guides/EXECUTION_SANDBOX.md) — Blast-radius defense

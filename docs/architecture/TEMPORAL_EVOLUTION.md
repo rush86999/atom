@@ -2,7 +2,7 @@
 
 > **Status**: W1–W4 implemented (2026-08-20). Companion to
 > [CONTEXT_MEMORY.md](CONTEXT_MEMORY.md) / the Zep–Graphiti track of
-> [AGENT_MEMORY_UNIFICATION_PLAN.md](../AGENT_MEMORY_UNIFICATION_PLAN.md)
+> [AGENT_MEMORY_UNIFICATION_PLAN.md](AGENT_MEMORY_UNIFICATION_PLAN.md)
 > (Zep paper arXiv:2501.13956).
 >
 > **Principle**: every graph read answers "what did the network look like at

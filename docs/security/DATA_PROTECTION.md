@@ -700,8 +700,8 @@ tail -f logs/atom.log | grep "migration"
 ### Atom Documentation
 - DEVELOPMENT.md - Security Configuration section
 - [SECURITY/AUTHENTICATION.md](AUTHENTICATION.md) - OAuth credential storage
-- [backend/core/secrets_encryption.py](../../backend/core/secrets_encryption.py) - Implementation
-- [backend/tests/test_secrets_encryption.py](../../backend/tests/test_secrets_encryption.py) - Tests
+- [Credential token encryption](../../backend/core/privsec/token_encryption.py) and [integration token tests](../../backend/tests/test_integration_token_encryption.py)
+- [Application secrets manager](../../backend/core/app_secrets.py) and [secrets manager tests](../../backend/tests/test_secrets_encryption.py)
 
 ### Security Standards
 - [GDPR Compliance](COMPLIANCE.md) - GDPR requirements
