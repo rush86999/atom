@@ -19,6 +19,19 @@ const mockToast = jest.fn();
 const mockRouterPush = jest.fn();
 const mockSubscribe = jest.fn();
 
+const mockCreateTeachingCanvas = jest.fn();
+const mockAttachTeachingAgent = jest.fn();
+
+jest.mock("next-auth/react", () => ({
+  ...jest.requireActual("next-auth/react"),
+  useSession: () => ({ data: { user: { id: "teacher" }, backendToken: "session-token" } }),
+}));
+
+jest.mock("@/lib/canvas-api", () => ({
+  createBlankCanvas: (...args: unknown[]) => mockCreateTeachingCanvas(...args),
+  attachCanvasAgent: (...args: unknown[]) => mockAttachTeachingAgent(...args),
+}));
+
 jest.mock("next/router", () => ({
   useRouter: () => ({
     push: mockRouterPush,
@@ -81,12 +94,13 @@ jest.mock("@/lib/auth-headers", () => ({
 }));
 
 jest.mock("@/components/Agents/AgentCard", () => {
-  const MockAgentCard = ({ agent, onRun, onStop, onChat, onEdit, onViewReasoning }: any) => (
+  const MockAgentCard = ({ agent, onRun, onStop, onChat, onEdit, onViewReasoning, onTeach }: any) => (
     <div data-testid={`agent-card-${agent.id}`}>
       <span className="agent-name">{agent.name}</span>
       <button onClick={() => onRun(agent.id)}>Run</button>
       <button onClick={() => onStop(agent.id)}>Stop</button>
       <button onClick={() => onChat(agent.id)}>Chat</button>
+      <button onClick={() => onTeach(agent.id)}>Teach {agent.id}</button>
       <button onClick={() => onEdit(agent.id)}>Edit</button>
       <button onClick={() => onViewReasoning(agent.id)}>Reasoning</button>
     </div>
@@ -135,8 +149,32 @@ const okJson = (body: any) => ({ ok: true, status: 200, statusText: "OK", json: 
 describe("AgentsDashboard", () => {
   let mockFetch: jest.Mock;
 
+  it("retains and verifies an attachment before opening the teaching Canvas", async () => {
+    mockCreateTeachingCanvas.mockResolvedValue({ canvas_id: "teach-canvas" });
+    mockAttachTeachingAgent.mockImplementation(async (canvasId, agentId, role, intent, token) => {
+      expect(intent).toMatchObject({ actorId: "teacher", canvasId, agentId, role });
+      expect(token).toBe("session-token");
+      const key = "atom.canvas.attachment.teacher.teach-canvas";
+      expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual(intent);
+      return {
+        success: true, requested_role: role, actor_id: "teacher",
+        canvas_id: canvasId, agent_id: agentId, operation_id: intent.operationId,
+        audit_id: intent.operationId, join_status: "joined",
+        agents: [{ canvas_id: canvasId, agent_id: agentId }],
+        verification: { status: "verified", effect: "committed", audit_id: intent.operationId },
+      };
+    });
+    renderAgents(<AgentsDashboard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Teach a1" }));
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/canvas/teach-canvas?agent_id=a1&side=training"));
+    expect(mockCreateTeachingCanvas).toHaveBeenCalledTimes(1);
+    expect(mockAttachTeachingAgent).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem("atom.canvas.attachment.teacher.teach-canvas")).toBeNull();
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
+    sessionStorage.clear();
     localStorage.clear();
     localStorage.setItem("auth_token", "tok");
     wsState = { isConnected: false, lastMessage: null, subscribe: mockSubscribe };
