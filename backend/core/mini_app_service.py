@@ -1874,6 +1874,17 @@ async def run_stateful(
             op_results: List[Dict[str, Any]] = []
             record_results: List[Dict[str, Any]] = []
 
+            def unknown_effect(kind: str):
+                return {
+                    "success": False,
+                    "error": f"Mini-app {kind} outcome could not be verified.",
+                    "error_code": f"MINI_APP_{kind.upper()}_EFFECT_UNKNOWN",
+                    "effect": "unknown",
+                    "op_results": op_results,
+                    "record_results": record_results,
+                    "callbacks": meta.get("callbacks", []),
+                }
+
             def claim_state_snapshot():
                 if state_snapshot is None:
                     return _read_state_snapshot(db, canvas_id) is None
@@ -1956,15 +1967,7 @@ async def run_stateful(
                         )
                         op_results.append(outcome)
                         if outcome.get("effect") == "unknown":
-                            return {
-                                "success": False,
-                                "error": "Mini-app storage outcome could not be verified.",
-                                "error_code": "MINI_APP_STORAGE_EFFECT_UNKNOWN",
-                                "effect": "unknown",
-                                "op_results": op_results,
-                                "record_results": record_results,
-                                "callbacks": meta.get("callbacks", []),
-                            }
+                            return unknown_effect("storage")
                     else:
                         # Harness dry-run: propose the op, never execute it (no
                         # backend store, no MiniAppAsset rows, no commit).
@@ -2007,11 +2010,14 @@ async def run_stateful(
                         refusal = reclaim_local_write()
                         if refusal is not None:
                             return refusal
-                        record_results.append(_execute_record_op(
+                        outcome = _execute_record_op(
                             valid, db, canvas, app, created_by=user_id,
                             max_records=max_records,
                             max_record_bytes=max_record_bytes,
-                        ))
+                        )
+                        record_results.append(outcome)
+                        if outcome.get("effect") == "unknown":
+                            return unknown_effect("record")
                     else:
                         record_results.append({
                             "op": valid["op"],
@@ -2552,9 +2558,15 @@ def _execute_record_op(
             "error": "series_cap" if op == "append" else "size_cap",
         }
     except Exception as e:  # noqa: BLE001
-        db.rollback()
-        logger.warning("record_op %s failed for %s: %s", op, canvas.id, e)
-        return {**base, "ok": False, "error": "failed"}
+        logger.warning("record_op %s failed: %s", op, type(e).__name__)
+        try:
+            db.rollback()
+        except SQLAlchemyError:
+            logger.warning("Could not roll back mini-app record mutation")
+        result = {**base, "ok": False, "error": "failed"}
+        if write_op:
+            result["effect"] = "unknown"
+        return result
     return {**base, "ok": False, "error": "unknown_op"}
 
 
