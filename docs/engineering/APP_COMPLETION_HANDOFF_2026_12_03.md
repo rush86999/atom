@@ -1044,3 +1044,17 @@ The ledger recorded 2,025 tokens, cost null and reservation uncertain.
 This requires follow-through before claiming settled accounting. The
 test seeded the reviewed lesson, controlled discovery, used a fixture
 identity and did not certify graduation or cross-domain competence.
+
+### Native loopback accounting settlement verified
+
+[PR #1195](https://github.com/rush86999/atom/pull/1195) at `4f5c37b99`
+binds local zero-cost accounting to the owning handler's discovered
+Ollama route and verifies its available client endpoints are loopback.
+The native repeat on the corrected runtime passed. Independent readback
+confirmed one USD 131.25 quote, exact reviewed lesson bindings, accepted
+Ollama transport identity, and one settled free usage row with 2,031
+tokens. Source-bound artifacts are in
+`/private/tmp/atom-native-teaching-settled.ELNGl5`. The original uncertain
+reservation remains preserved in the baseline world. All 68 physical
+attempt accounting controls passed locally on Python 3.14. Hosted checks
+and full graduation qualification remain separate.
