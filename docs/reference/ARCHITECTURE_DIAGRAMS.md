@@ -757,6 +757,55 @@ with simulated mailbox results and clock advances. Live delivery, payment
 processor settlement, and elapsed-day timing for this invoice workflow remain
 unverified.
 
+## Self-hosted Single-Tenant Deployment
+
+The [personal Compose profile](../../docker-compose-personal.yml) starts the
+web frontend and one backend service. The frontend waits for backend health
+before startup. Its browser API URL points to the backend's published port.
+
+```mermaid
+flowchart LR
+    Browser["Browser"]
+    Frontend["Web frontend, host 3001 to container 3000"]
+    Backend["Backend API, host 8001 to container 8000"]
+    AppData[("atom-personal-data: SQLite and LanceDB")]
+    ScheduleData[("scheduler_data: scheduler SQLite job store")]
+    Browser --> Frontend
+    Browser --> Backend
+    Backend --> AppData
+    Backend --> ScheduleData
+```
+
+The [standard Compose configuration](../../docker-compose.yml) publishes the
+frontend on port 3000 and the API on port 8001. Its backend waits for a healthy
+PostgreSQL service backed by the `postgres_data` volume. It also declares the
+piece engine and browser service. The
+[deployment guide](../deployment/DOCKER_DEPLOYMENT.md) covers operator setup.
+
+## Database Recovery Evidence
+
+The controlled PostgreSQL restore exercises use separate restored databases
+and ordinary authenticated API readback.
+
+```mermaid
+flowchart TD
+    Source["Original PostgreSQL database"]
+    Source --> Logical["Logical archive"]
+    Logical --> Restored["Separate restored database"]
+    Restored --> Compare["Compare schema, rows, sequences and migration heads"]
+    Compare --> API["Fresh API processes verify login and scoped reads"]
+    Source --> WAL["Base backup and WAL"]
+    WAL --> Named["Separate database restored to the named point"]
+    Named --> Boundary["Fresh API verifies records before and after the boundary"]
+```
+
+The [logical restore](../engineering/POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md)
+and [named-point restore](../acceptance/evidence/postgres_named_point_restore_df762f125/README.md)
+cover the measured database boundaries. The
+[vector restore](../acceptance/evidence/postgres_vector_restore_db3d73f81/README.md)
+has its own controlled evidence. Production persistent-volume restart,
+multi-worker failover and soak testing remain open.
+
 ## Performance & Scalability
 
 ### Query Latency Breakdown
@@ -942,6 +991,5 @@ unverified.
 
 ### Future Updates
 - [ ] Performance monitoring dashboards
-- [ ] Deployment architecture diagrams
-- [ ] Disaster recovery flows
+- [ ] Production failover and disaster recovery flows
 - [ ] Multi-region replication patterns
