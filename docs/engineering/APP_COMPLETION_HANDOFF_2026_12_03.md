@@ -1058,3 +1058,22 @@ tokens. Source-bound artifacts are in
 reservation remains preserved in the baseline world. All 68 physical
 attempt accounting controls passed locally on Python 3.14. Hosted checks
 and full graduation qualification remain separate.
+
+### Fresh quote values through the native compact planner
+
+At `4f5c37b99`, a synthetic scope with a new customer, three new items,
+new quantity/unit values, and USD 11.40 reviewed freight produced
+USD 135.40 landed cost and a USD 169.25 quote at the reviewed 20% margin.
+Expected values were frozen separately before execution. The fixture
+sent no inline teaching terms and used controlled discovery. The native
+loopback planner returned the accepted model response. Independent
+readback matched the lesson ID, revision, digest and applied calculation,
+and confirmed the 2,025-token zero-cost usage row settled. Artifacts are
+retained at `/private/tmp/atom-native-teaching-fresh-values.HW2vcr`.
+
+[#1194](https://github.com/rush86999/atom/pull/1194) also includes the
+human-answer continuation at `1eda54013`. A forced overlap reproduced
+two model adaptation calls in the predecessor. The corrected accepted
+reply and human-answer regressions each made one call, preserving the
+incomplete state when authoritative source material was unavailable.
+All 38 reply, gap and recovery checks passed on Python 3.11 and 3.14.
