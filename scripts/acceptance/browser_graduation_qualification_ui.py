@@ -671,6 +671,7 @@ def main() -> int:
                 raise RuntimeError("valid receipt still shows pending copy")
             if result["ui"]["valid_state"]["review_required_copy"]:
                 raise RuntimeError("valid receipt still shows review-required copy")
+            result["checkpoint"] = "locate_qualified_promotion_control"
             promote = page.locator(
                 '[data-testid="self-directed-promote-button"], '
                 '[data-testid="promote-agent-button"]')
@@ -681,14 +682,17 @@ def main() -> int:
                        if promote.nth(i).is_enabled()]
             if not enabled:
                 raise RuntimeError("no enabled promote control after valid receipt")
+            result["checkpoint"] = "capture_qualified_training"
             page.screenshot(
                 path=str(out / "training-qualified.png"), full_page=True)
             result["screenshots"].append("training-qualified.png")
 
+            result["checkpoint"] = "click_qualified_promotion_control"
             with page.expect_response(
                     lambda r: "/api/episodes/graduation/promote" in r.url
                     and r.request.method == "POST") as promote_info:
                 promote.nth(enabled[0]).click()
+            result["checkpoint"] = "read_promotion_response"
             promote_response = promote_info.value
             promote_body = promote_response.json()
             result["requests"].append({
