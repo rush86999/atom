@@ -674,6 +674,7 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -698,7 +699,16 @@ database.get_db_session = sessions
 
 class Guest:
     async def execute_python(self, *args, **kwargs):
-        assert phase == "commit", "Replay entered the guest"
+        assert phase == "commit", "Another worker entered the guest"
+        peer = subprocess.run(
+            [sys.executable, __file__, "overlap", canvas_id, with_asset],
+            capture_output=True, text=True, timeout=45,
+        )
+        assert peer.returncode == 0, peer.stderr[-3000:]
+        line = next(line for line in peer.stdout.splitlines() if line.startswith("MINI_APP_PROCESS "))
+        result = json.loads(line.removeprefix("MINI_APP_PROCESS "))
+        assert result["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED", result
+        print("MINI_APP_OVERLAP_REFUSED", flush=True)
         return SimpleNamespace(
             stdout="", stderr="", exit_code=0,
             metadata={"state_envelope": {
@@ -728,6 +738,8 @@ result = asyncio.run(mini_app_run(
 print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 '''
         scratch = world.tmp_path
+        child_path = scratch / "operation_worker.py"
+        child_path.write_text(child, encoding="utf-8")
         env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR") if key in os.environ}
         env.update(
             TESTING="1", PYTHONDONTWRITEBYTECODE="1",
@@ -739,14 +751,15 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         )
         asset_arg = "yes" if with_asset else "no"
         first = subprocess.run(
-            [sys.executable, "-c", child, "commit", canvas_id, asset_arg],
+            [sys.executable, str(child_path), "commit", canvas_id, asset_arg],
             cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
         )
         assert first.returncode == 73, first.stderr[-3000:]
         assert "MINI_APP_PROCESS " not in first.stdout
+        assert first.stdout.count("MINI_APP_OVERLAP_REFUSED") == 1
 
         second = subprocess.run(
-            [sys.executable, "-c", child, "replay", canvas_id, asset_arg],
+            [sys.executable, str(child_path), "replay", canvas_id, asset_arg],
             cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
         )
         assert second.returncode == 0, second.stderr[-3000:]
