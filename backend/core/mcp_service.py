@@ -434,7 +434,8 @@ class MCPService:
                 logger.error("MCP server %s refresh failed: %s", server_id, e)
 
     async def call_external_tool(
-        self, server_id: str, tool_name: str, arguments: Dict[str, Any]
+        self, server_id: str, tool_name: str, arguments: Dict[str, Any],
+        *, raise_on_tool_error: bool = False,
     ) -> Any:
         """Invoke a tool on a registered external MCP server via its live client.
 
@@ -446,6 +447,8 @@ class MCPService:
             raise MCPClientError(
                 f"Server {server_id} is not connected; call register_server first"
             )
+        if raise_on_tool_error:
+            return await client.call_tool(tool_name, arguments, raise_on_tool_error=True)
         return await client.call_tool(tool_name, arguments)
 
     async def get_available_tools(self, workspace_id: Optional[str] = None) -> List[MCPTool]:

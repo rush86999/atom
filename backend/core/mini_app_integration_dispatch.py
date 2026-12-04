@@ -215,7 +215,9 @@ async def execute_mcp(server_id: str, tool_name: str, args: Dict[str, Any]) -> D
     try:
         from core.mcp_service import mcp_service
 
-        result = await mcp_service.call_external_tool(server_id, tool_name, args)
+        result = await mcp_service.call_external_tool(
+            server_id, tool_name, args, raise_on_tool_error=True,
+        )
         return {"ok": True, "data": result, "backend": MCP, "service": server_id, "action": tool_name}
     except Exception as e:  # noqa: BLE001
         logger.warning("mcp %s.%s failed: %s", server_id, tool_name, e)

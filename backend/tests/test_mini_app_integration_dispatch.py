@@ -152,27 +152,37 @@ class TestDispatchExecute:
         assert seen_integration_id["v"] == "@activepieces/piece-slack"
 
     @pytest.mark.asyncio
-    async def test_mcp_executes_via_call_external_tool(self, monkeypatch):
-        called = {}
+    @pytest.mark.parametrize("tool_error", [False, True])
+    async def test_mcp_dispatch_preserves_protocol_verdict(self, monkeypatch, tool_error):
+        from unittest.mock import AsyncMock
 
-        async def fake_call(server_id, tool_name, args):
-            called.update(server_id=server_id, tool_name=tool_name, args=args)
-            return {"rows": [1, 2]}
+        from core import mcp_service
+        from core.mcp_client import MCPClient
 
-        class FakeMcp:
-            tools_cache = {"ext-server": [{"name": "custom.query"}]}
-
-            async def call_external_tool(self, server_id, tool_name, args):
-                return await fake_call(server_id, tool_name, args)
-
-        monkeypatch.setattr("core.mcp_service.mcp_service", FakeMcp())
+        service = mcp_service.MCPService()
+        client = MCPClient("ext-server", {"transport": "stdio", "command": "unused-test-command"})
+        text = "Error: example text"
+        rpc = AsyncMock(return_value={
+            "content": [{"type": "text", "text": text}],
+            "isError": tool_error,
+        })
+        monkeypatch.setattr(client, "_rpc", rpc)
+        service.external_clients["ext-server"] = client
+        service.tools_cache = {"ext-server": [{"name": "custom.query"}]}
+        monkeypatch.setattr(mcp_service, "mcp_service", service)
         monkeypatch.setattr(disp, "_resolve_native", lambda service: False)
         monkeypatch.setattr(disp, "_resolve_piece", _always_false)
-        result = await disp.dispatch("custom", "query", {"sql": "1"}, tenant_id="t1", db=None)
-        assert result["ok"] is True
-        assert called["server_id"] == "ext-server"
-        assert called["tool_name"] == "custom.query"
+
+        result = await disp.dispatch("custom", "query", {"id": 1}, tenant_id="t1", db=None)
+
         assert result["backend"] == "mcp"
+        assert result["ok"] is not tool_error
+        if tool_error:
+            assert result["error"] == "failed"
+            assert "data" not in result
+        else:
+            assert result["data"] == text
+        rpc.assert_awaited_once_with("tools/call", {"name": "custom.query", "arguments": {"id": 1}})
 
     @pytest.mark.asyncio
     async def test_not_found_returns_error(self, monkeypatch):
