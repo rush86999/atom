@@ -1155,10 +1155,18 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
-    async def test_delete_leaves_unpublished_bytes_untouched(self, world, entry_point):
-        from api.mini_app_routes import delete_instance_asset
+    @pytest.mark.parametrize("published", [False, True])
+    async def test_delete_requires_published_asset(self, world, entry_point, published):
+        from io import BytesIO
+
+        from api.mini_app_routes import (
+            delete_instance_asset,
+            download_instance_asset,
+            upload_instance_asset,
+        )
         from core.mini_app_service import _execute_storage_op
         from core.mini_app_storage import get_mini_app_storage
+        from fastapi import HTTPException, UploadFile
 
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
@@ -1166,22 +1174,36 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
             app_id=app_id, installer="alice", tenant_id="tenant-a", workspace_id="ws-a",
         )
         storage = get_mini_app_storage("tenant-a", canvas_id)
-        storage.store("unpublished.txt", b"retained bytes")
+        key = "asset.txt"
+        data = b"retained bytes"
 
         with world.Session() as db:
+            actor = db.get(User, "alice")
+            if published:
+                await upload_instance_asset(canvas_id, key, UploadFile(file=BytesIO(data)), actor, db)
+                physical_key = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one().storage_key
+                assert physical_key != key
+                assert (await download_instance_asset(canvas_id, key, actor, db)).body == data
+            else:
+                physical_key = key
+                storage.store(key, data)
+
             if entry_point == "route":
-                outcome = await delete_instance_asset(
-                    canvas_id, "unpublished.txt", db.get(User, "alice"), db,
-                )
-                assert outcome["deleted"] is False
+                outcome = await delete_instance_asset(canvas_id, key, actor, db)
+                assert outcome["deleted"] is published
             else:
                 outcome = _execute_storage_op(
-                    {"op": "delete", "key": "unpublished.txt"}, storage, db,
+                    {"op": "delete", "key": key}, storage, db,
                     db.get(Canvas, canvas_id), db.get(MiniApp, app_id),
                 )
-                assert outcome["ok"] is False
-                assert outcome["error"] == "not_found"
-            assert storage.retrieve("unpublished.txt") == b"retained bytes"
+                assert outcome["ok"] is published
+                if not published:
+                    assert outcome["error"] == "not_found"
+
+            with pytest.raises(HTTPException) as missing:
+                await download_instance_asset(canvas_id, key, actor, db)
+            assert missing.value.status_code == 404
+            assert storage.retrieve(physical_key) == data
             assert db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).count() == 0
 
     @pytest.mark.asyncio
