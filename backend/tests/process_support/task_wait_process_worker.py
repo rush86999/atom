@@ -309,10 +309,46 @@ def _add_invoice(client, run_id: str, scratch: Path):
         })
 
 
+def _resume_supplier_quote(args, scratch: Path) -> int:
+    import api.assignment_routes as routes
+    from core.employee_adaptation import WorkAdaptationProposal
+    from core.employee_work_requests import QuoteCalculationRequest
+
+    case = json.loads((scratch / "supplier-quote-resume.json").read_text())
+    os.environ["ATOM_DATA_DIR"] = str(scratch)
+    calls = []
+
+    async def adaptation(context, observations, **kwargs):
+        calls.append("quote_calculation")
+        return {
+            "proposal": WorkAdaptationProposal(
+                decision="replan", reason="calculate after the original lead reply",
+                observation_ids=[row["observation_id"] for row in observations],
+                work_request=QuoteCalculationRequest.model_validate(case["request"]),
+            ).model_dump(),
+            "source": "model", "technical_fallback": False, "errors": [],
+        }
+
+    routes.propose_adaptation = adaptation
+    routes._employee_llm = lambda *args, **kwargs: object()
+    with build_client() as client:
+        reply = client.post(
+            f"/api/assignments/{args.run_id}/responses/{case['correlation_id']}",
+            json=case["reply"],
+        )
+    _write_json(args.report, {
+        "pid": os.getpid(), "status_code": reply.status_code,
+        "body": reply.json(), "adaptation_calls": calls,
+    })
+    return 0
+
+
 def main() -> int:
     args = _parse_args()
     scratch = Path(args.scratch).resolve()
     _prepare_environment(scratch)
+    if args.phase == "quote-lead-reply":
+        return _resume_supplier_quote(args, scratch)
 
     calls: list = []
     install_controlled_transport(calls)

@@ -5106,15 +5106,16 @@ def test_no_suitable_reasoning_route_is_durable_and_business_safe(
         "cancelled")
 
 
-@pytest.mark.parametrize("item, confirmed, expected, mailbox", [
-    ("SC-1", "10.00", "131.25", False),
-    ("SC-1", "10.00", "131.25", True),
-    ("SC-1", "91.00", None, False),
-    ("SC-01", "10.00", None, False),
-    ("SC-1", "Supplier confirms USD 10.00 per unit", None, False),
+@pytest.mark.parametrize("item, confirmed, expected, mailbox, restart", [
+    ("SC-1", "10.00", "131.25", False, False),
+    ("SC-1", "10.00", "131.25", False, True),
+    ("SC-1", "10.00", "131.25", True, False),
+    ("SC-1", "91.00", None, False, False),
+    ("SC-01", "10.00", None, False, False),
+    ("SC-1", "Supplier confirms USD 10.00 per unit", None, False, False),
 ])
 def test_reviewed_quote_binds_confirmed_supplier_price(
-        route_env, tmp_path, monkeypatch, request, item, confirmed, expected, mailbox):
+        route_env, tmp_path, monkeypatch, request, item, confirmed, expected, mailbox, restart):
     import docx
 
     from core.employee_adaptation import WorkAdaptationProposal
@@ -5319,11 +5320,31 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
             "response": "7 business days", "source": "named supplier contact",
             "reply_id": "supplier-confirmed-lead",
         }
-        lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json=lead_reply)
-        assert lead.status_code == 200, lead.text
+        if restart:
+            import os
+            from tests.test_task_wait_process_recovery import _spawn
+
+            before = lifecycle.get_assignment(run_id)
+            price_step, = (
+                step for step in before["steps"]
+                if (step.get("external_response") or {}).get("correlation_id") == price_wait
+            )
+            saved_price = price_step["external_response"]
+            (tmp_path / "supplier-quote-resume.json").write_text(json.dumps({
+                "correlation_id": lead_wait, "reply": lead_reply,
+                "request": requests[-1].model_dump(mode="json"),
+            }))
+            child, report, _ = _spawn(tmp_path, "quote-lead-reply", run_id=run_id)
+            assert child.returncode == 0, child.stderr
+            assert report["pid"] != os.getpid()
+            assert report["status_code"] == 200, report
+            assert report["adaptation_calls"] == ["quote_calculation"], report
+        else:
+            lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json=lead_reply)
+            assert lead.status_code == 200, lead.text
     final = lifecycle.get_assignment(run_id)
     quote = next((step for step in final["steps"] if step["adapter"] == "quote.calculate"), None)
-    assert called == ["await_evidence", "await_evidence", "quote_calculation"]
+    assert called == ["await_evidence", "await_evidence"] + ([] if restart else ["quote_calculation"])
     assert quote is not None
     if expected is None:
         assert quote["status"] == "waiting"
@@ -5342,6 +5363,9 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert receipt["correlation_id"] == price_wait
         assert receipt["item_id"] == item
         assert receipt["material_sha256"]
+        if restart:
+            assert receipt["material_sha256"] == saved_price["material_sha256"]
+            assert receipt["reply_id"] == saved_price["reply_id"]
         lead_receipt, = quote["result"]["calculation_receipt"][
             "confirmed_supplier_lead_times"]
         assert lead_receipt["correlation_id"] == lead_wait
@@ -5372,4 +5396,4 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
             step for step in reloaded["steps"] if step["adapter"] == "quote.calculate")
         assert replayed_quote["result"] == quote["result"]
         assert artifact.read_bytes() == original_bytes
-        assert called == ["await_evidence", "await_evidence", "quote_calculation"]
+        assert called == ["await_evidence", "await_evidence"] + ([] if restart else ["quote_calculation"])
