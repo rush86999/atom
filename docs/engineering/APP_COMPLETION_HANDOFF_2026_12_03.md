@@ -815,3 +815,14 @@ and [Learning screen PR #1192](https://github.com/rush86999/atom/pull/1192)
 now target main and are ready for review. Their new heads `9d15e78ae`
 and `fcd00a5c4` preserve the verified integration trees `ac80565d9` and
 `c80839193`. These successors still require exact-head hosted checks.
+
+The scoped email lesson has a distinct post-promotion consumer gap. A
+controlled API test promoted the exact USD 12.50 freight statement, changed
+the persisted source to USD 15.00, and called the ordinary lesson reader in
+a fresh database session without revisiting Learning. The reader still
+returned the USD 12.50 lesson. The before-promotion edit twin still refused
+promotion. Retain both outcomes and the negative fixture at the locator
+`/private/tmp/atom-agent-cli/email-lesson-runtime-proof`. The next repair
+must bind screened email provenance at promotion and withhold stale guidance
+in both direct and sibling runtime consumption without mutating the caller
+session or requiring a review-panel visit.
