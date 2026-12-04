@@ -826,3 +826,16 @@ promotion. Retain both outcomes and the negative fixture at the locator
 must bind screened email provenance at promotion and withhold stale guidance
 in both direct and sibling runtime consumption without mutating the caller
 session or requiring a review-panel visit.
+
+The repaired main-target [Learning PR #1192](https://github.com/rush86999/atom/pull/1192)
+at `9a2a39710` binds the screened statement revision and authored digest
+at promotion. Runtime lesson selection rechecks that binding for the
+original agent and workspace peers. The controlled edit now withholds the
+old lesson in both paths without opening the review page. Python 3.14
+passed all 45 Learning and native-chat route tests, and Python 3.11 passed
+29 Learning routes and the final own/sibling pair. The local final 3.14
+log is `/private/tmp/atom-agent-cli/email-lesson-runtime-final-314.log`.
+Fresh [CI](https://github.com/rush86999/atom/actions/runs/47437535238) and
+[Docker](https://github.com/rush86999/atom/actions/runs/47437535085) are
+required on that head. This evidence covers the exact controlled statement
+and source edit. Live mailbox refresh and general semantic transfer remain open.
