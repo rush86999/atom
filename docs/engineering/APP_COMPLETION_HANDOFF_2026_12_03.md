@@ -869,3 +869,23 @@ The test used shared local frontend dependencies, mounted real document
 routes, fixture identity, scratch SQLite and real LanceDB. The unavailable
 and available embeddings were controlled. Exact fixture, logs, and exports
 are indexed at `/private/tmp/atom-agent-cli/offline-doc-browser-world`.
+
+## Concurrent final source delivery invokes adaptation twice
+
+A local controlled SQLite diagnostic at `a083685cd3b8b621b38952b20a0cd608ef5d8345`
+used the public assignment process worker. Startup recovery and the first
+source delivery ran in separate overlapping processes. Two subsequent
+processes submitted the same final source. Both received HTTP 200 and invoked
+adaptation once each. Only one response reported settling the invoice question
+and applying the USD 140.25 reconciliation. The peer response reported
+`planned` with no reconciliation. The exactly-one adaptation assertion failed
+before the final independent durable readback. This establishes duplicate
+adaptation dispatch under concurrent delivery. The diagnostic does not
+establish duplicate business effects or current-main/PostgreSQL behavior.
+
+Preserved world: `/private/tmp/atom-worker-overlap.TSr9KG` with process logs,
+individual response reports, fixture records and the SQLite database.
+The separate two-day elapsed world was untouched. Next, reproduce on current
+main and share a durable continuation claim across source delivery and
+startup recovery, with an interrupted-owner takeover control and a final
+independent result readback.
