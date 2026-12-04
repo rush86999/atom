@@ -1007,3 +1007,19 @@ or unfamiliar-task competence across domains.
 
 External-reply follow-up #1194 also passed all 27 focused Python 3.14 tests
 at `dc0f07dec`.
+
+### Feature-reference delivery merged
+
+[#1187](https://github.com/rush86999/atom/pull/1187) merged as
+`ddb606810` after 17 exact-head required successes. Its squash tree
+matches the verified preview. The README text was already on main at
+`f92e1b5de`; this merge updated its linked feature matrix and Docker
+deployment guide. Fresh main [CI](https://github.com/rush86999/atom/actions/runs/47443427886)
+and [Docker](https://github.com/rush86999/atom/actions/runs/47443427862)
+were queued separately.
+
+Recomputed clean integration previews against `ddb606810` for #1178 and
+#1186/#1188–#1193. Compared with their previous previews, only the two
+reference files changed in each tree. Exact preview hashes are retained
+at `/private/tmp/atom-agent-cli/verified-previews-ddb606810.tsv`.
+Pending hosted checks and final review still apply independently per PR.
