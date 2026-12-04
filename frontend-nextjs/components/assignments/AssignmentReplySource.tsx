@@ -17,12 +17,16 @@ export function AssignmentReplySource({
   taskVersion,
   replySourceBound,
   expectedAnswerKind,
+  answerExample,
+  onBound,
 }: {
   runId: string;
   questionId: string;
   taskVersion: number;
   replySourceBound?: boolean;
-  expectedAnswerKind?: 'text' | 'number' | 'boolean';
+  expectedAnswerKind?: "text" | "number" | "boolean";
+  answerExample?: string;
+  onBound?: () => void;
 }) {
   const [mailboxes, setMailboxes] = useState<Mailbox[] | null>(null);
   const [connection, setConnection] = useState("");
@@ -53,6 +57,7 @@ export function AssignmentReplySource({
     try {
       const saved = await bindAssignmentReplySource(runId, questionId, input);
       setResult({ ...saved, answer_kind: input.answer_kind });
+      onBound?.();
     } catch {
       setError("Reply setup could not be confirmed. Retry the same setup or reload the assignment.");
     } finally {
@@ -79,7 +84,11 @@ export function AssignmentReplySource({
         <>
           <p>Ask the sender to include this marker in the reply subject.</p>
           <code className="select-all break-all">[atom-reply:{result.correlation_token}]</code>
-          <p>Start the reply with <code>Answer: </code> followed by the {result.answer_kind} answer.</p>
+          {answerExample ? (
+            <p>State business or calendar days explicitly. For example, <code>{answerExample}</code>.</p>
+          ) : (
+            <p>Start the reply with <code>Answer: </code> followed by the {result.answer_kind} answer.</p>
+          )}
           <p>Reply deadline {new Date(result.expires_at).toLocaleString()}</p>
         </>
       ) : pending ? (

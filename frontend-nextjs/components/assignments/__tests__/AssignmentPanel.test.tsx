@@ -444,9 +444,11 @@ test("answers an open prerequisite with the selected authorized source", async (
 });
 
 
-test("explains a durable wait and delivers the source-bound answer", async () => {
+test.each([false, true])("explains a durable wait with mailbox bound=%s", async (bound) => {
   const waitingDetail = {
     ...detail,
+    task_version: 9,
+    can_assign_question_recipient: true,
     assignment: {
       ...detail.assignment,
       status: "waiting",
@@ -466,7 +468,9 @@ test("explains a durable wait and delivers the source-bound answer", async () =>
           result_summary: null,
           artifact_revision: null,
           gap_ids: [],
+          verified_reply_source_bound: bound,
           waiting: {
+            typed_binding: true,
             correlation_id: "await-abc",
             party: "warehouse receiving",
             fact: "received_quantity",
@@ -512,6 +516,13 @@ test("explains a durable wait and delivers the source-bound answer", async () =>
     "This blocks invoice reconciliation.");
   expect(panel.textContent).toContain(
     "Work that can continue: quote calculation.");
+  if (bound) {
+    expect(within(panel).getByText("Waiting for a reply from the verified mailbox.")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Recover reply marker" })).toBeInTheDocument();
+    expect(within(panel).queryByLabelText("Correlated response")).not.toBeInTheDocument();
+    return;
+  }
+  expect(within(panel).getByRole("button", { name: "Wait for a mailbox reply" })).toBeInTheDocument();
   fireEvent.change(
     within(panel).getByLabelText("Correlated response"),
     { target: { value: "received 2 units" } });

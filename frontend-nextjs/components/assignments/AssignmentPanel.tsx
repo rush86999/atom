@@ -1330,6 +1330,10 @@ export function AssignmentPanel({
                       .join(", ")}.`
                   : "No independent work is ready until the reply arrives."}
               </p>
+              {step.verified_reply_source_bound ? (
+                <p className="text-[10px]">Waiting for a reply from the verified mailbox.</p>
+              ) : (
+                <>
               <p className="text-[10px]">
                 Paste only the authorized response
                 {step.waiting.expected_answer_type
@@ -1388,6 +1392,8 @@ export function AssignmentPanel({
                 </Button>
                 </div>
               </div>
+                </>
+              )}
             </div>
           ) : null}
 
@@ -1400,6 +1406,9 @@ export function AssignmentPanel({
               questionId={step.step_id}
               taskVersion={detail.task_version}
               replySourceBound={step.verified_reply_source_bound}
+              onBound={() => void refreshDetail(detail.run_id)}
+              answerExample={step.waiting.expected_answer_type === "lead_time"
+                ? "Answer: 7 business days" : undefined}
               expectedAnswerKind={
                 ["price", "amount", "quantity"].includes(String(step.waiting.expected_answer_type))
                   ? "number"
