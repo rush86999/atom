@@ -21,6 +21,12 @@ const mockSubscribe = jest.fn();
 
 const mockCreateTeachingCanvas = jest.fn();
 const mockAttachTeachingAgent = jest.fn();
+const mockRecoverTeachingAttachment = jest.fn();
+
+jest.mock("@/lib/canvas-attachment-intent", () => ({
+  ...jest.requireActual("@/lib/canvas-attachment-intent"),
+  recoverCanvasAttachment: (...args: unknown[]) => mockRecoverTeachingAttachment(...args),
+}));
 
 jest.mock("next-auth/react", () => ({
   ...jest.requireActual("next-auth/react"),
@@ -170,6 +176,34 @@ describe("AgentsDashboard", () => {
     expect(mockCreateTeachingCanvas).toHaveBeenCalledTimes(1);
     expect(mockAttachTeachingAgent).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem("atom.canvas.attachment.teacher.teach-canvas")).toBeNull();
+  });
+
+  it("checks the original attachment after reload without creating another Canvas", async () => {
+    mockCreateTeachingCanvas.mockResolvedValue({ canvas_id: "teach-canvas" });
+    mockAttachTeachingAgent.mockRejectedValue(new Error("confirmation lost"));
+    mockRecoverTeachingAttachment.mockImplementation(async (intent) => ({
+      success: true, requested_role: intent.role, actor_id: intent.actorId,
+      canvas_id: intent.canvasId, agent_id: intent.agentId, operation_id: intent.operationId,
+      audit_id: intent.operationId, join_status: "already_present",
+      agents: [{ canvas_id: intent.canvasId, agent_id: intent.agentId }],
+      verification: { status: "already_applied", effect: "committed", audit_id: intent.operationId },
+    }));
+
+    const first = renderAgents(<AgentsDashboard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Teach a1" }));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "confirmation lost" }),
+    ));
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    const retained = JSON.parse(sessionStorage.getItem("atom.canvas.attachment.teacher.teach-canvas")!);
+    first.unmount();
+
+    renderAgents(<AgentsDashboard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Teach a1" }));
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/canvas/teach-canvas?agent_id=a1&side=training"));
+    expect(mockRecoverTeachingAttachment).toHaveBeenCalledWith(retained, "session-token");
+    expect(mockCreateTeachingCanvas).toHaveBeenCalledTimes(1);
+    expect(mockAttachTeachingAgent).toHaveBeenCalledTimes(1);
   });
 
   beforeEach(() => {
