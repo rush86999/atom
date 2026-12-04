@@ -454,7 +454,7 @@ class TestMiniAppStorage:
             storage.store(key, b"replacement")
         assert storage.retrieve(key) == b"original"
 
-    @pytest.mark.parametrize("status", [200, None])
+    @pytest.mark.parametrize("status", [200, 412, None])
     def test_cloud_generation_requires_confirmed_create(self, status):
         from types import SimpleNamespace
         from unittest.mock import Mock
@@ -466,24 +466,46 @@ class TestMiniAppStorage:
             new_asset_storage_key,
         )
 
-        client = Mock()
-        client.put_object.return_value = {"ResponseMetadata": {"HTTPStatusCode": status}}
-        service = SimpleNamespace(s3=client, bucket="test-bucket")
-        storage = MiniAppStorage(S3StorageBackend(service, "mini-apps"), "tenant", "canvas")
         key = new_asset_storage_key()
         scoped_key = f"mini-apps/tenant/canvas/{key}"
-        if status == 200:
-            assert storage.store(key, b"payload") == f"s3://test-bucket/{scoped_key}"
-        else:
+        request = {
+            "Bucket": "test-bucket",
+            "Key": scoped_key,
+            "Body": b"payload",
+            "ContentType": "application/octet-stream",
+            "IfNoneMatch": "*",
+        }
+        if status is None:
+            client = Mock()
+            client.put_object.return_value = {}
+            service = SimpleNamespace(s3=client, bucket=request["Bucket"])
+            storage = MiniAppStorage(S3StorageBackend(service, "mini-apps"), "tenant", "canvas")
             with pytest.raises(StorageMutationUnconfirmed):
                 storage.store(key, b"payload")
-        client.put_object.assert_called_once_with(
-            Bucket="test-bucket",
-            Key=scoped_key,
-            Body=b"payload",
-            ContentType="application/octet-stream",
-            IfNoneMatch="*",
-        )
+            client.put_object.assert_called_once_with(**request)
+            return
+
+        boto3 = pytest.importorskip("boto3")
+        from botocore import UNSIGNED
+        from botocore.config import Config
+        from botocore.exceptions import ClientError
+        from botocore.stub import Stubber
+
+        client = boto3.client("s3", region_name="us-east-1", config=Config(signature_version=UNSIGNED))
+        service = SimpleNamespace(s3=client, bucket=request["Bucket"])
+        storage = MiniAppStorage(S3StorageBackend(service, "mini-apps"), "tenant", "canvas")
+        with Stubber(client) as stub:
+            if status == 200:
+                stub.add_response("put_object", {"ResponseMetadata": {"HTTPStatusCode": 200}}, request)
+                assert storage.store(key, b"payload") == f"s3://test-bucket/{scoped_key}"
+            else:
+                stub.add_client_error(
+                    "put_object", "PreconditionFailed", http_status_code=412, expected_params=request,
+                )
+                with pytest.raises(ClientError) as exc:
+                    storage.store(key, b"payload")
+                assert exc.value.response["ResponseMetadata"]["HTTPStatusCode"] == 412
+            stub.assert_no_pending_responses()
 
     def test_path_traversal_rejected(self, tmp_path):
         from core.mini_app_storage import MiniAppStorage, LocalFileSystemBackend, validate_key
