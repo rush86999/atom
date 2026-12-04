@@ -20,6 +20,11 @@ const toast = jest.fn();
 const mockSubscribe = jest.fn();
 const mockOnMessage = jest.fn((_handler: any) => () => {});
 
+jest.mock("next-auth/react", () => ({
+  ...jest.requireActual("next-auth/react"),
+  useSession: () => ({ data: null }),
+}));
+
 jest.mock("next/router", () => ({
   useRouter: () => ({ push }),
 }));

@@ -12,6 +12,15 @@ import AgentsDashboard from "@/pages/agents/index";
 
 const mockToast = jest.fn();
 
+jest.mock("next-auth/react", () => ({
+  ...jest.requireActual("next-auth/react"),
+  useSession: () => ({ data: null }),
+}));
+
+jest.mock("@/lib/api", () => ({
+  apiClient: { fetch: (url: string, options?: RequestInit) => global.fetch(url, options) },
+}));
+
 jest.mock("next/router", () => ({
   useRouter: () => ({
     push: jest.fn(),
