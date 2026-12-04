@@ -30,7 +30,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import Text, cast
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.mini_app_runtime import get_miniapp_runtime, get_miniapp_rootfs_dir, is_docker_dev_selected
@@ -1951,9 +1951,20 @@ async def run_stateful(
                         refusal = reclaim_local_write()
                         if refusal is not None:
                             return refusal
-                        op_results.append(_execute_storage_op(
+                        outcome = _execute_storage_op(
                             valid, storage, db, canvas, app, created_by=user_id
-                        ))
+                        )
+                        op_results.append(outcome)
+                        if outcome.get("effect") == "unknown":
+                            return {
+                                "success": False,
+                                "error": "Mini-app storage outcome could not be verified.",
+                                "error_code": "MINI_APP_STORAGE_EFFECT_UNKNOWN",
+                                "effect": "unknown",
+                                "op_results": op_results,
+                                "record_results": record_results,
+                                "callbacks": meta.get("callbacks", []),
+                            }
                     else:
                         # Harness dry-run: propose the op, never execute it (no
                         # backend store, no MiniAppAsset rows, no commit).
@@ -2170,7 +2181,18 @@ def _execute_storage_op(
             return {"op": "delete", "key": key, "ok": ok}
     except Exception as e:  # noqa: BLE001
         logger.warning("storage_op %s %s failed: %s", op, key, e)
-        return {"op": op, "key": key, "ok": False, "error": "failed"}
+        outcome = {"op": op, "key": key, "ok": False, "error": "failed"}
+        if op in {"put", "delete"}:
+            # A storage mutation can take effect before either its response
+            # or the metadata commit fails. Roll back pending metadata so a
+            # later commit cannot turn that failure into an apparent success.
+            try:
+                db.rollback()
+            except SQLAlchemyError:
+                # Commit might already have completed before the error.
+                logger.warning("Could not roll back mini-app storage metadata")
+            outcome["effect"] = "unknown"
+        return outcome
     return {"op": op, "key": key, "ok": False, "error": "unknown_op"}
 
 

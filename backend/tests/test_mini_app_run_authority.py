@@ -30,7 +30,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 os.environ.setdefault("TESTING", "1")
@@ -637,6 +637,45 @@ class TestLegitimateRuns:
         assert world.counts(canvas_id)["records"] == (committed_effect == "record")
         assert world.state(canvas_id).version == 1
         world.broadcast_state.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("commit_event", ["before_commit", "after_commit"])
+    async def test_asset_commit_failure_stops_later_effects(self, world, commit_event):
+        from core.mini_app_storage import get_mini_app_storage
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+
+        @event.listens_for(world.Session, "before_commit")
+        def mark_asset_commit(db):
+            if any(isinstance(row, MiniAppAsset) for row in db.new):
+                if commit_event == "before_commit":
+                    raise RuntimeError("injected asset commit failure")
+                db.info["asset_commit"] = True
+
+        @event.listens_for(world.Session, "after_commit")
+        def fail_after_asset_commit(db):
+            if db.info.pop("asset_commit", False):
+                raise RuntimeError("injected asset response loss")
+
+        result = await _tool().mini_app_run({"canvas_id": canvas_id}, {"user_id": "alice"})
+
+        assert result["success"] is False
+        assert result["error_code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
+        assert result["op_results"] == [{
+            "op": "put", "key": "run.txt", "ok": False, "error": "failed",
+            "effect": "unknown",
+        }]
+        assert get_mini_app_storage("tenant-a", canvas_id).retrieve("run.txt") == b"hello"
+        counts = world.counts(canvas_id)
+        assert counts["assets"] == (commit_event == "after_commit")
+        assert counts["records"] == 0
+        assert world.state(canvas_id).version == 1
+        assert len(world.runtime.calls) == 1
+        world.broadcast_state.assert_not_awaited()
+        world.broadcast_db.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_peer_state_after_asset_commit_refuses_record_write(self, world, monkeypatch):
