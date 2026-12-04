@@ -140,7 +140,9 @@ Four additional separator-only empty-cell negative controls are pushed at **6981
 
 The existing `docs/engineering/work_orders/DOCUMENT_EMPTY_UNIT_REPAIR_2026_12_02.md` is on those unmerged branches, not assumed present on main. Native extraction scope excludes OCR, arbitrary layout, optional Docling, model grounding and whole-app competence.
 
-## Protected real-time trial
+## Protected real-time trial (historical 24-hour checkpoint)
+
+The original trial completed and its evidence merged in #1163 as `23d921c8d`. The snapshot below records the earlier wait. See the 48-hour recovery section for the measured result and limits.
 
 The original48hour trial at source `d6d9b82a85df` began December1 at21:34:17.517239UTC. Its actual24hour fresh-process checkpoint at86,404.72elapsed seconds retained the same job/execution/pending information request, zero board-task effects and zero controlled model calls. This is not a48hour pass or independent transport instrumentation. An earlier supervisor was replaced. At the evening check, PID 26344 was directly verified alive; check the process again before relying on any status file.
 
@@ -182,7 +184,7 @@ The controlled checks do not establish production service quality or close any o
 
 ## Original 48-hour recovery and reviewed merges
 
-- The original controlled 48-hour assignment trial passed at 172,866.57 elapsed seconds. A local loopback bind denial occurred before the first worker started or an answer could be submitted. A read-only check confirmed the original question remained pending with zero tasks. The subsequent permitted loopback attempt used the original database and clock. Read-only reconciliation found one original job, execution, question, and verified durable task, with an inert identical reply and HTTP 409 for a changed reply. [Evidence #1163](https://github.com/rush86999/atom/pull/1163) at `9ef0e3f1e` has five source and two artifact bindings checked against Git. Hosted and final review remain pending. Preserve the scratch world and both attempt records. Goal 10 remains open.
+- The original controlled 48-hour assignment trial passed at 172,866.57 elapsed seconds. A local loopback bind denial occurred before the first worker started or an answer could be submitted. A read-only check confirmed the original question remained pending with zero tasks. The subsequent permitted loopback attempt used the original database and clock. Read-only reconciliation found one original job, execution, question, and verified durable task, with an inert identical reply and HTTP 409 for a changed reply. [Evidence #1163](https://github.com/rush86999/atom/pull/1163) at `9ef0e3f1e` has five source and two artifact bindings checked against Git. All 17 required checks passed on the evidence head before #1163 merged as `23d921c8d`. Preserve the scratch world and both attempt records. Goal 10 remains open.
 - [#1151](https://github.com/rush86999/atom/pull/1151) merged as `fe912aa10` after 17 trusted exact-head successes. Harness patch persistence requires structural validation and a rollback snapshot. The snapshot is process-local.
 - [#1149](https://github.com/rush86999/atom/pull/1149) merged as `50dae219e` after 17 trusted exact-head successes. All 154 artifact paths in the original [#1133](https://github.com/rush86999/atom/pull/1133) match the corresponding Git blobs now on main. Preserve the original PR and its neutral scanner record as historical provenance.
 - [#1157](https://github.com/rush86999/atom/pull/1157) merged as `e45f8bb34` after 17 trusted exact-head successes. Workflow-template preflight uses a captured selection and records usage after accepted dispatch. The three squash commits match their respective reviewed merge trees. Verify main's post-merge runs.
