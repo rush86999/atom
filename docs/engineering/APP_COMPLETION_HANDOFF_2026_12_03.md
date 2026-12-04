@@ -1116,3 +1116,24 @@ This reproduces the current public cache-only procedure. It does not
 measure API, full governance checks, cold startup or production
 throughput. Neither the historical claim score nor the current README
 was changed based on this microbenchmark.
+
+### Personal Edition API benchmark and draft reconciliation
+
+[PR #1198](https://github.com/rush86999/atom/pull/1198) at `4d27cb207`
+replaces the outdated permissive governance latency check with 30 real
+allowed decisions through the mounted API in the default Personal Edition
+workspace. The fixture preflights blocked and missing-agent outcomes.
+Four selected benchmark cases passed on both interpreters. Measured median
+was 7.37 ms on Python 3.11 and 7.87 ms on Python 3.14, with SQLite and an
+injected identity. This change is test-only.
+
+The separate real-workspace finding is still open: the route builds the
+governance service in the default workspace. The original failure and
+trial patch are retained under `/private/tmp/atom-governance-*`. The trial
+passed the real-workspace benchmark and failed 13 of 20 selected route
+regressions. Before submission, verify current-actor scope, shared registry
+compatibility, service-session lookup and the existing response contract.
+
+At main `ddb606810`, #1116 has 68/76 changed paths identical, #1114 has
+48/60, and #1101 has 48/59. All three have remaining code or contract
+differences. Leave them open pending path-by-path reconciliation.
