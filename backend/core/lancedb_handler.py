@@ -869,15 +869,23 @@ class LanceDBHandler:
     def _reembed_row(self, row: dict[str, Any], target_dim: int) -> dict[str, Any]:
         """Return a copy of ``row`` whose ``vector`` is re-embedded.
 
-        A failed/empty/wrong-dimension embed degrades to the zero vector at
-        the table's dimension (the row must still exist), exactly as before.
+        A failed embed retains the row. An unembedded document keeps its
+        null vector, while existing embedded rows retain the zero fallback.
         """
         text = row.get("text") or row.get("content") or ""
         vec = self._coerce_embedding_vector(self.embed_text(text))
         if vec is None or len(vec) != target_dim:
-            vec = [0.0] * target_dim
+            vec = None if row.get("vector") is None else [0.0] * target_dim
         migrated = dict(row)
         migrated["vector"] = vec
+        if row.get("vector") is None and vec is not None:
+            try:
+                metadata = json.loads(row.get("metadata") or "{}")
+            except (TypeError, ValueError):
+                metadata = None
+            if isinstance(metadata, dict):
+                metadata.pop("embedding_status", None)
+                migrated["metadata"] = json.dumps(metadata)
         return migrated
 
     @staticmethod
@@ -1421,6 +1429,7 @@ class LanceDBHandler:
         doc_id: Union[str, None] = None,
         skip_ai_triggers: bool = False,
         extra_columns: Union[dict[str, Any], None] = None,
+        allow_unembedded: bool = False,
     ) -> bool:
         """
         Add a single document to memory
@@ -1437,6 +1446,7 @@ class LanceDBHandler:
             doc_id: Optional document ID (will generate if not provided)
             skip_ai_triggers: If True, skip AI trigger coordinator and workflow triggers
                              (Use for system-generated updates to prevent loops)
+            allow_unembedded: Permit documents to retain text with a null vector.
             extra_columns: Optional dict of top-level columns merged into the
                 record. These ARE natively filterable via ``filter_str`` (e.g.
                 ``outcome``, ``agent_id``) — the discriminator fields that
@@ -1486,7 +1496,12 @@ class LanceDBHandler:
             # Generate embedding
             embedding = self.embed_text(text)
             if embedding is None:
-                return False
+                if not allow_unembedded or table_name != "documents":
+                    return False
+                metadata = {**(metadata or {}), "embedding_status": "unavailable"}
+            vector = None
+            if embedding is not None:
+                vector = embedding.tolist() if hasattr(embedding, "tolist") else list(embedding)
 
             # Use provided doc_id or generate new one
             if doc_id is None:
@@ -1508,7 +1523,7 @@ class LanceDBHandler:
                 "source": source,
                 "metadata": serialized_metadata,
                 "created_at": datetime.now(timezone.utc).isoformat(),
-                "vector": embedding.tolist() if hasattr(embedding, "tolist") else list(embedding),
+                "vector": vector,
             }
             # Top-level filterable columns (outcome, agent_id, …). These must
             # be real columns — NOT inside the serialized metadata JSON — so
@@ -1547,7 +1562,12 @@ class LanceDBHandler:
                                     f"Could not migrate columns {missing} on "
                                     f"'{table_name}': {col_err}"
                                 )
-                    self._add_with_retry(table, [record])
+                    records = [record]
+                    if vector is None:
+                        # Preserve the fixed-size vector type even in a batch
+                        # where the only vector is null.
+                        records = pa.Table.from_pylist(records, schema=table.schema)
+                    self._add_with_retry(table, records)
                 logger.info(f"Document added to '{table_name}': {doc_id}")
                 return True
             except Exception as e:

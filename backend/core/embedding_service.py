@@ -42,6 +42,14 @@ except ImportError:
     logger.warning("NumPy not available, some features will be limited")
 
 
+def local_embedding_files_only() -> bool:
+    """Whether model loading is explicitly restricted to local files."""
+    return any(
+        os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+        for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+    )
+
+
 class EmbeddingProvider:
     """Supported embedding providers"""
     FASTEMBED = "fastembed"  # Default: Fast, local, ONNX-based
@@ -288,11 +296,7 @@ class EmbeddingService:
                 from fastembed import TextEmbedding
 
                 logger.info(f"Loading FastEmbed model: {model}")
-                offline = any(
-                    os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
-                    for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
-                )
-                if offline:
+                if local_embedding_files_only():
                     client = TextEmbedding(model_name=model, local_files_only=True)
                 else:
                     client = TextEmbedding(model_name=model)

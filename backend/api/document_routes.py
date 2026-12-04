@@ -534,6 +534,7 @@ async def _upsert_document(
     user_id: str,
     workspace_id: Optional[str] = None,
     extra_columns: Optional[Dict[str, Any]] = None,
+    allow_unembedded: bool = False,
 ) -> str:
     """Content-aware upsert on a stable doc key.
 
@@ -552,6 +553,7 @@ async def _upsert_document(
         user_id=user_id,
         workspace_id=workspace_id,
         extra_columns=extra_columns,
+        allow_unembedded=allow_unembedded,
     )
     if result == "write_failed":
         raise RuntimeError("LanceDB add_document returned False")
@@ -1090,7 +1092,9 @@ async def upload_document(
         materialized_path = upload_root / f"{doc_id}.{file_ext or 'bin'}"
         materialized_path.write_bytes(content_bytes)
         from core.doc_freshness_service import extraction_content_hash
+        from core.embedding_service import local_embedding_files_only
 
+        allow_unembedded = file_ext == "txt" and local_embedding_files_only()
         metadata = {
             "source": "upload",
             "size": len(content_bytes),
@@ -1122,6 +1126,7 @@ async def upload_document(
             # (core/lancedb_handler.py search): without the stamp the row is
             # permanently invisible even in the right workspace store.
             extra_columns={"freshness_status": "fresh"},
+            allow_unembedded=allow_unembedded,
         )
         if upsert_status == "skipped_revoked":
             raise router.error_response(
@@ -1202,6 +1207,13 @@ async def upload_document(
                 status_code=503,
             ) from None
         
+        if allow_unembedded:
+            stored = await asyncio.to_thread(
+                lancedb_handler.get_document_by_id, "documents", doc_id)
+            stored_metadata = (stored or {}).get("metadata") or {}
+            if stored_metadata.get("embedding_status") == "unavailable":
+                metadata["embedding_status"] = "unavailable"
+
         return DocumentResponse(
             id=doc_id,
             title=filename,
