@@ -532,7 +532,10 @@ class TestLegitimateRuns:
         assert world.counts(canvas_id)["records"] == 1
 
     @pytest.mark.asyncio
-    async def test_state_only_replay_reads_exact_original_commit(self, world, monkeypatch):
+    @pytest.mark.parametrize("lose_response", [False, True])
+    async def test_state_only_replay_reads_exact_original_commit(self, world, monkeypatch, lose_response):
+        from core.models import TaskOperationRecord
+
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
         canvas_id = world.instance(app_id=app_id, installer="alice",
@@ -548,7 +551,26 @@ class TestLegitimateRuns:
         monkeypatch.setattr(world.runtime, "execute_python", state_only)
         request = {"canvas_id": canvas_id}
         context = {"user_id": "alice", "operation_id": "state-only"}
-        assert (await _tool().mini_app_run(request, context))["success"] is True
+        loss_injected = False
+        if lose_response:
+            @event.listens_for(world.Session, "before_commit")
+            def detect_terminal_receipt(db):
+                if not loss_injected and db.query(TaskOperationRecord).filter_by(
+                    operation_id="state-only", status="succeeded",
+                ).first() is not None:
+                    db.info["lose_response"] = True
+
+            @event.listens_for(world.Session, "after_commit")
+            def lose_committed_response(db):
+                nonlocal loss_injected
+                if db.info.pop("lose_response", False):
+                    loss_injected = True
+                    raise RuntimeError("injected loss after state and receipt commit")
+
+        first = await _tool().mini_app_run(request, context)
+        assert first["success"] is not lose_response
+        if lose_response:
+            assert first["error_code"] == "MINI_APP_STATE_EFFECT_UNKNOWN"
 
         replay = await _tool().mini_app_run(request, context)
         assert replay == {
@@ -561,7 +583,7 @@ class TestLegitimateRuns:
         mismatch = await _tool().mini_app_run(request, context)
         assert mismatch["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
         assert len(world.runtime.calls) == 1
-        world.broadcast_state.assert_awaited_once()
+        assert world.broadcast_state.await_count == (0 if lose_response else 1)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("guest_finishes", [True, False])
