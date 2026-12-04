@@ -3540,6 +3540,60 @@ register_postcondition("mini_app_revert_logic")(
     _mini_app_logic_postcondition("revert"))
 
 
+@register_postcondition("mini_app_run")
+async def _verify_mini_app_run(ctx: Dict[str, Any]) -> OracleResult:
+    """Read the state and receipt committed for this authorized operation."""
+    action = "mini_app_run"
+    operation, request, tenant, workspace, actor_id, canvas_id = (
+        str(ctx.get(f"_oracle_expected_{key}") or "").strip()
+        for key in ("operation_id", "request_sha256", "tenant_id", "workspace_id", "actor_id", "canvas_id")
+    )
+    if not all((operation, request, tenant, workspace, actor_id, canvas_id)):
+        return OracleResult(action, False, "incomplete original mini-app operation identity")
+
+    def _read(db):
+        from core.canvas_authority import require_active_actor, require_canvas_active, require_canvas_read
+        from core.models import Canvas, CanvasLogic, CanvasState, TaskOperationRecord
+
+        actor = require_active_actor(db, actor_id)
+        require_canvas_read(db, canvas_id, actor)
+        require_canvas_active(db, canvas_id)
+        canvas = db.get(Canvas, canvas_id)
+        state = db.query(CanvasState).filter_by(canvas_id=canvas_id, tenant_id=tenant).one_or_none()
+        logic = db.query(CanvasLogic).filter_by(canvas_id=canvas_id).one_or_none()
+        row = db.query(TaskOperationRecord).filter_by(
+            workspace_id=workspace, tenant_id=tenant, run_id="mini-app-run",
+            idempotency_key=operation, operation_id=operation,
+            operation_type="mini_app:run", status="succeeded",
+        ).one_or_none()
+        return canvas, state, logic, row
+
+    try:
+        canvas, state, logic, row = _fresh_read_with_db(ctx, _read)
+        if canvas is None or state is None or logic is None or row is None:
+            return OracleResult(action, False, "original state receipt or target is absent")
+        receipt = row.result_json
+        from core.mini_app_service import logic_source_sha256
+
+        verified = (
+            canvas.tenant_id == tenant and canvas.workspace_id == workspace
+            and isinstance(receipt, dict)
+            and receipt.get("kind") == "mini_app_state"
+            and receipt.get("actor_id") == actor_id
+            and receipt.get("canvas_id") == canvas_id
+            and receipt.get("app_id") == canvas.mini_app_id
+            and receipt.get("request_sha256") == request
+            and receipt.get("controller_sha256") == logic_source_sha256(logic.source)
+            and receipt.get("state_id") == state.id
+            and receipt.get("version") == state.version
+            and receipt.get("state_sha256") == _content_digest(state.state)
+        )
+        return OracleResult(action, verified, "original state receipt matches" if verified
+                            else "original state receipt does not match current material")
+    except Exception as exc:
+        return OracleResult(action, False, f"mini-app state readback unavailable: {type(exc).__name__}")
+
+
 @register_postcondition("mini_app_db_write")
 async def _verify_mini_app_db_write(ctx: Dict[str, Any]) -> OracleResult:
     """Verify exact record ids/sequences/material for one record mutation."""

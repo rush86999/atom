@@ -535,6 +535,8 @@ class TestLegitimateRuns:
     @pytest.mark.parametrize("lose_response", [False, True])
     async def test_state_only_replay_reads_exact_original_commit(self, world, monkeypatch, lose_response):
         from core.models import TaskOperationRecord
+        from core.oracle import validate
+        from core.oracle.request_expectations import build_request_expectations
 
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
@@ -577,11 +579,21 @@ class TestLegitimateRuns:
             "success": True, "replayed": True, "version": 2,
             "state": {"n": 1}, "operation_id": "state-only",
         }
+        expected = build_request_expectations(
+            "mini_app_run", request, operation_id="state-only",
+            tenant_id="tenant-a", workspace_id="ws-a", actor_id="alice",
+        )
+        verified = await validate("mini_app_run", expected)
+        assert verified.verified, verified.evidence
+        wrong_request = {**expected, "_oracle_expected_request_sha256": "0" * 64}
+        assert not (await validate("mini_app_run", wrong_request)).verified
+
         with world.Session() as peer:
             peer.query(CanvasState).filter_by(canvas_id=canvas_id).one().state = {"n": 80}
             peer.commit()
         mismatch = await _tool().mini_app_run(request, context)
         assert mismatch["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert not (await validate("mini_app_run", expected)).verified
         assert len(world.runtime.calls) == 1
         assert world.broadcast_state.await_count == (0 if lose_response else 1)
 

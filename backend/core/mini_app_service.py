@@ -1612,6 +1612,7 @@ async def run_stateful(
     initial_state: Optional[Dict[str, Any]] = None,
     expected_source_sha256: Optional[str] = None,
     operation_id: Optional[str] = None,
+    request_sha256: str = "",
 ) -> Dict[str, Any]:
     """Run the mini-app logic once (stateful controller run).
 
@@ -1747,6 +1748,7 @@ async def run_stateful(
                 claim_hash = _json_sha256({
                     "actor": user_id, "actor_scope": frozen_actor_scope,
                     "canvas": canvas_id, "instance": frozen_scope, "inputs": inputs or {},
+                    "request_sha256": request_sha256,
                     "controller": logic_source_sha256(logic_source),
                     "scopes": list(scopes), "agent": agent_id, "manifest": manifest,
                 })
@@ -2141,6 +2143,9 @@ async def run_stateful(
                         TaskOperationRecord.status: SUCCEEDED,
                         TaskOperationRecord.result_json: {
                             "kind": "mini_app_state", "state_id": saved.id,
+                            "canvas_id": canvas_id, "app_id": frozen_scope["mini_app_id"],
+                            "actor_id": user_id, "request_sha256": request_sha256,
+                            "controller_sha256": logic_source_sha256(logic_source),
                             "version": new_version, "state_sha256": _json_sha256(new_state),
                         },
                     }, synchronize_session=False)
