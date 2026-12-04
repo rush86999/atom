@@ -37,9 +37,7 @@ jobs:
           python -m pip install -r "$RUNNER_TEMP/invoice-product/backend/requirements.txt"
           cd "$RUNNER_TEMP/invoice-product/frontend-nextjs"
           npm ci --ignore-scripts
-          if ! test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'; then
-            ./node_modules/.bin/playwright install chrome
-          fi
+          ./node_modules/.bin/playwright install chromium
       - name: Replay lost response and verify the durable receipt
         run: |
           source="$RUNNER_TEMP/invoice-product"

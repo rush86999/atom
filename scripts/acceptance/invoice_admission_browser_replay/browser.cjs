@@ -5,7 +5,7 @@ let checkpoint = 'start';
   const front = process.env.PROJECT_FRONTEND;
   const back = process.env.NEXT_PUBLIC_API_URL;
   checkpoint = 'launch_browser';
-  const browser = await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking','--disable-default-apps','--no-first-run']});
+  const browser = await chromium.launch({headless:true,args:['--disable-background-networking','--disable-default-apps','--no-first-run']});
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(60000);
