@@ -17,6 +17,16 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December 4 merged evidence checkpoint
+
+| Goals | Merged evidence | Scope still open |
+| --- | --- | --- |
+| 5 and 14 | [#1174](https://github.com/rush86999/atom/pull/1174) stops subsequent mini-app writes after an uncertain storage mutation. [#1175](https://github.com/rush86999/atom/pull/1175) recovers the exact original local state and record effects after response loss without rerunning the guest. | The publication and generation successors still require their own delivery checks. External callbacks need independent effect verification. |
+| 10 and 11 | [#1163](https://github.com/rush86999/atom/pull/1163) resumes the original information wait after 48 actual hours in a controlled world. [#1164](https://github.com/rush86999/atom/pull/1164) separately verifies other work can proceed while the original waits across restart. [#1159](https://github.com/rush86999/atom/pull/1159) and [#1160](https://github.com/rush86999/atom/pull/1160) cover invoice admission, governed draft review, reply progression, owner escalation and exact-ledger settlement with controlled mail and time. | End-to-end elapsed-day work with a live third-party response and independent provider confirmation remains open. |
+| 16 and DOCS-REF-01 | The [merged architecture diagrams](https://github.com/rush86999/atom/blob/998b3b3e1bd8e47c2cecaddb8582d57e2de1c244/docs/reference/ARCHITECTURE_DIAGRAMS.md) describe Personal and PostgreSQL Compose topologies and link measured logical and named-point recovery. | The diagrams do not qualify production failover, sustained multi-worker operation or deployment. |
+
+See the [December 3 completion handoff](APP_COMPLETION_HANDOFF_2026_12_03.md) for exact heads, hosted runs and pending work.
+
 ## December2 current-schema SQL recovery — submitted controlled proof
 
 [PR1134](https://github.com/rush86999/atom/pull/1134) now carries source `97f8740a8dde` and [the current-schema record](POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md):383table counts/content digests, canonical recorded catalogs, sequences and seven heads match after logical restore. Two fresh restored canonical API processes pass normal-auth identity/scope/Canvas/owner-rule readbacks; source public state stays unchanged and the owned container is removed. PostgreSQL's own bounded CHECK reparse resolves a recorded cast-display difference; raw fingerprints and original negatives remain retained. Status behavior and a changed-CHECK distinction are checked.
