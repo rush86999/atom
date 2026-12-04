@@ -18,7 +18,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/personal-wheel"
           git rev-parse HEAD > "$RUNNER_TEMP/personal-wheel/executed-source.txt"
-          python -m pip wheel --no-deps -w "$RUNNER_TEMP/personal-wheel" backend
+          python -m pip wheel --no-deps -w "$RUNNER_TEMP/personal-wheel" ./backend
           python -m venv "$RUNNER_TEMP/personal-env"
           "$RUNNER_TEMP/personal-env/bin/python" -m pip install "$RUNNER_TEMP"/personal-wheel/*.whl
           "$RUNNER_TEMP/personal-env/bin/python" -m pip check
