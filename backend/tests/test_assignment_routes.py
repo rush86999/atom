@@ -5109,6 +5109,8 @@ def test_no_suitable_reasoning_route_is_durable_and_business_safe(
 ])
 def test_reviewed_quote_binds_confirmed_supplier_price(
         route_env, tmp_path, monkeypatch, item, confirmed, expected):
+    import docx
+
     from core.employee_adaptation import WorkAdaptationProposal
     from core.employee_work_requests import (
         AwaitEvidenceRequest, MoneyTerm, QuoteCalculationRequest, TaxTerm,
@@ -5125,7 +5127,7 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         AwaitEvidenceRequest(
             operation="await_evidence",
             fact="supplier delivery lead time", subject=item,
-            expected_from="named supplier contact", expected_answer_type="text",
+            expected_from="named supplier contact", expected_answer_type="lead_time",
             blocks="quote calculation", blocks_operation="quote_calculation",
         ),
         QuoteCalculationRequest(
@@ -5172,6 +5174,7 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         "teaching_terms": {"currency": "USD", "freight": "20.00",
                            "tax_basis": "none", "gross_margin": "0.20"},
         "authorized_actions": ["retrieve", "calculate"], "use_model": True,
+        "requested_output": "document",
     })
     assert start.status_code == 200, start.text
     run_id = start.json()["run_id"]
@@ -5202,8 +5205,15 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
     assert replay.status_code == 200, replay.text
     assert replay.json()["status"] == "already_applied"
     assert active_wait() == lead_wait
+    ambiguous_lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
+        "response": "7 days", "source": "named supplier contact",
+        "reply_id": "supplier-ambiguous-lead",
+    })
+    assert ambiguous_lead.status_code == 200, ambiguous_lead.text
+    assert ambiguous_lead.json()["conflict"]
+    assert active_wait() == lead_wait
     lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
-        "response": "Supplier confirms seven days", "value": "7 days", "source": "named supplier contact", "reply_id": "supplier-confirmed-lead",
+        "response": "7 business days", "source": "named supplier contact", "reply_id": "supplier-confirmed-lead",
     })
     assert lead.status_code == 200, lead.text
     final = lifecycle.get_assignment(run_id)
@@ -5214,6 +5224,7 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert quote["status"] == "waiting"
         assert quote["result"] is None
         assert final["status"] != "completed"
+        assert all(item["status"] != "applied" for item in final["deliverables"])
     else:
         assert final["status"] == "completed"
         assert quote["result"]["value"] == expected
@@ -5223,3 +5234,14 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert receipt["correlation_id"] == price_wait
         assert receipt["item_id"] == item
         assert receipt["material_sha256"]
+        lead_receipt, = quote["result"]["calculation_receipt"][
+            "confirmed_supplier_lead_times"]
+        assert lead_receipt["correlation_id"] == lead_wait
+        assert lead_receipt["lead_time"] == "7 business days"
+        deliverable, = final["deliverables"]
+        document = docx.Document(deliverable["artifact_path"])
+        contents = "\n".join(paragraph.text for paragraph in document.paragraphs)
+        assert "Lead time for SC-1: 7 business days" in contents
+        assert "131.25 USD" in contents
+        assert "landed_cost" not in contents
+        assert "supplier-confirmed-lead" not in contents

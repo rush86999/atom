@@ -34,7 +34,7 @@ from core.employee_business_outcomes import (
     BUSINESS_RESULT_PROFILES,
     bind_subject_identity,
     normalize_business_requirement,
-    quote_price_wait_steps,
+    quote_wait_steps,
     requirement_id_for,
     result_profile,
 )
@@ -782,8 +782,8 @@ def _quote_patch(
         str(source.get("step_id") or "")
         for source in discount_sources if source.get("step_id")
     })
-    price_wait_ids = [
-        str(step["step_id"]) for step in quote_price_wait_steps(assignment)
+    supplier_wait_ids = [
+        str(step["step_id"]) for step in quote_wait_steps(assignment)
     ]
     patch["add_steps"] = [
         {
@@ -804,7 +804,7 @@ def _quote_patch(
             "title": "Calculate the evidence-backed quote total",
             "operation_type": "calculate",
             "adapter": "quote.calculate",
-            "depends_on": [map_id, *price_wait_ids],
+            "depends_on": [map_id, *supplier_wait_ids],
             "inputs": {
                 "line_items": f"${{{map_id}.line_items}}",
                 "currency": currency_term["value"],

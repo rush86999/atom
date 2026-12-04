@@ -985,6 +985,17 @@ def _collect_evidence(
                 "unit": result.get("unit") or "",
                 "required": False,
             })
+        if result.get("measure") == "quote_total":
+            receipt = result.get("calculation_receipt") or {}
+            for term in receipt.get("confirmed_supplier_lead_times") or []:
+                lead_time = term["lead_time"]
+                facts.append({
+                    "step_id": step_id,
+                    "label": f"Lead time for {term['item_id']}: {lead_time}",
+                    "value": lead_time,
+                    "unit": "",
+                    "required": True,
+                })
         rows = _evidence_rows(result)
         if not rows:
             text = str(result.get("text") or "")
@@ -5951,6 +5962,16 @@ class AssignmentExecutor:
                         expected=expected_type)
                     return record_non_resolving(
                         "conflict", "invalid_answer_value", message, conflict)
+
+            if typed_binding and expected_type == "lead_time":
+                from core.employee_business_outcomes import confirmed_lead_time
+
+                if confirmed_lead_time(reply_value) is None:
+                    message = "Confirm lead time in explicit business or calendar days."
+                    conflict = conflict_entry("invalid_answer_type", message,
+                                              expected=expected_type)
+                    return record_non_resolving(
+                        "conflict", "invalid_answer_type", message, conflict)
 
             expected_party = _normalized_fact_name(waiting.get("party"))
             actual_party = _normalized_fact_name(source)
