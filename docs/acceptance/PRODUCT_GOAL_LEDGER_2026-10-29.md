@@ -1,9 +1,6 @@
-# Product goal ledger — current state
+# Product goal ledger — October 31, 2026 snapshot
 
-**Current as of 2026-10-31.** This is the single current-state completion
-contract. The prior ledger and its appended history are preserved separately
-at `docs/acceptance/PRODUCT_GOAL_LEDGER_HISTORY_2026-10-29.md`; historical
-statuses there do not override this table.
+For the 18-goal completion and evidence index, see the [current goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md). The table below preserves the October 31 acceptance snapshot and its original scope. The [ledger history](PRODUCT_GOAL_LEDGER_HISTORY_2026-10-29.md) contains prior revisions.
 
 **Accepted candidate:** `a49b854ce660` on branch
 `codex/employee-execution-readiness` (evidence head `d3e8ba961`; guided rule
