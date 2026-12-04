@@ -419,3 +419,24 @@ file or directory references and 143 Markdown section references, with
 zero unresolved targets. GitGuardian passed on this head. Actions CI
 and Docker had not appeared at the check, so the older workflow links
 above are historical and must not qualify the new commit.
+
+### Hosted browser follow-through
+
+The graduation run [47214499517](https://github.com/rush86999/atom/actions/runs/47214499517)
+failed on `761a48b48`. Its bounded summary records login, onboarding completion
+and initial readiness. It did not record reaching the teaching Canvas or a
+database checkpoint. The underlying failure is still unknown. The summary
+is retained under `/private/tmp/atom-graduation-failure.3pOhPd`.
+Diagnostic commit `b7d46943a` on
+`codex/graduation-browser-isolated-rerun-20261203` adds a checkpoint and
+exception type to the bounded summary. The raw browser log stays private.
+
+Invoice admission replay `4ac748a70` on
+`codex/invoice-admission-browser-replay-20261204` uses the exact product
+tree `41bab99fc04cc797db27fd56b4d29b39577633f5` as its parent checkout.
+It uses an isolated macOS runner with synthetic authentication and limits
+runtime network access to the two loopback ports. The browser assertion
+joins to a read-only check for one execution, assignment and receipt.
+Static checks passed, and the receipt verifier accepted a retained scratch
+copy and refused a changed browser assignment. A fresh hosted pass is
+still required. The verification branch is separate from PR #1159.
