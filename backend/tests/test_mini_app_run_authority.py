@@ -532,6 +532,29 @@ class TestLegitimateRuns:
         assert world.counts(canvas_id)["records"] == 1
 
     @pytest.mark.asyncio
+    async def test_workspace_move_cannot_reclaim_original_operation(self, world):
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        args = {"canvas_id": canvas_id}
+        context = {"user_id": "alice", "operation_id": "moved-instance"}
+        assert (await _tool().mini_app_run(args, context))["success"] is True
+
+        with world.Session() as peer:
+            peer.get(User, "alice").workspace_id = "ws-a-other"
+            peer.get(Canvas, canvas_id).workspace_id = "ws-a-other"
+            peer.commit()
+
+        duplicate = await _tool().mini_app_run(args, context)
+        assert duplicate["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert len(world.runtime.calls) == 1
+
+        fresh = await _tool().mini_app_run(args, {**context, "operation_id": "new-intent"})
+        assert fresh["success"] is True, fresh
+        assert len(world.runtime.calls) == 2
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("lose_response", [False, True])
     async def test_state_only_replay_reads_exact_original_commit(self, world, monkeypatch, lose_response):
         from core.models import TaskOperationRecord

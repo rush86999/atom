@@ -1752,7 +1752,9 @@ async def run_stateful(
                     "controller": logic_source_sha256(logic_source),
                     "scopes": list(scopes), "agent": agent_id, "manifest": manifest,
                 })
-                claim_id = str(uuid.uuid4())
+                # The executor's original ID remains reserved if the
+                # authorized actor and Canvas subsequently move workspaces.
+                claim_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom:mini-app-run:{operation_id.strip()}"))
                 allocate_generic_operation_record(
                     db, workspace_id=workspace_id, tenant_id=canvas.tenant_id,
                     operation_id=operation_id, action="mini_app_run", scope_id="mini-app-run",
