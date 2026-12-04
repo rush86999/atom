@@ -561,6 +561,48 @@ class TestLegitimateRuns:
         world.broadcast_state.assert_not_awaited()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("peer_inserts", [False, True])
+    async def test_first_state_write_does_not_replace_peer_insert(
+        self, world, monkeypatch, peer_inserts,
+    ):
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        with world.Session() as db:
+            db.query(CanvasState).filter_by(canvas_id=canvas_id).delete()
+            db.commit()
+
+        if peer_inserts:
+            from core import mini_app_service
+
+            original_record = mini_app_service._execute_record_op
+
+            def record_then_peer(*args, **kwargs):
+                result = original_record(*args, **kwargs)
+                assert result["ok"] is True
+                with world.Session() as peer:
+                    peer.add(CanvasState(canvas_id=canvas_id, tenant_id="tenant-a",
+                                         created_by="alice", version=7, state={"n": 20}))
+                    peer.commit()
+                return result
+
+            monkeypatch.setattr(mini_app_service, "_execute_record_op", record_then_peer)
+
+        outcome = await _tool().mini_app_run({"canvas_id": canvas_id}, {"user_id": "alice"})
+        state = world.state(canvas_id)
+        if peer_inserts:
+            assert outcome["error_code"] == "MINI_APP_STALE_STATE"
+            assert outcome["op_results"][0]["ok"] is True
+            assert outcome["record_results"][0]["ok"] is True
+            assert (state.version, state.state) == (7, {"n": 20})
+            world.broadcast_state.assert_not_awaited()
+        else:
+            assert outcome["success"] is True
+            assert (state.version, state.state) == (1, {"n": 1})
+            world.broadcast_state.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_installer_runs_copy_of_foreign_authored_app(self, world):
         """Installed-copy owner wins even though MiniApp.created_by differs."""
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
