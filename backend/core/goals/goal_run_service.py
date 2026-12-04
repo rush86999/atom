@@ -830,12 +830,15 @@ class GoalRunService:
                                   if k in ("event", "from", "subject", "summary", "source",
                                            "correlation_id", "message_id", "thread_id")},
                         "matched_by": matched_by})
-            # CONSUMED-ONCE GUARD: a single conditional UPDATE. Concurrent
-            # consumers may both read 'waiting'; only one row update matches
-            # after the first commit. The loser never advances the successor.
+            # Replacing a wait increments its material revision. Claim only
+            # the revision matched above, including when both versions are
+            # still waiting. A concurrent consumer or replacement wins.
             updated = session.query(GoalRun).filter(
                 GoalRun.id == run_id,
+                GoalRun.workspace_id == run.workspace_id,
+                GoalRun.tenant_id == run.tenant_id,
                 GoalRun.status == "waiting",
+                GoalRun.material_revision == run.material_revision,
                 GoalRun.waiting_on.isnot(None),
             ).update(
                 {"waiting_on": None, "status": "active",
@@ -845,7 +848,7 @@ class GoalRunService:
             )
             if updated != 1:
                 session.rollback()
-                return {"consumed": False, "reason": "wait already consumed"}
+                return {"consumed": False, "reason": "wait changed or was already consumed"}
             session.commit()
             session.refresh(run)
             return {"consumed": True, "matched_by": matched_by,
