@@ -1097,6 +1097,7 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
     @pytest.mark.asyncio
     async def test_download_requires_published_asset_metadata(self, world):
         from api.mini_app_routes import download_instance_asset
+        from core.mini_app_service import _execute_storage_op, _inject_assets
         from core.mini_app_storage import get_mini_app_storage
         from fastapi import HTTPException
 
@@ -1111,6 +1112,13 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         assert exc.value.status_code == 404
 
         with world.Session() as db:
+            canvas = db.get(Canvas, canvas_id)
+            app = db.get(MiniApp, app_id)
+            manifest = {"assets": ["orphan.txt"]}
+            read_op = {"op": "get", "key": "orphan.txt"}
+            assert _inject_assets(manifest, "tenant-a", canvas_id, db=db) == {}
+            assert _execute_storage_op(read_op, storage, db, canvas, app)["error"] == "not_found"
+
             db.add(MiniAppAsset(
                 canvas_id=canvas_id, tenant_id="tenant-a", key="orphan.txt",
                 uri=uri, size=7, content_type="text/plain", created_by="alice",
@@ -1119,6 +1127,8 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
             result = await download_instance_asset(canvas_id, "orphan.txt", db.get(User, "alice"), db)
             assert result.body == b"pending"
             assert result.media_type == "text/plain"
+            assert _inject_assets(manifest, "tenant-a", canvas_id, db=db) == {"orphan.txt": "pending"}
+            assert _execute_storage_op(read_op, storage, db, canvas, app)["data"] == "cGVuZGluZw=="
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])

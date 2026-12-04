@@ -1257,6 +1257,8 @@ def _inject_assets(
                 asset = db.query(MiniAppAsset).filter_by(
                     canvas_id=canvas_id, tenant_id=tenant_id, key=key,
                 ).first()
+                if asset is None:
+                    continue
             data = storage.retrieve(asset_storage_key(key, asset))
             if data is None:
                 continue
@@ -2393,7 +2395,7 @@ def _execute_storage_op(
                 db.commit()
             return outcome
         if op == "get":
-            data = storage.retrieve(physical_key)
+            data = storage.retrieve(physical_key) if row is not None else None
             if data is None:
                 return {"op": "get", "key": key, "ok": False, "error": "not_found"}
             # Base64 so binary assets (xlsx/images/pdf) round-trip losslessly
