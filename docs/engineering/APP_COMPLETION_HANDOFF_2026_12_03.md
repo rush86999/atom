@@ -711,3 +711,13 @@ Python 3.14 also passed all 97 Learning cases under the same module overlay
 and all five focused cases. The retained full-suite log is
 `/private/tmp/atom-agent-cli/source-screen-candidate-314.log`. The product
 branch stayed at `561fac4c2`.
+
+The Learning branch advanced to `fd41eb8b7` with four additional controls
+for quoted text, foreign tenant scope, competing versions and ambiguous
+prose. All nine focused cases passed on Python 3.11 and 3.14. One tool-denied
+OpenCode Go request using the requested DeepSeek Flash route supplied
+fictional examples only. Its output labeled competing revisions and a
+quoted supplier/calendar combination as matches. The independent review
+keeps those unresolved without a current authoritative source. The CLI
+reported zero cost and emitted no tool events. Served-model identity and
+remaining subscription quota were not reported.
