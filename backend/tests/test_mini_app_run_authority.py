@@ -678,6 +678,54 @@ class TestLegitimateRuns:
         world.broadcast_db.assert_not_awaited()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ["guest", "route"])
+    async def test_unconfirmed_cloud_delete_preserves_metadata(self, world, monkeypatch, entry_point):
+        from api import mini_app_routes
+        from core import mini_app_storage
+        from fastapi import HTTPException
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        with world.Session() as db:
+            db.add(MiniAppAsset(
+                canvas_id=canvas_id, tenant_id="tenant-a", key="run.txt",
+                uri="s3://test/run.txt", size=5, created_by="alice",
+            ))
+            db.commit()
+
+        provider = SimpleNamespace(delete_object=MagicMock(return_value=False))
+        storage = mini_app_storage.MiniAppStorage(
+            mini_app_storage.S3StorageBackend(provider, "mini-apps"), "tenant-a", canvas_id,
+        )
+        if entry_point == "guest":
+            execute = world.runtime.execute_python
+
+            async def delete_asset(*args, **kwargs):
+                response = await execute(*args, **kwargs)
+                response.metadata["state_envelope"]["storage_ops"] = [{"op": "delete", "key": "run.txt"}]
+                return response
+
+            monkeypatch.setattr(world.runtime, "execute_python", delete_asset)
+            monkeypatch.setattr(mini_app_storage, "get_mini_app_storage", lambda *_: storage)
+            result = await _tool().mini_app_run({"canvas_id": canvas_id}, {"user_id": "alice"})
+            assert result["success"] is False
+            assert result["error_code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
+            assert result["op_results"][0]["effect"] == "unknown"
+        else:
+            monkeypatch.setattr(mini_app_routes, "get_mini_app_storage", lambda *_: storage)
+            with world.Session() as db, pytest.raises(HTTPException) as exc:
+                await mini_app_routes.delete_instance_asset(canvas_id, "run.txt", db.get(User, "alice"), db)
+            assert exc.value.status_code == 503
+
+        provider.delete_object.assert_called_once_with(f"mini-apps/tenant-a/{canvas_id}/run.txt")
+        assert world.counts(canvas_id)["assets"] == 1
+        assert world.counts(canvas_id)["records"] == 0
+        assert world.state(canvas_id).version == 1
+        world.broadcast_state.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_peer_state_after_asset_commit_refuses_record_write(self, world, monkeypatch):
         from core import mini_app_service
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
