@@ -986,3 +986,24 @@ tracked overlap regression. The original and corrected diagnostic files
 are retained at `/private/tmp/atom-external-reply-overlap.MkYlUz`.
 Retarget after the parent merges and independently verify the new main
 integration and required checks. No live mailbox was used.
+
+### Reviewed teaching through a real model CLI bridge
+
+A local controlled Atom route test at `b5ccb2b3a` started the objective
+without inline teaching. Its scoped teaching context supplied the four
+synthetic terms sent to one tool-disabled DeepSeek V4.1 Flash OpenCode Go
+call. The returned operation and term values were mapped to the existing
+typed request. Atom compiled and calculated USD 131.25, with the exact
+lesson ID, revision and digest in the durable snapshot and term receipt.
+The fixture, minimal prompt, raw CLI events and passing test are retained
+at `/private/tmp/atom-teaching-cli-bridge.cBenMI`.
+
+The test seeded a reviewed lesson and controlled discovery, source binding,
+and model transport. It used an explicit bridge for the model's chosen
+operation and terms, and fixture-owned column and observation bindings.
+It does not qualify Atom's native model routing/build provenance, the
+complete teach-to-graduation lifecycle, out-of-scope real-model negatives,
+or unfamiliar-task competence across domains.
+
+External-reply follow-up #1194 also passed all 27 focused Python 3.14 tests
+at `dc0f07dec`.
