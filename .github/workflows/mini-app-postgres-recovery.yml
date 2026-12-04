@@ -43,6 +43,36 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mini-app-pg-proof"
           git rev-parse HEAD > "$RUNNER_TEMP/mini-app-pg-proof/executed-source.txt"
+          python - <<'PYCODE' | tee "$RUNNER_TEMP/mini-app-pg-proof/migration.txt"
+          import os
+          from runpy import run_path
+          from alembic.migration import MigrationContext
+          from alembic.operations import Operations
+          from sqlalchemy import create_engine
+
+          migration = run_path("alembic/versions/20261204_miniapp_asset_key.py")
+          engine = create_engine(os.environ["ATOM_MINIAPP_RECOVERY_TEST_POSTGRES_URL"])
+          with engine.connect() as connection:
+              connection.exec_driver_sql("CREATE TEMP TABLE mini_app_assets (id INTEGER PRIMARY KEY)")
+              connection.exec_driver_sql("INSERT INTO mini_app_assets VALUES (1)")
+              with Operations.context(MigrationContext.configure(connection)):
+                  migration["upgrade"]()
+                  migration["upgrade"]()
+                  assert connection.exec_driver_sql("SELECT id, storage_key FROM mini_app_assets").one() == (1, None)
+                  connection.exec_driver_sql("INSERT INTO mini_app_assets VALUES (2, 'published')")
+                  try:
+                      migration["downgrade"]()
+                  except RuntimeError as exc:
+                      assert "published mini-app asset generations" in str(exc)
+                  else:
+                      raise AssertionError("Downgrade accepted a published generation")
+                  assert connection.exec_driver_sql("SELECT storage_key FROM mini_app_assets WHERE id = 2").scalar_one() == "published"
+                  connection.exec_driver_sql("DELETE FROM mini_app_assets WHERE id = 2")
+                  migration["downgrade"]()
+                  assert connection.exec_driver_sql("SELECT * FROM mini_app_assets").one() == (1,)
+          engine.dispose()
+          print("PostgreSQL 16 migration assertions passed")
+          PYCODE
           python -m pytest -c /dev/null --noconftest -p pytest_asyncio.plugin \
             'tests/test_mini_app_run_authority.py::TestLegitimateRuns::test_process_exit_after_local_commit_recovers_in_fresh_process[True]' \
             --basetemp "$RUNNER_TEMP/mini-app-pg-tests" \
