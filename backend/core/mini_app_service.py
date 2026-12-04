@@ -1874,9 +1874,16 @@ async def run_stateful(
             op_results: List[Dict[str, Any]] = []
             record_results: List[Dict[str, Any]] = []
 
-            def reclaim_write_authority():
+            def claim_state_snapshot():
+                if state_snapshot is None:
+                    return _read_state_snapshot(db, canvas_id) is None
+                return _expected_state_row(db, canvas_id, state_snapshot).update(
+                    {CanvasState.version: CanvasState.version}, synchronize_session=False,
+                ) == 1
+
+            def reclaim_local_write():
                 # A preceding effect may have committed the transaction and
-                # released its authority claim. Retain already observed results.
+                # released its authority and state claims.
                 if not op_results and not record_results:
                     return None
                 try:
@@ -1893,6 +1900,9 @@ async def run_stateful(
                         "record_results": record_results,
                         "callbacks": meta.get("callbacks", []),
                     }
+                if not claim_state_snapshot():
+                    db.rollback()
+                    return stale_state(op_results, record_results)
                 return None
 
             if persist and envelope is not None:
@@ -1906,13 +1916,7 @@ async def run_stateful(
                 # transaction before the first storage/record/state effect.
                 _authority_check()
                 require_canvas_write(db, canvas_id, actor)
-                if state_snapshot is None:
-                    state_matches = _read_state_snapshot(db, canvas_id) is None
-                else:
-                    state_matches = _expected_state_row(db, canvas_id, state_snapshot).update(
-                        {CanvasState.version: CanvasState.version}, synchronize_session=False,
-                    ) == 1
-                if not state_matches:
+                if not claim_state_snapshot():
                     db.rollback()
                     return stale_state()
             # Bug fix: storage_ops now respects the manifest storage.enabled
@@ -1944,7 +1948,7 @@ async def run_stateful(
                         logger.warning("Invalid storage_op skipped: %s", raw_op)
                         continue
                     if persist:
-                        refusal = reclaim_write_authority()
+                        refusal = reclaim_local_write()
                         if refusal is not None:
                             return refusal
                         op_results.append(_execute_storage_op(
@@ -1989,7 +1993,7 @@ async def run_stateful(
                         logger.warning("Invalid record_op skipped: %s", raw_op)
                         continue
                     if persist:
-                        refusal = reclaim_write_authority()
+                        refusal = reclaim_local_write()
                         if refusal is not None:
                             return refusal
                         record_results.append(_execute_record_op(
@@ -2009,7 +2013,7 @@ async def run_stateful(
             new_version = version
 
             if persist and (state_changed or envelope is not None):
-                refusal = reclaim_write_authority()
+                refusal = reclaim_local_write()
                 if refusal is not None:
                     return refusal
                 new_version = version + 1 if version > 0 else 1

@@ -639,6 +639,34 @@ class TestLegitimateRuns:
         world.broadcast_state.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_peer_state_after_asset_commit_refuses_record_write(self, world, monkeypatch):
+        from core import mini_app_service
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        original_asset = mini_app_service._execute_storage_op
+
+        def asset_then_update(*args, **kwargs):
+            result = original_asset(*args, **kwargs)
+            assert result["ok"] is True
+            with world.Session() as peer:
+                row = peer.query(CanvasState).filter_by(canvas_id=canvas_id).one()
+                row.version, row.state = 7, {"n": 20}
+                peer.commit()
+            return result
+
+        monkeypatch.setattr(mini_app_service, "_execute_storage_op", asset_then_update)
+        outcome = await _tool().mini_app_run({"canvas_id": canvas_id}, {"user_id": "alice"})
+        assert outcome["success"] is False, outcome
+        assert outcome["error_code"] == "MINI_APP_STALE_STATE"
+        assert outcome["op_results"][0]["ok"] is True
+        assert outcome["record_results"] == []
+        state = world.state(canvas_id)
+        assert (state.version, state.state) == (7, {"n": 20})
+        assert world.counts(canvas_id)["records"] == 0
+        world.broadcast_state.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_installer_runs_copy_of_foreign_authored_app(self, world):
         """Installed-copy owner wins even though MiniApp.created_by differs."""
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
