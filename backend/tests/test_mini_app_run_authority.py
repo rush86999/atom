@@ -1255,6 +1255,50 @@ def _dispatch_spies(monkeypatch):
     return resolve, dispatch
 
 
+class TestCompoundRunReconciliation:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("effect", ["storage", "callback"])
+    async def test_state_match_does_not_certify_unattributed_effect(self, world, monkeypatch, effect):
+        from core.mini_app_storage import get_mini_app_storage
+        from core.oracle import validate
+        from core.oracle.request_expectations import build_request_expectations
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        if effect == "callback":
+            from core import mini_app_service
+
+            _, dispatch = _dispatch_spies(monkeypatch)
+            monkeypatch.setattr(mini_app_service, "resolve_effective_scopes", lambda *a, **k: ("*",))
+            world.runtime = MutatingRuntime(world, lambda: None)
+
+        args = {"canvas_id": canvas_id}
+        ctx = {"user_id": "alice", "operation_id": "unattributed"}
+        original = await _tool().mini_app_run(args, ctx)
+        assert original["success"] is True, original
+        if effect == "storage":
+            storage = get_mini_app_storage("tenant-a", canvas_id)
+            assert storage.retrieve("run.txt") == b"hello"
+            storage.store("run.txt", b"hello")
+        else:
+            dispatch.assert_awaited_once()
+
+        expected = build_request_expectations(
+            "mini_app_run", args, operation_id="unattributed", tenant_id="tenant-a",
+            workspace_id="ws-a", actor_id="alice",
+        )
+        assert not (await validate("mini_app_run", {**original, **expected})).verified
+        retry = await _tool().mini_app_run(args, ctx)
+        assert retry["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert world.state(canvas_id).version == 2
+        if effect == "callback":
+            dispatch.assert_awaited_once()
+        else:
+            assert len(world.runtime.calls) == 1
+
+
 class TestInRunDispatchReauthorized:
     @pytest.mark.asyncio
     async def test_actor_deactivated_mid_guest_blocks_callback_dispatch(self, world, monkeypatch):
