@@ -36,7 +36,8 @@ dependencies = [
     "python-multipart>=0.0.5",
 
     # Database (SQLite for Personal)
-    "sqlalchemy>=2.0.0",
+    "sqlalchemy[asyncio]>=2.0.0,<3.0.0",
+    "aiosqlite>=0.19.0,<1.0.0",
     "alembic>=1.14.0",
 
     # Authentication
@@ -64,6 +65,7 @@ dependencies = [
 
     # Logging
     "structlog>=23.1.0",
+    "prometheus-client>=0.19.0,<1.0.0",
 ]
 
 # Optional dependencies for Enterprise Edition
@@ -76,8 +78,6 @@ enterprise = [
     # Redis for pub/sub (multi-user)
     "redis>=4.5.0",
 
-    # Monitoring
-    "prometheus-client>=0.17.0",
 
     # SSO providers
     "authlib>=1.2.0",
@@ -135,6 +135,24 @@ Repository = "https://github.com/rush86999/atom"
 
 [project.scripts]
 atom-os = "cli.main:main_cli"
+
+# Top-level runtime modules imported by the installed CLI and backend.
+[tool.setuptools]
+py-modules = [
+    "advanced_workflow_api",
+    "advanced_workflow_orchestrator",
+    "ai_workflow_endpoints",
+    "api_legacy_health",
+    "enhanced_ai_workflow_endpoints",
+    "evidence_collection_api",
+    "evidence_collection_framework",
+    "integration_health_endpoints",
+    "main_api_app",
+    "oauth_status_routes",
+    "service_health_endpoints",
+    "sqs_worker",
+    "websocket_routes",
+]
 
 # Package discovery
 [tool.setuptools.packages.find]
