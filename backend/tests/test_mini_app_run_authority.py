@@ -23,8 +23,13 @@ no credentials, no network, no VM.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -495,6 +500,288 @@ class TestLegitimateRuns:
         world.broadcast_db.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_original_operation_claim_blocks_duplicate_prefetch_and_guest(self, world, monkeypatch):
+        from core import mini_app_service
+        from core.models import TaskOperationRecord
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+
+        async def observe_claim_before_prefetch(*args, **kwargs):
+            with world.Session() as db:
+                claim = db.query(TaskOperationRecord).filter_by(
+                    operation_id="run-a", operation_type="mini_app:run",
+                ).one()
+                assert claim.status == "claimed"
+                assert (claim.tenant_id, claim.workspace_id) == ("tenant-a", "ws-a")
+            return {}
+
+        prefetch = AsyncMock(side_effect=observe_claim_before_prefetch)
+        monkeypatch.setattr(mini_app_service, "_inject_data_sources", prefetch)
+        request = {"canvas_id": canvas_id}
+        context = {"user_id": "alice", "operation_id": "run-a"}
+        first = await _tool().mini_app_run(request, context)
+        assert first["success"] is True, first
+
+        for request_args in (request, {**request, "inputs": {"changed": True}}):
+            duplicate = await _tool().mini_app_run(request_args, context)
+            assert duplicate["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+            assert duplicate["action_result"] == "uncertain"
+
+        prefetch.assert_awaited_once()
+        assert len(world.runtime.calls) == 1
+        assert world.state(canvas_id).version == 2
+        assert world.counts(canvas_id)["records"] == 1
+
+    @pytest.mark.asyncio
+    async def test_workspace_move_cannot_reclaim_original_operation(self, world):
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        args = {"canvas_id": canvas_id}
+        context = {"user_id": "alice", "operation_id": "moved-instance"}
+        assert (await _tool().mini_app_run(args, context))["success"] is True
+
+        with world.Session() as peer:
+            peer.get(User, "alice").workspace_id = "ws-a-other"
+            peer.get(Canvas, canvas_id).workspace_id = "ws-a-other"
+            peer.commit()
+
+        duplicate = await _tool().mini_app_run(args, context)
+        assert duplicate["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert len(world.runtime.calls) == 1
+
+        fresh = await _tool().mini_app_run(args, {**context, "operation_id": "new-intent"})
+        assert fresh["success"] is True, fresh
+        assert len(world.runtime.calls) == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("commit_fault", [None, "before", "after"])
+    @pytest.mark.parametrize("with_records", [False, True])
+    async def test_local_replay_reads_exact_original_commit(self, world, monkeypatch, commit_fault, with_records):
+        from core.models import TaskOperationRecord
+        from core.oracle import validate
+        from core.oracle.request_expectations import build_request_expectations
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        execute = world.runtime.execute_python
+
+        async def state_only(*args, **kwargs):
+            result = await execute(*args, **kwargs)
+            result.metadata["state_envelope"].pop("storage_ops")
+            if not with_records:
+                result.metadata["state_envelope"].pop("record_ops")
+            return result
+
+        monkeypatch.setattr(world.runtime, "execute_python", state_only)
+        request = {"canvas_id": canvas_id}
+        context = {"user_id": "alice", "operation_id": "state-only"}
+        loss_injected = False
+        if commit_fault:
+            @event.listens_for(world.Session, "before_commit")
+            def detect_terminal_receipt(db):
+                nonlocal loss_injected
+                if not loss_injected and db.query(TaskOperationRecord).filter_by(
+                    operation_id="state-only", status="succeeded",
+                ).first() is not None:
+                    if commit_fault == "before":
+                        loss_injected = True
+                        raise RuntimeError("injected failure before state and receipt commit")
+                    db.info["lose_response"] = True
+
+            @event.listens_for(world.Session, "after_commit")
+            def lose_committed_response(db):
+                nonlocal loss_injected
+                if db.info.pop("lose_response", False):
+                    loss_injected = True
+                    raise RuntimeError("injected loss after state and receipt commit")
+
+        first = await _tool().mini_app_run(request, context)
+        assert first["success"] is (commit_fault is None)
+        if commit_fault:
+            assert first["error_code"] == "MINI_APP_STATE_EFFECT_UNKNOWN"
+
+        replay = await _tool().mini_app_run(request, context)
+        if commit_fault == "before":
+            assert replay["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+            assert world.state(canvas_id).version == 1
+            assert world.counts(canvas_id)["records"] == 0
+            assert len(world.runtime.calls) == 1
+            world.broadcast_state.assert_not_awaited()
+            with world.Session() as db:
+                claim = db.query(TaskOperationRecord).filter_by(operation_id="state-only").one()
+                assert claim.status == "claimed"
+                assert claim.result_json is None
+            return
+
+        assert replay["success"] is True
+        assert replay["replayed"] is True
+        assert replay["version"] == 2
+        assert replay["state"] == {"n": 1}
+        assert replay["operation_id"] == "state-only"
+        if with_records:
+            assert replay["record_results"][0]["ok"] is True
+            assert world.counts(canvas_id)["records"] == 1
+        expected = build_request_expectations(
+            "mini_app_run", request, operation_id="state-only",
+            tenant_id="tenant-a", workspace_id="ws-a", actor_id="alice",
+        )
+        reported = {**replay, **expected}
+        verified = await validate("mini_app_run", reported)
+        assert verified.verified, verified.evidence
+        assert (await validate("mini_app_run", expected)).verified
+        for mismatch in (
+            {"_oracle_expected_request_sha256": "0" * 64},
+            {"state": {"n": 99}},
+            {"version": 99},
+        ):
+            assert not (await validate("mini_app_run", {**reported, **mismatch})).verified
+
+        with world.Session() as peer:
+            if with_records:
+                peer.query(CanvasRecord).filter_by(canvas_id=canvas_id).one().data = {"n": 80}
+            else:
+                peer.query(CanvasState).filter_by(canvas_id=canvas_id).one().state = {"n": 80}
+            peer.commit()
+        mismatch = await _tool().mini_app_run(request, context)
+        assert mismatch["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert not (await validate("mini_app_run", expected)).verified
+        assert len(world.runtime.calls) == 1
+        assert world.broadcast_state.await_count == (0 if commit_fault else 1)
+
+    def test_process_exit_after_local_commit_recovers_in_fresh_process(self, world):
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        child = r'''
+import asyncio
+import json
+import os
+import socket
+import sys
+from types import SimpleNamespace
+
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+
+original_connect = socket.socket.connect
+def forbid_network(sock, address):
+    if sock.family in (socket.AF_INET, socket.AF_INET6):
+        raise AssertionError("Process recovery test attempted network I/O")
+    return original_connect(sock, address)
+socket.socket.connect = forbid_network
+
+from core import database, mini_app_service
+from core.models import TaskOperationRecord
+from tools.mini_app_tool import mini_app_run
+
+phase, canvas_id = sys.argv[1:]
+engine = create_engine(os.environ["DATABASE_URL"])
+sessions = sessionmaker(bind=engine, expire_on_commit=False)
+database.get_db_session = sessions
+
+class Guest:
+    async def execute_python(self, *args, **kwargs):
+        assert phase == "commit", "Replay entered the guest"
+        return SimpleNamespace(
+            stdout="", stderr="", exit_code=0,
+            metadata={"state_envelope": {
+                "state": {"n": 7},
+                "record_ops": [{"op": "append", "series": "runs", "data": {"n": 7}}],
+            }},
+        )
+
+mini_app_service.get_miniapp_runtime = Guest
+if phase == "commit":
+    @event.listens_for(sessions, "before_commit")
+    def observe_final_receipt(db):
+        db.info["terminal"] = db.query(TaskOperationRecord).filter_by(
+            operation_id="process-recovery", status="succeeded",
+        ).first() is not None
+
+    @event.listens_for(sessions, "after_commit")
+    def drop_response(db):
+        if db.info.get("terminal"):
+            os._exit(73)
+
+result = asyncio.run(mini_app_run(
+    {"canvas_id": canvas_id}, {"user_id": "alice", "operation_id": "process-recovery"},
+))
+print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
+'''
+        scratch = world.tmp_path
+        env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR") if key in os.environ}
+        env.update(
+            TESTING="1", PYTHONDONTWRITEBYTECODE="1",
+            PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+            DATABASE_URL=f"sqlite:///{scratch / 'miniapp_authority.db'}",
+            ATOM_DATA_DIR=str(scratch / "data"),
+            MINIAPP_ROOTFS_DIR=str(scratch / "rootfs"),
+        )
+        first = subprocess.run(
+            [sys.executable, "-c", child, "commit", canvas_id],
+            cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
+        )
+        assert first.returncode == 73, first.stderr[-3000:]
+        assert "MINI_APP_PROCESS " not in first.stdout
+
+        second = subprocess.run(
+            [sys.executable, "-c", child, "replay", canvas_id],
+            cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
+        )
+        assert second.returncode == 0, second.stderr[-3000:]
+        line = next(line for line in second.stdout.splitlines() if line.startswith("MINI_APP_PROCESS "))
+        replay = json.loads(line.removeprefix("MINI_APP_PROCESS "))
+        assert replay["success"] is True and replay["replayed"] is True, replay
+        assert replay["state"] == {"n": 7} and replay["version"] == 2
+        assert replay["record_results"][0]["ok"] is True
+        assert world.counts(canvas_id)["records"] == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("guest_finishes", [True, False])
+    async def test_run_claim_survives_overlap_and_transport_loss(self, world, monkeypatch, guest_finishes):
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        args = {"canvas_id": canvas_id}
+        context = {"user_id": "alice", "operation_id": "overlap"}
+        entered = asyncio.Event()
+        resume = asyncio.Event()
+        execute = world.runtime.execute_python
+
+        async def wait_in_guest(*args, **kwargs):
+            entered.set()
+            await resume.wait()
+            if not guest_finishes:
+                raise RuntimeError("injected transport loss")
+            return await execute(*args, **kwargs)
+
+        guest_dispatch = AsyncMock(side_effect=wait_in_guest)
+        monkeypatch.setattr(world.runtime, "execute_python", guest_dispatch)
+        task = asyncio.create_task(_tool().mini_app_run(args, context))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=10)
+            during = await asyncio.wait_for(_tool().mini_app_run(args, context), timeout=10)
+            assert during["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        finally:
+            resume.set()
+            original = await asyncio.wait_for(task, timeout=10)
+
+        assert original["success"] is guest_finishes
+        after = await _tool().mini_app_run(args, context)
+        assert after["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        guest_dispatch.assert_awaited_once()
+        assert world.state(canvas_id).version == (2 if guest_finishes else 1)
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("peer_version", [1, 7])
     async def test_stale_guest_preserves_peer_state_before_local_effects(
         self, world, monkeypatch, peer_version,
@@ -640,7 +927,8 @@ class TestLegitimateRuns:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("commit_event", ["before_commit", "after_commit"])
-    async def test_asset_commit_failure_stops_later_effects(self, world, commit_event):
+    @pytest.mark.parametrize("effect", ["storage", "record", "state"])
+    async def test_commit_failure_stops_later_effects(self, world, commit_event, effect):
         from core.mini_app_storage import get_mini_app_storage
 
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
@@ -649,30 +937,44 @@ class TestLegitimateRuns:
                                    tenant_id="tenant-a", workspace_id="ws-a")
 
         @event.listens_for(world.Session, "before_commit")
-        def mark_asset_commit(db):
-            if any(isinstance(row, MiniAppAsset) for row in db.new):
+        def mark_effect_commit(db):
+            writes_record = any(isinstance(row, CanvasRecord) for row in db.new)
+            if effect == "storage":
+                is_target = any(isinstance(row, MiniAppAsset) for row in db.new)
+            elif effect == "record":
+                is_target = writes_record
+            else:
+                is_target = db.info.get("record_commit_done", False)
+                if writes_record:
+                    db.info["record_commit_done"] = True
+            if is_target:
                 if commit_event == "before_commit":
-                    raise RuntimeError("injected asset commit failure")
-                db.info["asset_commit"] = True
+                    raise RuntimeError("injected effect commit failure")
+                db.info["effect_commit"] = True
 
         @event.listens_for(world.Session, "after_commit")
-        def fail_after_asset_commit(db):
-            if db.info.pop("asset_commit", False):
-                raise RuntimeError("injected asset response loss")
+        def fail_after_effect_commit(db):
+            if db.info.pop("effect_commit", False):
+                raise RuntimeError("injected effect response loss")
 
         result = await _tool().mini_app_run({"canvas_id": canvas_id}, {"user_id": "alice"})
 
         assert result["success"] is False
-        assert result["error_code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
-        assert result["op_results"] == [{
-            "op": "put", "key": "run.txt", "ok": False, "error": "failed",
-            "effect": "unknown",
-        }]
+        assert result["error_code"] == f"MINI_APP_{effect.upper()}_EFFECT_UNKNOWN"
+        assert result["effect"] == "unknown"
+        if effect == "state":
+            assert result["op_results"][0]["ok"] is True
+            assert result["record_results"][0]["ok"] is True
+        else:
+            outcomes = result["op_results"] if effect == "storage" else result["record_results"]
+            assert len(outcomes) == 1
+            assert outcomes[0]["ok"] is False
+            assert outcomes[0]["effect"] == "unknown"
         assert get_mini_app_storage("tenant-a", canvas_id).retrieve("run.txt") == b"hello"
         counts = world.counts(canvas_id)
-        assert counts["assets"] == (commit_event == "after_commit")
-        assert counts["records"] == 0
-        assert world.state(canvas_id).version == 1
+        assert counts["assets"] == (effect != "storage" or commit_event == "after_commit")
+        assert counts["records"] == (effect == "state" or (effect == "record" and commit_event == "after_commit"))
+        assert world.state(canvas_id).version == (2 if effect == "state" and commit_event == "after_commit" else 1)
         assert len(world.runtime.calls) == 1
         world.broadcast_state.assert_not_awaited()
         world.broadcast_db.assert_not_awaited()
@@ -951,6 +1253,50 @@ def _dispatch_spies(monkeypatch):
     monkeypatch.setattr(dispatch_mod, "resolve_backend", resolve)
     monkeypatch.setattr(dispatch_mod, "dispatch", dispatch)
     return resolve, dispatch
+
+
+class TestCompoundRunReconciliation:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("effect", ["storage", "callback"])
+    async def test_state_match_does_not_certify_unattributed_effect(self, world, monkeypatch, effect):
+        from core.mini_app_storage import get_mini_app_storage
+        from core.oracle import validate
+        from core.oracle.request_expectations import build_request_expectations
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        if effect == "callback":
+            from core import mini_app_service
+
+            _, dispatch = _dispatch_spies(monkeypatch)
+            monkeypatch.setattr(mini_app_service, "resolve_effective_scopes", lambda *a, **k: ("*",))
+            world.runtime = MutatingRuntime(world, lambda: None)
+
+        args = {"canvas_id": canvas_id}
+        ctx = {"user_id": "alice", "operation_id": "unattributed"}
+        original = await _tool().mini_app_run(args, ctx)
+        assert original["success"] is True, original
+        if effect == "storage":
+            storage = get_mini_app_storage("tenant-a", canvas_id)
+            assert storage.retrieve("run.txt") == b"hello"
+            storage.store("run.txt", b"hello")
+        else:
+            dispatch.assert_awaited_once()
+
+        expected = build_request_expectations(
+            "mini_app_run", args, operation_id="unattributed", tenant_id="tenant-a",
+            workspace_id="ws-a", actor_id="alice",
+        )
+        assert not (await validate("mini_app_run", {**original, **expected})).verified
+        retry = await _tool().mini_app_run(args, ctx)
+        assert retry["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert world.state(canvas_id).version == 2
+        if effect == "callback":
+            dispatch.assert_awaited_once()
+        else:
+            assert len(world.runtime.calls) == 1
 
 
 class TestInRunDispatchReauthorized:

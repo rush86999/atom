@@ -1092,6 +1092,22 @@ def _read_state_snapshot(db: Session, canvas_id: str):
     ).filter(CanvasState.canvas_id == canvas_id).one_or_none()
 
 
+def _record_snapshot_digest(db: Session, canvas_id: str) -> Optional[str]:
+    """Bounded exact material for a run that commits records with its state."""
+    from core.models import CanvasRecord
+
+    rows = (
+        db.query(CanvasRecord).filter_by(canvas_id=canvas_id)
+        .order_by(CanvasRecord.id).limit(_MAX_RECEIPT_ROWS + 1).all()
+    )
+    if len(rows) > _MAX_RECEIPT_ROWS:
+        return None
+    return _json_sha256([
+        [row.id, row.tenant_id, row.app_id, row.series, row.seq, row.data, row.created_by]
+        for row in rows
+    ])
+
+
 def _expected_state_row(db: Session, canvas_id: str, snapshot):
     from core.models import CanvasState
 
@@ -1611,6 +1627,8 @@ async def run_stateful(
     viewer_tier: Optional[str] = None,
     initial_state: Optional[Dict[str, Any]] = None,
     expected_source_sha256: Optional[str] = None,
+    operation_id: Optional[str] = None,
+    request_sha256: str = "",
 ) -> Dict[str, Any]:
     """Run the mini-app logic once (stateful controller run).
 
@@ -1722,6 +1740,87 @@ async def run_stateful(
             if scopes is None:
                 scopes = resolve_effective_scopes(manifest, viewer=viewer, tier=viewer_tier)
 
+            source = CanvasLogicService(db).load_logic(canvas_id)
+            if source is None:
+                return {"success": False, "error": f"No logic saved for canvas {canvas_id}"}
+            logic_source = source.get("source", "")
+            if (expected_source_sha256 is not None
+                    and logic_source_sha256(logic_source) != expected_source_sha256):
+                return {"success": False, "error": "mini_app_logic_changed"}
+
+            claim_id = claim_hash = None
+            if persist and operation_id:
+                from core.models import TaskOperationRecord
+                from core.outbound_operation_claim import CLAIMED, SUCCEEDED, allocate_generic_operation_record, strict_json_value
+
+                workspace_id = frozen_scope.get("workspace_id")
+                if not workspace_id or not frozen_scope.get("tenant_id") or not strict_json_value(inputs or {}):
+                    return {
+                        "success": False,
+                        "error": "Mini-app operation scope or request could not be bound.",
+                        "error_code": "MINI_APP_OPERATION_BINDING_REQUIRED",
+                    }
+                require_canvas_write(db, canvas_id, actor)
+                claim_hash = _json_sha256({
+                    "actor": user_id, "actor_scope": frozen_actor_scope,
+                    "canvas": canvas_id, "instance": frozen_scope, "inputs": inputs or {},
+                    "request_sha256": request_sha256,
+                    "controller": logic_source_sha256(logic_source),
+                    "scopes": list(scopes), "agent": agent_id, "manifest": manifest,
+                })
+                # The executor's original ID remains reserved if the
+                # authorized actor and Canvas subsequently move workspaces.
+                claim_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom:mini-app-run:{operation_id.strip()}"))
+                allocate_generic_operation_record(
+                    db, workspace_id=workspace_id, tenant_id=canvas.tenant_id,
+                    operation_id=operation_id, action="mini_app_run", scope_id="mini-app-run",
+                    operation_type="mini_app:run", payload_hash=claim_hash, record_id=claim_id,
+                )
+                reconciliation_required = {
+                    "success": False, "action_result": "uncertain", "effect": "unknown",
+                    "error": "Mini-app operation requires reconciliation.",
+                    "error_code": "MINI_APP_OPERATION_RECONCILIATION_REQUIRED",
+                }
+                try:
+                    db.commit()
+                except IntegrityError:
+                    db.rollback()
+                    require_canvas_write(db, canvas_id, actor)
+                    _authority_check()
+                    original = db.query(TaskOperationRecord).filter_by(
+                        workspace_id=workspace_id, tenant_id=frozen_scope["tenant_id"],
+                        run_id="mini-app-run", idempotency_key=operation_id.strip(),
+                        operation_type="mini_app:run", payload_sha256=claim_hash,
+                        status=SUCCEEDED,
+                    ).one_or_none()
+                    if original is not None:
+                        receipt = original.result_json or {}
+                        current = _read_state_snapshot(db, canvas_id)
+                        record_matches = (
+                            receipt.get("kind") == "mini_app_state"
+                            or (receipt.get("kind") == "mini_app_state_records"
+                                and receipt.get("records_sha256") is not None
+                                and receipt["records_sha256"] == _record_snapshot_digest(db, canvas_id))
+                        )
+                        if (record_matches
+                                and current is not None
+                                and current.tenant_id == frozen_scope["tenant_id"]
+                                and current.id == receipt.get("state_id")
+                                and current.version == receipt.get("version")
+                                and _json_sha256(current.state) == receipt.get("state_sha256")):
+                            return {
+                                "success": True, "replayed": True, "version": current.version,
+                                "state": current.state, "operation_id": operation_id,
+                                **({"record_results": receipt["record_results"]}
+                                   if receipt.get("kind") == "mini_app_state_records" else {}),
+                            }
+                    return reconciliation_required
+                except Exception as exc:
+                    # An interrupted commit gives no right to dispatch.
+                    logger.warning("Mini-app operation claim did not complete: %s", type(exc).__name__)
+                    return reconciliation_required
+                _authority_check()
+
             asset_inputs = _inject_assets(manifest, canvas.tenant_id, canvas_id)
             record_inputs = _inject_record_queries(manifest, db, canvas_id)
             # The pre-fetch injectors dispatch external integrations with
@@ -1763,13 +1862,6 @@ async def run_stateful(
             )
             policy = replace(policy, tool_whitelist=tuple(scopes))
 
-            source = CanvasLogicService(db).load_logic(canvas_id)
-            if source is None:
-                return {"success": False, "error": f"No logic saved for canvas {canvas_id}"}
-            logic_source = source.get("source", "")
-            if (expected_source_sha256 is not None
-                    and logic_source_sha256(logic_source) != expected_source_sha256):
-                return {"success": False, "error": "mini_app_logic_changed"}
             wrapped = _wrap_source(logic_source)
 
             runtime = get_miniapp_runtime()  # raises RuntimeError when FC unavailable (or docker-dev refused/unreachable)
@@ -1784,12 +1876,19 @@ async def run_stateful(
                 # the pre-run grant.
                 authority_check=_authority_check,
             )
+            callback_seen = False
+
+            async def tracked_callback(request):
+                nonlocal callback_seen
+                callback_seen = True
+                return await callback_handler(request)
+
             result = await runtime.execute_python(
                 wrapped,
                 policy=policy,
                 inputs=run_inputs,
                 image=app.runtime_image,  # None → base template rootfs
-                callback_handler=callback_handler,
+                callback_handler=tracked_callback,
                 # Manifest deps drive the docker-dev runner's image resolution;
                 # FirecrackerRuntime ignores them (its rootfs is operator-built).
                 deps=list((app.manifest or {}).get("dependencies") or []),
@@ -1874,6 +1973,17 @@ async def run_stateful(
             op_results: List[Dict[str, Any]] = []
             record_results: List[Dict[str, Any]] = []
 
+            def unknown_effect(kind: str):
+                return {
+                    "success": False,
+                    "error": f"Mini-app {kind} outcome could not be verified.",
+                    "error_code": f"MINI_APP_{kind.upper()}_EFFECT_UNKNOWN",
+                    "effect": "unknown",
+                    "op_results": op_results,
+                    "record_results": record_results,
+                    "callbacks": meta.get("callbacks", []),
+                }
+
             def claim_state_snapshot():
                 if state_snapshot is None:
                     return _read_state_snapshot(db, canvas_id) is None
@@ -1956,15 +2066,7 @@ async def run_stateful(
                         )
                         op_results.append(outcome)
                         if outcome.get("effect") == "unknown":
-                            return {
-                                "success": False,
-                                "error": "Mini-app storage outcome could not be verified.",
-                                "error_code": "MINI_APP_STORAGE_EFFECT_UNKNOWN",
-                                "effect": "unknown",
-                                "op_results": op_results,
-                                "record_results": record_results,
-                                "callbacks": meta.get("callbacks", []),
-                            }
+                            return unknown_effect("storage")
                     else:
                         # Harness dry-run: propose the op, never execute it (no
                         # backend store, no MiniAppAsset rows, no commit).
@@ -1974,6 +2076,18 @@ async def run_stateful(
                             "ok": True,
                             "proposed": True,
                         })
+
+            local_only = (
+                claim_id and envelope is not None and not callback_seen and not meta.get("callbacks")
+                and not any(manifest.get(key) for key in ("data_sources", "integrations", "mcp_servers"))
+                and not envelope.get("storage_ops")
+            )
+            requested_records = (envelope or {}).get("record_ops") or []
+            atomic_records = bool(local_only and requested_records and all(
+                isinstance(raw, dict) and raw.get("op") in {
+                    "append", "update", "update_many", "delete", "delete_series", "clear",
+                } for raw in requested_records
+            ))
 
             # Host-mediated record store (mini-app data layer): the guest
             # proposes record_ops; the host validates and executes them against
@@ -2002,16 +2116,26 @@ async def run_stateful(
                     valid = _validate_record_op(raw_op, max_record_bytes)
                     if valid is None:
                         logger.warning("Invalid record_op skipped: %s", raw_op)
+                        if atomic_records:
+                            db.rollback()
+                            return unknown_effect("record")
                         continue
                     if persist:
                         refusal = reclaim_local_write()
                         if refusal is not None:
                             return refusal
-                        record_results.append(_execute_record_op(
+                        outcome = _execute_record_op(
                             valid, db, canvas, app, created_by=user_id,
                             max_records=max_records,
                             max_record_bytes=max_record_bytes,
-                        ))
+                            **({"defer_commit": True} if atomic_records else {}),
+                        )
+                        record_results.append(outcome)
+                        if outcome.get("effect") == "unknown":
+                            return unknown_effect("record")
+                        if atomic_records and not outcome.get("ok"):
+                            db.rollback()
+                            return unknown_effect("record")
                     else:
                         record_results.append({
                             "op": valid["op"],
@@ -2050,7 +2174,41 @@ async def run_stateful(
                 ) != 1:
                     db.rollback()
                     return stale_state(op_results, record_results)
-                db.commit()
+                if (local_only and (not requested_records or atomic_records)
+                        and all(item.get("ok") for item in record_results)
+                        and strict_json_value(new_state)):
+                    saved = _read_state_snapshot(db, canvas_id)
+                    records_digest = _record_snapshot_digest(db, canvas_id) if atomic_records else None
+                    if saved is None or (atomic_records and records_digest is None):
+                        db.rollback()
+                        return unknown_effect("state")
+                    updated = db.query(TaskOperationRecord).filter_by(
+                        id=claim_id, status=CLAIMED, payload_sha256=claim_hash,
+                    ).update({
+                        TaskOperationRecord.status: SUCCEEDED,
+                        TaskOperationRecord.result_json: {
+                            "kind": "mini_app_state_records" if atomic_records else "mini_app_state",
+                            "state_id": saved.id,
+                            **({"records_sha256": records_digest, "record_results": record_results}
+                               if atomic_records else {}),
+                            "canvas_id": canvas_id, "app_id": frozen_scope["mini_app_id"],
+                            "actor_id": user_id, "request_sha256": request_sha256,
+                            "controller_sha256": logic_source_sha256(logic_source),
+                            "version": new_version, "state_sha256": _json_sha256(new_state),
+                        },
+                    }, synchronize_session=False)
+                    if updated != 1:
+                        db.rollback()
+                        return unknown_effect("state")
+                try:
+                    db.commit()
+                except Exception as exc:  # the database may have committed
+                    logger.warning("Mini-app state commit failed: %s", type(exc).__name__)
+                    try:
+                        db.rollback()
+                    except SQLAlchemyError:
+                        logger.warning("Could not roll back mini-app state")
+                    return unknown_effect("state")
 
             if persist and user_id:
                 await _broadcast_state(user_id, canvas_id, new_version, new_state)
@@ -2274,6 +2432,7 @@ def _execute_record_op(
     max_records: Optional[int] = None,
     max_record_bytes: Optional[int] = None,
     receipt: Optional[Dict[str, Any]] = None,
+    defer_commit: bool = False,
 ) -> Dict[str, Any]:
     """Execute a validated record op against the mini-app DB store.
 
@@ -2297,7 +2456,7 @@ def _execute_record_op(
     write_op = op in {
         "append", "update", "update_many", "delete", "delete_series", "clear"}
     write_receipt = bool(receipt is not None and write_op)
-    commit = not write_receipt
+    commit = not (write_receipt or defer_commit)
     receipt_details: Dict[str, Any] = dict(receipt or {})
     base: Dict[str, Any] = {"op": op}
     if series is not None:
@@ -2552,9 +2711,15 @@ def _execute_record_op(
             "error": "series_cap" if op == "append" else "size_cap",
         }
     except Exception as e:  # noqa: BLE001
-        db.rollback()
-        logger.warning("record_op %s failed for %s: %s", op, canvas.id, e)
-        return {**base, "ok": False, "error": "failed"}
+        logger.warning("record_op %s failed: %s", op, type(e).__name__)
+        try:
+            db.rollback()
+        except SQLAlchemyError:
+            logger.warning("Could not roll back mini-app record mutation")
+        result = {**base, "ok": False, "error": "failed"}
+        if write_op:
+            result["effect"] = "unknown"
+        return result
     return {**base, "ok": False, "error": "unknown_op"}
 
 
