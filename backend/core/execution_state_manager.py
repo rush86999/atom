@@ -8,6 +8,7 @@ MIGRATED: Now uses SQLAlchemy async ORM instead of raw SQL via database_manager
 """
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import logging
 import os
@@ -15,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import uuid
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from core.database import get_async_db_session
 from core.models import WorkflowExecution
@@ -40,6 +41,327 @@ EVENT_ADMISSION_KEY = "_atom_event_admission"
 _SCOPE_KEYS = ("tenant_id", "workspace_id", "user_id")
 
 _EVENT_ID_PREFIX = "evt_"
+
+
+INVOICE_LAUNCH_WORKFLOW_ID = "htn_invoice_followup"
+_INVOICE_LAUNCH_CONTEXT_KEY = "_atom_stock_invoice_launch"
+_INVOICE_LAUNCH_SCHEMA = "stock_invoice_launch.v1"
+# Reserved execution-input key for the server-stamped invoice intent digest.
+INVOICE_INTENT_KEY = "_atom_invoice_intent"
+#: The exact invoice number reserved with an invoice-launch execution.
+INVOICE_NUMBER_KEY = "invoice_number"
+#: Reserved execution-context key for the explicit stock-invoice owner.
+INVOICE_ACCOUNT_OWNER_CONTEXT_KEY = "_atom_account_owner_user_id"
+INVOICE_LAUNCH_NAMESPACE = uuid.uuid5(
+    uuid.NAMESPACE_URL, "atom:invoice-launch:htn_invoice_followup"
+)
+_MAX_IDEMPOTENCY_KEY_LENGTH = 255
+
+
+class InvoiceLaunchConflict(RuntimeError, ValueError):
+    """An invoice idempotency slot is already bound to another intent.
+
+    ``ValueError`` is kept in the base list for older callers that classified
+    an owner/intent conflict as a value error.  New code can catch the exact
+    typed conflict for both a sequential reread and a primary-key race.
+    """
+
+
+_INVOICE_LAUNCH_CONFLICT_MESSAGE = (
+    "idempotency key is already bound to another invoice or account owner"
+)
+
+
+def _invoice_intent_digest(invoice_number: str) -> str:
+    return hashlib.sha256(
+        invoice_number.encode("utf-8", "surrogatepass")
+    ).hexdigest()
+
+
+def _invoice_launch_slot(identity: Dict[str, str], idempotency_key: str) -> str:
+    """Return the deterministic execution id for a scoped idempotency key."""
+    material = json.dumps(
+        [
+            identity["tenant_id"],
+            identity["workspace_id"],
+            identity["user_id"],
+            idempotency_key,
+        ],
+        separators=(",", ":"),
+    )
+    return str(uuid.uuid5(INVOICE_LAUNCH_NAMESPACE, material))
+
+
+def _is_execution_id_primary_key_violation(error: IntegrityError) -> bool:
+    """True only for a duplicate ``execution_id`` primary-key conflict.
+
+    ``str(IntegrityError)`` names every INSERT column and exposes its
+    parameters, including on an unrelated constraint, so the text of the
+    wrapped error is never used for classification. SQLite is matched by the
+    original driver error's exact duplicate-column list. PostgreSQL is
+    matched by the driver's ``23505`` SQLSTATE together with the exact
+    primary-key constraint name, including an asyncpg exception supplied as
+    ``orig.__cause__``.
+    """
+    orig = getattr(error, "orig", None)
+    if orig is None:
+        return False
+
+    table = getattr(WorkflowExecution, "__table__", None)
+    table_name = getattr(WorkflowExecution, "__tablename__", None) or getattr(
+        table, "name", None
+    )
+    table_name = str(table_name or "workflow_executions")
+
+    if str(orig).strip() == (
+        f"UNIQUE constraint failed: {table_name}.execution_id"
+    ):
+        return True
+
+    candidates = [orig]
+    cause = getattr(orig, "__cause__", None)
+    if cause is not None:
+        candidates.append(cause)
+
+    expected_constraint = getattr(
+        getattr(table, "primary_key", None), "name", None
+    ) or f"{table_name}_pkey"
+    for candidate in candidates:
+        sqlstate = (
+            getattr(candidate, "sqlstate", None)
+            or getattr(candidate, "pgcode", None)
+            or getattr(candidate, "code", None)
+        )
+        if str(sqlstate) != "23505":
+            continue
+        constraint_name = getattr(candidate, "constraint_name", None)
+        if not constraint_name:
+            diag = getattr(candidate, "diag", None)
+            constraint_name = getattr(diag, "constraint_name", None)
+        if constraint_name == expected_constraint:
+            return True
+    return False
+
+
+def _normalize_invoice_account_owner(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(
+            "account_owner_user_id must be a non-empty string")
+    owner = value.strip()
+    if not owner:
+        raise ValueError(
+            "account_owner_user_id must be a non-empty string")
+    return owner
+
+
+def _prepare_invoice_launch_slot(
+    invoice_number: str,
+    identity: Optional[Dict[str, Any]],
+    idempotency_key: str,
+    account_owner_user_id: Optional[str],
+) -> Tuple[str, Dict[str, str], Optional[str], str]:
+    """Validate a launch request and derive its deterministic slot.
+
+    Shared by the write reservation and the read-only replay lookup so both
+    reject malformed requests identically and address the same slot.
+    """
+    if type(invoice_number) is not str or not invoice_number.strip():
+        raise ValueError("invoice_number must be a non-blank string")
+    if type(idempotency_key) is not str or not idempotency_key.strip():
+        raise ValueError("idempotency_key must be a non-blank string")
+    if len(idempotency_key) > _MAX_IDEMPOTENCY_KEY_LENGTH:
+        raise ValueError("idempotency_key is too long")
+    account_owner = _normalize_invoice_account_owner(
+        account_owner_user_id)
+
+    trusted = normalize_execution_identity(identity)
+    if any(not trusted.get(key) for key in _SCOPE_KEYS):
+        raise ValueError(
+            "identity must include tenant_id, workspace_id and user_id"
+        )
+
+    digest = _invoice_intent_digest(invoice_number)
+    execution_id = _invoice_launch_slot(trusted, idempotency_key)
+    return digest, trusted, account_owner, execution_id
+
+
+def _stored_invoice_account_owner(execution: Any) -> Optional[str]:
+    raw_context = getattr(execution, "context", None)
+    if isinstance(raw_context, dict):
+        context = dict(raw_context)
+    else:
+        try:
+            context = json.loads(raw_context) if raw_context else {}
+        except (TypeError, ValueError) as exc:
+            raise ValueError("workflow execution context is malformed") from exc
+    if not isinstance(context, dict):
+        raise ValueError("workflow execution context is malformed")
+    value = context.get(INVOICE_ACCOUNT_OWNER_CONTEXT_KEY)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(
+            "workflow execution account owner binding is malformed")
+    owner = value.strip()
+    if not owner or owner != value:
+        raise ValueError(
+            "workflow execution account owner binding is malformed")
+    return owner
+
+
+def _is_matching_invoice_reservation(
+    execution: Optional[WorkflowExecution],
+    digest: str,
+    trusted: Dict[str, str],
+    account_owner_user_id: Optional[str] = None,
+) -> bool:
+    """Validate the raw durable row owns the replaying caller's frozen scope."""
+    if execution is None:
+        return False
+    if execution.workflow_id != INVOICE_LAUNCH_WORKFLOW_ID:
+        return False
+    context = decode_json_object(execution.context)
+    if context.get(_INVOICE_LAUNCH_CONTEXT_KEY) != {
+        "schema": _INVOICE_LAUNCH_SCHEMA,
+        "execution_id": execution.execution_id,
+    }:
+        return False
+
+    actor = trusted.get("user_id") or ""
+    tenant = trusted.get("tenant_id") or ""
+    if not actor or not tenant:
+        return False
+    if normalize_scope_token(execution.user_id) != actor:
+        return False
+    if normalize_scope_token(execution.owner_id) != actor:
+        return False
+    if normalize_scope_token(execution.tenant_id) != tenant:
+        return False
+
+    try:
+        inputs = json.loads(execution.input_data) if execution.input_data else {}
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(inputs, dict):
+        return False
+    number = inputs.get(INVOICE_NUMBER_KEY)
+    if (type(number) is not str or inputs.get(INVOICE_INTENT_KEY) != digest
+            or _invoice_intent_digest(number) != digest):
+        return False
+    if normalize_execution_identity(inputs.get(EXECUTION_SCOPE_KEY)) != trusted:
+        return False
+    try:
+        stored_owner = _stored_invoice_account_owner(execution)
+    except ValueError:
+        return False
+    return stored_owner == account_owner_user_id
+
+
+def _claim_invoice_launch_authority(
+    db: Session, identity: Dict[str, str], account_owner: Optional[str],
+) -> None:
+    """Bind current invoice launch authority in the reservation transaction."""
+    from core.models import User, Workspace, user_workspaces
+    from core.workflow_event_worker import _actor_has_run_permission, _actor_is_active
+
+    tenant_id = identity["tenant_id"]
+    workspace_id = identity["workspace_id"]
+    workspace = db.execute(
+        update(Workspace).where(
+            Workspace.id == workspace_id,
+            Workspace.tenant_id == tenant_id,
+            func.lower(func.trim(func.coalesce(Workspace.status, ""))).in_(
+                ("", "active", "trial")),
+        ).values(status=Workspace.status, updated_at=Workspace.updated_at)
+    )
+    if workspace.rowcount != 1:
+        raise PermissionError("Invoice launch workspace is unavailable")
+
+    result = db.execute(select(User).where(User.id == identity["user_id"]))
+    actor = result.scalar_one_or_none()
+    if (actor is None or actor.tenant_id != tenant_id
+            or actor.workspace_id != workspace_id or not _actor_is_active(actor)
+            or not _actor_has_run_permission(actor)):
+        raise PermissionError("Invoice launch caller authority changed")
+    caller = db.execute(update(User).where(
+        User.id == actor.id,
+        User.workspace_id == workspace_id,
+        User.tenant_id == tenant_id,
+        User.status == actor.status,
+        User.is_active.is_(True),
+        User.role == actor.role,
+    ).values(status=User.status, updated_at=User.updated_at))
+    if caller.rowcount != 1:
+        raise PermissionError("Invoice launch caller authority changed")
+
+    if account_owner is None:
+        return
+    result = db.execute(select(User.workspace_id).where(
+        User.id == account_owner,
+        User.tenant_id == tenant_id,
+        User.is_active.is_(True),
+        func.lower(User.status) == "active",
+    ))
+    owner = result.one_or_none()
+    if owner is None:
+        raise PermissionError("Invoice account owner is unavailable")
+    claimed_owner = db.execute(update(User).where(
+        User.id == account_owner,
+        User.tenant_id == tenant_id,
+        User.workspace_id == owner.workspace_id,
+        User.is_active.is_(True),
+        func.lower(User.status) == "active",
+    ).values(status=User.status, updated_at=User.updated_at))
+    if claimed_owner.rowcount != 1:
+        raise PermissionError("Invoice account owner is unavailable")
+    if owner.workspace_id == workspace_id:
+        return
+    membership = db.execute(update(user_workspaces).where(
+        user_workspaces.c.user_id == account_owner,
+        user_workspaces.c.workspace_id == workspace_id,
+    ).values(user_id=user_workspaces.c.user_id))
+    if membership.rowcount != 1:
+        raise PermissionError("Invoice account owner is unavailable")
+
+
+def _claim_invoice_launch_snapshot(
+    db: Session, execution_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Attest the stock reservation using the caller's transaction."""
+    statement = select(WorkflowExecution).where(
+        WorkflowExecution.execution_id == execution_id)
+    original = (db.execute(statement)).scalar_one_or_none()
+    if original is None or original.workflow_id != INVOICE_LAUNCH_WORKFLOW_ID:
+        return None
+    inputs = decode_json_object(original.input_data)
+    trusted = frozen_execution_identity(inputs)
+    if not all(trusted.get(key) for key in _SCOPE_KEYS):
+        raise InvoiceLaunchConflict("Invoice reservation scope is invalid")
+    digest = inputs.get(INVOICE_INTENT_KEY)
+    try:
+        account_owner = _stored_invoice_account_owner(original)
+    except ValueError as exc:
+        raise InvoiceLaunchConflict("Invoice reservation context is invalid") from exc
+    if not _is_matching_invoice_reservation(original, digest, trusted, account_owner):
+        raise InvoiceLaunchConflict("Invoice reservation is not verified")
+
+    _claim_invoice_launch_authority(db, trusted, account_owner)
+    current = (db.execute(
+        statement.with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if not _is_matching_invoice_reservation(current, digest, trusted, account_owner):
+        raise InvoiceLaunchConflict("Invoice reservation changed during readback")
+    snapshot = {
+        "execution_id": execution_id,
+        "invoice_number": inputs[INVOICE_NUMBER_KEY],
+        "identity": trusted,
+        "account_owner_user_id": account_owner,
+        "status": current.status,
+        "version": current.version,
+    }
+    return snapshot
 
 
 def normalize_scope_token(value: Any) -> str:
@@ -323,6 +645,135 @@ class ExecutionStateManager:
 
         logger.debug(f"Created execution {execution_id} for workflow {workflow_id}")
         return execution_id
+
+    async def reserve_invoice_launch(
+        self,
+        invoice_number: str,
+        *,
+        identity: Optional[Dict[str, Any]],
+        idempotency_key: str,
+        account_owner_user_id: Optional[str] = None,
+    ) -> Tuple[str, bool]:
+        """Reserve one deterministic invoice-launch execution.
+
+        Returns ``(execution_id, created)``. Replaying the same scoped
+        idempotency key and invoice returns the existing execution; reusing the
+        key for another invoice or explicit account owner raises
+        :class:`InvoiceLaunchConflict`.
+
+        When supplied, the account owner is bound to the reservation before
+        any review or assignment exists, so a later competing retry cannot
+        silently substitute a different owner for the same approved review.
+        """
+        digest, trusted, account_owner, execution_id = (
+            _prepare_invoice_launch_slot(
+                invoice_number, identity, idempotency_key, account_owner_user_id
+            )
+        )
+
+        now = datetime.now(timezone.utc)
+        receipt = {
+            "user_id": trusted["user_id"],
+            "owner_id": trusted["user_id"],
+            "tenant_id": trusted["tenant_id"],
+        }
+        try:
+            async with get_async_db_session() as db:
+                await db.run_sync(_claim_invoice_launch_authority, trusted, account_owner)
+                execution = WorkflowExecution(
+                    execution_id=execution_id,
+                    workflow_id=INVOICE_LAUNCH_WORKFLOW_ID,
+                    status="PENDING",
+                    input_data=json.dumps(
+                        {
+                            "invoice_number": invoice_number,
+                            EXECUTION_SCOPE_KEY: trusted,
+                            INVOICE_INTENT_KEY: digest,
+                        }
+                    ),
+                    steps=json.dumps({}),
+                    outputs=json.dumps({}),
+                    context=json.dumps({
+                        _INVOICE_LAUNCH_CONTEXT_KEY: {
+                            "schema": _INVOICE_LAUNCH_SCHEMA,
+                            "execution_id": execution_id,
+                        },
+                        **({INVOICE_ACCOUNT_OWNER_CONTEXT_KEY: account_owner}
+                           if account_owner is not None else {}),
+                    }),
+                    version=1,
+                    created_at=now,
+                    updated_at=now,
+                    **receipt,
+                )
+                db.add(execution)
+                await db.commit()
+        except IntegrityError as error:
+            if not _is_execution_id_primary_key_violation(error):
+                raise
+            original = await self.find_invoice_launch_reservation(
+                invoice_number, identity=trusted, idempotency_key=idempotency_key,
+                account_owner_user_id=account_owner)
+            if original is None:
+                raise
+            return original, False
+
+        original = await self.find_invoice_launch_reservation(
+            invoice_number, identity=trusted, idempotency_key=idempotency_key,
+            account_owner_user_id=account_owner)
+        if original is None:
+            raise RuntimeError("Committed invoice reservation could not be read back")
+        return original, True
+
+    async def find_invoice_launch_reservation(
+        self,
+        invoice_number: str,
+        *,
+        identity: Optional[Dict[str, Any]],
+        idempotency_key: str,
+        account_owner_user_id: Optional[str] = None,
+    ) -> Optional[str]:
+        """Find the durable execution already reserved for this exact intent.
+
+        Returns the scoped execution id, or ``None`` when the slot is absent.
+        The lookup only reads: it never inserts, changes status, commits or
+        dispatches a review. An occupied slot bound to another invoice, owner
+        or scope raises the same :class:`InvoiceLaunchConflict` as
+        :meth:`reserve_invoice_launch`.
+        """
+        digest, trusted, account_owner, execution_id = (
+            _prepare_invoice_launch_slot(
+                invoice_number, identity, idempotency_key, account_owner_user_id
+            )
+        )
+
+        async with get_async_db_session() as db:
+            await db.run_sync(_claim_invoice_launch_authority, trusted, account_owner)
+            result = await db.execute(select(WorkflowExecution).where(
+                WorkflowExecution.execution_id == execution_id))
+            existing = result.scalar_one_or_none()
+            if existing is None:
+                await db.rollback()
+                return None
+            if not _is_matching_invoice_reservation(
+                existing, digest, trusted, account_owner
+            ):
+                raise InvoiceLaunchConflict(_INVOICE_LAUNCH_CONFLICT_MESSAGE)
+            await db.rollback()
+            return execution_id
+
+    async def read_invoice_launch_snapshot(
+        self, execution_id: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Reconstruct a server-owned reservation for approval or recovery.
+
+        A normal execution sharing the public catalogue ID has no stock
+        reservation marker and cannot enter this continuation.
+        """
+        async with get_async_db_session() as db:
+            snapshot = await db.run_sync(_claim_invoice_launch_snapshot, execution_id)
+            await db.rollback()
+            return snapshot
 
     async def verify_event_authority(self, authority_guard) -> None:
         """Recheck receipt-only source authority against this store's session factory."""

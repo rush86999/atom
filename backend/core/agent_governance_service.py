@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Union
 import uuid
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import and_, func, or_
 
 from core.error_handlers import handle_not_found, handle_permission_denied
@@ -1397,9 +1398,10 @@ class AgentGovernanceService:
         chain_id: Optional[str] = None, # NEW Phase 10
         execution_context: Optional[Dict] = None,
         user_id: Optional[str] = None,
+        approval_id: Optional[str] = None,
     ) -> str:
         hitl = HITLAction(
-            id=str(uuid.uuid4()),
+            id=approval_id if approval_id is not None else str(uuid.uuid4()),
             workspace_id=self.workspace_id,
             # The scoped service already knows the authoritative tenant; the
             # row must carry it or a real tenant's review queue (which filters
@@ -1445,7 +1447,25 @@ class AgentGovernanceService:
             hitl.context_snapshot = snapshot
 
         self.db.add(hitl)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError:
+            if approval_id is None:
+                raise
+            self.db.rollback()
+            original = self.db.get(HITLAction, approval_id, populate_existing=True)
+            expected_params = {key: value for key, value in params.items()
+                               if key != "task_profile"}
+            if (original is None or original.tenant_id != self.tenant_id
+                    or original.workspace_id != self.workspace_id
+                    or original.agent_id != agent_id or original.user_id != user_id
+                    or original.action_type != action_type or original.chain_id != chain_id
+                    or original.context_snapshot != snapshot
+                    or not isinstance(original.params, dict)
+                    or {key: value for key, value in original.params.items()
+                        if key != "task_profile"} != expected_params):
+                raise
+            return approval_id
         return hitl.id
 
     def get_approval_status(self, action_id: str) -> Dict[str, Any]:
