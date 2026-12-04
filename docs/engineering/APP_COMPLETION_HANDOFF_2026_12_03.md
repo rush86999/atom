@@ -1077,3 +1077,26 @@ two model adaptation calls in the predecessor. The corrected accepted
 reply and human-answer regressions each made one call, preserving the
 incomplete state when authoritative source material was unavailable.
 All 38 reply, gap and recovery checks passed on Python 3.11 and 3.14.
+
+### Approved freight wait and same-task continuation
+
+[PR #1196](https://github.com/rush86999/atom/pull/1196) at `36731e0f3`
+records one targeted freight question and uses the existing idle interval
+when compact adaptation attempts a quote without accepted freight. The
+original requester can confirm an approved amount and currency. The fact
+and question resolution commit together; the resulting quote cites the
+question. Tracked tests cover positive and zero freight, wrong currency,
+peer refusal, malformed answers, exact replay and changed-answer refusal.
+Five selected Python 3.11 checks and 19 Python 3.14 checks passed.
+
+The live baseline at
+`/private/tmp/atom-native-teaching-scope-negative.IUtM2q` withheld the
+out-of-scope lesson and wrote no quote, but recorded no question. The
+candidate's native rerun encountered an Ollama runner failure. The
+corrected continuation is supported by controlled proposal transport,
+including the original requester and durable result path.
+
+A provisional local join with #1194 is `6d37dc49f`; the relevant
+freight and overlap cases passed there. The current #1186 joint preview
+conflicts in the assignment route test file where both candidates add
+coverage. Preserve both test groups during eventual integration.
