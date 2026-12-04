@@ -927,3 +927,26 @@ This was a direct CLI exercise outside Atom, with the rule in the prompt.
 It is evidence about the test cases and CLI setup. It does not establish
 durable teaching transfer, served route identity, autonomous operation,
 or live mailbox behavior.
+
+### Durable teaching transfer acceptance boundary
+
+The existing two-domain runner sends `teaching_terms` directly with its
+objective and uses a previously exposed fixture batch. Keep it as a
+historical campaign. A new teaching-transfer campaign must exercise
+`/api/assignments/from-objective` with an explicit agent and no inline
+teaching terms. This route resolves applicable scoped lessons before it
+starts the employee objective. Read the durable teaching snapshot and
+require the independently recorded lesson ID, revision and terms. A
+changed or ineligible source must fail the applicability check.
+
+Prepare a fresh synthetic fixture batch and freeze independent expected
+values before model execution. Include a matching quote, a superficially
+similar quote outside the lesson scope, and a missing-information case.
+Do not include the expected amount or state in the assignment prompt.
+For the matching quote, verify the result, source roles, teaching revision,
+and delivered artifact. For the negative cases, verify the expected wait
+or alternate scope plus zero unauthorized effects. Record the actual model
+route/build where supported. A CLI evaluator with the answer rule included
+in its direct prompt cannot substitute for this campaign. Synthetic data
+and a bounded authorized model route are sufficient to start the product
+proof; any use of other data requires explicit authorization.
