@@ -15,6 +15,12 @@ The full completion inventory remains open at 143 claims and 18 goals. The histo
 
 Canonical backend collection completed at source `52ca00e151db`: 106,627 items, 97,977 distinct function identities, zero collection errors, and zero test bodies executed. This supersedes the earlier cancelled collection entry for the measured source. [Hosted report](https://github.com/rush86999/atom/actions/runs/47147497539).
 
+### Invoice admission merged
+
+[PR #1159](https://github.com/rush86999/atom/pull/1159) merged as `16259c88e` after all 17 trusted checks passed on `efd64e1d2`. The merged tree `c1cae21e93` exactly matches the [passing preview run](https://github.com/rush86999/atom/actions/runs/47330948232). A dropped first response and same-key retry returned the original execution and assignment over two requests, with the durable original launch independently read back. Post-merge CI run `47332895250` and Docker run `47332895249` were queued.
+
+[PR #1160](https://github.com/rush86999/atom/pull/1160) is now main-targeted at `39a28767e`. The downstream patch is identical after integration onto `16259c88e`; fresh checks are pending. #1170 and #1173 also apply with unchanged reviewed patches to this main, but still need their own gates.
+
 ### Browser and CI follow-through
 
 - Invoice admission: [run 47324863763](https://github.com/rush86999/atom/actions/runs/47324863763) failed before the workflow editor. The follow-up observed a backend login HTTP 200 without observing the web-session callback. [Run 47328813882](https://github.com/rush86999/atom/actions/runs/47328813882) uses ordinary sign-in, checks a real web session and then opens the editor on the same exact invoice merge preview. Deep-link sign-in is outside this replay.
