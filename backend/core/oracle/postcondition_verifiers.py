@@ -3587,6 +3587,8 @@ async def _verify_mini_app_run(ctx: Dict[str, Any]) -> OracleResult:
             and receipt.get("state_id") == state.id
             and receipt.get("version") == state.version
             and receipt.get("state_sha256") == _content_digest(state.state)
+            and ("state" not in ctx or _content_digest(ctx["state"]) == receipt.get("state_sha256"))
+            and ("version" not in ctx or ctx["version"] == state.version)
         )
         return OracleResult(action, verified, "original state receipt matches" if verified
                             else "original state receipt does not match current material")

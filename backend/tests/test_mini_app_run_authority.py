@@ -606,10 +606,16 @@ class TestLegitimateRuns:
             "mini_app_run", request, operation_id="state-only",
             tenant_id="tenant-a", workspace_id="ws-a", actor_id="alice",
         )
-        verified = await validate("mini_app_run", expected)
+        reported = {**replay, **expected}
+        verified = await validate("mini_app_run", reported)
         assert verified.verified, verified.evidence
-        wrong_request = {**expected, "_oracle_expected_request_sha256": "0" * 64}
-        assert not (await validate("mini_app_run", wrong_request)).verified
+        assert (await validate("mini_app_run", expected)).verified
+        for mismatch in (
+            {"_oracle_expected_request_sha256": "0" * 64},
+            {"state": {"n": 99}},
+            {"version": 99},
+        ):
+            assert not (await validate("mini_app_run", {**reported, **mismatch})).verified
 
         with world.Session() as peer:
             peer.query(CanvasState).filter_by(canvas_id=canvas_id).one().state = {"n": 80}
