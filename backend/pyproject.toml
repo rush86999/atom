@@ -136,6 +136,24 @@ Repository = "https://github.com/rush86999/atom"
 [project.scripts]
 atom-os = "cli.main:main_cli"
 
+# Top-level runtime modules imported by the installed CLI and backend.
+[tool.setuptools]
+py-modules = [
+    "advanced_workflow_api",
+    "advanced_workflow_orchestrator",
+    "ai_workflow_endpoints",
+    "api_legacy_health",
+    "enhanced_ai_workflow_endpoints",
+    "evidence_collection_api",
+    "evidence_collection_framework",
+    "integration_health_endpoints",
+    "main_api_app",
+    "oauth_status_routes",
+    "service_health_endpoints",
+    "sqs_worker",
+    "websocket_routes",
+]
+
 # Package discovery
 [tool.setuptools.packages.find]
 exclude = ["tests.*", "tests", "*.tests", "*.tests.*"]
