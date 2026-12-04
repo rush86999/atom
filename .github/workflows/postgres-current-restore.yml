@@ -5,7 +5,7 @@ on:
       recovery_scope:
         description: Recovery scenario
         type: choice
-        options: [sql, office, vector]
+        options: [sql, office, vector, pitr]
         default: sql
   push:
     branches: [codex/postgres-current-restore-diagnostics-20261202, codex/postgres-office-file-restore-20261203, codex/postgres-vector-restore-20261203]
@@ -36,6 +36,7 @@ jobs:
         env:
           ATOM_RESTORE_VECTOR_PROBE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.recovery_scope == 'vector') || (github.event_name == 'push' && github.ref_name == 'codex/postgres-vector-restore-20261203')) && '1' || '0' }}
           ATOM_RESTORE_OFFICE_FILE_PROBE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.recovery_scope == 'office') || (github.event_name == 'push' && github.ref_name == 'codex/postgres-office-file-restore-20261203')) && '1' || '0' }}
+          ATOM_RESTORE_PITR_PROBE: ${{ (github.event_name == 'workflow_dispatch' && inputs.recovery_scope == 'pitr') && '1' || '0' }}
         run: python scripts/acceptance/current_schema_pg_restore.py
       - name: Retain structural proof only, never dump credentials or raw logs
         if: always()

@@ -70,7 +70,7 @@ def command_failure_summary(tool, returncode, stderr):
         'not_null_violation': 'violates not-null constraint',
         'lock_limit': 'max_locks_per_transaction',
     }
-    return {'tool': tool if tool in {'psql','pg_dump','pg_restore','createdb'} else 'other',
+    return {'tool': tool if tool in {'psql','pg_dump','pg_restore','createdb','pg_basebackup','pg_verifybackup','pg_ctl'} else 'other',
         'returncode': returncode, 'stderr_bytes': len(stderr),
         'categories': sorted(key for key, phrase in signatures.items() if phrase in text)}
 
@@ -119,6 +119,7 @@ def main():
     report = {'phase': 'incomplete', 'source_prefix': executed_source[:12],
         'scope': 'Current-source single-database logical SQL recovery and canonical authenticated API readback in controlled test mode',
         'app_complete': False, 'public_readbacks': [], 'process_pids': []}
+    pitr = os.environ.get('ATOM_RESTORE_PITR_PROBE') == '1'
     container = None
     host_port = None
     run_id, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
@@ -354,15 +355,169 @@ def main():
     def scope(token):
         value=ok('GET','/api/auth/me',token=token)
         return {key:value.get(key) for key in ['id','workspace_id','tenant_id','role']}
+    def qualify_pitr(info, principal, source_identity):
+        global STAGE
+        nonlocal host_port
+
+        def inside(*args, postgres=True, password=False):
+            command = ['docker', 'exec']
+            if postgres:
+                command.extend(['--user', 'postgres'])
+            if password:
+                command.extend(['--env', 'PGPASSWORD'])
+            command.extend([container, *args])
+            process = subprocess.run(
+                command, capture_output=True, env=pg_env if password else None, timeout=180)
+            if process.returncode:
+                report['command_failure'] = command_failure_summary(
+                    args[0], process.returncode, process.stderr)
+            require(process.returncode == 0, 'Owned PITR command refused at ' + STAGE)
+            return process.stdout
+
+        STAGE = 'physical_backup_directories'
+        inside('install', '-d', '-o', 'postgres', '-g', 'postgres',
+               '/pitr/wal', '/pitr/base', '/pitr/restored', postgres=False)
+        STAGE = 'physical_backup_copy'
+        inside('pg_basebackup', '-h', '127.0.0.1', '-U', 'postgres',
+               '-D', '/pitr/base', '-X', 'stream', '-c', 'fast', password=True)
+        STAGE = 'physical_backup_manifest'
+        inside('pg_verifybackup', '/pitr/base')
+
+        STAGE = 'pitr_source_material'
+        start(SOURCE, 'pitr-source-writer')
+        token = login()
+        require(scope(token) == principal, 'Source writer principal changed')
+        before = ok('POST', '/api/canvas',
+                    {'title': 'Before the restore point', 'canvas_type': 'document'}, token=token)
+        before_path = '/api/canvas/' + before['canvas_id']
+        expected = ok('GET', before_path, token=token)
+        target_lsn = sql(SOURCE, "SELECT pg_create_restore_point('atom_qualification');").strip()
+        after = ok('POST', '/api/canvas',
+                   {'title': 'After the restore point', 'canvas_type': 'document'}, token=token)
+        after_path = '/api/canvas/' + after['canvas_id']
+        require(before_path != after_path, 'PITR fixtures must be distinct')
+        ok('GET', after_path, token=token)
+        stop()
+        segment = sql(SOURCE, 'SELECT pg_walfile_name(pg_current_wal_insert_lsn());').strip()
+        require(bool(re.fullmatch(r'[0-9A-F]{24}', segment)), 'Invalid WAL segment identity')
+        sql(SOURCE, 'SELECT pg_switch_wal();')
+        for _ in range(60):
+            found = subprocess.run(['docker', 'exec', container, 'test', '-s',
+                                    '/pitr/wal/' + segment], capture_output=True, timeout=5)
+            if found.returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('WAL archive deadline')
+
+        STAGE = 'pitr_restore'
+        inside('cp', '-a', '/pitr/base/.', '/pitr/restored/')
+        # The pre-created backup and restore directories can retain install's
+        # default mode. PostgreSQL requires private data-directory permissions.
+        inside('chmod', '0700', '/pitr/restored')
+        require(inside('stat', '-c', '%a', '/pitr/restored').strip() == b'700',
+                'Restored data directory must be private')
+        inside('touch', '/pitr/restored/recovery.signal')
+        def capture_recovery_log():
+            result = subprocess.run(
+                ['docker', 'exec', '--user', 'postgres', container, 'cat', '/pitr/recovery.log'],
+                capture_output=True, timeout=10)
+            log = result.stdout.lower()
+            markers = {
+                'permission_denied': b'permission denied',
+                'invalid_permissions': b'has invalid permissions',
+                'wrong_ownership': b'has wrong ownership',
+                'fatal_startup': b'fatal:',
+                'configuration_error': b'configuration file',
+                'port_unavailable': b'could not bind',
+                'waiting_for_wal': b'waiting for wal',
+                'archive_file_missing': b'no such file or directory',
+                'restored_wal': b'restored log file',
+                'named_target_reached': b'recovery stopping at restore point',
+                'target_not_reached': b'ends before configured recovery target was reached',
+                'promoted': b'archive recovery complete',
+                'ready': b'database system is ready to accept connections',
+            }
+            report['pitr_recovery_diagnostics'] = {
+                'log_available': result.returncode == 0,
+                'log_bytes': len(log),
+                'markers': sorted(name for name, marker in markers.items() if marker in log),
+            }
+            return log
+
+        STAGE = 'pitr_start_recovery_process'
+        try:
+            inside('pg_ctl', '-D', '/pitr/restored', '-l', '/pitr/recovery.log',
+                   '-o', "-p 5433 -c archive_mode=off "
+                   "-c restore_command='cp /pitr/wal/%f %p' "
+                   "-c recovery_target_name=atom_qualification "
+                   "-c recovery_target_action=promote",
+                   '-W', 'start')
+        except RuntimeError:
+            capture_recovery_log()
+            raise
+        STAGE = 'pitr_wait_for_recovery_target'
+        for _ in range(90):
+            result = subprocess.run(
+                ['docker', 'exec', '--user', 'postgres', container,
+                 'psql', '-XAt', '-p', '5433', '-U', 'postgres', '-d', SOURCE,
+                 '-c', "SELECT NOT pg_is_in_recovery() AND current_setting('data_directory') = '/pitr/restored'"],
+                capture_output=True, timeout=5)
+            if result.returncode == 0 and result.stdout.strip() == b't':
+                break
+            time.sleep(1)
+        else:
+            capture_recovery_log()
+            report['pitr_recovery_diagnostics']['last_probe_returncode'] = result.returncode
+            report['pitr_recovery_diagnostics']['last_probe_said_false'] = result.stdout.strip() == b'f'
+            raise RuntimeError('PITR target readiness deadline')
+        STAGE = 'pitr_verify_recovery_target'
+        replay_log = capture_recovery_log()
+        require(b'recovery stopping at restore point "atom_qualification"' in replay_log,
+                'Named recovery target not observed')
+
+        mappings = info['NetworkSettings']['Ports']['5433/tcp']
+        require(len(mappings) == 1 and mappings[0]['HostIp'] == '127.0.0.1',
+                'PITR target must bind only loopback')
+        host_port = int(mappings[0]['HostPort'])
+        require(1024 <= host_port <= 65535, 'Invalid owned target port')
+        for label in ('pitr-api-first', 'pitr-api-second'):
+            STAGE = label
+            start(SOURCE, label)
+            require(http('GET', '/api/auth/me')[0] == 401, 'Unauthenticated read must refuse')
+            token = login()
+            require(scope(token) == principal, 'Recovered principal scope changed')
+            require(ok('GET', before_path, token=token) == expected, 'Pre-target Canvas changed')
+            require(http('GET', after_path, token=token)[0] == 404, 'Post-target Canvas survived')
+            report['public_readbacks'].append({'phase': label, 'pre_target': 200,
+                                               'post_target': 404, 'unauthenticated': 401})
+            stop()
+
+        require(len(set(report['process_pids'])) == 4, 'Four distinct API processes required')
+        loads = [json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
+        require(set(report['process_pids']).issubset({row['pid'] for row in loads}),
+                'Guard-load PID proof missing')
+        report.update(
+            phase='passed', scope='Controlled PostgreSQL 15 physical recovery to a named target',
+            pitr={'source_version': source_identity['version'], 'base_manifest_verified': True,
+                  'restore_point': 'atom_qualification', 'target_lsn': target_lsn,
+                  'archived_segment': segment, 'target_observed': True,
+                  'restored_distinct_data_directory': True},
+        )
+
     port = 0
     try:
         STAGE='owned_container_creation'
         existing = subprocess.check_output(['docker','ps','-a','--filter','name=^/'+owned_name+'$','--format','{{.ID}}'],text=True).strip()
         require(not existing, 'Refuse an existing container name')
+        pitr_mounts = ['--tmpfs', '/pitr:rw,nosuid,size=536870912',
+                       '--publish', '127.0.0.1::5433'] if pitr else []
+        pitr_config = ['-c', 'archive_mode=on', '-c', 'wal_level=replica',
+                       '-c', "archive_command=test ! -f /pitr/wal/%f && cp %p /pitr/wal/%f"] if pitr else []
         created = subprocess.run(['docker','run','--detach','--rm','--name',owned_name,
             '--label','atom.restore.run='+run_id,'--label','atom.restore.source='+executed_source,
             '--memory=512m','--cpus=1','--tmpfs','/var/lib/postgresql/data:rw,nosuid,size=268435456','--publish','127.0.0.1::5432',
-            '--env','POSTGRES_PASSWORD','--env','POSTGRES_DB='+SOURCE,'postgres:15'],
+            *pitr_mounts,'--env','POSTGRES_PASSWORD','--env','POSTGRES_DB='+SOURCE,'postgres:15',*pitr_config],
             env=dict(os.environ,POSTGRES_PASSWORD=database_password),capture_output=True,text=True,timeout=180)
         require(created.returncode==0, 'Owned container creation refused')
         container=created.stdout.strip()
@@ -433,6 +588,11 @@ def main():
                     'Unexpected workspace identifier')
             vector_dir = world / 'lance' / workspace
         stop();token=None
+        if pitr:
+            qualify_pitr(info, principal, source_identity)
+            print(json.dumps({'phase': report['phase'], 'source_prefix': report['source_prefix'],
+                              'restored_api_processes': len(report['public_readbacks'])}))
+            return
         STAGE='seed_changed_lineage_tombstone'
         # Synthetic SQL-only tombstone; no file is advertised as accessible.
         sql(SOURCE,"INSERT INTO dataset_entries(id,source,external_id,content_hash,entity_name,dataset_name,parquet_path,status,source_document_id) VALUES ('restore-removed-source','qualification','removed-source','synthetic-version','Qualification','restore_removed_source','/not-materialized-removed.parquet','removed','restore-original-document');")

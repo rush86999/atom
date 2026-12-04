@@ -1,0 +1,32 @@
+[
+  {
+    "log": "initializer.log",
+    "bytes": 441,
+    "traceback_frames": [],
+    "exception_types": []
+  },
+  {
+    "log": "source-api.log",
+    "bytes": 49709,
+    "traceback_frames": [],
+    "exception_types": []
+  },
+  {
+    "log": "pitr-source-writer.log",
+    "bytes": 49708,
+    "traceback_frames": [],
+    "exception_types": []
+  },
+  {
+    "log": "pitr-api-first.log",
+    "bytes": 49664,
+    "traceback_frames": [],
+    "exception_types": []
+  },
+  {
+    "log": "pitr-api-second.log",
+    "bytes": 49661,
+    "traceback_frames": [],
+    "exception_types": []
+  }
+]
