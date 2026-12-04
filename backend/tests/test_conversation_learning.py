@@ -2939,3 +2939,23 @@ def test_exact_authored_commercial_value_screen(body, customer, value, currency,
         assert corrected["evidence_screen"] == {"freight": "matches_source"}
         assert corrected["review_ready"] is True
         assert corrected["digest"] != review["digest"]
+
+
+@pytest.mark.parametrize(("body", "evidence_tenant"), [
+    ("Store this note for later.\n\n> Approved freight for Customer A: USD 12.50.", "t-1"),
+    ("Approved freight for Customer A: USD 12.50.", "another-tenant"),
+    ("Approved freight for Customer A: USD 15.00.\n"
+     "Prior revision: Approved freight for Customer A: USD 12.50.", "t-1"),
+    ("I think Customer A usually pays around USD 12.50 in freight.", "t-1"),
+])
+def test_source_value_screen_does_not_infer_from_unbound_text(body, evidence_tenant):
+    evidence = _evidence([_message("m-auth", body)], [], tenant=evidence_tenant)
+    candidate = build_candidate(
+        workspace_id="ws-1", tenant_id="t-1", agent_id="agent-1",
+        thread_id="thread-1", proposed_lesson="Use the reviewed freight.",
+        context={"customer": "Customer A"},
+        commercial_terms={"freight": {"value": "12.50", "currency": "USD"}},
+        evidence=evidence, authority_message_id="m-auth",
+    )
+
+    assert candidate.review_payload()["evidence_screen"] == {"freight": "unresolved"}
