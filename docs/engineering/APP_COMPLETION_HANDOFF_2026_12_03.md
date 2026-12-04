@@ -19,7 +19,7 @@ Canonical backend collection completed at source `52ca00e151db`: 106,627 items, 
 
 [PR #1159](https://github.com/rush86999/atom/pull/1159) merged as `16259c88e` after all 17 trusted checks passed on `efd64e1d2`. The merged tree `c1cae21e93` exactly matches the [passing preview run](https://github.com/rush86999/atom/actions/runs/47330948232). A dropped first response and same-key retry returned the original execution and assignment over two requests, with the durable original launch independently read back. Post-merge CI run `47332895250` and Docker run `47332895249` were queued.
 
-[PR #1160](https://github.com/rush86999/atom/pull/1160) is now main-targeted at `39a28767e`. The downstream patch is identical after integration onto `16259c88e`; fresh checks are pending. #1170 and #1173 also apply with unchanged reviewed patches to this main, but still need their own gates.
+[PR #1160](https://github.com/rush86999/atom/pull/1160) merged as `92fb5ddda` after all 17 trusted required checks passed on `39a28767e`. The squash tree `2f86eaad6` matched the reviewed integration preview on `219f06216`. The controlled scope includes invoice draft, exact approval, verified reply and commitment, and owner escalation. Live delivery, payment, and elapsed-time qualification remain open. [Post-merge CI](https://github.com/rush86999/atom/actions/runs/47348236582) and [Docker Build](https://github.com/rush86999/atom/actions/runs/47348236836) were queued. The #1174 patch applies unchanged to this main, with preview tree `92585993a`.
 
 ### Browser and CI follow-through
 
