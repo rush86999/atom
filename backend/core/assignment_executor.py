@@ -3358,6 +3358,7 @@ class AssignmentExecutor:
         limit = max(1, min(int(max_steps or 50), 200))
         steps_run = 0
         source_retry_checked = False
+        invoice_attention_checked = False
         while steps_run < limit:
             record = self.lifecycle.get_task(run_id)
             if record is None:
@@ -3381,6 +3382,17 @@ class AssignmentExecutor:
                     "stale task revision: the assignment changed after this "
                     "execution request was prepared")
             expected_task_revision = None
+            if record.get("_original_launch_required") and not invoice_attention_checked:
+                from core.invoice_launch_attachment import (
+                    deliver_stock_invoice_owner_attention, stock_invoice_needs_owner_attention,
+                )
+
+                if stock_invoice_needs_owner_attention(assignment):
+                    invoice_attention_checked = True
+                    await deliver_stock_invoice_owner_attention(
+                        run_id, self.lifecycle.runs._sessions(),
+                    )
+
 
             assignment = self._sync_assignment(record, assignment)
             if not source_retry_checked:
