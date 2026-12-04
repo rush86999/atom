@@ -76,6 +76,96 @@ jobs:
           assert result.exit_code == 0
           assert "PACKAGED_APP_ALIVE 200" in result.output
           PY
+      - name: Verify the installed executable on a loopback socket
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/personal-socket"
+          cd "$RUNNER_TEMP/personal-socket"
+          "$RUNNER_TEMP/personal-env/bin/python" -I -B - <<'PY' 2>&1 | tee "$RUNNER_TEMP/personal-wheel/socket-result.log"
+          import json
+          import os
+          import signal
+          import socket
+          import subprocess
+          import sys
+          import time
+          import urllib.request
+          from pathlib import Path
+
+          root = Path.cwd()
+          evidence = Path(os.environ["RUNNER_TEMP"]) / "personal-wheel"
+          guard = root / "loopback_guard"
+          guard.mkdir()
+          (guard / "sitecustomize.py").write_text("""import sys
+          def audit(event, args):
+              if event in {"socket.connect", "socket.bind", "socket.sendto"}:
+                  address = args[1]
+                  if isinstance(address, tuple) and address[0] not in {"127.0.0.1", "::1"}:
+                      raise PermissionError("Non-loopback socket endpoint refused")
+              if event == "socket.getaddrinfo" and args[0] not in {None, "localhost", "127.0.0.1", "::1"}:
+                  raise PermissionError("Non-loopback name lookup refused")
+          sys.addaudithook(audit)
+          print("LOOPBACK_GUARD_ACTIVE", flush=True)
+          """)
+          executable = Path(sys.executable).parent / "atom-os"
+          env = {
+              "PATH": os.environ["PATH"],
+              "PYTHONPATH": str(guard),
+              "PYTHONDONTWRITEBYTECODE": "1",
+              "TESTING": "1",
+              "ENVIRONMENT": "test",
+              "PYTEST_CURRENT_TEST": "personal_wheel_socket",
+              "DATABASE_URL": f"sqlite:///{root / 'test.db'}",
+              "ATOM_DATA_DIR": str(root / "data"),
+              "ATOM_LANCEDB_PATH": str(root / "lancedb"),
+              "SECRET_KEY": "personal-wheel-controlled-smoke",
+              "ENABLE_SCHEDULER": "false",
+              "ATOM_LOCAL_ONLY": "true",
+              "HF_HUB_OFFLINE": "1",
+              "TRANSFORMERS_OFFLINE": "1",
+          }
+          for flag, marker in (("--help", "Usage:"), ("--version", "0.1.0")):
+              result = subprocess.run([executable, flag], env=env, capture_output=True, text=True, timeout=30)
+              assert result.returncode == 0, result.stderr
+              assert "LOOPBACK_GUARD_ACTIVE" in result.stdout and marker in result.stdout, result.stdout
+
+          with socket.socket() as reservation:
+              reservation.bind(("127.0.0.1", 0))
+              port = reservation.getsockname()[1]
+          server_log = evidence / "socket-server.log"
+          with server_log.open("w") as log:
+              server = subprocess.Popen(
+                  [executable, "start", "--host", "127.0.0.1", "--port", str(port)],
+                  env=env, stdout=log, stderr=subprocess.STDOUT,
+              )
+              try:
+                  deadline = time.monotonic() + 90
+                  opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                  while time.monotonic() < deadline and server.poll() is None:
+                      try:
+                          with opener.open(f"http://127.0.0.1:{port}/alive", timeout=2) as response:
+                              assert response.status == 200
+                              break
+                      except OSError:
+                          time.sleep(0.5)
+                  else:
+                      raise AssertionError("Packaged server did not return HTTP 200")
+              finally:
+                  if server.poll() is None:
+                      server.send_signal(signal.SIGINT)
+                      try:
+                          server.wait(timeout=20)
+                      except subprocess.TimeoutExpired:
+                          server.kill()
+                          server.wait(timeout=5)
+                          raise
+          output = server_log.read_text()
+          assert server.returncode == 0, server.returncode
+          assert "LOOPBACK_GUARD_ACTIVE" in output
+          assert "Application startup complete" in output
+          assert "Application shutdown complete" in output
+          print(json.dumps({"cli_help_and_version": "passed", "alive_http_status": 200, "shutdown_exit": server.returncode}))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -83,4 +173,5 @@ jobs:
           path: |
             ${{ runner.temp }}/personal-wheel/executed-source.txt
             ${{ runner.temp }}/personal-wheel/runtime.log
+            ${{ runner.temp }}/personal-wheel/socket-*.log
           retention-days: 14
