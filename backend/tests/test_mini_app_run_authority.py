@@ -1761,7 +1761,7 @@ class TestPrefetchPerDispatch:
         before_counts = world.counts(instance)
         calls = []
 
-        async def _dispatch(service, action, params, tenant_id=None, db=None):
+        async def _dispatch(service, action, params, tenant_id=None, db=None, resolved_backend=None):
             calls.append(service)
             if service == "svc-one":
                 with world.Session() as db2:
@@ -1773,7 +1773,10 @@ class TestPrefetchPerDispatch:
         monkeypatch.setattr(dispatch_mod, "resolve_backend",
                             AsyncMock(return_value=("native", None, None)))
 
-        result = await run_stateful(instance, user_id="alice", persist=True)
+        result = await run_stateful(
+            instance, user_id="alice", persist=True,
+            scopes=("integrations.svc-one", "integrations.svc-two"),
+        )
 
         assert calls == ["svc-one"], calls  # second source never dispatched
         assert world.runtime.calls == []    # guest never started
@@ -1787,7 +1790,8 @@ class TestPrefetchPerDispatch:
         world.broadcast_db.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_each_prefetch_dispatches_while_authority_holds(self, world, monkeypatch):
+    @pytest.mark.parametrize("limited", [False, True])
+    async def test_each_prefetch_dispatches_while_authority_holds(self, world, monkeypatch, limited):
         from core import mini_app_integration_dispatch as dispatch_mod
         from core.mini_app_service import run_stateful
 
@@ -1802,7 +1806,7 @@ class TestPrefetchPerDispatch:
                                   tenant_id="tenant-a", workspace_id="ws-a")
         calls = []
 
-        async def _dispatch(service, action, params, tenant_id=None, db=None):
+        async def _dispatch(service, action, params, tenant_id=None, db=None, resolved_backend=None):
             calls.append((service, tenant_id))
             return {"ok": True, "data": {"v": service}, "backend": "native"}
 
@@ -1810,14 +1814,15 @@ class TestPrefetchPerDispatch:
         monkeypatch.setattr(dispatch_mod, "resolve_backend",
                             AsyncMock(return_value=("native", None, None)))
 
-        result = await run_stateful(instance, user_id="alice", persist=True)
+        scopes = ("integrations.svc-one",) if limited else ("*",)
+        result = await run_stateful(instance, user_id="alice", persist=True, scopes=scopes)
 
-        assert calls == [("svc-one", "tenant-a"), ("svc-two", "tenant-a")]
+        expected_services = ["svc-one"] if limited else ["svc-one", "svc-two"]
+        assert calls == [(service, "tenant-a") for service in expected_services]
         assert result["success"] is True
         assert len(world.runtime.calls) == 1
         injected = world.runtime.calls[0]["inputs"]["data_sources"]
-        assert injected == {"svc-one": {"v": "svc-one"},
-                            "svc-two": {"v": "svc-two"}}
+        assert injected == {service: {"v": service} for service in expected_services}
 
     @pytest.mark.asyncio
     async def test_data_source_prefetch_boundary_stops_later_dispatch(self, world, monkeypatch):

@@ -1354,6 +1354,12 @@ async def _inject_data_sources(
     return out
 
 
+def _integration_scope(service: str, backend: Optional[str], server_id: Optional[str]) -> str:
+    if backend == "mcp" and server_id:
+        return f"mcp.{server_id}"
+    return f"integrations.{service}"
+
+
 async def _inject_integration_sources(
     manifest: Dict[str, Any],
     tenant_id: str,
@@ -1362,6 +1368,7 @@ async def _inject_integration_sources(
     db: Optional[Session] = None,
     *,
     authority_check: Optional[Any] = None,
+    scopes: Optional[Tuple[str, ...]] = None,
 ) -> Dict[str, Any]:
     """Pre-fetch integration data into ``inputs["data_sources"]``.
 
@@ -1378,7 +1385,7 @@ async def _inject_integration_sources(
     skip-on-failure catch) and stops the remaining sources.
     """
     from core.canvas_authority import CanvasAuthorityError
-    from core.mini_app_integration_dispatch import dispatch
+    from core.mini_app_integration_dispatch import dispatch, resolve_backend
 
     integrations = manifest.get("integrations")
     if integrations is None:
@@ -1394,9 +1401,18 @@ async def _inject_integration_sources(
             # credentials and reach an external system.
             if authority_check is not None:
                 authority_check()
+            dispatch_options = {}
+            if scopes is not None:
+                resolved_backend = await resolve_backend(service, action)
+                backend, server_id, _ = resolved_backend
+                if "*" not in scopes and _integration_scope(service, backend, server_id) not in scopes:
+                    continue
+                if authority_check is not None:
+                    authority_check()
+                dispatch_options["resolved_backend"] = resolved_backend
             result = await dispatch(
                 service, action, ms.get("params") or {},
-                tenant_id=tenant_id, db=db,
+                tenant_id=tenant_id, db=db, **dispatch_options,
             )
             if not result.get("ok"):
                 continue
@@ -1632,16 +1648,8 @@ def _make_callback_handler(
 
         resolved_backend = await resolve_backend(service, action)
         backend, server_id, _ = resolved_backend
-        # Scope gate: '*' permits everything. native+piece need
-        # 'integrations.<service>'; mcp needs 'mcp.<server_id>'.
-        if "*" in scopes:
-            allowed = True
-        elif backend == "mcp" and server_id:
-            allowed = f"mcp.{server_id}" in scopes
-        else:
-            allowed = f"integrations.{service}" in scopes
-        if not allowed:
-            needed = f"mcp.{server_id}" if backend == "mcp" else f"integrations.{service}"
+        needed = _integration_scope(service, backend, server_id)
+        if "*" not in scopes and needed not in scopes:
             logger.warning("callback %s denied by scope gate (need %s)", service, needed)
             return {"ok": False, "error": "scope_denied"}
         try:
@@ -1881,6 +1889,7 @@ async def run_stateful(
                 manifest, canvas.tenant_id, getattr(canvas, "workspace_id", None), agent_id,
                 db=db,
                 authority_check=_authority_check,
+                scopes=scopes,
             )
             data_source_inputs.update(mcp_inputs)
 
