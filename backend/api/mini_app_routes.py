@@ -589,7 +589,11 @@ async def download_instance_asset(
     if row is None:
         raise HTTPException(status_code=404, detail=f"Asset '{key}' not found")
     storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
-    data = storage.retrieve(asset_storage_key(key, row))
+    try:
+        physical_key = asset_storage_key(key, row)
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Published asset storage key is invalid.") from None
+    data = storage.retrieve(physical_key)
     if data is None:
         raise HTTPException(status_code=404, detail=f"Asset '{key}' not found")
     return Response(content=data, media_type=row.content_type or "application/octet-stream")
@@ -614,7 +618,10 @@ async def delete_instance_asset(
         MiniAppAsset.tenant_id == canvas.tenant_id,
         MiniAppAsset.key == key,
     ).first()
-    physical_key = asset_storage_key(key, row)
+    try:
+        physical_key = asset_storage_key(key, row)
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Published asset storage key is invalid.") from None
     if physical_key != key:
         # Removing the committed pointer hides this generation without
         # destroying the bytes before the database outcome is known.

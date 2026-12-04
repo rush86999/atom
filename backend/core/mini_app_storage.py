@@ -100,7 +100,11 @@ def _is_generation_key(key: str) -> bool:
 def asset_storage_key(key: str, asset: Any) -> str:
     """Resolve an authoritative asset row, retaining legacy logical keys."""
     storage_key = getattr(asset, "storage_key", None)
-    return storage_key if isinstance(storage_key, str) and _is_generation_key(storage_key) else key
+    if storage_key is None:
+        return key
+    if not isinstance(storage_key, str) or not _is_generation_key(storage_key):
+        raise ValueError("Invalid published asset storage key")
+    return storage_key
 
 
 class LocalFileSystemBackend:

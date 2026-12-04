@@ -1130,6 +1130,16 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
             assert _inject_assets(manifest, "tenant-a", canvas_id, db=db) == {"orphan.txt": "pending"}
             assert _execute_storage_op(read_op, storage, db, canvas, app)["data"] == "cGVuZGluZw=="
 
+            row = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one()
+            row.storage_key = ".atom-miniapp-generations/invalid"
+            db.commit()
+            with pytest.raises(HTTPException) as corrupt:
+                await download_instance_asset(canvas_id, "orphan.txt", db.get(User, "alice"), db)
+            assert corrupt.value.status_code == 503
+            assert _inject_assets(manifest, "tenant-a", canvas_id, db=db) == {}
+            assert _execute_storage_op(read_op, storage, db, canvas, app)["error"] == "failed"
+            assert storage.retrieve("orphan.txt") == b"pending"
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
     async def test_unconfirmed_cloud_delete_preserves_metadata(self, world, monkeypatch, entry_point):

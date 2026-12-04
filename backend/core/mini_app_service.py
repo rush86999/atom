@@ -2365,7 +2365,6 @@ def _execute_storage_op(
         row = db.query(MiniAppAsset).filter_by(
             canvas_id=canvas.id, tenant_id=canvas.tenant_id, key=key,
         ).first() if op in {"put", "get", "delete"} else None
-        physical_key = asset_storage_key(key, row)
         if op == "put":
             generation = new_asset_storage_key()
             uri = storage.store(generation, valid_op["data"], content_type=valid_op.get("content_type"))
@@ -2394,6 +2393,7 @@ def _execute_storage_op(
             else:
                 db.commit()
             return outcome
+        physical_key = asset_storage_key(key, row)
         if op == "get":
             data = storage.retrieve(physical_key) if row is not None else None
             if data is None:
