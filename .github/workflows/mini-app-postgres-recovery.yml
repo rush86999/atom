@@ -1,0 +1,55 @@
+name: Mini-app PostgreSQL process recovery diagnostic
+on:
+  push:
+    branches: [codex/mini-app-postgres-recovery-probe-20261204]
+permissions:
+  contents: read
+jobs:
+  process-recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: atom_test
+          POSTGRES_DB: atom_miniapp_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Recover committed Canvas state and records after process exit
+        working-directory: backend
+        env:
+          TESTING: '1'
+          PYTHONPATH: ${{ github.workspace }}/backend
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+          ATOM_MINIAPP_RECOVERY_TEST_POSTGRES_URL: postgresql+psycopg2://atom_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/atom_miniapp_test
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mini-app-pg-proof"
+          git rev-parse HEAD > "$RUNNER_TEMP/mini-app-pg-proof/executed-source.txt"
+          python -m pytest -c /dev/null --noconftest -p pytest_asyncio.plugin \
+            tests/test_mini_app_run_authority.py -k process_exit_after_local_commit \
+            --basetemp "$RUNNER_TEMP/mini-app-pg-tests" \
+            --junitxml "$RUNNER_TEMP/mini-app-pg-proof/junit.xml" -q
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mini-app-postgres-recovery-proof
+          path: ${{ runner.temp }}/mini-app-pg-proof/
+          retention-days: 14
