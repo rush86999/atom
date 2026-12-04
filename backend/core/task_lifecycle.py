@@ -1533,7 +1533,7 @@ class TaskLifecycle:
     # the reentrant _MUTATION_LOCK held by @_guarded.
 
     def _mutate(self, run_id: str, compute, retries: int = _CAS_RETRIES,
-                *, expected_wait_revision: Optional[int] = None):
+                *, expected_wait_revision: Optional[int] = None, before_commit=None):
         """Run compute(record) -> (result, new_lifecycle, decision) and
         commit it iff the version is unchanged. A None lifecycle means
         'nothing to write' (idempotent replay): return the result."""
@@ -1566,6 +1566,8 @@ class TaskLifecycle:
                 {"expected_wait_revision": expected_wait_revision}
                 if expected_wait_revision is not None else {}
             )
+            if before_commit is not None:
+                claim["before_commit"] = before_commit
             if self._cas_write(run_id, int(expected), lifecycle, decision, **claim):
                 return result
             last_conflict = TaskLifecycleConcurrencyError(
@@ -1652,6 +1654,47 @@ class TaskLifecycle:
                 before_commit(session, row)
             session.commit()
             return True
+
+    def bind_question_observation(
+        self, run_id, question_id, *, binding, expected_task_version,
+        expected_wait_revision, before_commit,
+    ):
+        """Attach one source binding with its private index in the same commit."""
+        def compute(record):
+            if record.get("task_version") != expected_task_version:
+                raise TaskLifecycleConcurrencyError("Task changed; reload the question")
+            revision = copy.deepcopy(record["task_revision"])
+            questions = [item for item in revision.get("unresolved", ())
+                         if item.get("question_id") == question_id]
+            if (len(questions) != 1 or questions[0].get("status") != "open"
+                    or questions[0].get("kind") not in ("missing_evidence", "external_research")
+                    or revision.get("authorization") == "cancelled"):
+                raise TaskLifecycleError("Question is no longer open for external evidence")
+            question = questions[0]
+            if question.get("verified_source_binding"):
+                raise TaskLifecycleError("Question already has a verified source")
+            waiting = question.get("waiting")
+            correlation = waiting.get("correlation_id") if isinstance(waiting, dict) else None
+            if not isinstance(correlation, str) or not correlation:
+                raise TaskLifecycleError("Question has no durable wait correlation")
+            binding["wait_correlation_id"] = correlation
+            question["verified_source_binding"] = copy.deepcopy(binding)
+            revision["revision"] += 1
+            validate_task_revision(revision)
+            updated = {
+                "task_revision": revision,
+                "operations": record["operations"],
+                "conversation_id": record.get("conversation_id"),
+                "assignment": record.get("assignment"),
+            }
+            return None, updated, {"kind": "bind_question_observation",
+                                   "question_id": question_id, "binding_id": binding["binding_id"]}
+
+        with self._lock:
+            self._mutate(
+                run_id, compute, retries=1, expected_wait_revision=expected_wait_revision,
+                before_commit=before_commit,
+            )
 
     def assign_question_recipient(
         self, run_id: str, question_id: str, *, recipient_id: str,
@@ -2229,6 +2272,7 @@ class TaskLifecycle:
         *,
         rationale: str = "",
         expected_wait_revision: Optional[int] = None,
+        before_commit=None,
     ) -> Any:
         """Atomically read-modify-write the assignment AND task revision.
 
@@ -2278,12 +2322,12 @@ class TaskLifecycle:
             return result, lifecycle, decision
 
         with self._lock:
-            if expected_wait_revision is None:
-                return self._mutate(run_id, run)
-            return self._mutate(
-                run_id, run, retries=1,
-                expected_wait_revision=expected_wait_revision,
-            )
+            options = {}
+            if before_commit is not None:
+                options["before_commit"] = before_commit
+            if expected_wait_revision is not None:
+                options.update(retries=1, expected_wait_revision=expected_wait_revision)
+            return self._mutate(run_id, run, **options)
 
     # ------------------------------------------------- approval binding
 

@@ -22,6 +22,10 @@ _ACTION = 'observe_workflow_event_source'
 _PREFIX = 'workflow_event_observation:'
 
 
+def is_assignment_reply_subject(subject):
+    return isinstance(subject, str) and "[atom-reply:" in subject
+
+
 class ObservationError(ValueError):
     def __init__(self, code='SOURCE_OBSERVATION_UNVERIFIED'):
         self.code = code

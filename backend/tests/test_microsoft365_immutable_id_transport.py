@@ -195,3 +195,14 @@ def test_development_mock_log_preserves_path_without_opaque_cursor(monkeypatch, 
     assert response['status'] == 'success'
     assert path in caplog.text
     assert 'private-opaque-state' not in caplog.text
+
+
+def test_reply_text_preference_preserves_immutable_message_identity(monkeypatch):
+    calls = _install_transport(monkeypatch, _JsonResponse({"uniqueBody": {"contentType": "text"}}))
+    service = Microsoft365Service(config={})
+    result = asyncio.run(service._make_graph_request(
+        "GET", service.base_url + "/me/messages/message", "synthetic-token",
+        prefer_immutable_id=True, prefer_text_body=True,
+    ))
+    assert result["status"] == "success"
+    assert calls[0][2]["headers"]["Prefer"] == 'IdType="ImmutableId", outlook.body-content-type="text"'

@@ -132,6 +132,13 @@ def _prove_checkpoint(db, document):
                 guard=lambda session: registry.claim_delivery_registration(session, document))
             if observation is None or observation.key != key:
                 raise _error('SOURCE_CATCHUP_OBSERVATION_REFUTED')
+            expected = coverage.get('assignment_replies', {}).get(key)
+            if expected is not None:
+                from core.assignment_observation_intake import assignment_reply_proof
+                if (expected['observation_id'] != observation.setting_id
+                        or assignment_reply_proof(db, document['identity'], expected['run_id'],
+                                                  observation.setting_id) != expected):
+                    raise _error('SOURCE_CATCHUP_ASSIGNMENT_REPLY_REFUTED')
 
 
 def _guard(document, grant):
@@ -184,11 +191,19 @@ def _state(document):
         for coverage in groups:
             if ((coverage is None and value['cursor'] is not None)
                     or (coverage is not None and (not isinstance(coverage, dict)
-                        or set(coverage) != {'page_digest', 'catalog_digest', 'observations', 'receipts'}
+                        or set(coverage) - {'assignment_replies'} != {'page_digest', 'catalog_digest', 'observations', 'receipts'}
                         or any(type(coverage[k]) is not str or len(coverage[k]) != 64 for k in ('page_digest', 'catalog_digest'))
                         or any(not isinstance(coverage[k], list) or any(type(x) is not str or not x for x in coverage[k])
                                for k in ('observations', 'receipts'))))):
                 raise _error()
+            if coverage is not None:
+                replies = coverage.get('assignment_replies', {})
+                if (not isinstance(replies, dict) or not set(replies).issubset(coverage['observations'])
+                        or any(not isinstance(receipt, dict)
+                               or set(receipt) != {'run_id', 'observation_id', 'receipt_digest'}
+                               or any(not isinstance(item, str) or not item for item in receipt.values())
+                               or len(receipt['receipt_digest']) != 64 for receipt in replies.values())):
+                    raise _error()
         return value
     except registry.SourceRegistrationError:
         raise
@@ -256,7 +271,8 @@ def _owned_catalog(document):
 
 async def _receipts(document, observation, catalog):
     from core.workflow_event_source_upgrade import is_historical_observation
-    if is_historical_observation(document,observation.occurred_at):
+    from core.assignment_observation_intake import is_bound_assignment_reply
+    if is_historical_observation(document,observation.occurred_at) or is_bound_assignment_reply(observation):
         return []
     identity = document['identity']; manager = get_state_manager()
     async def lookup(key):
@@ -276,7 +292,7 @@ async def _receipts(document, observation, catalog):
     return receipts
 
 
-def _coverage(document, grant, observations, receipts, catalog_digest):
+def _coverage(document, grant, observations, receipts, catalog_digest, assignment_reply=None):
     def verify(db, current):
         if registry._digest(_owned_catalog(current)) != catalog_digest:
             raise _error('SOURCE_CATCHUP_POLICY_CHANGED')
@@ -285,6 +301,11 @@ def _coverage(document, grant, observations, receipts, catalog_digest):
                 event_type=observation.event_type, provider_event_id=observation.provider_event_id,
                 guard=_guard(current, grant))
         identity = current['identity']
+        if assignment_reply is not None:
+            from core.assignment_observation_intake import assignment_reply_proof
+            if assignment_reply_proof(db, identity, assignment_reply['run_id'],
+                                      assignment_reply['observation_id']) != assignment_reply:
+                raise _error('SOURCE_CATCHUP_ASSIGNMENT_REPLY_REFUTED')
         for expected in receipts:
             row = db.query(WorkflowExecution).filter(WorkflowExecution.execution_id == expected.event_id).one_or_none()
             if row is None:
@@ -380,11 +401,24 @@ async def _catchup_source_once(connection_id, registration_id, adapter, *, db_fa
             observation = store_observation(db_factory=db_factory, **arguments,
                 payload=event['payload'], occurred_at=adapter.event_occurred_at(event))
         with db_factory() as db:
-            await admit_verified_observation(db, observation=observation, observation_arguments=arguments)
+            admitted = await admit_verified_observation(
+                db, observation=observation, observation_arguments=arguments, session_factory=db_factory,
+            )
+        assignment_reply = None
+        if len(admitted) == 1 and admitted[0].get('assignment_run_id'):
+            from core.assignment_observation_intake import assignment_reply_proof
+            with db_factory() as db:
+                assignment_reply = assignment_reply_proof(
+                    db, document['identity'], admitted[0]['assignment_run_id'], observation.setting_id,
+                )
         receipts = await _receipts(document, observation, catalog)
-        covered = _coverage(document, grant, [observation], receipts, catalog_digest)
+        covered = _coverage(document, grant, [observation], receipts, catalog_digest, assignment_reply)
         evidence = dict(page['coverage'], observations=page['coverage']['observations'] + [observation.key],
                         receipts=page['coverage']['receipts'] + [r.event_id for r in receipts])
+        if assignment_reply is not None:
+            evidence['assignment_replies'] = {
+                **evidence.get('assignment_replies', {}), observation.key: assignment_reply,
+            }
         page = dict(page, processed=page['processed'] + 1, coverage=evidence)
         document, state = _save(document, dict(state, pending=page), grant, db_factory, covered)
     if page['processed'] != len(page['items']):

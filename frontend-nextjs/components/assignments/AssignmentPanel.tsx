@@ -20,6 +20,7 @@ import {
   invoiceCommitmentReplyId,
   isAppliedInvoiceReplyStep,
 } from "@/components/assignments/InvoiceCommitmentReview";
+import { AssignmentReplySource } from "@/components/assignments/AssignmentReplySource";
 import { useProductProfile } from "@/lib/product-profile";
 import {
   approveAssignmentStep,
@@ -1711,6 +1712,16 @@ export function AssignmentPanel({
                         Ask in app
                       </Button>
                     </div>
+                  ) : null}
+                  {detail.can_assign_question_recipient && detail.task_version
+                  && ["missing_evidence", "external_research"].includes(gap.kind) ? (
+                    <AssignmentReplySource
+                      key={`${detail.run_id}:${gap.question_id}`}
+                      runId={detail.run_id}
+                      questionId={gap.question_id}
+                      taskVersion={detail.task_version}
+                      replySourceBound={gap.verified_reply_source_bound}
+                    />
                   ) : null}
                   {mapping && candidates.length ? (
                     <div className="mt-2 space-y-1" data-testid="mapping-candidates">

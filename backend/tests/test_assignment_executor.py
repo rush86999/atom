@@ -4811,3 +4811,64 @@ def test_approval_clears_the_matching_human_input_wait(env, monkeypatch):
     completed = _run(executor.execute(run_id))
     assert completed["assignment"]["status"] == "completed", completed
     assert len(outbox.read_text().strip().splitlines()) == 1
+
+
+def test_verified_reply_source_claim_commits_with_original_wait_or_rolls_back(env):
+    from sqlalchemy import update
+    from core.models import TenantSetting
+    from core.task_lifecycle import TaskLifecycleError
+
+    factory = env["factory"]
+    with factory() as db:
+        TenantSetting.__table__.create(db.get_bind())
+        db.add(TenantSetting(id="observation", tenant_id="tenant_assign",
+                             setting_key="verified-source", setting_value="unclaimed"))
+        db.commit()
+
+    async def wait_for_source(inputs, context):
+        if context["step"].get("external_response"):
+            return {"status": "applied", "summary": "Original reply accepted"}
+        raise WaitingForExternal({
+            "event": "email", "state": "waiting_for_external",
+            "correlation_id": "source-wait", "resume_on": "response",
+            "detail": "Waiting for original source",
+        })
+
+    env["registry"].register("test.wait_verified_source", wait_for_source)
+    run_id, _ = _create(env, objective="Resolve original source", teaching=_teaching(), steps=[
+        new_step(step_id="wait", title="Wait for source", operation_type="retrieve",
+                 adapter="test.wait_verified_source", effect="read_only"),
+    ])
+    executor = env["executor"]
+    _run(executor.execute(run_id))
+    original = env["lifecycle"].get_task(run_id)
+    revision = env["runs"].get_run(run_id)["material_revision"]
+    reply = dict(response="Approved reference", source="outlook",
+                 reply_id="observation:original", expected_wait_revision=revision)
+
+    def claim(db, row):
+        assert row.id == run_id
+        assert row.workspace_id == "ws_assign"
+        db.execute(update(TenantSetting).where(TenantSetting.id == "observation")
+                   .values(setting_value="claimed"))
+
+    def refuse(db, row):
+        claim(db, row)
+        raise TaskLifecycleError("Source authorization changed")
+
+    with pytest.raises(TaskLifecycleError, match="Source authorization changed"):
+        executor.record_external_response(run_id, "source-wait", source_claim=refuse, **reply)
+    assert env["lifecycle"].get_task(run_id) == original
+    with factory() as db:
+        assert db.get(TenantSetting, "observation").setting_value == "unclaimed"
+
+    result = executor.record_external_response(run_id, "source-wait", source_claim=claim, **reply)
+    assert result["status"] == "resumed"
+    with factory() as db:
+        assert db.get(TenantSetting, "observation").setting_value == "claimed"
+    task_after_commit = env["lifecycle"].get_task(run_id)
+    with pytest.raises(TaskLifecycleError, match="Source authorization changed"):
+        executor.record_external_response(run_id, "source-wait", source_claim=refuse, **reply)
+    replay = executor.record_external_response(run_id, "source-wait", source_claim=claim, **reply)
+    assert replay["status"] == "already_applied"
+    assert env["lifecycle"].get_task(run_id) == task_after_commit
