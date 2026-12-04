@@ -1156,3 +1156,16 @@ The quote-specific price reuse and publish readback should be checked
 where the actual quote path exposes those boundaries. The model review
 asserts no product result. A parallel single ZCode GLM-5.3-Flash request
 ended with `project_token_login_failed`; no reply or fallback was used.
+
+### Supplier quote fresh-process and final-reply controls
+
+[PR #1199](https://github.com/rush86999/atom/pull/1199) at `abe529af9`
+is a test-only stack based on #1186 at `9d15e78ae`. The fresh child API
+process takes the original lead-time reply through the public route. It
+uses the same scratch SQLite database, with the initial process idle,
+and controlled proposal transport. The quote result cites the exact
+persisted price reply ID and material digest. Replaying the final reply
+through the direct or controlled Outlook path leaves the single quote
+result, delivery record and DOCX bytes unchanged. Six focused tests
+passed on Python 3.11 and 3.14. The test has no elapsed-time or live
+provider delivery claim. Retarget after #1186 and qualify exact-head CI.
