@@ -603,27 +603,38 @@ class TestLegitimateRuns:
             world.broadcast_state.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_revocation_after_record_commit_refuses_state_write(self, world, monkeypatch):
+    @pytest.mark.parametrize("committed_effect", ["storage", "record"])
+    async def test_revocation_after_local_commit_refuses_later_writes(
+        self, world, monkeypatch, committed_effect,
+    ):
         from core import mini_app_service
+
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
-        canvas_id = world.instance(app_id=app_id, installer="alice", tenant_id="tenant-a", workspace_id="ws-a")
-        original_record = mini_app_service._execute_record_op
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        handler = f"_execute_{committed_effect}_op"
+        original_handler = getattr(mini_app_service, handler)
 
-        def record_then_revoke(*args, **kwargs):
-            result = original_record(*args, **kwargs)
+        def commit_then_revoke(*args, **kwargs):
+            result = original_handler(*args, **kwargs)
             assert result["ok"] is True
             with world.Session() as peer:
                 peer.get(User, "alice").is_active = False
                 peer.commit()
             return result
 
-        monkeypatch.setattr(mini_app_service, "_execute_record_op", record_then_revoke)
+        monkeypatch.setattr(mini_app_service, handler, commit_then_revoke)
         outcome = await _tool().mini_app_run({"canvas_id": canvas_id}, {"user_id": "alice"})
+
         assert outcome["success"] is False, outcome
         assert outcome["error_code"] == "CANVAS_ACTOR_REFUSED"
         assert outcome["op_results"][0]["ok"] is True
-        assert outcome["record_results"][0]["ok"] is True
+        if committed_effect == "record":
+            assert outcome["record_results"][0]["ok"] is True
+        else:
+            assert outcome["record_results"] == []
+        assert world.counts(canvas_id)["records"] == (committed_effect == "record")
         assert world.state(canvas_id).version == 1
         world.broadcast_state.assert_not_awaited()
 

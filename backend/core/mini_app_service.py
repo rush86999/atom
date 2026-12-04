@@ -1872,6 +1872,29 @@ async def run_stateful(
 
             new_state = current_state
             op_results: List[Dict[str, Any]] = []
+            record_results: List[Dict[str, Any]] = []
+
+            def reclaim_write_authority():
+                # A preceding effect may have committed the transaction and
+                # released its authority claim. Retain already observed results.
+                if not op_results and not record_results:
+                    return None
+                try:
+                    _authority_check()
+                    require_canvas_write(db, canvas_id, actor)
+                except CanvasAuthorityError as exc:
+                    db.rollback()
+                    return {
+                        "success": False,
+                        "error": str(exc),
+                        "http_status": exc.status_code,
+                        "error_code": exc.code,
+                        "op_results": op_results,
+                        "record_results": record_results,
+                        "callbacks": meta.get("callbacks", []),
+                    }
+                return None
+
             if persist and envelope is not None:
                 # A persisting run is a canvas WRITE. First re-prove the canvas
                 # is still ACTIVE and that CURRENT actor + target still equal
@@ -1921,6 +1944,9 @@ async def run_stateful(
                         logger.warning("Invalid storage_op skipped: %s", raw_op)
                         continue
                     if persist:
+                        refusal = reclaim_write_authority()
+                        if refusal is not None:
+                            return refusal
                         op_results.append(_execute_storage_op(
                             valid, storage, db, canvas, app, created_by=user_id
                         ))
@@ -1938,7 +1964,6 @@ async def run_stateful(
             # proposes record_ops; the host validates and executes them against
             # CanvasRecord rows. Disabled store / disabled manifest → every op
             # rejected with db_disabled (fail-closed, never silently dropped).
-            record_results: List[Dict[str, Any]] = []
             if envelope is not None:
                 from core.mini_app_db_service import (
                     DEFAULT_MAX_RECORD_BYTES, DEFAULT_MAX_RECORDS_PER_SERIES,
@@ -1964,6 +1989,9 @@ async def run_stateful(
                         logger.warning("Invalid record_op skipped: %s", raw_op)
                         continue
                     if persist:
+                        refusal = reclaim_write_authority()
+                        if refusal is not None:
+                            return refusal
                         record_results.append(_execute_record_op(
                             valid, db, canvas, app, created_by=user_id,
                             max_records=max_records,
@@ -1981,23 +2009,9 @@ async def run_stateful(
             new_version = version
 
             if persist and (state_changed or envelope is not None):
-                # Storage and record handlers may have committed the earlier
-                # authority claim. Reacquire it before the final state write.
-                if op_results or record_results:
-                    try:
-                        _authority_check()
-                        require_canvas_write(db, canvas_id, actor)
-                    except CanvasAuthorityError as exc:
-                        db.rollback()
-                        return {
-                            "success": False,
-                            "error": str(exc),
-                            "http_status": exc.status_code,
-                            "error_code": exc.code,
-                            "op_results": op_results,
-                            "record_results": record_results,
-                            "callbacks": meta.get("callbacks", []),
-                        }
+                refusal = reclaim_write_authority()
+                if refusal is not None:
+                    return refusal
                 new_version = version + 1 if version > 0 else 1
                 if state_snapshot is None:
                     try:
