@@ -772,3 +772,19 @@ After the tests completed, 159 bounded synthetic route fixture databases
 were removed from the three verified inactive pytest runs. The source,
 logs, schema templates, and other scratch outputs remain. The disk history
 records each removed file and a change from 3.39 to 4.70 GiB free.
+
+### ZCode isolated CLI startup observation
+
+The desktop bundle's ZCode 0.17.1 stdio server requires the explicit
+`ZCODE_BUILTIN_PROVIDER_CONFIG_FILE` path under the Desktop
+`Contents/Resources/config/provider` directory. Setting that and
+`ZCODE_PERSONAL_PROVIDER_CONFIG_FILE` resolved its bundled-config
+startup error. `ZCODE_DATA_BASE_DIR` alone still targeted the shared
+session database. Adding scratch `ZCODE_STORAGE_DIR` and
+`ZCODE_SESSION_DB_PATH` produced the intended empty scratch SQLite database.
+Startup then failed at local Unix socket binding under restricted execution.
+The probe requested only runtime capability metadata; it did not send a
+prompt or call a tool. Effective model tool isolation, served model identity,
+and subscription quota remain unverified. Keep the working OpenCode
+source-free advisory path available without reopening the ZCode generation
+lane on this metadata alone.
