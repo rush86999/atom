@@ -839,3 +839,19 @@ Fresh [CI](https://github.com/rush86999/atom/actions/runs/47437535238) and
 [Docker](https://github.com/rush86999/atom/actions/runs/47437535085) are
 required on that head. This evidence covers the exact controlled statement
 and source edit. Live mailbox refresh and general semantic transfer remain open.
+
+### Supplier quote served browser readback
+
+The exact [#1186](https://github.com/rush86999/atom/pull/1186) head
+`9d15e78ae` passed one served Next.js and mounted SQLite/API browser
+scenario. The controlled registered mailbox replies produced the original
+quote with USD 131.25 and seven business days. Chrome opened the original
+assignment and downloaded the generated DOCX. Its bytes matched the
+source-produced artifact. Reload displayed one download for the same
+assignment. Identity, mailbox and model output were fixture-controlled.
+The checkout reused local frontend dependencies and Next regenerated its
+type reference and local build files. No live provider or customer
+delivery was part of the experiment.
+
+The evidence and exact local test overlay are indexed at
+`/private/tmp/atom-agent-cli/supplier-quote-browser-world`.
