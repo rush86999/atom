@@ -631,3 +631,9 @@ The four Mermaid renders saved during #1180 remain applicable to main `19e4da9d5
 ### Repeated source waits merged
 
 [#1183](https://github.com/rush86999/atom/pull/1183) passed all 17 trusted checks at `5b9dd7fd65ab`. It merged as `f92e1b5de254` with parent `19e4da9d5a77`. The squash tree is `15ff3df714dc000192a43fd1892da6763b006b2b`, exactly the reviewed integration tree. Only the process worker and two regression files changed. [Post-merge CI](https://github.com/rush86999/atom/actions/runs/47421236154) is queued and [Docker Build](https://github.com/rush86999/atom/actions/runs/47421235842) is running. The actual two-wait trial still requires its first 24-hour boundary, December 5 at 19:07:13 UTC, and then a second independent 24-hour wait.
+
+### Installed Personal wheel account restart
+
+At [#1184 head `303028948`](https://github.com/rush86999/atom/pull/1184), a locally rebuilt wheel installed outside the checkout into a disposable package target. Two separate installed `atom-os start` processes used the same scratch SQLite database. Both returned HTTP 200 from `/alive` and refused unsigned `/api/auth/me` with 401. The first registered a synthetic account. Both logged in and read the same user ID through signed `/api/auth/me`. Both exited cleanly with the loopback guard enabled. The readiness phase on the first boot logged a fail-closed provider-policy read before the fresh schema existed. No provider was called and this test does not qualify model use. The account trial reused the laptop's existing dependencies. The earlier Linux run remains the independent fresh dependency installation proof.
+
+The exact source, wheel digest, per-process statuses and raw local evidence are indexed by `/private/tmp/atom-agent-cli/personal-account-wheel-world`. Reproducible build and installed package directories were reclaimed after process exit; the wheel, logs, source copy and scratch database remain retained.
