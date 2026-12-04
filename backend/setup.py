@@ -26,7 +26,8 @@ install_requires = [
     "python-multipart>=0.0.5",
 
     # Database (SQLite for Personal)
-    "sqlalchemy>=2.0.0",
+    "sqlalchemy[asyncio]>=2.0.0,<3.0.0",
+    "aiosqlite>=0.19.0,<1.0.0",
     "alembic>=1.14.0",
 
     # Authentication
@@ -54,6 +55,7 @@ install_requires = [
 
     # Logging
     "structlog>=23.1.0",
+    "prometheus-client>=0.19.0,<1.0.0",
 ]
 
 # Optional dependencies for Enterprise Edition
@@ -65,8 +67,6 @@ extras_require = {
         # Redis for pub/sub (multi-user)
         "redis>=4.5.0",
 
-        # Monitoring
-        "prometheus-client>=0.17.0",
 
         # SSO providers
         "authlib>=1.2.0",
