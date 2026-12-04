@@ -296,7 +296,7 @@ def main() -> int:
         backend_base = f"http://127.0.0.1:{args.backend_port}"
         # Match the NextAuth origin set by start_frontend_copy so the
         # browser retains and reads the same host-scoped session cookie.
-        frontend_base = f"http://localhost:{args.frontend_port}"
+        frontend_base = f"http://127.0.0.1:{args.frontend_port}"
         os.environ["ADDITIONAL_ALLOWED_ORIGINS"] = frontend_base
         os.environ["BACKEND_URL"] = backend_base
         server_proc = R.launch_server(args.backend_port, world)
@@ -325,7 +325,8 @@ def main() -> int:
 
         # The authenticated browser checks the actual qualification Canvas below.
         frontend_proc = C5.start_frontend_copy(
-            args.backend_port, args.frontend_port, world, require_canvas_probe=False)
+            args.backend_port, args.frontend_port, world, require_canvas_probe=False,
+            loopback_host="127.0.0.1")
         if frontend_proc is None:
             raise RuntimeError("frontend copy did not become usable")
 

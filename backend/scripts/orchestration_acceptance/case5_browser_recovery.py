@@ -416,7 +416,8 @@ def _web_auth_secret() -> str:
 
 
 def _frontend_process_env(backend_port: int, fe_port: int,
-                          base_env: Optional[Dict[str, str]] = None
+                          base_env: Optional[Dict[str, str]] = None,
+                          *, loopback_host: str = "localhost"
                           ) -> Dict[str, str]:
     """Environment for the isolated ``next dev`` copy.
 
@@ -426,9 +427,9 @@ def _frontend_process_env(backend_port: int, fe_port: int,
     """
     env = dict(os.environ if base_env is None else base_env)
     env.update({
-        "NEXT_PUBLIC_API_URL": f"http://localhost:{backend_port}",
-        "PYTHON_API_SERVICE_BASE_URL": f"http://localhost:{backend_port}",
-        "NEXTAUTH_URL": f"http://localhost:{fe_port}",
+        "NEXT_PUBLIC_API_URL": f"http://{loopback_host}:{backend_port}",
+        "PYTHON_API_SERVICE_BASE_URL": f"http://{loopback_host}:{backend_port}",
+        "NEXTAUTH_URL": f"http://{loopback_host}:{fe_port}",
         # NextAuth's Credentials provider validates the backend-issued bearer
         # at /api/auth/me and the SDK signs the session cookie with this key.
         # Without it the real login form redirects to /api/auth/error and the
@@ -441,7 +442,8 @@ def _frontend_process_env(backend_port: int, fe_port: int,
 
 
 def start_frontend_copy(backend_port: int, fe_port: int,
-                        world_dir: Path, *, require_canvas_probe: bool = True) -> Any:
+                        world_dir: Path, *, require_canvas_probe: bool = True,
+                        loopback_host: str = "localhost") -> Any:
     """Run the real frontend from a REAL DIRECTORY COPY, not the symlink
     farm.
 
@@ -471,7 +473,7 @@ def start_frontend_copy(backend_port: int, fe_port: int,
          str(fe_src) + "/", str(dst) + "/"],
         check=True)
     os.symlink(str(fe_src / "node_modules"), str(dst / "node_modules"))
-    env = _frontend_process_env(backend_port, fe_port)
+    env = _frontend_process_env(backend_port, fe_port, loopback_host=loopback_host)
     log = (world_dir / "preview_frontend.log").open("ab")
     proc = subprocess.Popen(
         ["node", "node_modules/next/dist/bin/next", "dev", "--webpack",
