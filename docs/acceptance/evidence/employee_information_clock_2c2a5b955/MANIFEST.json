@@ -1,0 +1,27 @@
+{
+  "schema": "git-blob-prefix-locators-v1",
+  "source_checkpoint": "2c2a5b955ad9",
+  "sources": {
+    "backend/tests/test_employee_initial_information_probe.py": "9d4b34c3eba5",
+    "backend/tests/test_initial_information_patch_terminal.py": "be2bf009bbe6",
+    "backend/tests/test_initial_information_process_recovery.py": "ff6febf068d5",
+    "backend/core/assignment_executor.py": "91fe12a4fc46",
+    "backend/core/assignment_launch_write_service.py": "648b16ceee54",
+    "backend/core/task_lifecycle.py": "16150b482737",
+    "backend/api/assignment_routes.py": "a08f81c4a822",
+    ".github/workflows/employee-initial-information-probe.yml": "45d57035ec85",
+    ".github/workflows/ci.yml": "7a50e7cdd931",
+    "backend/tests/test_workflow_event_reservation.py": "212c889961e8"
+  },
+  "artifacts": {
+    "PROVENANCE.json": "4c68b5c27200",
+    "README.md": "635ebc3daf75",
+    "negative/source92-failure-excerpt.log": "cd26481766d1",
+    "positive/junit.xml": "197561002d9f",
+    "positive/process/no-source.RESULT.json": "49f7b69fb19f",
+    "positive/process/with-source.RESULT.json": "0334e90c82a1",
+    "positive/pytest.log": "04a8ded82c64",
+    "runtime_identity.json": "cb824eab4362",
+    "verification.json": "b5ce425abd6a"
+  }
+}

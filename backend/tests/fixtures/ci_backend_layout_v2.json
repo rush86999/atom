@@ -35,6 +35,7 @@
       "Run typed LLM consumer contracts",
       "Run verified form presentation and submission controls",
       "Run authenticated web task and project controls",
+      "Run workflow template read-only admission controls",
       "Run document browser prerequisite controls",
       "Run launcher world-storage preflight controls",
       "Run invoice replay transport guard controls",
@@ -56,7 +57,8 @@
       "Run never-autonomous task boundary controls",
       "Run Meta approved-material consumption controls",
       "Run explicit workflow event contract upgrade controls",
-      "Run complete admitted-agent output recovery controls"
+      "Run complete admitted-agent output recovery controls",
+      "Run tight prompt context budget controls"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
@@ -126,7 +128,8 @@
       "Run recipient question and crash-recovery controls",
       "Run original employee preparation and dispatch-proof controls",
       "Run native extraction empty-unit budget controls",
-      "Run initial employee information-wait and source-trigger controls"
+      "Run initial employee information-wait and source-trigger controls",
+      "Run harness patch validation and rollback guards"
     ],
     "backend-oracle": [
       "Run shared ORACLE registry verification controls"
@@ -155,6 +158,7 @@
       "Run authenticated web task and project controls",
       "Run board owner and atomic-authority controls",
       "Run utility-target regression controls",
+      "Run workflow template read-only admission controls",
       "Run document browser prerequisite controls",
       "Run launcher world-storage preflight controls",
       "Run invoice replay transport guard controls",
@@ -193,7 +197,8 @@
       "Run Meta approved-material consumption controls",
       "Run explicit workflow event contract upgrade controls",
       "Run Canvas current-authority and original-receipt contracts",
-      "Run complete admitted-agent output recovery controls"
+      "Run complete admitted-agent output recovery controls",
+      "Run tight prompt context budget controls"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
@@ -261,7 +266,8 @@
       "Run recipient question and crash-recovery controls",
       "Run original employee preparation and dispatch-proof controls",
       "Run native extraction empty-unit budget controls",
-      "Run initial employee information-wait and source-trigger controls"
+      "Run initial employee information-wait and source-trigger controls",
+      "Run harness patch validation and rollback guards"
     ]
   },
   "lineage_owners": {

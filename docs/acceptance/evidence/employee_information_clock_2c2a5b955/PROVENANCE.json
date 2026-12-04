@@ -1,0 +1,48 @@
+{
+  "source_prefix": "2c2a5b955ad9",
+  "artifact": {
+    "id": 15665503546,
+    "name": "employee-initial-information-python311",
+    "run": 46989752541,
+    "job": 143853183843
+  },
+  "original_negative": {
+    "source_prefix": "92d76465a128",
+    "run": 46955736465,
+    "job": 143729395632
+  },
+  "derivatives": [
+    {
+      "path": "positive/junit.xml",
+      "original_sha256_prefix": "de527b655daf",
+      "normalization": "ANSI removed; full40/64hex replaced by labeled12prefixes; failure log is selected failure section only"
+    },
+    {
+      "path": "positive/pytest.log",
+      "original_sha256_prefix": "fcd5d6330ec1",
+      "normalization": "ANSI removed; full40/64hex replaced by labeled12prefixes; failure log is selected failure section only"
+    },
+    {
+      "path": "positive/process/no-source.RESULT.json",
+      "original_sha256_prefix": "dde21489037b",
+      "normalization": "ANSI removed; full40/64hex replaced by labeled12prefixes; failure log is selected failure section only"
+    },
+    {
+      "path": "positive/process/with-source.RESULT.json",
+      "original_sha256_prefix": "096a01daf8e0",
+      "normalization": "ANSI removed; full40/64hex replaced by labeled12prefixes; failure log is selected failure section only"
+    },
+    {
+      "path": "runtime_identity.json",
+      "original_sha256_prefix": "667db71ec94c",
+      "normalization": "ANSI removed; full40/64hex replaced by labeled12prefixes; failure log is selected failure section only"
+    },
+    {
+      "path": "negative/source92-failure-excerpt.log",
+      "original_sha256_prefix": "60e83a01c916",
+      "normalization": "ANSI removed; full40/64hex replaced by labeled12prefixes; failure log is selected failure section only"
+    }
+  ],
+  "originals_retained_privately": true,
+  "no_raw_database_or_credentials_uploaded": true
+}

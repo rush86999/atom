@@ -213,6 +213,14 @@ not change the frozen 111/123 score or qualify universal employee judgment.
 | **Backup and restore** | A normal application child-process restart verified restored records and exact document bytes in an isolated local world; this is not whole-app disaster-recovery or crash-durability qualification. |
 | **Model-routing feedback** | Scoped business verdicts and shared conditional updates have SQLite and targeted PostgreSQL verification. Grounding support, unresolved decisions and satisfied business outcomes remain distinct. Served multi-model quality is still open. |
 
+The current web app can keep an assignment on the same task when a planned
+step needs information. A controlled browser and API run verified the original
+wait and its continuation to one recorded effect. [Information-wait verification](https://github.com/rush86999/atom/pull/1129).
+
+A separate PostgreSQL drill restored the current 383-table schema and verified
+the restored records through two fresh API processes. This drill covered logical
+SQL restore in an isolated environment. [PostgreSQL restore evidence](docs/engineering/POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md).
+
 See the [current completion and evidence map](docs/engineering/CURRENT_GOAL_MAP_2026_11_17.md)
 for exact source identities, retained negative results and remaining requirements.
 

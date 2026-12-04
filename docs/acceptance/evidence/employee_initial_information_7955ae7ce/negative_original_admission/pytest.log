@@ -1,0 +1,69 @@
+FF.                                                                      [100%]
+=================================== FAILURES ===================================
+_ test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[True] _
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x760baadc85d0>, 'current': {'user': <core.models.User object at 0x760bae2d6290>}, 'db': <sqlalchemy.orm.session.Session object at 0x760bae8a8050>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x760bae2aac50>
+with_source = True
+
+    @pytest.mark.parametrize('with_source', [True, False])
+    def test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end(
+            route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        response = route_env['client'].post('/api/assignments/from-objective', json=body)
+        with route_env['factory']() as db: count = db.query(GoalRun).count()
+>       assert (response.status_code, count) == (200, 1), {
+            'status': response.status_code, 'goal_runs': count, 'body': response.json()}
+E       AssertionError: {'body': {'detail': {'clarification': {'concept': 'approved_parameter', 'expected_answer_type': 'text', 'missing_roles...proved value should govern this task?', 'proposal_source': 'controlled_proposal', ...}}, 'goal_runs': 0, 'status': 409}
+E       assert (409, 0) == (200, 1)
+E         At index 0 diff: 409 != 200
+E         Full diff:
+E         - (200, 1)
+E         + (409, 0)
+
+tests/test_employee_initial_information_probe.py:43: AssertionError
+_ test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[False] _
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x760ba88916d0>, 'current': {'user': <core.models.User object at 0x760ba89365d0>}, 'db': <sqlalchemy.orm.session.Session object at 0x760baada9c10>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x760ba899ec10>
+with_source = False
+
+    @pytest.mark.parametrize('with_source', [True, False])
+    def test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end(
+            route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        response = route_env['client'].post('/api/assignments/from-objective', json=body)
+        with route_env['factory']() as db: count = db.query(GoalRun).count()
+>       assert (response.status_code, count) == (200, 1), {
+            'status': response.status_code, 'goal_runs': count, 'body': response.json()}
+E       AssertionError: {'body': {'detail': {'error': 'source_scope_required', 'message': 'An objective-only employee request needs authorized source access or a permitted discovery scope.'}}, 'goal_runs': 0, 'status': 422}
+E       assert (422, 0) == (200, 1)
+E         At index 0 diff: 422 != 200
+E         Full diff:
+E         - (200, 1)
+E         + (422, 0)
+
+tests/test_employee_initial_information_probe.py:43: AssertionError
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/employee-launch-results/junit.xml -
+=========================== short test summary info ============================
+FAILED ../../../../../../dev/::test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[True] - AssertionError: {'body': {'detail': {'clarification': {'concept': 'approved_parameter', 'expected_answer_type': 'text', 'missing_roles...proved value should govern this task?', 'proposal_source': 'controlled_proposal', ...}}, 'goal_runs': 0, 'status': 409}
+assert (409, 0) == (200, 1)
+  At index 0 diff: 409 != 200
+  Full diff:
+  - (200, 1)
+  + (409, 0)
+FAILED ../../../../../../dev/::test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[False] - AssertionError: {'body': {'detail': {'error': 'source_scope_required', 'message': 'An objective-only employee request needs authorized source access or a permitted discovery scope.'}}, 'goal_runs': 0, 'status': 422}
+assert (422, 0) == (200, 1)
+  At index 0 diff: 422 != 200
+  Full diff:
+  - (200, 1)
+  + (422, 0)
+2 failed, 1 passed, 1 warning in 9.86s

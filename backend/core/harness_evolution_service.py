@@ -266,31 +266,23 @@ class HarnessEvolutionService:
         if not patch.get("target_component"):
             return False
 
-        # Check patch content for danger patterns
-        patch_str = str(patch).lower()
         try:
             from core.agent_governance_service import AgentGovernanceService
-            for pattern in AgentGovernanceService._DANGER_PATTERNS:
-                if pattern in patch_str:
-                    logger.warning(
-                        f"Patch {patch['patch_id']} contains danger pattern: '{pattern}'"
-                    )
-                    return False
-        except Exception:
-            pass  # governance service unavailable — don't block
+            danger_patterns = AgentGovernanceService._DANGER_PATTERNS
+            protected_keys = AgentGovernanceService._PROTECTED_CONFIG_KEYS
+        except (ImportError, AttributeError):
+            logger.warning("Harness patch validation requires the governance rules")
+            return False
 
-        # Check for self-referential mutation of protected keys
-        target = str(patch.get("target_component", "")).lower()
-        try:
-            from core.agent_governance_service import AgentGovernanceService
-            for key in AgentGovernanceService._PROTECTED_CONFIG_KEYS:
-                if key in target and key != "harness_patches":
-                    logger.warning(
-                        f"Patch {patch['patch_id']} targets protected key: '{key}'"
-                    )
-                    return False
-        except Exception:
-            pass
+        patch_text = str(patch).lower()
+        if any(pattern in patch_text for pattern in danger_patterns):
+            logger.warning("Harness patch contains a blocked pattern")
+            return False
+
+        target = str(patch["target_component"]).lower()
+        if any(key in target for key in protected_keys if key != "harness_patches"):
+            logger.warning("Harness patch targets protected configuration")
+            return False
 
         # Scope-policy gate (R82 adjudicated): prose-level patches must never
         # be universal — enforce at the gate, not by proposer convention.
@@ -305,50 +297,43 @@ class HarnessEvolutionService:
         return True
 
     async def deploy_harness_patch(self, patch: Dict[str, Any], agent_id: str) -> bool:
-        """
-        Commit the validated harness patch directly into the agent registry configuration.
-
-        Takes a rollback snapshot before deploying so the patch can be reverted
-        on regression via the MutationRollbackRegistry.
-        """
-        agent = self.db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).first()
-        if not agent:
-            logger.error(f"Agent {agent_id} not found for patch deployment")
+        """Persist a structurally valid patch after recording its prior state."""
+        if not self._default_patch_validation(patch):
             return False
 
-        if not agent.configuration:
-            agent.configuration = {}
+        agent = self.db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).first()
+        if not agent:
+            logger.error("Agent %s not found for patch deployment", agent_id)
+            return False
 
-        if "harness_patches" not in agent.configuration:
-            agent.configuration["harness_patches"] = []
-
-        # Take a rollback snapshot before mutating (Phase 1b).
-        old_patches = list(agent.configuration.get("harness_patches", []))
+        configuration = dict(agent.configuration or {})
+        old_patches = list(configuration.get("harness_patches", []))
+        candidate = dict(patch)
+        candidate.pop("_rollback_mutation_id", None)
         try:
             from core.auto_dev.mutation_rollback import get_rollback_registry
+
             mutation_id = get_rollback_registry().snapshot(
                 agent_id=agent_id,
                 config_key="harness_patches",
                 old_value=old_patches,
-                new_value=patch,
+                new_value=candidate,
                 source="harness_evolution",
             )
-            patch["_rollback_mutation_id"] = mutation_id
         except Exception:
-            pass  # rollback is best-effort; never blocks deployment
+            logger.warning("Could not record rollback snapshot for agent %s", agent_id)
+            return False
+        if not isinstance(mutation_id, str) or not mutation_id:
+            return False
 
-        # Upsert patch configuration. Composite key: (patch_id, model_family)
-        # — two family variants of the same logical patch coexist instead of
-        # overwriting each other.
-        patches = agent.configuration["harness_patches"]
-        def _same_variant(p: Dict[str, Any]) -> bool:
-            return (
-                p.get("patch_id") == patch["patch_id"]
-                and (p.get("model_family") or None) == (patch.get("model_family") or None)
-            )
-        patches = [p for p in patches if not _same_variant(p)]
-        patches.append(patch)
-        agent.configuration["harness_patches"] = patches
+        stored_patch = {**candidate, "_rollback_mutation_id": mutation_id}
+        variant = (candidate["patch_id"], candidate.get("model_family") or None)
+        patches = [
+            existing for existing in old_patches
+            if (existing.get("patch_id"), existing.get("model_family") or None) != variant
+        ]
+        configuration["harness_patches"] = [*patches, stored_patch]
+        agent.configuration = configuration
 
         # Save to DB
         from sqlalchemy.orm.attributes import flag_modified

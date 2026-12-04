@@ -193,12 +193,12 @@ class TestValidateMutationInSandbox:
         assert ok is True
 
     @pytest.mark.asyncio
-    async def test_governance_unavailable_does_not_block(self, tmp_path):
+    async def test_governance_unavailable_refuses_validation(self, tmp_path):
         service = self._service()
         with patch.dict("sys.modules", {"core.agent_governance_service": None}):
             ok = await service.validate_mutation_in_sandbox(
                 {"patch_id": "p1", "target_component": "context_compaction"}, str(tmp_path))
-        assert ok is True
+        assert ok is False
 
     @pytest.mark.asyncio
     async def test_sandbox_failure_returns_false(self):
@@ -245,7 +245,11 @@ class TestDeployHarnessPatch:
         service, db = self._service(agent)
         patch = {"patch_id": "p1", "target_component": "context_compaction"}
         assert await service.deploy_harness_patch(patch, "a1") is True
-        assert agent.configuration["harness_patches"] == [patch]
+        stored_patch, = agent.configuration["harness_patches"]
+        assert stored_patch["patch_id"] == patch["patch_id"]
+        assert stored_patch["target_component"] == patch["target_component"]
+        assert stored_patch["_rollback_mutation_id"]
+        assert "_rollback_mutation_id" not in patch
         db.commit.assert_called_once()
 
     @pytest.mark.asyncio
@@ -275,10 +279,11 @@ class TestDeployHarnessPatch:
             hp = {"patch_id": "p1", "target_component": "x"}
             assert await service.deploy_harness_patch(hp, "a1") is True
         snapshot.snapshot.assert_called_once()
-        assert hp["_rollback_mutation_id"] == "mut-42"
+        assert agent.configuration["harness_patches"][0]["_rollback_mutation_id"] == "mut-42"
+        assert "_rollback_mutation_id" not in hp
 
     @pytest.mark.asyncio
-    async def test_rollback_registry_failure_never_blocks(self):
+    async def test_rollback_registry_failure_preserves_existing_configuration(self):
         agent = AgentRegistry(id="a1", name="A", category="Ops", type="personal",
                               module_path="m", class_name="C", status=AgentStatus.AUTONOMOUS)
         agent.configuration = {}
@@ -286,6 +291,22 @@ class TestDeployHarnessPatch:
         with patch("core.auto_dev.mutation_rollback.get_rollback_registry",
                    side_effect=RuntimeError("registry down")):
             hp = {"patch_id": "p1", "target_component": "x"}
-            assert await service.deploy_harness_patch(hp, "a1") is True
+            assert await service.deploy_harness_patch(hp, "a1") is False
         assert "_rollback_mutation_id" not in hp
-        db.commit.assert_called_once()
+        assert agent.configuration == {}
+        db.commit.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_invalid_prompt_patch_is_refused_before_persistence(self):
+        agent = AgentRegistry(id="a1", name="A", configuration={"harness_patches": []})
+        service, db = self._service(agent)
+        patch_data = {
+            "patch_id": "p1",
+            "target_component": "system_prompt",
+            "model_scope": "all",
+        }
+        with patch("core.auto_dev.mutation_rollback.get_rollback_registry") as registry:
+            assert await service.deploy_harness_patch(patch_data, "a1") is False
+        registry.assert_not_called()
+        assert agent.configuration == {"harness_patches": []}
+        db.commit.assert_not_called()

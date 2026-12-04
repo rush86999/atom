@@ -179,6 +179,23 @@ class TestTokenCounting:
         assert len(result) > 0
 
 
+    @pytest.mark.parametrize("remaining_tokens", [0, 1, 2, 22, 24, 30, 100])
+    def test_truncate_respects_tight_budget_without_duplicating(
+        self, handler, monkeypatch, remaining_tokens
+    ):
+        monkeypatch.setattr(handler, "get_context_window", lambda _model: 1000)
+        source = "BEGIN-" + "x" * 600 + "-END"
+        retained = handler.truncate_to_context(
+            source, "test-model", reserve_tokens=1000 - remaining_tokens)
+        assert len(retained) <= remaining_tokens * 4
+        if remaining_tokens:
+            assert retained.startswith("B")
+            assert retained.endswith("D")
+            assert retained.count("x") >= max(0, remaining_tokens * 2 - 10)
+        else:
+            assert retained == ""
+
+
 # ============================================================================
 # Cost Calculation & Pricing Tests
 # ============================================================================

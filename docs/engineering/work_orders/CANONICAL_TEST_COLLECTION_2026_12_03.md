@@ -1,0 +1,38 @@
+# Canonical backend test collection — bounded measurement
+
+Prepared, not executed or accepted. PERF-03 requires a reproducible count in the documented suite, not an AST count, parameterized-case inflation, passing focused CI or a performance result. Original143claims/18goals/historical111of123/app_complete:false remain unchanged.
+
+The hosted-only opt-in observer invokes pytest `--collect-only` from backend with the canonical pytest.ini, its existing ignores/deselections and conftest files unchanged. It records exact args/config/plugins, collected item identities, distinct path/class/original-function identities, deselections, collection errors and original exit status. Parameterized cases are separate items but not separate function definitions. Any incomplete/erroring collection is a partial inventory, never85k verification. No missing test is invented and no ignore, marker, import mode or test is changed to get a count.
+
+Established practice: [pytest collection options](https://docs.pytest.org/en/stable/reference/reference.html#command-line-flags) and [collection/session hooks](https://docs.pytest.org/en/stable/reference/reference.html#collection-hooks). Read-only observation uses collection_finish/sessionfinish, not terminal-log heuristics. Existing test config remains authoritative; plugin autoload is explicitly disabled in this declared environment, with the existing controlled Python transport guard loaded before conftest. This qualification is consequently scoped to that environment, not every plugin/platform configuration.
+
+All imports/collection run on a disposable hosted Ubuntu24.04/Python3.11 runner with existing requirements, scratch DB/store paths, offline model settings and no owner session/secrets. Python transport guards are not kernel/native instrumentation. Collection imports can have effects, so no local collection or laptop app import is permitted. Artifacts retain raw JSON/logs only, not databases/credentials. Setup or collection failures stay failures and are diagnosed before a public evidence packet is prepared. A passing collection still does not prove any test execution, behavioral correctness, performance or whole-app readiness.
+
+
+## Actual first measurement and bounded correction
+
+Sourcefb9f3a0daee4/run47015546076/job143943990586 failed with exit3 after249partial items. No test bodies ran and no85k claim is verified. The observer omitted explicit `pytest_asyncio.plugin` activation while autoload was disabled; strict marker validation therefore refused asyncio. This is an observer setup error, not a test-count result. The corrected command explicitly enables the same asyncio/timeout plugins as existing hosted isolated lanes; original config ignores/markers/conftest remain otherwise unchanged.
+
+The real failure also exposed root conftest.py::pytest_exception_interact retrying a failed collector's obj property. That re-import raised pytest.Failed (BaseException), outside its legacy except Exception, and transformed the original collection failure into INTERNALERROR. The narrow fix returns before touching collector.obj or importing the bug-filing service for collectors/non-Items. Real failed discovery Items keep their existing behavior. Six pure controls use the actual extracted hook body with real pytest nodes and a controlled filing import; setup/call/teardown discovery positives remain. They do not import the app or send a GitHub issue. Original logs/partial JSON remain retained privately, not rewritten as a completed inventory. The observer separately records internal errors and requested versus expanded args. Follow-up remains unexecuted until its hosted result is read.
+
+The second run (47018712255 at bbf351c221af) passed all six hook controls before cancellation during collection. It recorded nine missing repository imports, three missing optional-dependency imports and two marker-plugin errors, with no internal error recorded before cancellation. The next observer explicitly loads AnyIO and pytest-freezegun from the existing environment. The other import failures remain visible. A complete count still requires a terminal collection result.
+
+## Finished collection with legacy import failures
+
+At `bc9421f20`, the collector finished with 106,583 items and 97,954 distinct function identities, exit 2, ten import failures and zero test bodies started. [Hosted evidence](https://github.com/rush86999/atom/actions/runs/47119508139)
+
+The eight `scripts.dev` wrapper files removed in this follow-up each contain one import assertion for a retired demo and one assertion about the wrapper's own file attribute. Both possible repository locations for the demo package are absent. The prior commit preserves the wrappers and the hosted artifact preserves their collection failures. The two remaining debug-alerting files contain behavioral assertions and stay in place while their current equivalents are mapped. Canonical configuration and deselections stay the same.
+
+The final two collection errors come from 59 tests that instantiate or directly import the deleted `DebugAlertingEngine`. Removal commit `4c7516959` removed that engine as unused. The two suites cover its private grouping, cooldown, event aggregation, insight, and anomaly behavior, plus threshold checks. Current connector thresholds have their own tests in `tests/test_alert_service.py` and `tests/core/test_alert_service_coverage.py` for error rate, latency, severity, and hysteresis. Those tests cover the current connector contract. The deleted engine's historical behavior remains inspectable in Git, including its two removed suites at `abc96951f`. The already guarded historical `tests/test_debug_alerting.py` suite and current runtime are unchanged.
+
+Run 47126743802 ended with exit 139 before collection finished. Its progress file records 3,919 module starts with no import error recorded before the crash. The final timed traceback was truncated, so the cause remains unverified. The next current-main run retains module progress and tracks fatal signals, with no periodic traceback thread and a finite 45-minute process limit. A crash or timeout still fails the run.
+
+The integrated run at `47f29a691` reached its 45-minute process limit and exited 124. Progress was still advancing in the final second, at module start 3,788. It recorded zero import errors or test bodies before the limit. The earlier completed traversal logged 4,121 starts. The next run allows 65 minutes for the same selection and preserves the process exit status. [Integrated run](https://github.com/rush86999/atom/actions/runs/47134184569)
+
+## Successful hosted collection
+
+The run at `52ca00e151db`, integrated with main `b1269de6762b`, completed with Python 3.11.18 and exit 0. The canonical configuration collected **106,627 items**, representing **97,977 distinct test function identities**, with one configured deselection, zero collection or internal errors, and zero test bodies started. The identity count was independently recomputed from file path, class and original function name in the retained report. [Run and artifacts](https://github.com/rush86999/atom/actions/runs/47147497539).
+
+The hosted artifact retains the full item report, module progress, terminal collection log, and six hook-control results. The independently checked SHA-256 prefixes are `94478c59b9a4` for the item report, `f278cb2a8d46` for module progress, `6e829b2cce24` for the terminal log, and `0a0182d6877b` for hook-control JUnit.
+
+The measurement workflow now runs on demand. This evidence update changes neither the collection command nor its configuration. A later main-tree count still requires its own run. No full-suite execution or pass-rate claim is made.

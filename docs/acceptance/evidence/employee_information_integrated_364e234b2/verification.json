@@ -1,0 +1,24 @@
+{
+  "executed_source": "364e234b2a11",
+  "run": 47008104610,
+  "focused_passed": 34,
+  "frontend_passed": 30,
+  "typecheck": "passed hosted job143918548193",
+  "browser_cases": 1,
+  "affected_baseline": 470,
+  "affected_candidate": 470,
+  "same_case_ids": true,
+  "same_failure_ids": true,
+  "errors_failures_skips": 0,
+  "four_process_twins": 2,
+  "actual_source_answer_preserves_task": true,
+  "duplicate_source": "already_present",
+  "business_result": "not_certified_by_source_read",
+  "screenshots_visually_reviewed": [
+    "initial-source-wait.png",
+    "recovered-original.png"
+  ],
+  "browser_aliases": "duplicate current paths byte-identical; excluded; one episode",
+  "required_exact_head_gates_pending": true,
+  "accepted": false
+}

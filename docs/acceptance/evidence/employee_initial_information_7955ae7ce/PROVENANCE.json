@@ -1,0 +1,298 @@
+[
+  {
+    "artifact": "negative_original_admission/executed-source.txt",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "negative_original_admission/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "negative_original_admission/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "negative_preparation_d661/executed-source.txt",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "negative_preparation_d661/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "negative_preparation_d661/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "negative_projection_6e1/executed-source.txt",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "negative_projection_6e1/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "negative_projection_6e1/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "intermediate_assertion_failures/c65.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained. Known CI fixture key additionally redacted."
+  },
+  {
+    "artifact": "intermediate_assertion_failures/cf710.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained. Known CI fixture key additionally redacted."
+  },
+  {
+    "artifact": "earlier_ui_copy/c65_lost_original.png",
+    "transformation": "unchanged PNG bytes"
+  },
+  {
+    "artifact": "positive_focused/executed-source.txt",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/RESULT.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/inspect.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/inspect.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/inspect.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/inspect_after_boot.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/inspect_after_boot.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/inspect_after_boot.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/startup_hold.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/startup_hold.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/startup_hold.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/stop_after_question_admission.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/stop_after_question_admission.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/no-source/stop_after_question_admission.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/RESULT.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/inspect.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/inspect.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/inspect.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/inspect_after_boot.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/inspect_after_boot.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/inspect_after_boot.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/startup_hold.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/startup_hold.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/startup_hold.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/stop_after_question_admission.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/stop_after_question_admission.stderr",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/process/with-source/stop_after_question_admission.stdout",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_focused/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/COMPARISON.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/RESULTS.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/employee_proposal_patch/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/employee_proposal_patch/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/employee_proposal_patch/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/executor_plan/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/executor_plan/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/executor_plan/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/lifecycle/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/lifecycle/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/lifecycle/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/routes/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/routes/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/baseline/routes/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/employee_proposal_patch/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/employee_proposal_patch/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/employee_proposal_patch/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/executor_plan/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/executor_plan/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/executor_plan/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/lifecycle/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/lifecycle/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/lifecycle/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/routes/command.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/routes/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_affected/affected/candidate/routes/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_served/employee-browser/test_actual_initial_informatio0/browser-result.json",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_served/employee-browser/test_actual_initial_informatio0/initial-source-wait.png",
+    "transformation": "unchanged PNG bytes"
+  },
+  {
+    "artifact": "positive_served/employee-browser/test_actual_initial_informatio0/lost-original.png",
+    "transformation": "unchanged PNG bytes"
+  },
+  {
+    "artifact": "positive_served/employee-browser/test_actual_initial_informatio0/recovered-original.png",
+    "transformation": "unchanged PNG bytes"
+  },
+  {
+    "artifact": "positive_served/employee-browser-evidence/junit.xml",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "positive_served/employee-browser-evidence/pytest.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  },
+  {
+    "artifact": "frontend.log",
+    "transformation": "text derivative: ANSI removed; full40/64hex replaced with labeled12prefix. Original unchanged privately retained."
+  }
+]
