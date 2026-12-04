@@ -158,3 +158,38 @@ def test_startup_overlap_with_accepted_reply(route_env, tmp_path, monkeypatch):
     assert interleaved == [None], interleaved
     assert len(applied) == 1
     assert calls == [run_id]
+
+
+def test_startup_overlap_with_human_gap_answer(route_env, tmp_path, monkeypatch):
+    import api.assignment_routes as routes
+    from tests import test_task_wait_source_continuation_regressions as fixture
+    from tests.test_assignment_external_reply_identity import _rebuilt_executor
+
+    fixture._write_facts(tmp_path)
+    fixture._install_controlled_transport(monkeypatch, [])
+    run_id = fixture._start_missing_invoice(route_env["client"], tmp_path)
+    question, = fixture.open_unresolved_questions(
+        route_env["lifecycle"].get_task(run_id))
+    fresh = _rebuilt_executor(route_env)
+    monkeypatch.setattr(routes, "_employee_llm_for_scope", lambda *_: object())
+    calls = []
+
+    async def retain(context, observations, **kwargs):
+        calls.append(run_id)
+        if len(calls) == 1:
+            await fresh._recover_accepted_evidence(run_id)
+        return {
+            "proposal": {
+                "decision": "retain", "reason": "Await authoritative source",
+                "observation_ids": [item["observation_id"] for item in observations],
+            },
+            "source": "model", "technical_fallback": False, "errors": [],
+        }
+
+    monkeypatch.setattr(routes, "propose_adaptation", retain)
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve",
+        json={"resolution": "The warehouse is obtaining the stored invoice."})
+    assert response.status_code == 200, response.text
+    assert calls == [run_id]
+    assert fresh.lifecycle.get_assignment(run_id)["status"] != "completed"
