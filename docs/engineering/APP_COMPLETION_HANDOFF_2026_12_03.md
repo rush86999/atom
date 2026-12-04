@@ -1100,3 +1100,19 @@ A provisional local join with #1194 is `6d37dc49f`; the relevant
 freight and overlap cases passed there. The current #1186 joint preview
 conflicts in the assignment route test file where both candidates add
 coverage. Preserve both test groups during eventual integration.
+
+### Governance cache performance reproducibility
+
+Ran the existing public `scripts/benchmark_governance.py` on byte-verified
+files exported from main `ddb606810`, using Darwin x86_64 Python 3.14.7.
+Five batches of 200,000 operations per mode measured median warm-hit
+throughput of 2,026,610 lookups/sec and median empty-cache misses of
+3,201,992 lookups/sec. The 2,000 sampled calls per mode measured p99 of
+667 ns and 458 ns respectively, with timer overhead included. Hit/miss
+counts and loaded file identities passed validation. The raw report is
+retained at `/private/tmp/atom-governance-perf-current.0uGop0/current.json`.
+
+This reproduces the current public cache-only procedure. It does not
+measure API, full governance checks, cold startup or production
+throughput. Neither the historical claim score nor the current README
+was changed based on this microbenchmark.
