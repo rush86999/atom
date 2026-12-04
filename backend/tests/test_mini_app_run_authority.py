@@ -121,20 +121,24 @@ class World:
             "initial_state": {}, "blueprint": {},
         })
         with self.Session() as db:
+            if blueprint_of is None:
+                blueprint = Canvas(
+                    id=blueprint_id, tenant_id=tenant_id,
+                    workspace_id=workspace_id, created_by=author,
+                    name="Counter", canvas_type="mini_app",
+                    content={"blocks": []}, style={}, status="active",
+                )
+                db.add(blueprint)
+                db.flush()
             db.add(MiniApp(
                 id=app_id, tenant_id=tenant_id, workspace_id=workspace_id,
                 created_by=author, name="Counter", manifest=manifest,
                 blueprint_canvas_id=blueprint_of or blueprint_id,
                 status=status, runtime_version=0,
             ))
+            db.flush()
             if blueprint_of is None:
-                db.add(Canvas(
-                    id=blueprint_id, tenant_id=tenant_id,
-                    workspace_id=workspace_id, created_by=author,
-                    name="Counter", canvas_type="mini_app",
-                    content={"blocks": []}, style={}, status="active",
-                    mini_app_id=app_id,
-                ))
+                blueprint.mini_app_id = app_id
                 db.add(CanvasLogic(
                     canvas_id=blueprint_id, language="python",
                     source="state = state", created_by=author,
@@ -158,6 +162,7 @@ class World:
                 content={"blocks": []}, style={}, status="active",
                 mini_app_id=app_id,
             ))
+            db.flush()
             db.add(CanvasLogic(
                 canvas_id=canvas_id, language="python",
                 source="state = state", created_by=installer,
