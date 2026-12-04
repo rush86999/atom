@@ -444,6 +444,111 @@ class TestMiniAppStorage:
         st.delete("a/b.txt")
         assert not st.exists("a/b.txt")
 
+    def test_asset_generation_migration_preserves_legacy_rows(self, tmp_path):
+        from importlib.util import module_from_spec, spec_from_file_location
+        from pathlib import Path
+
+        import sqlalchemy as sa
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+
+        migration_path = (
+            Path(__file__).resolve().parents[1]
+            / "alembic/versions/20261204_miniapp_asset_key.py"
+        )
+        spec = spec_from_file_location("mini_app_asset_migration", migration_path)
+        migration = module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        engine = sa.create_engine(f"sqlite:///{tmp_path / 'legacy-assets.db'}")
+        try:
+            with engine.begin() as connection, Operations.context(MigrationContext.configure(connection)):
+                connection.exec_driver_sql("CREATE TABLE mini_app_assets (id INTEGER PRIMARY KEY)")
+                connection.exec_driver_sql("INSERT INTO mini_app_assets (id) VALUES (1)")
+                migration.upgrade()
+                migration.upgrade()
+                assert connection.exec_driver_sql(
+                    "SELECT id, storage_key FROM mini_app_assets"
+                ).one() == (1, None)
+
+                connection.exec_driver_sql(
+                    "INSERT INTO mini_app_assets (id, storage_key) VALUES (2, 'published-generation')"
+                )
+                with pytest.raises(RuntimeError, match="published mini-app asset generations"):
+                    migration.downgrade()
+                assert connection.exec_driver_sql(
+                    "SELECT storage_key FROM mini_app_assets WHERE id = 2"
+                ).scalar_one() == "published-generation"
+
+                connection.exec_driver_sql("DELETE FROM mini_app_assets WHERE id = 2")
+                migration.downgrade()
+                assert connection.exec_driver_sql("SELECT * FROM mini_app_assets").one() == (1,)
+        finally:
+            engine.dispose()
+
+    def test_local_generation_is_exclusive(self, tmp_path):
+        from core.mini_app_storage import LocalFileSystemBackend, MiniAppStorage, new_asset_storage_key
+
+        storage = MiniAppStorage(LocalFileSystemBackend(str(tmp_path)), "tenant", "canvas")
+        key = new_asset_storage_key()
+        storage.store(key, b"original")
+        with pytest.raises(FileExistsError):
+            storage.store(key, b"replacement")
+        assert storage.retrieve(key) == b"original"
+
+    @pytest.mark.parametrize("status", [200, 412, None])
+    def test_cloud_generation_requires_confirmed_create(self, status):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from core.mini_app_storage import (
+            MiniAppStorage,
+            S3StorageBackend,
+            StorageMutationUnconfirmed,
+            new_asset_storage_key,
+        )
+
+        key = new_asset_storage_key()
+        scoped_key = f"mini-apps/tenant/canvas/{key}"
+        request = {
+            "Bucket": "test-bucket",
+            "Key": scoped_key,
+            "Body": b"payload",
+            "ContentType": "application/octet-stream",
+            "IfNoneMatch": "*",
+        }
+        if status is None:
+            client = Mock()
+            client.put_object.return_value = {}
+            service = SimpleNamespace(s3=client, bucket=request["Bucket"])
+            storage = MiniAppStorage(S3StorageBackend(service, "mini-apps"), "tenant", "canvas")
+            with pytest.raises(StorageMutationUnconfirmed):
+                storage.store(key, b"payload")
+            client.put_object.assert_called_once_with(**request)
+            return
+
+        boto3 = pytest.importorskip("boto3")
+        from botocore import UNSIGNED
+        from botocore.config import Config
+        from botocore.exceptions import ClientError
+        from botocore.stub import Stubber
+
+        client = boto3.client("s3", region_name="us-east-1", config=Config(signature_version=UNSIGNED))
+        service = SimpleNamespace(s3=client, bucket=request["Bucket"])
+        storage = MiniAppStorage(S3StorageBackend(service, "mini-apps"), "tenant", "canvas")
+        with Stubber(client) as stub:
+            if status == 200:
+                stub.add_response("put_object", {"ResponseMetadata": {"HTTPStatusCode": 200}}, request)
+                assert storage.store(key, b"payload") == f"s3://test-bucket/{scoped_key}"
+            else:
+                stub.add_client_error(
+                    "put_object", "PreconditionFailed", http_status_code=412, expected_params=request,
+                )
+                with pytest.raises(ClientError) as exc:
+                    storage.store(key, b"payload")
+                assert exc.value.response["ResponseMetadata"]["HTTPStatusCode"] == 412
+            stub.assert_no_pending_responses()
+
     def test_path_traversal_rejected(self, tmp_path):
         from core.mini_app_storage import MiniAppStorage, LocalFileSystemBackend, validate_key
         st = MiniAppStorage(LocalFileSystemBackend(str(tmp_path)), "t1", "c1")

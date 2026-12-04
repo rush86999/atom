@@ -525,10 +525,11 @@ class TestLegitimateRuns:
         first = await _tool().mini_app_run(request, context)
         assert first["success"] is True, first
 
-        for request_args in (request, {**request, "inputs": {"changed": True}}):
-            duplicate = await _tool().mini_app_run(request_args, context)
-            assert duplicate["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
-            assert duplicate["action_result"] == "uncertain"
+        duplicate = await _tool().mini_app_run(request, context)
+        assert duplicate["success"] is True and duplicate["replayed"] is True
+        changed = await _tool().mini_app_run({**request, "inputs": {"changed": True}}, context)
+        assert changed["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert changed["action_result"] == "uncertain"
 
         prefetch.assert_awaited_once()
         assert len(world.runtime.calls) == 1
@@ -560,8 +561,10 @@ class TestLegitimateRuns:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("commit_fault", [None, "before", "after"])
-    @pytest.mark.parametrize("with_records", [False, True])
-    async def test_local_replay_reads_exact_original_commit(self, world, monkeypatch, commit_fault, with_records):
+    @pytest.mark.parametrize("effects", ["state", "records", "assets_and_records"])
+    async def test_local_replay_reads_exact_original_commit(self, world, monkeypatch, commit_fault, effects):
+        with_assets = effects == "assets_and_records"
+        with_records = effects != "state"
         from core.models import TaskOperationRecord
         from core.oracle import validate
         from core.oracle.request_expectations import build_request_expectations
@@ -574,7 +577,8 @@ class TestLegitimateRuns:
 
         async def state_only(*args, **kwargs):
             result = await execute(*args, **kwargs)
-            result.metadata["state_envelope"].pop("storage_ops")
+            if not with_assets:
+                result.metadata["state_envelope"].pop("storage_ops")
             if not with_records:
                 result.metadata["state_envelope"].pop("record_ops")
             return result
@@ -612,6 +616,7 @@ class TestLegitimateRuns:
             assert replay["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
             assert world.state(canvas_id).version == 1
             assert world.counts(canvas_id)["records"] == 0
+            assert world.counts(canvas_id)["assets"] == 0
             assert len(world.runtime.calls) == 1
             world.broadcast_state.assert_not_awaited()
             with world.Session() as db:
@@ -625,6 +630,9 @@ class TestLegitimateRuns:
         assert replay["version"] == 2
         assert replay["state"] == {"n": 1}
         assert replay["operation_id"] == "state-only"
+        if with_assets:
+            assert replay["op_results"][0]["ok"] is True
+            assert world.counts(canvas_id)["assets"] == 1
         if with_records:
             assert replay["record_results"][0]["ok"] is True
             assert world.counts(canvas_id)["records"] == 1
@@ -655,7 +663,8 @@ class TestLegitimateRuns:
         assert len(world.runtime.calls) == 1
         assert world.broadcast_state.await_count == (0 if commit_fault else 1)
 
-    def test_process_exit_after_local_commit_recovers_in_fresh_process(self, world):
+    @pytest.mark.parametrize("with_asset", [False, True])
+    def test_process_exit_after_local_commit_recovers_in_fresh_process(self, world, with_asset):
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
         canvas_id = world.instance(app_id=app_id, installer="alice",
@@ -682,7 +691,7 @@ from core import database, mini_app_service
 from core.models import TaskOperationRecord
 from tools.mini_app_tool import mini_app_run
 
-phase, canvas_id = sys.argv[1:]
+phase, canvas_id, with_asset = sys.argv[1:]
 engine = create_engine(os.environ["DATABASE_URL"])
 sessions = sessionmaker(bind=engine, expire_on_commit=False)
 database.get_db_session = sessions
@@ -695,6 +704,8 @@ class Guest:
             metadata={"state_envelope": {
                 "state": {"n": 7},
                 "record_ops": [{"op": "append", "series": "runs", "data": {"n": 7}}],
+                "storage_ops": [{"op": "put", "key": "run.txt", "data": "restart proof"}]
+                if with_asset == "yes" else [],
             }},
         )
 
@@ -724,16 +735,18 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
             DATABASE_URL=f"sqlite:///{scratch / 'miniapp_authority.db'}",
             ATOM_DATA_DIR=str(scratch / "data"),
             MINIAPP_ROOTFS_DIR=str(scratch / "rootfs"),
+            MINIAPP_STORAGE_LOCAL_ROOT=str(scratch / "storage"),
         )
+        asset_arg = "yes" if with_asset else "no"
         first = subprocess.run(
-            [sys.executable, "-c", child, "commit", canvas_id],
+            [sys.executable, "-c", child, "commit", canvas_id, asset_arg],
             cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
         )
         assert first.returncode == 73, first.stderr[-3000:]
         assert "MINI_APP_PROCESS " not in first.stdout
 
         second = subprocess.run(
-            [sys.executable, "-c", child, "replay", canvas_id],
+            [sys.executable, "-c", child, "replay", canvas_id, asset_arg],
             cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
         )
         assert second.returncode == 0, second.stderr[-3000:]
@@ -743,6 +756,13 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         assert replay["state"] == {"n": 7} and replay["version"] == 2
         assert replay["record_results"][0]["ok"] is True
         assert world.counts(canvas_id)["records"] == 1
+        if with_asset:
+            from core.mini_app_storage import get_mini_app_storage
+
+            assert replay["op_results"][0]["ok"] is True
+            with world.Session() as db:
+                asset = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id, key="run.txt").one()
+                assert get_mini_app_storage("tenant-a", canvas_id).retrieve(asset.storage_key) == b"restart proof"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("guest_finishes", [True, False])
@@ -777,7 +797,10 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 
         assert original["success"] is guest_finishes
         after = await _tool().mini_app_run(args, context)
-        assert after["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        if guest_finishes:
+            assert after["success"] is True and after["replayed"] is True
+        else:
+            assert after["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
         guest_dispatch.assert_awaited_once()
         assert world.state(canvas_id).version == (2 if guest_finishes else 1)
 
@@ -970,7 +993,9 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
             assert len(outcomes) == 1
             assert outcomes[0]["ok"] is False
             assert outcomes[0]["effect"] == "unknown"
-        assert get_mini_app_storage("tenant-a", canvas_id).retrieve("run.txt") == b"hello"
+        storage = get_mini_app_storage("tenant-a", canvas_id)
+        generation, = storage.list_keys()
+        assert storage.retrieve(generation) == b"hello"
         counts = world.counts(canvas_id)
         assert counts["assets"] == (effect != "storage" or commit_event == "after_commit")
         assert counts["records"] == (effect == "state" or (effect == "record" and commit_event == "after_commit"))
@@ -1013,7 +1038,8 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         assert exc.value.detail["code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
         assert exc.value.detail["effect"] == "unknown"
         storage = get_mini_app_storage("tenant-a", canvas_id)
-        assert storage.retrieve("report.txt") == b"report"
+        generation, = storage.list_keys()
+        assert storage.retrieve(generation) == b"report"
 
         with world.Session() as db:
             actor = db.get(User, "alice")
@@ -1028,8 +1054,50 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
                 assert response.body == b"report"
 
     @pytest.mark.asyncio
+    async def test_failed_overwrite_keeps_previous_generation_readable(self, world):
+        from io import BytesIO
+
+        from api.mini_app_routes import download_instance_asset, upload_instance_asset
+        from fastapi import HTTPException, UploadFile
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+
+        async def upload(data):
+            with world.Session() as db:
+                return await upload_instance_asset(
+                    canvas_id, "report.txt", UploadFile(file=BytesIO(data)), db.get(User, "alice"), db,
+                )
+
+        await upload(b"old")
+        with world.Session() as db:
+            previous_key = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one().storage_key
+
+        @event.listens_for(world.Session, "before_commit")
+        def fail_pointer_commit(db):
+            if any(isinstance(row, MiniAppAsset) for row in db.dirty):
+                raise RuntimeError("injected failure before publishing the new generation")
+
+        with pytest.raises(HTTPException) as exc:
+            await upload(b"new")
+        assert exc.value.status_code == 503
+        with world.Session() as db:
+            asset = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one()
+            assert asset.storage_key == previous_key
+            response = await download_instance_asset(canvas_id, "report.txt", db.get(User, "alice"), db)
+            assert response.body == b"old"
+            from core.mini_app_service import _inject_assets
+
+            assert _inject_assets(
+                {"assets": ["report.txt"]}, "tenant-a", canvas_id, db=db,
+            ) == {"report.txt": "old"}
+
+    @pytest.mark.asyncio
     async def test_download_requires_published_asset_metadata(self, world):
         from api.mini_app_routes import download_instance_asset
+        from core.mini_app_service import _execute_storage_op, _inject_assets
         from core.mini_app_storage import get_mini_app_storage
         from fastapi import HTTPException
 
@@ -1044,6 +1112,13 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         assert exc.value.status_code == 404
 
         with world.Session() as db:
+            canvas = db.get(Canvas, canvas_id)
+            app = db.get(MiniApp, app_id)
+            manifest = {"assets": ["orphan.txt"]}
+            read_op = {"op": "get", "key": "orphan.txt"}
+            assert _inject_assets(manifest, "tenant-a", canvas_id, db=db) == {}
+            assert _execute_storage_op(read_op, storage, db, canvas, app)["error"] == "not_found"
+
             db.add(MiniAppAsset(
                 canvas_id=canvas_id, tenant_id="tenant-a", key="orphan.txt",
                 uri=uri, size=7, content_type="text/plain", created_by="alice",
@@ -1052,6 +1127,18 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
             result = await download_instance_asset(canvas_id, "orphan.txt", db.get(User, "alice"), db)
             assert result.body == b"pending"
             assert result.media_type == "text/plain"
+            assert _inject_assets(manifest, "tenant-a", canvas_id, db=db) == {"orphan.txt": "pending"}
+            assert _execute_storage_op(read_op, storage, db, canvas, app)["data"] == "cGVuZGluZw=="
+
+            row = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one()
+            row.storage_key = ".atom-miniapp-generations/invalid"
+            db.commit()
+            with pytest.raises(HTTPException) as corrupt:
+                await download_instance_asset(canvas_id, "orphan.txt", db.get(User, "alice"), db)
+            assert corrupt.value.status_code == 503
+            assert _inject_assets(manifest, "tenant-a", canvas_id, db=db) == {}
+            assert _execute_storage_op(read_op, storage, db, canvas, app)["error"] == "failed"
+            assert storage.retrieve("orphan.txt") == b"pending"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
@@ -1352,17 +1439,31 @@ class TestCompoundRunReconciliation:
         ctx = {"user_id": "alice", "operation_id": "unattributed"}
         original = await _tool().mini_app_run(args, ctx)
         assert original["success"] is True, original
-        if effect == "storage":
-            storage = get_mini_app_storage("tenant-a", canvas_id)
-            assert storage.retrieve("run.txt") == b"hello"
-            storage.store("run.txt", b"hello")
-        else:
-            dispatch.assert_awaited_once()
-
         expected = build_request_expectations(
             "mini_app_run", args, operation_id="unattributed", tenant_id="tenant-a",
             workspace_id="ws-a", actor_id="alice",
         )
+        if effect == "storage":
+            assert (await validate("mini_app_run", {**original, **expected})).verified
+            replay = await _tool().mini_app_run(args, ctx)
+            assert replay["success"] and replay["replayed"]
+            assert replay["op_results"] == original["op_results"]
+            storage = get_mini_app_storage("tenant-a", canvas_id)
+            generation, = storage.list_keys()
+            assert storage.retrieve(generation) == b"hello"
+            from io import BytesIO
+            from fastapi import UploadFile
+            from api.mini_app_routes import upload_instance_asset
+
+            with world.Session() as db:
+                await upload_instance_asset(
+                    canvas_id, "run.txt", UploadFile(file=BytesIO(b"hello")), db.get(User, "alice"), db,
+                )
+            with world.Session() as db:
+                assert db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one().storage_key != generation
+        else:
+            dispatch.assert_awaited_once()
+
         assert not (await validate("mini_app_run", {**original, **expected})).verified
         retry = await _tool().mini_app_run(args, ctx)
         assert retry["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"

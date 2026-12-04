@@ -25,8 +25,11 @@ from core.database import get_db
 from core.mini_app_db_service import DEFAULT_MAX_RECORD_BYTES, db_store_enabled
 from core.mini_app_storage import (
     StorageMutationUnconfirmed,
+    asset_storage_key,
     get_max_object_bytes,
     get_mini_app_storage,
+    new_asset_storage_key,
+    validate_asset_key,
 )
 from core.models import Canvas, CanvasLogic, MiniApp, MiniAppAsset
 from core.models import UserRole
@@ -489,8 +492,6 @@ async def upload_instance_asset(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    from core.mini_app_storage import validate_key
-
     canvas = _require_instance_canvas(db, canvas_id, current_user)
     # Mutations are owner-gated: publication never lets a stranger write into
     # another user's instance namespace (viewer/operator rights never widen).
@@ -500,14 +501,15 @@ async def upload_instance_asset(
     if len(data) > cap:
         raise HTTPException(status_code=413, detail=f"Asset exceeds {cap} byte limit")
     try:
-        validate_key(key)
+        validate_asset_key(key)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     _freeze_instance_write(db, canvas, current_user)  # before storage effect
     storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
     try:
-        uri = storage.store(key, data, content_type=file.content_type)
+        generation = new_asset_storage_key()
+        uri = storage.store(generation, data, content_type=file.content_type)
         row = db.query(MiniAppAsset).filter(
             MiniAppAsset.canvas_id == canvas_id,
             MiniAppAsset.key == key,
@@ -517,6 +519,7 @@ async def upload_instance_asset(
                 canvas_id=canvas_id,
                 tenant_id=canvas.tenant_id,
                 key=key,
+                storage_key=generation,
                 uri=uri,
                 content_type=file.content_type,
                 size=len(data),
@@ -524,6 +527,7 @@ async def upload_instance_asset(
             ))
         else:
             row.uri = uri
+            row.storage_key = generation
             row.content_type = file.content_type
             row.size = len(data)
         db.commit()
@@ -585,7 +589,11 @@ async def download_instance_asset(
     if row is None:
         raise HTTPException(status_code=404, detail=f"Asset '{key}' not found")
     storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
-    data = storage.retrieve(key)
+    try:
+        physical_key = asset_storage_key(key, row)
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Published asset storage key is invalid.") from None
+    data = storage.retrieve(physical_key)
     if data is None:
         raise HTTPException(status_code=404, detail=f"Asset '{key}' not found")
     return Response(content=data, media_type=row.content_type or "application/octet-stream")
@@ -601,19 +609,33 @@ async def delete_instance_asset(
     canvas = _require_instance_canvas(db, canvas_id, current_user)
     _require_instance_owner(canvas, current_user)
     _freeze_instance_write(db, canvas, current_user)  # before storage effect
-    storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
     try:
-        ok = storage.delete(key)
-    except StorageMutationUnconfirmed:
-        db.rollback()
-        raise HTTPException(
-            status_code=503,
-            detail="Cloud asset deletion was not confirmed.",
-        ) from None
+        validate_asset_key(key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     row = db.query(MiniAppAsset).filter(
         MiniAppAsset.canvas_id == canvas_id,
+        MiniAppAsset.tenant_id == canvas.tenant_id,
         MiniAppAsset.key == key,
     ).first()
+    try:
+        physical_key = asset_storage_key(key, row)
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Published asset storage key is invalid.") from None
+    if physical_key != key:
+        # Removing the committed pointer hides this generation without
+        # destroying the bytes before the database outcome is known.
+        ok = True
+    else:
+        storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
+        try:
+            ok = storage.delete(key)
+        except StorageMutationUnconfirmed:
+            db.rollback()
+            raise HTTPException(
+                status_code=503,
+                detail="Cloud asset deletion was not confirmed.",
+            ) from None
     if row is not None:
         db.delete(row)
         db.commit()
