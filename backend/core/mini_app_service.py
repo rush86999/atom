@@ -1618,24 +1618,24 @@ def _make_callback_handler(
     integration call).
     """
 
-    async def handler(request: Dict[str, Any]) -> Dict[str, Any]:
-        # Authority first: even a malformed request must not be processed on
-        # behalf of a grant that no longer holds.
-        if authority_check is not None:
-            from core.canvas_authority import CanvasAuthorityError
+    def authority_holds(kind: Any) -> bool:
+        if authority_check is None:
+            return True
+        from core.canvas_authority import CanvasAuthorityError
 
-            try:
-                authority_check()
-            except CanvasAuthorityError as exc:
-                logger.warning(
-                    "callback %s denied by canvas authority: %s",
-                    request.get("kind"), exc.code)
-                return {"ok": False, "error": "authority_denied"}
-            except Exception as exc:  # noqa: BLE001 - unreadable is not a grant
-                logger.warning(
-                    "callback %s authority recheck failed: %s",
-                    request.get("kind"), type(exc).__name__)
-                return {"ok": False, "error": "authority_denied"}
+        try:
+            authority_check()
+        except CanvasAuthorityError as exc:
+            logger.warning("callback %s denied by canvas authority: %s", kind, exc.code)
+            return False
+        except Exception as exc:  # noqa: BLE001 - unreadable is not a grant
+            logger.warning("callback %s authority recheck failed: %s", kind, type(exc).__name__)
+            return False
+        return True
+
+    async def handler(request: Dict[str, Any]) -> Dict[str, Any]:
+        if not authority_holds(request.get("kind")):
+            return {"ok": False, "error": "authority_denied"}
         kind = request.get("kind")
         if kind != "fetch_integration":
             return {"ok": False, "error": f"unknown callback kind: {kind}"}
@@ -1652,6 +1652,8 @@ def _make_callback_handler(
         if "*" not in scopes and needed not in scopes:
             logger.warning("callback %s denied by scope gate (need %s)", service, needed)
             return {"ok": False, "error": "scope_denied"}
+        if not authority_holds(kind):
+            return {"ok": False, "error": "authority_denied"}
         try:
             result = await dispatch(
                 service, action, params, tenant_id=tenant_id, db=db,

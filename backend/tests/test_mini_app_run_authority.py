@@ -1582,6 +1582,31 @@ class TestInRunDispatchReauthorized:
         assert world.counts(instance) == before_counts
 
     @pytest.mark.asyncio
+    async def test_callback_revoked_during_resolution_does_not_dispatch(self, world, monkeypatch):
+        from core import mini_app_integration_dispatch as dispatcher
+        from core.mini_app_service import run_stateful
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        instance = world.instance(app_id=app_id, installer="alice",
+                                  tenant_id="tenant-a", workspace_id="ws-a")
+        world.runtime = MutatingRuntime(world, lambda: None)
+
+        async def resolve(service, action):
+            with world.Session() as db:
+                db.get(User, "alice").is_active = False
+                db.commit()
+            return "native", None, None
+
+        dispatch = AsyncMock()
+        monkeypatch.setattr(dispatcher, "resolve_backend", resolve)
+        monkeypatch.setattr(dispatcher, "dispatch", dispatch)
+        await run_stateful(instance, user_id="alice", persist=False, scopes=("integrations.notion",))
+
+        assert world.runtime.callback_result == {"ok": False, "error": "authority_denied"}
+        dispatch.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_callback_dispatches_while_authority_holds(self, world, monkeypatch):
         """Positive control: the recheck must not block a legitimate dispatch."""
         from core.mini_app_service import run_stateful
