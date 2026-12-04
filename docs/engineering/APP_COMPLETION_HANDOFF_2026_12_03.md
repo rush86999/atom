@@ -804,3 +804,14 @@ The Learning source screen is now [draft #1192](https://github.com/rush86999/ato
 at `ab259ad02`, based on the margin branch. Its reviewed patch composes
 byte-for-byte with the independent supplier reply patch on the projected
 margin tree. The retarget still depends on the #1185 merge.
+
+### Reviewed gross margin merged and successors retargeted
+
+[#1185](https://github.com/rush86999/atom/pull/1185) passed all 17 required
+checks at `5b4338a72` and merged as `0048a4f03`. The sole parent is
+`fac668fe0`, and tree `eb37b3ecc` matches the reviewed preview exactly.
+The [supplier reply PR #1186](https://github.com/rush86999/atom/pull/1186)
+and [Learning screen PR #1192](https://github.com/rush86999/atom/pull/1192)
+now target main and are ready for review. Their new heads `9d15e78ae`
+and `fcd00a5c4` preserve the verified integration trees `ac80565d9` and
+`c80839193`. These successors still require exact-head hosted checks.
