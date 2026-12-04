@@ -1408,7 +1408,7 @@ def _move_workspace(world, canvas_id, workspace_id):
 def _dispatch_spies(monkeypatch):
     from core import mini_app_integration_dispatch as dispatch_mod
 
-    resolve = AsyncMock(return_value=("native", None))
+    resolve = AsyncMock(return_value=("native", None, None))
     dispatch = AsyncMock(return_value={"ok": True, "data": {"v": 1},
                                        "backend": "native"})
     monkeypatch.setattr(dispatch_mod, "resolve_backend", resolve)
@@ -1593,7 +1593,7 @@ class TestInRunDispatchReauthorized:
                                   tenant_id="tenant-a", workspace_id="ws-a")
         from core import mini_app_integration_dispatch as dispatcher
 
-        resolve = AsyncMock(side_effect=[("native", None), ("mcp", "unapproved-server")])
+        resolve = AsyncMock(side_effect=[("native", None, None), ("mcp", "unapproved-server", "search")])
         native = AsyncMock(return_value={"ok": True, "data": {"v": 1}, "backend": "native"})
         mcp = AsyncMock()
         monkeypatch.setattr(dispatcher, "resolve_backend", resolve)
@@ -1771,7 +1771,7 @@ class TestPrefetchPerDispatch:
 
         monkeypatch.setattr(dispatch_mod, "dispatch", _dispatch)
         monkeypatch.setattr(dispatch_mod, "resolve_backend",
-                            AsyncMock(return_value=("native", None)))
+                            AsyncMock(return_value=("native", None, None)))
 
         result = await run_stateful(instance, user_id="alice", persist=True)
 
@@ -1808,7 +1808,7 @@ class TestPrefetchPerDispatch:
 
         monkeypatch.setattr(dispatch_mod, "dispatch", _dispatch)
         monkeypatch.setattr(dispatch_mod, "resolve_backend",
-                            AsyncMock(return_value=("native", None)))
+                            AsyncMock(return_value=("native", None, None)))
 
         result = await run_stateful(instance, user_id="alice", persist=True)
 

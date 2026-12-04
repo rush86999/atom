@@ -1630,7 +1630,8 @@ def _make_callback_handler(
         # different scope namespace than native/piece).
         from core.mini_app_integration_dispatch import resolve_backend, dispatch
 
-        backend, server_id = await resolve_backend(service, action)
+        resolved_backend = await resolve_backend(service, action)
+        backend, server_id, _ = resolved_backend
         # Scope gate: '*' permits everything. native+piece need
         # 'integrations.<service>'; mcp needs 'mcp.<server_id>'.
         if "*" in scopes:
@@ -1646,7 +1647,7 @@ def _make_callback_handler(
         try:
             result = await dispatch(
                 service, action, params, tenant_id=tenant_id, db=db,
-                resolved_backend=(backend, server_id),
+                resolved_backend=resolved_backend,
             )
             payload = result.get("data")
             if _json_bytes(payload) > _DEFAULT_DATA_SOURCE_CAP:

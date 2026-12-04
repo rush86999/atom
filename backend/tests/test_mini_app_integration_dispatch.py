@@ -29,22 +29,22 @@ class TestResolveOrder:
         # notion is a real native connector in DEFAULT_SERVICE_REGISTRY
         monkeypatch.setattr(disp, "_resolve_native", lambda s: s == "notion")
         monkeypatch.setattr(disp, "_resolve_piece", _always_true)  # piece also "exists"
-        backend, server_id = await disp.resolve_backend("notion", "search")
+        backend, server_id, _ = await disp.resolve_backend("notion", "search")
         assert backend == "native" and server_id is None
 
     @pytest.mark.asyncio
     async def test_piece_when_native_absent(self, monkeypatch):
         monkeypatch.setattr(disp, "_resolve_native", lambda s: False)
         monkeypatch.setattr(disp, "_resolve_piece", _always_true)
-        backend, _ = await disp.resolve_backend("someapp", "do_thing")
+        backend, _, _ = await disp.resolve_backend("someapp", "do_thing")
         assert backend == "piece"
 
     @pytest.mark.asyncio
     async def test_mcp_when_neither_native_nor_piece(self, monkeypatch):
         monkeypatch.setattr(disp, "_resolve_native", lambda s: False)
         monkeypatch.setattr(disp, "_resolve_piece", _always_false)
-        monkeypatch.setattr(disp, "_resolve_mcp", lambda s, a: "ext-server")
-        backend, server_id = await disp.resolve_backend("custom", "query")
+        monkeypatch.setattr(disp, "_resolve_mcp", lambda s, a: ("ext-server", "custom.query"))
+        backend, server_id, _ = await disp.resolve_backend("custom", "query")
         assert backend == "mcp" and server_id == "ext-server"
 
     @pytest.mark.asyncio
@@ -52,7 +52,7 @@ class TestResolveOrder:
         monkeypatch.setattr(disp, "_resolve_native", lambda s: False)
         monkeypatch.setattr(disp, "_resolve_piece", _always_false)
         monkeypatch.setattr(disp, "_resolve_mcp", lambda s, a: None)
-        backend, server_id = await disp.resolve_backend("unknown", "x")
+        backend, server_id, _ = await disp.resolve_backend("unknown", "x")
         assert backend is None and server_id is None
 
 
@@ -124,14 +124,18 @@ class TestDispatchExecute:
             return {"rows": [1, 2]}
 
         class FakeMcp:
+            tools_cache = {"ext-server": [{"name": "custom.query"}]}
+
             async def call_external_tool(self, server_id, tool_name, args):
                 return await fake_call(server_id, tool_name, args)
 
         monkeypatch.setattr("core.mcp_service.mcp_service", FakeMcp())
-        monkeypatch.setattr(disp, "resolve_backend", _async_resolve("mcp", "ext-server"))
+        monkeypatch.setattr(disp, "_resolve_native", lambda service: False)
+        monkeypatch.setattr(disp, "_resolve_piece", _always_false)
         result = await disp.dispatch("custom", "query", {"sql": "1"}, tenant_id="t1", db=None)
         assert result["ok"] is True
         assert called["server_id"] == "ext-server"
+        assert called["tool_name"] == "custom.query"
         assert result["backend"] == "mcp"
 
     @pytest.mark.asyncio
@@ -196,7 +200,7 @@ async def _always_false(*a, **kw):
 
 def _async_resolve(backend, server_id=None):
     async def _r(service, action):
-        return (backend, server_id)
+        return (backend, server_id, action if server_id else None)
     return _r
 
 
