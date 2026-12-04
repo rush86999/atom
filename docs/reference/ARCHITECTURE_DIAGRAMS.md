@@ -717,6 +717,46 @@ graph TB
 
 ---
 
+### Stock Invoice Follow-up
+
+The workflow editor reserves one execution per original request key. The
+assignment is attached only after task review allows it. It keeps the exact
+ledger invoice, the reviewed draft, the provider message, and the verified
+reply bound to the original run.
+
+```mermaid
+flowchart TD
+    A["Reserve original invoice request"] --> B{"Task review permits attachment?"}
+    B -- "Review needed" --> C["Wait for authorized task review"]
+    C -- "Approved" --> D["Attach assignment and retain admission receipt"]
+    B -- "Yes" --> D
+    D --> E["Read exact invoice and save reminder draft"]
+    E --> F["Wait for approval of this draft"]
+    F -- "Approved, material unchanged" --> G{"Delivery verified?"}
+    G -- "Acceptance only" --> H["Hold for delivery readback"]
+    G -- "Yes" --> I["Wait for exact reply"]
+    I -- "Verified reply" --> J["Wait for commitment review"]
+    I -- "Reply expired" --> K["Notify scoped owner in app"]
+    J -- "Review expired" --> K
+    J -. "Notify if no commitment" .-> K
+    J -- "Review recorded" --> L{"Original invoice recorded paid?"}
+    L -- "Open" --> M["Wait for accounting recheck"]
+    M --> L
+    L -- "Paid" --> N["Complete with ledger evidence"]
+```
+
+Retrying an unconfirmed launch retains the original execution and assignment.
+A provider acceptance alone leaves delivery unresolved. Owner notifications are
+in-app and deduplicated per assignment. A reviewed commitment records what the
+customer promised. Completion records what accounting shows for the original
+invoice. The settlement step reads the ledger without initiating a payment.
+
+The admission path has served Chrome evidence and separate-process recovery
+tests. The downstream path has controlled tests against a real local ledger
+with simulated mailbox results and clock advances. Live delivery, payment
+processor settlement, and elapsed-day timing for this invoice workflow remain
+unverified.
+
 ## Performance & Scalability
 
 ### Query Latency Breakdown
