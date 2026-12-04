@@ -855,3 +855,17 @@ delivery was part of the experiment.
 
 The evidence and exact local test overlay are indexed at
 `/private/tmp/atom-agent-cli/supplier-quote-browser-world`.
+
+### Offline TXT served browser readback
+
+The [offline Documents PR #1188](https://github.com/rush86999/atom/pull/1188)
+head `abd5150e6` integrated with main `0048a4f03` at tree `a0f471b44`.
+One served browser test uploaded a TXT while the embedding was unavailable,
+observed the explicit search-unavailable badge, opened the text, reloaded,
+and exported bytes matching the upload. After enabling a controlled vector,
+the browser reuploaded the same file. The badge cleared, there was one
+document, the URL retained the original identity, and export still matched.
+The test used shared local frontend dependencies, mounted real document
+routes, fixture identity, scratch SQLite and real LanceDB. The unavailable
+and available embeddings were controlled. Exact fixture, logs, and exports
+are indexed at `/private/tmp/atom-agent-cli/offline-doc-browser-world`.
