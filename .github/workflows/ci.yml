@@ -1359,6 +1359,18 @@ jobs:
         run: |
           python -m pytest tests/test_mini_app_run_authority.py tests/test_mini_app_instance_privacy.py -q --tb=short --timeout=300 --timeout-method=thread
 
+      - name: Run mini-app storage controls on minimum cloud SDK
+        env:
+          TESTING: "1"
+          DATABASE_URL: sqlite:///test_ci_miniapp_storage.db
+          SECRET_KEY: ci-test-secret-key
+          ENVIRONMENT: development
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: |
+          python -m pip install "boto3==1.35.5" "botocore==1.35.5"
+          python -c 'import boto3; assert boto3.__version__ == "1.35.5"'
+          python -m pytest tests/test_mini_apps.py::TestMiniAppStorage -q --tb=short --timeout=120 --timeout-method=thread
+
       - name: Run goal-run wait specification controls
         env:
           TESTING: "1"
