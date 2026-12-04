@@ -23,6 +23,7 @@ no credentials, no network, no VM.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 import uuid
@@ -529,6 +530,43 @@ class TestLegitimateRuns:
         assert len(world.runtime.calls) == 1
         assert world.state(canvas_id).version == 2
         assert world.counts(canvas_id)["records"] == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("guest_finishes", [True, False])
+    async def test_run_claim_survives_overlap_and_transport_loss(self, world, monkeypatch, guest_finishes):
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        args = {"canvas_id": canvas_id}
+        context = {"user_id": "alice", "operation_id": "overlap"}
+        entered = asyncio.Event()
+        resume = asyncio.Event()
+        execute = world.runtime.execute_python
+
+        async def wait_in_guest(*args, **kwargs):
+            entered.set()
+            await resume.wait()
+            if not guest_finishes:
+                raise RuntimeError("injected transport loss")
+            return await execute(*args, **kwargs)
+
+        guest_dispatch = AsyncMock(side_effect=wait_in_guest)
+        monkeypatch.setattr(world.runtime, "execute_python", guest_dispatch)
+        task = asyncio.create_task(_tool().mini_app_run(args, context))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=10)
+            during = await asyncio.wait_for(_tool().mini_app_run(args, context), timeout=10)
+            assert during["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        finally:
+            resume.set()
+            original = await asyncio.wait_for(task, timeout=10)
+
+        assert original["success"] is guest_finishes
+        after = await _tool().mini_app_run(args, context)
+        assert after["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        guest_dispatch.assert_awaited_once()
+        assert world.state(canvas_id).version == (2 if guest_finishes else 1)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("peer_version", [1, 7])
