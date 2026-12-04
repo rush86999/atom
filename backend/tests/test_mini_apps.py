@@ -444,6 +444,16 @@ class TestMiniAppStorage:
         st.delete("a/b.txt")
         assert not st.exists("a/b.txt")
 
+    def test_local_generation_is_exclusive(self, tmp_path):
+        from core.mini_app_storage import LocalFileSystemBackend, MiniAppStorage, new_asset_storage_key
+
+        storage = MiniAppStorage(LocalFileSystemBackend(str(tmp_path)), "tenant", "canvas")
+        key = new_asset_storage_key()
+        storage.store(key, b"original")
+        with pytest.raises(FileExistsError):
+            storage.store(key, b"replacement")
+        assert storage.retrieve(key) == b"original"
+
     def test_path_traversal_rejected(self, tmp_path):
         from core.mini_app_storage import MiniAppStorage, LocalFileSystemBackend, validate_key
         st = MiniAppStorage(LocalFileSystemBackend(str(tmp_path)), "t1", "c1")
