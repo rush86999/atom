@@ -972,3 +972,17 @@ Recovery made zero adaptation calls, the source owner made one, and a
 fresh process read one durable reconciliation. Logs are retained at
 `/private/tmp/atom-source-claim-314-20261204.log` and
 `/private/tmp/atom-source-startup-overlap.YVghji/result.log`.
+
+### External-reply continuation follow-up
+
+[PR #1194](https://github.com/rush86999/atom/pull/1194) at `dc0f07dec` is
+stacked on #1193, whose existing checks are preserved. A controlled
+interleaving in the public external-reply route reproduced two adaptation
+calls with one durable reconciliation. The successor also shares the
+startup claim for accepted replies to active employee objectives whose
+questions are settled. The current request retains its scoped model
+consumer. Python 3.11 passed the 27-case reply/recovery selection and the
+tracked overlap regression. The original and corrected diagnostic files
+are retained at `/private/tmp/atom-external-reply-overlap.MkYlUz`.
+Retarget after the parent merges and independently verify the new main
+integration and required checks. No live mailbox was used.
