@@ -1,7 +1,7 @@
 """Server-owned builder for the stock invoice reminder/reply component.
 
-This plan deliberately stops at the reply/commitment boundary. Settlement and
-owner escalation are separate concerns and must be added before admission.
+The workflow closes on recorded ledger payment. Provider settlement and owner
+notification use their own evidence.
 """
 
 from typing import Any, Dict
@@ -85,6 +85,18 @@ def build_invoice_reminder_plan(
             effect="read_only",
             depends_on=["reply"],
             inputs={},
+        ),
+        new_step(
+            step_id="ledger_payment",
+            title="Verify recorded invoice payment",
+            operation_type="retrieve",
+            adapter="invoice.verify_ledger_payment",
+            effect="read_only",
+            depends_on=["commitment", "lookup"],
+            inputs={
+                "invoice_number": {"$ref": "lookup.data.invoice_number"},
+                "expected_invoice_id": {"$ref": "lookup.data.invoice_id"},
+            },
         ),
     ]
 

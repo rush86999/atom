@@ -3594,3 +3594,91 @@ register_assignment_adapter(
     metadata={"effect": "read_only", "required_actions": ["retrieve"],
               "allow_standing_authorization": False},
 )(_invoice_await_commitment)
+
+
+async def _invoice_verify_ledger_payment(
+    inputs: Dict[str, Any], context: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Wait for the original invoice to be recorded paid by accounting."""
+    from accounting.invoice_evidence import InvoiceEvidenceError, read_invoice_evidence
+    from core.database import get_db_session
+
+    number = inputs.get("invoice_number")
+    expected_id = inputs.get("expected_invoice_id")
+    if (not isinstance(number, str) or not number.strip()
+            or not isinstance(expected_id, str) or not expected_id.strip()):
+        _invoice_lookup_gap(
+            "invoice_identity", "the ledger wait has no exact invoice binding",
+            "Which originally verified invoice should be checked for payment?",
+        )
+    actor_id, tenant_id, workspace_id = _persisted_execution_authority(context)
+    if not all((actor_id, tenant_id, workspace_id)):
+        _invoice_lookup_gap(
+            "authenticated_scope", "the ledger wait has no authoritative scope",
+            "Which authenticated assignment may read the original invoice?",
+        )
+    try:
+        with get_db_session() as db:
+            facts = read_invoice_evidence(
+                db, actor_id=actor_id, tenant_id=tenant_id,
+                workspace_id=workspace_id, invoice_number=number,
+            )
+    except InvoiceEvidenceError as exc:
+        _invoice_lookup_gap(
+            "invoice_identity", "the original invoice could not be verified",
+            "Which scoped ledger record establishes payment for this invoice?",
+            checked=[f"refused={exc.reason}"],
+        )
+    if (facts.get("invoice_id") != expected_id or facts.get("invoice_number") != number
+            or facts.get("tenant_id") != tenant_id or facts.get("workspace_id") != workspace_id):
+        _invoice_lookup_gap(
+            "invoice_identity", "the current ledger row does not match the original invoice",
+            "Which scoped ledger record establishes payment for the originally reviewed invoice?",
+        )
+
+    status = facts.get("status")
+    if status in ("open", "overdue") and facts.get("recorded_paid") is False:
+        step = context.get("step") or {}
+        raise WaitingForExternal({
+            "event": "invoice_ledger_payment",
+            "state": "waiting_for_external",
+            "party": "accounting",
+            "resume_on": "timer",
+            "detail": "Waiting for the original invoice to be recorded paid in the ledger.",
+            "correlation_id": f"invoice-ledger:{context.get('run_id')}:{step.get('step_id')}",
+            "deadline": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+            "invoice_id": expected_id,
+            "recorded_paid": False,
+        })
+    if status != "paid" or facts.get("recorded_paid") is not True:
+        _invoice_lookup_gap(
+            "invoice_ledger_status", "the ledger does not establish a paid or collectible invoice",
+            "What accounting evidence resolves the original invoice's current status?",
+        )
+    evidence = {key: facts[key] for key in _INVOICE_LOOKUP_FACTS if key in facts}
+    evidence["provider_settlement_verified"] = False
+    return {
+        "status": "applied",
+        "summary": "The original invoice is recorded paid in the local ledger.",
+        "data": evidence,
+        "evidence_refs": [{
+            "kind": "invoice_ledger_payment",
+            "resource_id": expected_id,
+            "source": evidence.get("source"),
+            "recorded_paid": True,
+        }],
+        "verification": {
+            "status": "verified",
+            "resource_id": expected_id,
+            "coverage": {"complete": True, "truncated": False},
+        },
+    }
+
+
+register_assignment_adapter(
+    "invoice.verify_ledger_payment",
+    description="Verify the original invoice's recorded payment in accounting",
+    metadata={"effect": "read_only", "required_actions": ["retrieve"],
+              "required_inputs": ["invoice_number", "expected_invoice_id"],
+              "allow_standing_authorization": False},
+)(_invoice_verify_ledger_payment)
