@@ -379,3 +379,17 @@ or a scanned route alone cannot establish runtime qualification.
 report generator's old hardcoded prose count. The regenerated report
 agrees with its computed count of 94. Retained inventory:
 `/private/tmp/atom-mutation-inventory-current.Gb6B62/report/`.
+
+### Reference links and security troubleshooting
+
+[PR #1169](https://github.com/rush86999/atom/pull/1169), head `9d6b8792f`,
+repairs the agent, architecture, integration and security references.
+The final committed tree has 817 checked relative references across 201
+Markdown files with zero missing file or directory targets. The scope
+covers the top-level documents and selected agent and architecture guides,
+plus the guides, integrations and security directories. The current
+encryption links distinguish OAuth credential tokens from the application
+secrets manager. Webhook troubleshooting points to the registered health
+route and checks secret presence without printing its value. External URLs,
+section anchors, broader editorial accuracy and live webhook behavior
+remain outside this check.
