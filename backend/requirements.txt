@@ -1,5 +1,7 @@
 # Core Python Dependencies
 fastapi>=0.104.0,<1.0.0
+# FastAPI native telemetry passes positional arguments removed in OpenTelemetry 1.46.
+opentelemetry-api<1.46
 uvicorn>=0.24.0,<1.0.0
 pydantic>=2.0.0,<3.0.0
 pydantic-settings>=2.0.0,<3.0.0
