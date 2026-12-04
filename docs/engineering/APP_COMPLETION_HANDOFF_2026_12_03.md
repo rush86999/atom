@@ -739,3 +739,22 @@ process and the candidate found the original scheduled job. The probe
 kept scheduling paused and models unconfigured. It emulated volume layout
 on the host and did not replace a running container. The driver and four
 reports are indexed at `/private/tmp/atom-agent-cli/scheduler-template-restart-world`.
+
+### Learning source freshness and integration preview
+
+The screening branch is pushed at `ab259ad02`. Its ordinary Learning API
+rechecks the persisted authored statement before approving screened email
+lessons. The route twins confirm that a wrong amount receives HTTP 409,
+a corrected amount with the same source can be promoted, and an intervening
+source edit after confirmation receives HTTP 409 with zero standing lessons.
+The 29-route suite passed on Python 3.11 and both new twins passed on 3.14.
+Another 29 Python 3.11 regression cases passed across native-chat learning,
+current reviewer authority, and confirmation fault handling.
+This proves the observed sequential source-edit boundary; concurrent source
+writers and broader semantic screening still need qualification.
+
+The verified composition on main `fac668fe0` uses margin tree `eb37b3ecc`
+and Learning tree `c80839193`. The complete binary delta from margin to the
+Learning preview equals the delta already exercised on the branch. After
+the margin merge, reproduce that comparison against the actual main tree
+before creating the main-target Learning delivery.
