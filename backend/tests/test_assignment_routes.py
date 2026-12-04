@@ -51,6 +51,11 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+from tests.test_workflow_event_reservation import event_db
+from tests.test_workflow_event_source_enrollment import enrollment_world
+from tests.test_workflow_event_source_registration import source_world
+
+
 @pytest.fixture()
 def route_env(tmp_path, monkeypatch):
     monkeypatch.setenv(
@@ -5101,14 +5106,15 @@ def test_no_suitable_reasoning_route_is_durable_and_business_safe(
         "cancelled")
 
 
-@pytest.mark.parametrize("item, confirmed, expected", [
-    ("SC-1", "10.00", "131.25"),
-    ("SC-1", "91.00", None),
-    ("SC-01", "10.00", None),
-    ("SC-1", "Supplier confirms USD 10.00 per unit", None),
+@pytest.mark.parametrize("item, confirmed, expected, mailbox", [
+    ("SC-1", "10.00", "131.25", False),
+    ("SC-1", "10.00", "131.25", True),
+    ("SC-1", "91.00", None, False),
+    ("SC-01", "10.00", None, False),
+    ("SC-1", "Supplier confirms USD 10.00 per unit", None, False),
 ])
 def test_reviewed_quote_binds_confirmed_supplier_price(
-        route_env, tmp_path, monkeypatch, item, confirmed, expected):
+        route_env, tmp_path, monkeypatch, request, item, confirmed, expected, mailbox):
     import docx
 
     from core.employee_adaptation import WorkAdaptationProposal
@@ -5117,17 +5123,52 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
     )
 
     _scotch_catalog(route_env, tmp_path, monkeypatch)
+    supplier = "supplier@example.invalid" if mailbox else "named supplier contact"
+    if mailbox:
+        import asyncio
+        from datetime import datetime, timedelta, timezone
+        from core.connection_service import ConnectionService
+        from core.models import UserConnection
+        from core.workflow_event_source_enrollment import enroll_source
+        from core.workflow_event_source_registration import read_delivery_registration
+
+        # Reuse the repository's controlled Outlook transport in the assignment DB.
+        _, _, args, _ = request.getfixturevalue("enrollment_world")
+        lifecycle = route_env["lifecycle"]
+        scope = lifecycle.runs
+        factory = scope._sessions()
+        user = route_env["current"]["user"]
+        connection_id = "supplier-mailbox-connection"
+        with factory() as db:
+            db.add(UserConnection(
+                id=connection_id, user_id=user.id, tenant_id=scope.tenant_id,
+                workspace_id=scope.workspace_id, integration_id="outlook",
+                connection_name="Supplier mailbox", status="active",
+                credentials=ConnectionService()._encrypt({"access_token": "synthetic"}),
+            ))
+            db.commit()
+        monkeypatch.setattr("core.connection_service.get_db_session", factory)
+        enrollment = asyncio.run(enroll_source(**{
+            **args, "actor_id": user.id, "connection_id": connection_id, "db_factory": factory,
+        }))
+        assert enrollment["status"] == "registered", enrollment
+        document = read_delivery_registration(
+            connection_id, enrollment["operation_id"], db_factory=factory)
+        expires = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+        monkeypatch.setattr("api.assignment_routes._employee_llm_for_scope", lambda *a: object())
+
+
     requests = [
         AwaitEvidenceRequest(
             operation="await_evidence",
             fact="supplier unit price", subject=item,
-            expected_from="named supplier contact", expected_answer_type="price",
+            expected_from=supplier, expected_answer_type="price",
             blocks="quote calculation", blocks_operation="quote_calculation",
         ),
         AwaitEvidenceRequest(
             operation="await_evidence",
             fact="supplier delivery lead time", subject=item,
-            expected_from="named supplier contact", expected_answer_type="lead_time",
+            expected_from=supplier, expected_answer_type="lead_time",
             blocks="quote calculation", blocks_operation="quote_calculation",
         ),
         QuoteCalculationRequest(
@@ -5175,6 +5216,7 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
                            "tax_basis": "none", "gross_margin": "0.20"},
         "authorized_actions": ["retrieve", "calculate"], "use_model": True,
         "requested_output": "document",
+        **({"idempotency_key": "verified-supplier-quote-test"} if mailbox else {}),
     })
     assert start.status_code == 200, start.text
     run_id = start.json()["run_id"]
@@ -5186,36 +5228,97 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert len(active) == 1
         return active[0]["inputs"]["correlation_id"]
 
-    price_wait = active_wait()
-    price = {
-        "response": confirmed, "source": "named supplier contact",
-        "reply_id": "supplier-confirmed-price",
-    }
-    response = client.post(f"/api/assignments/{run_id}/responses/{price_wait}", json=price)
-    assert response.status_code == 200, response.text
-    if confirmed.startswith("Supplier"):
-        assert response.json()["conflict"]
-        assert active_wait() == price_wait
-        assert called == ["await_evidence"]
-        return
-    lead_wait = active_wait()
-    assert lead_wait != price_wait, response.json()
+    def bind_wait(correlation, answer_kind):
+        step = next(step for step in lifecycle.get_assignment(run_id)["steps"]
+                    if (step.get("waiting") or {}).get("correlation_id") == correlation)
+        task_version = lifecycle.get_task(run_id)["task_version"]
+        setup = client.post(
+            f"/api/assignments/{run_id}/questions/{step['step_id']}/reply-source",
+            json={
+                "connection_id": connection_id, "registration_id": enrollment["operation_id"],
+                "expected_sender": supplier, "answer_kind": answer_kind,
+                "expires_at": expires, "expected_task_version": task_version,
+            },
+        )
+        assert setup.status_code == 200
+        return setup.json()["correlation_token"]
 
-    replay = client.post(f"/api/assignments/{run_id}/responses/{price_wait}", json=price)
-    assert replay.status_code == 200, replay.text
-    assert replay.json()["status"] == "already_applied"
-    assert active_wait() == lead_wait
-    ambiguous_lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
-        "response": "7 days", "source": "named supplier contact",
-        "reply_id": "supplier-ambiguous-lead",
-    })
-    assert ambiguous_lead.status_code == 200, ambiguous_lead.text
-    assert ambiguous_lead.json()["conflict"]
-    assert active_wait() == lead_wait
-    lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
-        "response": "7 business days", "source": "named supplier contact", "reply_id": "supplier-confirmed-lead",
-    })
-    assert lead.status_code == 200, lead.text
+    def observe(token, message_id, answer, sender):
+        from core.assignment_executor import _EVIDENCE_RECOVERY_WAKES
+        from core.workflow_event_intake import admit_verified_observation
+        from core.workflow_event_observation import store_observation
+        from core.workflow_event_source_registration import claim_delivery_registration
+
+        arguments = {
+            "document": document, "event_type": "message.created",
+            "provider_event_id": message_id,
+            "guard": lambda db: claim_delivery_registration(db, document),
+        }
+        observation = store_observation(
+            db_factory=factory, **arguments,
+            payload={
+                "subject": f"Re: Quote [atom-reply:{token}]",
+                "from": {"emailAddress": {"address": sender}},
+                "body": {"contentType": "text", "content": f"Answer: {answer}"},
+            },
+            occurred_at=mail_times.setdefault(message_id, datetime.now(timezone.utc)),
+        )
+
+        async def accept():
+            with factory() as db:
+                outputs = await admit_verified_observation(
+                    db, observation=observation,
+                    observation_arguments=arguments, session_factory=factory)
+            pending = _EVIDENCE_RECOVERY_WAKES.get(run_id)
+            if pending is not None:
+                await pending
+            return outputs[0]["status"]
+
+        return asyncio.run(accept())
+
+    mail_times = {}
+    price_wait = active_wait()
+    if mailbox:
+        price_token = bind_wait(price_wait, "number")
+        assert observe(price_token, "wrong-sender", confirmed, "peer@example.invalid") == "ignored"
+        assert active_wait() == price_wait
+        assert observe(price_token, "supplier-price", confirmed, supplier) == "assignment_reply_accepted"
+        lead_wait = active_wait()
+        assert lead_wait != price_wait
+        lead_token = bind_wait(lead_wait, "text")
+        assert observe(price_token, "supplier-price", confirmed, supplier) == "already_applied"
+        assert active_wait() == lead_wait
+        assert observe(lead_token, "supplier-lead", "7 business days", supplier) == "assignment_reply_accepted"
+    else:
+        price = {
+            "response": confirmed, "source": "named supplier contact",
+            "reply_id": "supplier-confirmed-price",
+        }
+        response = client.post(f"/api/assignments/{run_id}/responses/{price_wait}", json=price)
+        assert response.status_code == 200, response.text
+        if confirmed.startswith("Supplier"):
+            assert response.json()["conflict"]
+            assert active_wait() == price_wait
+            assert called == ["await_evidence"]
+            return
+        lead_wait = active_wait()
+        assert lead_wait != price_wait, response.json()
+
+        replay = client.post(f"/api/assignments/{run_id}/responses/{price_wait}", json=price)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["status"] == "already_applied"
+        assert active_wait() == lead_wait
+        ambiguous_lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
+            "response": "7 days", "source": "named supplier contact",
+            "reply_id": "supplier-ambiguous-lead",
+        })
+        assert ambiguous_lead.status_code == 200, ambiguous_lead.text
+        assert ambiguous_lead.json()["conflict"]
+        assert active_wait() == lead_wait
+        lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
+            "response": "7 business days", "source": "named supplier contact", "reply_id": "supplier-confirmed-lead",
+        })
+        assert lead.status_code == 200, lead.text
     final = lifecycle.get_assignment(run_id)
     quote = next((step for step in final["steps"] if step["adapter"] == "quote.calculate"), None)
     assert called == ["await_evidence", "await_evidence", "quote_calculation"]
@@ -5230,7 +5333,10 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert quote["result"]["value"] == expected
         receipts = quote["result"]["calculation_receipt"]["confirmed_supplier_prices"]
         receipt, = receipts
-        assert receipt["reply_id"] == "supplier-confirmed-price"
+        if mailbox:
+            assert receipt["reply_id"].startswith("provider-observation:")
+        else:
+            assert receipt["reply_id"] == "supplier-confirmed-price"
         assert receipt["correlation_id"] == price_wait
         assert receipt["item_id"] == item
         assert receipt["material_sha256"]
