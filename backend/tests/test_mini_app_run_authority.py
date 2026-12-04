@@ -970,7 +970,9 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
             assert len(outcomes) == 1
             assert outcomes[0]["ok"] is False
             assert outcomes[0]["effect"] == "unknown"
-        assert get_mini_app_storage("tenant-a", canvas_id).retrieve("run.txt") == b"hello"
+        storage = get_mini_app_storage("tenant-a", canvas_id)
+        generation, = storage.list_keys()
+        assert storage.retrieve(generation) == b"hello"
         counts = world.counts(canvas_id)
         assert counts["assets"] == (effect != "storage" or commit_event == "after_commit")
         assert counts["records"] == (effect == "state" or (effect == "record" and commit_event == "after_commit"))
@@ -1013,7 +1015,8 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         assert exc.value.detail["code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
         assert exc.value.detail["effect"] == "unknown"
         storage = get_mini_app_storage("tenant-a", canvas_id)
-        assert storage.retrieve("report.txt") == b"report"
+        generation, = storage.list_keys()
+        assert storage.retrieve(generation) == b"report"
 
         with world.Session() as db:
             actor = db.get(User, "alice")
@@ -1026,6 +1029,47 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
                 assert world.counts(canvas_id)["assets"] == 1
                 response = await download_instance_asset(canvas_id, "report.txt", actor, db)
                 assert response.body == b"report"
+
+    @pytest.mark.asyncio
+    async def test_failed_overwrite_keeps_previous_generation_readable(self, world):
+        from io import BytesIO
+
+        from api.mini_app_routes import download_instance_asset, upload_instance_asset
+        from fastapi import HTTPException, UploadFile
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+
+        async def upload(data):
+            with world.Session() as db:
+                return await upload_instance_asset(
+                    canvas_id, "report.txt", UploadFile(file=BytesIO(data)), db.get(User, "alice"), db,
+                )
+
+        await upload(b"old")
+        with world.Session() as db:
+            previous_key = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one().storage_key
+
+        @event.listens_for(world.Session, "before_commit")
+        def fail_pointer_commit(db):
+            if any(isinstance(row, MiniAppAsset) for row in db.dirty):
+                raise RuntimeError("injected failure before publishing the new generation")
+
+        with pytest.raises(HTTPException) as exc:
+            await upload(b"new")
+        assert exc.value.status_code == 503
+        with world.Session() as db:
+            asset = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one()
+            assert asset.storage_key == previous_key
+            response = await download_instance_asset(canvas_id, "report.txt", db.get(User, "alice"), db)
+            assert response.body == b"old"
+            from core.mini_app_service import _inject_assets
+
+            assert _inject_assets(
+                {"assets": ["report.txt"]}, "tenant-a", canvas_id, db=db,
+            ) == {"report.txt": "old"}
 
     @pytest.mark.asyncio
     async def test_download_requires_published_asset_metadata(self, world):
@@ -1354,8 +1398,18 @@ class TestCompoundRunReconciliation:
         assert original["success"] is True, original
         if effect == "storage":
             storage = get_mini_app_storage("tenant-a", canvas_id)
-            assert storage.retrieve("run.txt") == b"hello"
-            storage.store("run.txt", b"hello")
+            generation, = storage.list_keys()
+            assert storage.retrieve(generation) == b"hello"
+            from io import BytesIO
+            from fastapi import UploadFile
+            from api.mini_app_routes import upload_instance_asset
+
+            with world.Session() as db:
+                await upload_instance_asset(
+                    canvas_id, "run.txt", UploadFile(file=BytesIO(b"hello")), db.get(User, "alice"), db,
+                )
+            with world.Session() as db:
+                assert db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one().storage_key != generation
         else:
             dispatch.assert_awaited_once()
 

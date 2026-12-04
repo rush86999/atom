@@ -1176,6 +1176,12 @@ def _validate_storage_op(op: Any, max_bytes: int) -> Optional[Dict[str, Any]]:
         return None
     if len(key) > 500:
         return None
+    from core.mini_app_storage import validate_asset_key
+
+    try:
+        validate_asset_key(key)
+    except ValueError:
+        return None
     if op_type == "put":
         data = op.get("data")
         if data is None:
@@ -1208,9 +1214,12 @@ def _inject_assets(
     manifest: Dict[str, Any],
     tenant_id: str,
     canvas_id: str,
+    *,
+    db: Optional[Session] = None,
 ) -> Dict[str, Any]:
     """Retrieve manifest-declared assets into ``inputs["assets"]`` (size-capped)."""
-    from core.mini_app_storage import get_mini_app_storage
+    from core.mini_app_storage import asset_storage_key, get_mini_app_storage, validate_asset_key
+    from core.models import MiniAppAsset
 
     storage_cfg = manifest.get("storage") or {}
     cap = storage_cfg.get("max_bytes_per_object", DEFAULT_ASSET_INJECTION_CAP)
@@ -1218,7 +1227,13 @@ def _inject_assets(
     out: Dict[str, Any] = {}
     for key in manifest.get("assets") or []:
         try:
-            data = storage.retrieve(key)
+            validate_asset_key(key)
+            asset = None
+            if db is not None:
+                asset = db.query(MiniAppAsset).filter_by(
+                    canvas_id=canvas_id, tenant_id=tenant_id, key=key,
+                ).first()
+            data = storage.retrieve(asset_storage_key(key, asset))
             if data is None:
                 continue
             if len(data) > cap:
@@ -1821,7 +1836,7 @@ async def run_stateful(
                     return reconciliation_required
                 _authority_check()
 
-            asset_inputs = _inject_assets(manifest, canvas.tenant_id, canvas_id)
+            asset_inputs = _inject_assets(manifest, canvas.tenant_id, canvas_id, db=db)
             record_inputs = _inject_record_queries(manifest, db, canvas_id)
             # The pre-fetch injectors dispatch external integrations with
             # host-held credentials; each internal dispatch re-validates
@@ -2284,22 +2299,30 @@ def _execute_storage_op(
     ``created_by`` is the acting user of the run (attribution parity with
     ``_execute_record_op``); falls back to the app author for legacy callers.
     """
+    from core.mini_app_storage import asset_storage_key, new_asset_storage_key, validate_asset_key
     from core.models import MiniAppAsset
 
     op = valid_op["op"]
     key = valid_op["key"]
     try:
+        validate_asset_key(key)
+    except ValueError:
+        return {"op": op, "key": key, "ok": False, "error": "invalid_key"}
+
+    try:
+        row = db.query(MiniAppAsset).filter_by(
+            canvas_id=canvas.id, tenant_id=canvas.tenant_id, key=key,
+        ).first() if op in {"put", "get", "delete"} else None
+        physical_key = asset_storage_key(key, row)
         if op == "put":
-            uri = storage.store(key, valid_op["data"], content_type=valid_op.get("content_type"))
-            row = db.query(MiniAppAsset).filter(
-                MiniAppAsset.canvas_id == canvas.id,
-                MiniAppAsset.key == key,
-            ).first()
+            generation = new_asset_storage_key()
+            uri = storage.store(generation, valid_op["data"], content_type=valid_op.get("content_type"))
             if row is None:
                 db.add(MiniAppAsset(
                     canvas_id=canvas.id,
                     tenant_id=canvas.tenant_id,
                     key=key,
+                    storage_key=generation,
                     uri=uri,
                     content_type=valid_op.get("content_type"),
                     size=len(valid_op["data"]),
@@ -2307,12 +2330,13 @@ def _execute_storage_op(
                 ))
             else:
                 row.uri = uri
+                row.storage_key = generation
                 row.content_type = valid_op.get("content_type")
                 row.size = len(valid_op["data"])
             db.commit()
             return {"op": "put", "key": key, "ok": True, "uri": uri}
         if op == "get":
-            data = storage.retrieve(key)
+            data = storage.retrieve(physical_key)
             if data is None:
                 return {"op": "get", "key": key, "ok": False, "error": "not_found"}
             # Base64 so binary assets (xlsx/images/pdf) round-trip losslessly
@@ -2327,15 +2351,10 @@ def _execute_storage_op(
                 "size": len(data),
             }
         if op == "delete":
-            ok = storage.delete(key)
-            if ok:
-                row = db.query(MiniAppAsset).filter(
-                    MiniAppAsset.canvas_id == canvas.id,
-                    MiniAppAsset.key == key,
-                ).first()
-                if row is not None:
-                    db.delete(row)
-                    db.commit()
+            ok = physical_key != key or storage.delete(key)
+            if ok and row is not None:
+                db.delete(row)
+                db.commit()
             return {"op": "delete", "key": key, "ok": ok}
     except Exception as e:  # noqa: BLE001
         logger.warning("storage_op %s %s failed: %s", op, key, e)

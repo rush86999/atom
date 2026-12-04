@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 from pathlib import Path
 from typing import Any, List, Optional, Protocol
 
@@ -72,6 +73,27 @@ def validate_key(key: str) -> str:
     if any(p in ("", "..", ".") for p in parts):
         raise ValueError("asset key must not contain empty, '.' or '..' segments")
     return key
+
+
+_GENERATION_PREFIX = ".atom-miniapp-generations/"
+
+
+def validate_asset_key(key: str) -> str:
+    """Validate an app-visible key without granting access to private blobs."""
+    key = validate_key(key)
+    if key == _GENERATION_PREFIX.rstrip("/") or key.startswith(_GENERATION_PREFIX):
+        raise ValueError("Asset key uses the reserved generation namespace")
+    return key
+
+
+def new_asset_storage_key() -> str:
+    return _GENERATION_PREFIX + uuid.uuid4().hex
+
+
+def asset_storage_key(key: str, asset: Any) -> str:
+    """Resolve an authoritative asset row, retaining legacy logical keys."""
+    storage_key = getattr(asset, "storage_key", None)
+    return storage_key if isinstance(storage_key, str) and storage_key.startswith(_GENERATION_PREFIX) else key
 
 
 class LocalFileSystemBackend:
