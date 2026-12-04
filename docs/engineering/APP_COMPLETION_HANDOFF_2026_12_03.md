@@ -10,6 +10,9 @@
 
 The [post-merge main run for #1175](https://github.com/rush86999/atom/actions/runs/47387616535) independently reproduced the same FastAPI/OpenTelemetry logger signature failure across ten jobs, including all three quickstart interpreters, full app boot, browser startup and the backend cohorts. The eleventh failure was the quickstart aggregate, which depends on those interpreter installs. Treat the compatibility PR as a main repair. The [#1181 run](https://github.com/rush86999/atom/actions/runs/47389301856) has passed the previously failing typed LLM consumer step and full-app boot with FastAPI 0.163.2 and OpenTelemetry API 1.45.3. Remaining required jobs are still running.
 
+[#1182](https://github.com/rush86999/atom/pull/1182) at `6eb41beef` carries the same bound in the Personal Edition requirements and both package metadata declarations. A network-disabled Python 3.11 wheel build from the exact packaging metadata, README and CLI package completed. Its emitted `Requires-Dist` accepts 1.45.3 and excludes 1.46.0. This build verifies distribution metadata from a partial source export. The full Personal Edition runtime install remains unqualified.
+
+
 
 
 
