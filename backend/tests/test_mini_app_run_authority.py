@@ -25,7 +25,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -650,6 +654,95 @@ class TestLegitimateRuns:
         assert not (await validate("mini_app_run", expected)).verified
         assert len(world.runtime.calls) == 1
         assert world.broadcast_state.await_count == (0 if commit_fault else 1)
+
+    def test_process_exit_after_local_commit_recovers_in_fresh_process(self, world):
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        child = r'''
+import asyncio
+import json
+import os
+import socket
+import sys
+from types import SimpleNamespace
+
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+
+original_connect = socket.socket.connect
+def forbid_network(sock, address):
+    if sock.family in (socket.AF_INET, socket.AF_INET6):
+        raise AssertionError("Process recovery test attempted network I/O")
+    return original_connect(sock, address)
+socket.socket.connect = forbid_network
+
+from core import database, mini_app_service
+from core.models import TaskOperationRecord
+from tools.mini_app_tool import mini_app_run
+
+phase, canvas_id = sys.argv[1:]
+engine = create_engine(os.environ["DATABASE_URL"])
+sessions = sessionmaker(bind=engine, expire_on_commit=False)
+database.get_db_session = sessions
+
+class Guest:
+    async def execute_python(self, *args, **kwargs):
+        assert phase == "commit", "Replay entered the guest"
+        return SimpleNamespace(
+            stdout="", stderr="", exit_code=0,
+            metadata={"state_envelope": {
+                "state": {"n": 7},
+                "record_ops": [{"op": "append", "series": "runs", "data": {"n": 7}}],
+            }},
+        )
+
+mini_app_service.get_miniapp_runtime = Guest
+if phase == "commit":
+    @event.listens_for(sessions, "before_commit")
+    def observe_final_receipt(db):
+        db.info["terminal"] = db.query(TaskOperationRecord).filter_by(
+            operation_id="process-recovery", status="succeeded",
+        ).first() is not None
+
+    @event.listens_for(sessions, "after_commit")
+    def drop_response(db):
+        if db.info.get("terminal"):
+            os._exit(73)
+
+result = asyncio.run(mini_app_run(
+    {"canvas_id": canvas_id}, {"user_id": "alice", "operation_id": "process-recovery"},
+))
+print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
+'''
+        scratch = world.tmp_path
+        env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR") if key in os.environ}
+        env.update(
+            TESTING="1", PYTHONDONTWRITEBYTECODE="1",
+            PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+            DATABASE_URL=f"sqlite:///{scratch / 'miniapp_authority.db'}",
+            ATOM_DATA_DIR=str(scratch / "data"),
+            MINIAPP_ROOTFS_DIR=str(scratch / "rootfs"),
+        )
+        first = subprocess.run(
+            [sys.executable, "-c", child, "commit", canvas_id],
+            cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
+        )
+        assert first.returncode == 73, first.stderr[-3000:]
+        assert "MINI_APP_PROCESS " not in first.stdout
+
+        second = subprocess.run(
+            [sys.executable, "-c", child, "replay", canvas_id],
+            cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
+        )
+        assert second.returncode == 0, second.stderr[-3000:]
+        line = next(line for line in second.stdout.splitlines() if line.startswith("MINI_APP_PROCESS "))
+        replay = json.loads(line.removeprefix("MINI_APP_PROCESS "))
+        assert replay["success"] is True and replay["replayed"] is True, replay
+        assert replay["state"] == {"n": 7} and replay["version"] == 2
+        assert replay["record_results"][0]["ok"] is True
+        assert world.counts(canvas_id)["records"] == 1
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("guest_finishes", [True, False])
