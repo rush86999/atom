@@ -35,6 +35,18 @@ BUSINESS_RESULT_PROFILES: Dict[str, Dict[str, Any]] = {
 }
 
 
+def quote_price_wait_steps(assignment: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """Return current typed price obligations bound to quote calculation."""
+    return [
+        step for step in assignment.get("steps") or []
+        if isinstance(step, Mapping)
+        and step.get("adapter") == "assignment.wait"
+        and step.get("status") not in {"cancelled", "superseded"}
+        and (step.get("inputs") or {}).get("blocks_operation") == "quote_calculation"
+        and (step.get("inputs") or {}).get("expected_answer_type") == "price"
+    ]
+
+
 def result_profile(operation: Any) -> Optional[Dict[str, Any]]:
     return BUSINESS_RESULT_PROFILES.get(str(operation or "").strip())
 

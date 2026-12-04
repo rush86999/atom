@@ -5099,3 +5099,127 @@ def test_no_suitable_reasoning_route_is_durable_and_business_safe(
     assert routes[-1]["served_route"] is None
     assert route_env["lifecycle"].get_assignment(run_id)["status"] != (
         "cancelled")
+
+
+@pytest.mark.parametrize("item, confirmed, expected", [
+    ("SC-1", "10.00", "131.25"),
+    ("SC-1", "91.00", None),
+    ("SC-01", "10.00", None),
+    ("SC-1", "Supplier confirms USD 10.00 per unit", None),
+])
+def test_reviewed_quote_binds_confirmed_supplier_price(
+        route_env, tmp_path, monkeypatch, item, confirmed, expected):
+    from core.employee_adaptation import WorkAdaptationProposal
+    from core.employee_work_requests import (
+        AwaitEvidenceRequest, MoneyTerm, QuoteCalculationRequest, TaxTerm,
+    )
+
+    _scotch_catalog(route_env, tmp_path, monkeypatch)
+    requests = [
+        AwaitEvidenceRequest(
+            operation="await_evidence",
+            fact="supplier unit price", subject=item,
+            expected_from="named supplier contact", expected_answer_type="price",
+            blocks="quote calculation", blocks_operation="quote_calculation",
+        ),
+        AwaitEvidenceRequest(
+            operation="await_evidence",
+            fact="supplier delivery lead time", subject=item,
+            expected_from="named supplier contact", expected_answer_type="text",
+            blocks="quote calculation", blocks_operation="quote_calculation",
+        ),
+        QuoteCalculationRequest(
+            operation="quote_calculation", source_step_id="source-1",
+            columns={
+                "item_id": "Item Number", "description": "Description",
+                "quantity": "Quantity", "unit_price": "Unit Price", "currency": "Currency",
+            },
+            currency="USD", freight=MoneyTerm(value="20.00", authority_ref="freight"),
+            tax=TaxTerm(basis="none", authority_ref="tax_basis"),
+        ),
+    ]
+
+    async def discovery(context, **kwargs):
+        return {"proposal": {"proposal_kind": "evidence_read", "reason": "inspect authorized catalogue",
+            "evidence_reads": [{"step_id": "catalogue", "title": "Read catalogue",
+                                "source_id": context["sources"][0]["source_id"]}]},
+            "source": "model", "technical_fallback": False, "errors": []}
+
+    called = []
+    async def adaptation(context, observations, *, assignment, **kwargs):
+        waiting = [step for step in assignment["steps"] if step["adapter"] == "assignment.wait"]
+        if any(step["status"] in {"waiting", "pending"} for step in waiting):
+            return {"proposal": {"decision": "retain"}, "source": "model",
+                    "technical_fallback": False, "errors": []}
+        request = requests[len(waiting)]
+        called.append(request.operation)
+        return {"proposal": WorkAdaptationProposal(
+            decision="replan", reason="advance only the authorized work",
+            observation_ids=[row["observation_id"] for row in observations],
+            work_request=request).model_dump(),
+            "source": "model", "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", discovery)
+    monkeypatch.setattr("api.assignment_routes.propose_adaptation", adaptation)
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *a, **k: object())
+
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+    start = client.post("/api/assignments/from-objective", json={
+        "objective": "Quote the customer after confirmed supplier price and lead time",
+        "sources": [{"kind": "workbook", "dataset_name": "scotch_parts_price_list",
+                     "sheet": "US$ SCOTCH PARTS"}],
+        "teaching_terms": {"currency": "USD", "freight": "20.00",
+                           "tax_basis": "none", "gross_margin": "0.20"},
+        "authorized_actions": ["retrieve", "calculate"], "use_model": True,
+    })
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+
+    def active_wait():
+        assignment = lifecycle.get_assignment(run_id)
+        active = [step for step in assignment["steps"]
+                  if step["adapter"] == "assignment.wait" and step["status"] == "waiting"]
+        assert len(active) == 1
+        return active[0]["inputs"]["correlation_id"]
+
+    price_wait = active_wait()
+    price = {
+        "response": confirmed, "source": "named supplier contact",
+        "reply_id": "supplier-confirmed-price",
+    }
+    response = client.post(f"/api/assignments/{run_id}/responses/{price_wait}", json=price)
+    assert response.status_code == 200, response.text
+    if confirmed.startswith("Supplier"):
+        assert response.json()["conflict"]
+        assert active_wait() == price_wait
+        assert called == ["await_evidence"]
+        return
+    lead_wait = active_wait()
+    assert lead_wait != price_wait, response.json()
+
+    replay = client.post(f"/api/assignments/{run_id}/responses/{price_wait}", json=price)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["status"] == "already_applied"
+    assert active_wait() == lead_wait
+    lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
+        "response": "Supplier confirms seven days", "value": "7 days", "source": "named supplier contact", "reply_id": "supplier-confirmed-lead",
+    })
+    assert lead.status_code == 200, lead.text
+    final = lifecycle.get_assignment(run_id)
+    quote = next((step for step in final["steps"] if step["adapter"] == "quote.calculate"), None)
+    assert called == ["await_evidence", "await_evidence", "quote_calculation"]
+    assert quote is not None
+    if expected is None:
+        assert quote["status"] == "waiting"
+        assert quote["result"] is None
+        assert final["status"] != "completed"
+    else:
+        assert final["status"] == "completed"
+        assert quote["result"]["value"] == expected
+        receipts = quote["result"]["calculation_receipt"]["confirmed_supplier_prices"]
+        receipt, = receipts
+        assert receipt["reply_id"] == "supplier-confirmed-price"
+        assert receipt["correlation_id"] == price_wait
+        assert receipt["item_id"] == item
+        assert receipt["material_sha256"]
