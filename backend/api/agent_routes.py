@@ -11,7 +11,7 @@ from advanced_workflow_orchestrator import AdvancedWorkflowOrchestrator
 from fastapi import BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import JSON as SAJSON, and_, exists, or_, select, update
+from sqlalchemy import JSON as SAJSON, and_, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from core.agent_access import (
@@ -298,6 +298,16 @@ def _scoped_agent(
     )
 
 
+def _scoped_last_run_times(db: Session, scope: Dict[str, Any], agent_condition):
+    """Use frozen execution scope for the last-run summary."""
+    return dict(
+        db.query(AgentExecution.agent_id, func.max(AgentExecution.started_at))
+        .filter(agent_condition, _execution_reader_condition(scope))
+        .group_by(AgentExecution.agent_id)
+        .all()
+    )
+
+
 @router.get("/history")
 async def get_agent_execution_history(
     limit: int = Query(50, ge=1, le=100, description="Max results (capped at 100)"),
@@ -356,18 +366,15 @@ async def list_agents(
     # the page can show what actually went wrong.
     try:
         actor = _authoritative_reader(db, current_user)
-        query = db.query(AgentRegistry).filter(
-            _agent_reader_condition(_reader_scope(actor)))
+        scope = _reader_scope(actor)
+        query = db.query(AgentRegistry).filter(_agent_reader_condition(scope))
         if category:
             query = query.filter(AgentRegistry.category == category)
         agents_db = query.all()
 
-        # Get last run times
-        from sqlalchemy import func
-        latest_jobs = db.query(AgentJob.agent_id, func.max(AgentJob.start_time).label('last_run'))\
-            .group_by(AgentJob.agent_id)\
-            .all()
-        last_run_map = {job.agent_id: job.last_run.isoformat() for job in latest_jobs if job.last_run}
+        visible_ids = query.with_entities(AgentRegistry.id).statement
+        last_runs = _scoped_last_run_times(
+            db, scope, AgentExecution.agent_id.in_(visible_ids))
 
         agents_list = [
             AgentInfo(
@@ -375,7 +382,7 @@ async def list_agents(
                 name=a.name,
                 description=a.description,
                 status=a.status,
-                last_run=last_run_map.get(a.id),
+                last_run=last_runs[a.id].isoformat() if last_runs.get(a.id) else None,
                 category=a.category
             ) for a in agents_db
         ]
@@ -412,11 +419,8 @@ async def get_agent(
     if not agent:
         raise router.not_found_error("Agent", agent_id)
 
-    # Get last run time
-    from sqlalchemy import func
-    latest_job = db.query(func.max(AgentJob.start_time))\
-        .filter(AgentJob.agent_id == agent_id)\
-        .scalar()
+    latest_run = _scoped_last_run_times(
+        db, _reader_scope(actor), AgentExecution.agent_id == agent_id).get(agent_id)
 
     return router.success_response(
         data={
@@ -431,7 +435,7 @@ async def get_agent(
             "configuration": _safe_configuration_view(agent),
             "schedule_config": agent.schedule_config,
             "version": agent.version,
-            "last_run": latest_job.isoformat() if latest_job else None
+            "last_run": latest_run.isoformat() if latest_run else None
         },
         message="Agent retrieved successfully"
     )

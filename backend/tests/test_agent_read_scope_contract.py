@@ -11,6 +11,7 @@ provider, credential, live DB, job dispatch or effect is used.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -277,6 +278,35 @@ def test_unavailable_authority_store_is_not_a_successful_read(world):
     assert payload.get("success") is False
     assert payload["error"]["code"] == "AGENT_READ_AUTHORITY_UNAVAILABLE"
     assert "Traceback" not in response.text
+
+
+def test_last_run_uses_only_execution_history_in_the_current_workspace(world):
+    visible = datetime(2035, 1, 2, 3, 4)
+    newer = datetime(2035, 1, 3, 3, 4)
+    with world.Session() as db:
+        for execution_id, started_at in {
+            "history-own": visible,
+            "history-peer": visible,
+            "history-moved": newer,
+            "history-unbound": newer,
+            "history-contradictory": newer,
+        }.items():
+            db.get(AgentExecution, execution_id).started_at = started_at
+        db.add_all([
+            AgentJob(agent_id="a1", tenant_id="t2", start_time=newer),
+            AgentJob(agent_id="a2", tenant_id="t1", start_time=newer),
+        ])
+        db.commit()
+
+    for actor_id, agent_id in (("member-1", "a1"), ("member-2", "a2")):
+        client = world.client(world.actors[actor_id])
+        listing = client.get("/api/agents/")
+        assert listing.status_code == 200, listing.text
+        row = next(row for row in listing.json()["data"] if row["id"] == agent_id)
+        assert row["last_run"] == visible.isoformat()
+        detail = client.get(f"/api/agents/{agent_id}")
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["data"]["last_run"] == visible.isoformat()
 
 
 def test_agent_list_detail_status_and_graduation_are_workspace_scoped(world):
