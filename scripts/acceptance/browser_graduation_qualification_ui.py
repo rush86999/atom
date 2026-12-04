@@ -425,21 +425,28 @@ def main() -> int:
                     guide_button.count() > 0 and guide_button.first.is_disabled()),
                 "note": "AgentMaturityGuide needs an active run; no model run was made",
             }
+            result["checkpoint"] = "agents_screenshot"
             page.screenshot(path=str(out / "agents-page.png"), full_page=True)
             result["screenshots"].append("agents-page.png")
+            result["checkpoint"] = "dismiss_leftover_dialog"
             if page.get_by_role("dialog").count():
                 page.keyboard.press("Escape")
                 page.wait_for_timeout(800)
                 result["ui"]["leftover_dialog_dismissed"] = True
 
+            result["checkpoint"] = "open_agent_teaching"
             page.locator(
                 f'[data-testid="agent-teach-button-{agent_id}"]').click()
+            result["checkpoint"] = "wait_for_teaching_canvas"
             page.wait_for_url("**/canvas/**", timeout=120000)
+            result["checkpoint"] = "wait_for_training_panel"
             page.wait_for_selector('[data-testid="training-panel"]')
+            result["checkpoint"] = "wait_for_qualification_state"
             page.wait_for_selector('[data-testid="qualification-state"]')
             canvas_id = page.url.split("/canvas/")[1].split("?")[0]
             result["canvas_id"] = canvas_id
             result["ui"]["canvas_url_path"] = urlparse(page.url).path
+            result.pop("checkpoint", None)
             page.wait_for_timeout(2000)
 
             state = page.locator('[data-testid="qualification-state"] strong')
@@ -772,6 +779,7 @@ def main() -> int:
         return 0
     except Exception as exc:
         result["status"] = "FAIL"
+        result["failure_type"] = type(exc).__name__
         result["errors"].append(f"{type(exc).__name__}: {exc}")
         return 1
     finally:
