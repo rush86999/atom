@@ -1325,7 +1325,7 @@ def test_history_export_reads_beyond_one_page_and_reports_scope_and_scan_limits(
 def test_exact_source_conflict_blocks_confirmation_and_stale_source_blocks_promotion(
     route_env, change_source,
 ):
-    from core.student_learning_service import get_agent_lessons
+    from core.student_learning_service import _workspace_lessons, get_agent_lessons
 
     db = route_env["db"]
     client = route_env["client"]
@@ -1373,4 +1373,26 @@ def test_exact_source_conflict_blocks_confirmation_and_stale_source_blocks_promo
     if change_source:
         assert lessons == []
     else:
-        assert [lesson["id"] for lesson in lessons] == [promoted.json()["lesson_id"]]
+        lesson_id = promoted.json()["lesson_id"]
+        assert [lesson["id"] for lesson in lessons] == [lesson_id]
+        db.add(AgentRegistry(
+            id="agent-sibling", name="Sibling", category="sales",
+            role="sales_assistant", type="worker", capabilities=[],
+            module_path="x", class_name="X", status="supervised",
+            workspace_id="ws-1", tenant_id="t-1",
+        ))
+        db.commit()
+        assert [lesson["id"] for lesson in _workspace_lessons(
+            db, "agent-sibling")] == [lesson_id]
+        audit.details_json = {
+            **audit.details_json,
+            "messages": [{
+                **message, "body": "Approved freight for Customer A: USD 15.00.",
+            }],
+        }
+        db.commit()
+        with sessionmaker(bind=db.get_bind())() as fresh_db:
+            assert get_agent_lessons(
+                fresh_db, "agent-1", include_context_bound=True,
+            ) == []
+            assert _workspace_lessons(fresh_db, "agent-sibling") == []
