@@ -1583,6 +1583,9 @@ def build_candidate(
             authority_excerpt == authority_message.authored_text
             and len(authority_excerpt) <= 500
             and _EXACT_MONEY_ASSERTION.fullmatch(authority_excerpt)
+            and evidence.coverage.source_access == "available"
+            and evidence.coverage.messages_known
+            and not evidence.coverage.messages_truncated
             and evidence.workspace_id == workspace_id
             and (evidence.tenant_id or evidence.workspace_id) == tenant_id
             and evidence.thread_id == thread_id
@@ -2931,7 +2934,7 @@ def revalidate_source_candidate(
     reason: str,
     authority=None,
 ) -> LearningCandidate:
-    """Native source changed/deleted: invalidate review and mark lesson stale.
+    """Bound source changed or disappeared: invalidate review and mark lesson stale.
 
     The promoted human-reviewed lesson remains in the journal with provenance;
     the normal get_agent_lessons consumer skips it while revalidation is
