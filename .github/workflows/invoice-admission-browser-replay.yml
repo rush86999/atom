@@ -2,6 +2,10 @@ name: Invoice admission browser replay
 on:
   push:
     branches: [codex/invoice-admission-browser-replay-20261204]
+  workflow_dispatch:
+concurrency:
+  group: invoice-admission-browser-replay
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -21,7 +25,11 @@ jobs:
           node-version: '22'
       - name: Materialize exact product preview
         run: |
-          git worktree add --detach "$RUNNER_TEMP/invoice-product" HEAD^
+          preview=87acf13b87da61f5ebc9fdb65d5c724582156ea4
+          if ! git cat-file -e "$preview^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$preview"
+          fi
+          git worktree add --detach "$RUNNER_TEMP/invoice-product" "$preview"
           test "$(git -C "$RUNNER_TEMP/invoice-product" rev-parse 'HEAD^{tree}')" = 41bab99fc04cc797db27fd56b4d29b39577633f5
       - name: Install replay dependencies
         run: |
