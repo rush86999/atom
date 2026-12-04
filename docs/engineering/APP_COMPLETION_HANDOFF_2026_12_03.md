@@ -685,3 +685,24 @@ preview also preserves main's workflow and CI fixture bytes. Once #1185
 lands, compare its merged tree against the margin preview and re-resolve
 against the latest main before retargeting #1186. The controlled reply
 proof still requires hosted checks on its eventual main-target head.
+
+### Exact authored-source screen for reviewed teaching
+
+The follow-up branch `codex/learning-source-value-screen-20261204` at
+`561fac4c2` builds on the reviewed-margin head. It checks an exact,
+revision-bound authored money statement against the proposed amount,
+currency and customer in the same source scope. Learning shows matches,
+conflicts and unresolved terms. A conflict blocks confirmation until the
+value is corrected. A match still requires the existing review and
+promotion decisions. Quoted, partial, ambiguous and differently scoped
+text stays unresolved.
+
+The Python 3.11 Learning suite passed 97 cases with the candidate modules
+overlaid on the controlled quote checkout, versus 92 on the same checkout
+with the original Learning source. The final focused matrix passed 5/5.
+The React review suite passed 22/22 and TypeScript passed using the shared
+installed dependency tree. Logs are in
+`/private/tmp/atom-agent-cli/source-screen-{baseline,candidate}-311.log`
+and `/private/tmp/atom-agent-cli/source-screen-frontend.log`. This is a
+bounded exact-assertion screen, with broader evidence extraction, general
+semantic evaluation and main-target hosted checks still open.
