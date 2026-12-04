@@ -721,3 +721,21 @@ quoted supplier/calendar combination as matches. The independent review
 keeps those unresolved without a current authoritative source. The CLI
 reported zero cost and emitted no tool events. Served-model identity and
 remaining subscription quota were not reported.
+
+### Fresh Compose scheduler volume verified across process replacement
+
+[PR #1189](https://github.com/rush86999/atom/pull/1189) at `bd8453963` removes
+the relative scheduler-store override from the root environment template.
+Both Compose files now resolve the default database inside the scheduler
+volume. The updated Personal guide covers both volumes, wheel startup,
+loopback bindings and preservation of an existing legacy database.
+
+The host process probe read the actual rendered Compose configuration and
+used Atom's unchanged WorkflowScheduler and its SQLAlchemy SQLite job store
+with isolated paths. It started separate writer and reader processes with
+different disposable roots and one shared directory for the volume. For
+each of the two deployments, the baseline found no job in the replacement
+process and the candidate found the original scheduled job. The probe
+kept scheduling paused and models unconfigured. It emulated volume layout
+on the host and did not replace a running container. The driver and four
+reports are indexed at `/private/tmp/atom-agent-cli/scheduler-template-restart-world`.
