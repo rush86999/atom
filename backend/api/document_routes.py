@@ -535,7 +535,6 @@ async def _upsert_document(
     workspace_id: Optional[str] = None,
     extra_columns: Optional[Dict[str, Any]] = None,
     allow_unembedded: bool = False,
-    retry_unembedded: bool = False,
 ) -> str:
     """Content-aware upsert on a stable doc key.
 
@@ -555,7 +554,6 @@ async def _upsert_document(
         workspace_id=workspace_id,
         extra_columns=extra_columns,
         allow_unembedded=allow_unembedded,
-        retry_unembedded=retry_unembedded,
     )
     if result == "write_failed":
         raise RuntimeError("LanceDB add_document returned False")
@@ -931,6 +929,46 @@ async def ingest_document(
         logger.error(f"Document ingestion failed: {e}")
         raise router.internal_error(message="Internal error")
 
+async def _retry_unembedded_text_upload(handler, doc_id, content_hash, workspace_id, tenant_id):
+    """Index an existing authorized copy without rewriting its file or SQL row."""
+    from core.database import get_db_session
+
+    prior = await asyncio.to_thread(handler.get_document_by_id, "documents", doc_id)
+    metadata = (prior or {}).get("metadata") or {}
+    if (metadata.get("source_content_hash") != content_hash
+            or metadata.get("embedding_status") != "unavailable"):
+        return None
+
+    def verify(document):
+        if not document:
+            raise _export_not_found(doc_id)
+        with get_db_session() as db:
+            provenance = _document_export_provenance(
+                db, workspace_id, tenant_id, doc_id, document)
+        if (provenance["provenance_status"] != "authoritative"
+                or (document.get("metadata") or {}).get("source_content_hash") != content_hash):
+            raise _export_identity_failure(
+                "DOCUMENT_NOT_CURRENT", "The stored text changed before indexing.")
+
+    verify(prior)
+    try:
+        await asyncio.to_thread(
+            handler.index_stored_text_document, doc_id, workspace_id, content_hash)
+    except Exception as exc:
+        logger.warning("Document indexing remains unavailable (%s)", type(exc).__name__)
+    stored = await asyncio.to_thread(handler.get_document_by_id, "documents", doc_id)
+    verify(stored)
+    metadata = stored["metadata"]
+    return DocumentResponse(
+        id=doc_id,
+        title=metadata.get("title") or "Document",
+        type="text/plain",
+        metadata=metadata,
+        ingested_at=metadata.get("ingested_at") or stored.get("created_at"),
+        chunk_count=max(1, -(-len(stored["text"]) // 500)),
+    )
+
+
 @router.post("/upload", response_model=DocumentResponse)
 async def upload_document(
     file: UploadFile = File(...),
@@ -1054,6 +1092,14 @@ async def upload_document(
                 "without legacy adoption; error_class=%s",
                 type(identity_err).__name__)
 
+        if file_ext == "txt":
+            from core.doc_freshness_service import extraction_content_hash
+
+            indexed = await _retry_unembedded_text_upload(
+                lancedb_handler, doc_id, extraction_content_hash(content), ws_id, tenant_id)
+            if indexed is not None:
+                return indexed
+
         # 3. Materialize the SQL-queryable sheet datasets — fire-and-forget,
         # exactly like the storage-read path (2026-10-01 three-domain live
         # finding: an UPLOADED workbook ingested as a document but never
@@ -1129,7 +1175,6 @@ async def upload_document(
             # permanently invisible even in the right workspace store.
             extra_columns={"freshness_status": "fresh"},
             allow_unembedded=allow_unembedded,
-            retry_unembedded=file_ext == "txt",
         )
         if upsert_status == "skipped_revoked":
             raise router.error_response(
