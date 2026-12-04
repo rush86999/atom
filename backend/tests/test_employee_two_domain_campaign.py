@@ -46,6 +46,9 @@ from core.employee_adaptation import (
 from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
 from core.models import GoalObjective, GoalRun, TaskOperationRecord
+from core.pricing_calculation import (
+    Money, PolicyStep, PricingInputs, SourceRef, TaughtPolicy, run_policy,
+)
 from core.task_lifecycle import TaskLifecycle
 
 
@@ -974,7 +977,9 @@ def test_supplier_quote_waits_for_price_then_lead_time(env):
                     "resume_on": "response",
                     "detail": f"Please confirm {field} for the quoted item.",
                 })
-            return {"status": "applied", "value": reply["response"]}
+            return {"status": "applied", "value": reply["response"],
+                    "operation": "supplier_confirmation" if field == "lead time" else None,
+                    "unit": "days" if field == "lead time" else "USD"}
         return fetch
 
     async def line_item(inputs, context):
@@ -989,10 +994,31 @@ def test_supplier_quote_waits_for_price_then_lead_time(env):
             "source_ref": {"resource_id": "supplier-a", "source_version": "vendor-price-27-v1"},
         }}}
 
+    async def selling_price(inputs, context):
+        calculation = run_policy(
+            TaughtPolicy(
+                policy_id="vendor-quote-margin",
+                name="Published customer margin",
+                steps=[PolicyStep("apply_margin", {"percent": 15})],
+                provenance="customer pricing agreement, revision 3",
+                version="3",
+            ),
+            PricingInputs(
+                base=Money(Decimal(str(inputs["cost"])), "USD"),
+                source=SourceRef(kind="assignment_result", reference="calculate"),
+            ),
+        )
+        assert calculation.status == "succeeded", calculation
+        return {
+            "status": "applied", "value": format(calculation.proposed.amount, ".2f"),
+            "operation": "gross_margin", "unit": calculation.proposed.currency,
+        }
+
     for name, handler in (
         ("test.vendor.wait_price", supplier_fact("price", price_id)),
         ("test.vendor.wait_lead", supplier_fact("lead time", lead_id)),
         ("test.vendor.line_item", line_item),
+        ("test.vendor.selling_price", selling_price),
     ):
         env["registry"].register(name, handler)
 
@@ -1009,10 +1035,16 @@ def test_supplier_quote_waits_for_price_then_lead_time(env):
                  inputs={"line_items": [{"$ref": "line.data.line"}], "currency": "USD",
                          "freight": "12.75", "tax": {"basis": "none"}, "rounding": "half_up",
                          "scale": 2, "rounding_authority": "customer agreement", "as_of": "2026-11-02"}),
-        new_step(step_id="document", title="Render approved material", operation_type="present",
-                 adapter="artifact.document", depends_on=["calculate"], effect="local",
+        new_step(step_id="selling-price", title="Apply taught gross margin", operation_type="calculate",
+                 adapter="test.vendor.selling_price", depends_on=["calculate"], effect="local",
+                 inputs={"cost": {"$ref": "calculate.value"}}),
+        new_step(step_id="document", title="Render customer quote", operation_type="present",
+                 adapter="artifact.document", depends_on=["selling-price"], effect="local",
                  inputs={"path": str(path), "title": "Supplier quote",
-                         "content": "Total: ${calculate.value} USD\nDelivery: ${lead.value} days"}),
+                         "result_step_ids": ["selling-price", "lead"],
+                         "content": ("Total: ${selling-price.value} USD\n"
+                                     "Delivery: ${lead.value} days\n"
+                                     "Source: supplier-a")}),
     ]
     run_id = _create(env, objective="Calculate a quote using confirmed supplier price and delivery",
                      steps=steps, criteria=[{"kind": "required_work_complete"}, {"kind": "artifact_verified"}],
@@ -1052,6 +1084,8 @@ def test_supplier_quote_waits_for_price_then_lead_time(env):
     assert step_by_id(final, "lead")["result"]["value"] == "7"
     with ZipFile(path) as document:
         contents = document.read("word/document.xml").decode()
-    assert "Total: 140.25 USD" in contents
+    assert Decimal(step_by_id(final, "selling-price")["result"]["value"]) == Decimal("165.00")
+    assert "Total: 165.00 USD" in contents
+    assert "140.25" not in contents
     assert "Delivery: 7 days" in contents
     assert calls == {"price": 2, "lead time": 2}
