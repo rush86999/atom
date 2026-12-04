@@ -89,7 +89,7 @@ def api_json(response: httpx.Response) -> dict:
 
 def seed_controlled_work(db_path: Path, admin_id: str, agent_id: str,
                          nonce: str) -> dict:
-    """Seed only preconditions: completed task/output records.
+    """Seed only preconditions: completed task/output records and confidence.
 
     Deliberately does NOT insert graduation_exams, hitl_actions, receipts,
     last_exam_id, promoted status or any policy exception.
@@ -149,6 +149,13 @@ def seed_controlled_work(db_path: Path, admin_id: str, agent_id: str,
                         ts, done,
                     ),
                 )
+            # Seeded episodes bypass normal outcome recording, which updates
+            # the agent-level confidence used by the manual promotion card.
+            updated = con.execute(
+                "UPDATE agent_registry SET confidence_score = ? "
+                "WHERE id = ? AND lower(status) = 'student'", (0.62, agent_id))
+            if updated.rowcount != 1:
+                raise RuntimeError("expected one STUDENT candidate for confidence fixture")
             artifact_id = f"{nonce}-artifact-1"
             segment_id = f"{nonce}-segment-1"
             con.execute(
@@ -371,6 +378,17 @@ def main() -> int:
 
             result["seeded"] = seed_controlled_work(
                 run_dir / "data" / "atom.db", admin_id, agent_id, nonce)
+
+            result["checkpoint"] = "verify_self_directed_experience_floor"
+            progress = client.get("/api/maturity/training/self-directed",
+                                  params={"agent_id": agent_id})
+            progress.raise_for_status()
+            candidate = next(
+                (row for row in api_json(progress).get("agents", [])
+                 if str(row.get("agent_id")) == agent_id), {})
+            if candidate.get("ready_for_review") is not True:
+                raise RuntimeError("controlled STUDENT did not meet the card's experience floor")
+            result["api"]["self_directed_experience_floor"] = True
 
             readiness = client.get(
                 f"/api/episodes/graduation/readiness/{agent_id}",
