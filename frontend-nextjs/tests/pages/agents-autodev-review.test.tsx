@@ -17,6 +17,11 @@ const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockUseUserRole = jest.fn();
 
+jest.mock("next-auth/react", () => ({
+  ...jest.requireActual("next-auth/react"),
+  useSession: () => ({ data: null }),
+}));
+
 jest.mock("next/router", () => ({
   useRouter: () => ({
     push: jest.fn(),
