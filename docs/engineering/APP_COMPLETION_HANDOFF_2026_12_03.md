@@ -964,3 +964,11 @@ completed with one reconciliation. The downloaded artifact identifies
 `/private/tmp/atom-source-claim-pg-result.Aft3xV`. This is a controlled
 two-worker overlap proof. Sustained operation, live provider work, and the
 required merge checks remain separate.
+
+Python 3.14 passed all 23 source-continuation and process-recovery tests at
+`b5ccb2b3a`, including the held-owner regression. A separate SQLite process
+diagnostic started startup recovery during a live source continuation.
+Recovery made zero adaptation calls, the source owner made one, and a
+fresh process read one durable reconciliation. Logs are retained at
+`/private/tmp/atom-source-claim-314-20261204.log` and
+`/private/tmp/atom-source-startup-overlap.YVghji/result.log`.
