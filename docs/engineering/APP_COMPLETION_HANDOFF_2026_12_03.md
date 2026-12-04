@@ -1023,3 +1023,24 @@ Recomputed clean integration previews against `ddb606810` for #1178 and
 reference files changed in each tree. Exact preview hashes are retained
 at `/private/tmp/atom-agent-cli/verified-previews-ddb606810.tsv`.
 Pending hosted checks and final review still apply independently per PR.
+
+### Native local model selected reviewed terms and completed a quote
+
+The fixture's standard durable usage ledger was pointed at its own scratch
+database, and the product constructed its normal loopback Ollama client.
+On `b5ccb2b3a`, scoped reviewed teaching populated the ordinary assignment
+without inline terms. Atom's native compact planner accepted one
+`ollama/llama3.1:8b` response and completed one USD 131.25 quote. Read-only
+postflight independently checked the served route and accepted transport
+identity, applied calculation, and exact matching lesson IDs, revisions
+and digests in both the snapshot and term receipt.
+
+The original test exited 1 on a harness assertion expecting source
+`model`; the product reported `model_compact` with technical fallback
+false. The original log and database remain at
+`/private/tmp/atom-native-teaching-accounted.oT4734`, together with the
+separate hash-bound independent readback. No duplicate inference ran.
+The ledger recorded 2,025 tokens, cost null and reservation uncertain.
+This requires follow-through before claiming settled accounting. The
+test seeded the reviewed lesson, controlled discovery, used a fixture
+identity and did not certify graduation or cross-domain competence.
