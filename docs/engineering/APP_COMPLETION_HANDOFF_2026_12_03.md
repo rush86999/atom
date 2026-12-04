@@ -15,6 +15,8 @@ The full completion inventory remains open at 143 claims and 18 goals. The histo
 
 Canonical backend collection completed at source `52ca00e151db`: 106,627 items, 97,977 distinct function identities, zero collection errors, and zero test bodies executed. This supersedes the earlier cancelled collection entry for the measured source. [Hosted report](https://github.com/rush86999/atom/actions/runs/47147497539).
 
+The static route scan at main `252a8b68f` found 866 mutation declarations, 383 matching the scanner's high-risk rule, and 313 provider write-like methods. The only route addition since `7e6bbc5a9` is `POST /{run_id}/questions/{question_id}/reply-source` in `backend/api/assignment_routes.py`. This was an AST scan of committed route sources. Its counts don't certify runtime postconditions. For the next compound mini-app verifier, use the existing exact-record verifier and Canvas audit receipts as precedents. Bind each independently durable effect before treating a lost response as recovered, and keep an unattributed or partially observed effect unknown without replaying the guest.
+
 The passing invoice run used Playwright-managed Chromium. Its original summary used a static Chrome label, which the new harness corrects. The replay proves recovery of the original execution and linked assignment after a lost response. Live sending, settlement and an elapsed-day invoice follow-up require separate evidence.
 
 ## Latest verified checkpoint — December 3, 19:58 UTC
