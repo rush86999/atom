@@ -12,10 +12,16 @@ Tests error scenarios including:
 import pytest
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from time import sleep
 from unittest.mock import MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 from datetime import datetime
 
 from api.health_routes import router
@@ -56,6 +62,92 @@ class TestReadinessErrors:
             assert "detail" in json_data
             assert "status" in json_data["detail"]
             assert json_data["detail"]["status"] == "not_ready"
+
+    def test_empty_database_probe_is_not_ready(self, health_client):
+        with patch("core.database.SessionLocal") as factory:
+            session = factory.return_value
+            session.execute.return_value.fetchone.return_value = None
+
+            response = health_client.get("/health/ready")
+
+        assert response.status_code == 503
+        assert response.json()["detail"]["checks"]["database"]["healthy"] is False
+        session.close.assert_called_once()
+
+    @pytest.mark.parametrize("static_pool", [False, True])
+    def test_connectivity_uses_the_injected_database_session(
+        self, health_client, monkeypatch, tmp_path, static_pool,
+    ):
+        from core import database
+
+        if static_pool:
+            engine = create_engine(
+                "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False},
+            )
+        else:
+            engine = create_engine(f"sqlite:///{tmp_path / 'probe.db'}")
+        monkeypatch.setattr(database, "SessionLocal", lambda: Session(engine))
+        try:
+            response = health_client.get("/health/db")
+            assert response.status_code == 200, response.text
+            probe = response.json()["database"]
+            assert probe["connected"] is True
+            assert probe["query_time_ms"] >= 0
+            if static_pool:
+                assert probe["pool_status"]["size"] is None
+            else:
+                assert probe["pool_status"]["size"] == engine.pool.size()
+                assert engine.pool.checkedout() == 0
+        finally:
+            engine.dispose()
+
+    def test_blocked_database_probe_times_out_and_recovers_once_released(
+        self, health_client, monkeypatch,
+    ):
+        from api import health_routes
+
+        started, release, closed = Event(), Event(), Event()
+        monkeypatch.setattr(health_routes, "DB_TIMEOUT_SECONDS", 0.05)
+
+        def blocked_query(*_):
+            started.set()
+            assert release.wait(timeout=5)
+            return MagicMock()
+
+        blocked_session, recovered_session = MagicMock(), MagicMock()
+        blocked_session.execute.side_effect = blocked_query
+        blocked_session.close.side_effect = closed.set
+        recovered_session.execute.return_value.fetchone.return_value = (1,)
+        with health_client, patch(
+            "core.database.SessionLocal", side_effect=[blocked_session, recovered_session],
+        ) as factory, ThreadPoolExecutor() as caller:
+            request = caller.submit(health_client.get, "/health/ready")
+            try:
+                assert started.wait(timeout=2)
+                response = request.result(timeout=2)
+                assert response.status_code == 503
+                database = response.json()["detail"]["checks"]["database"]
+                assert database["healthy"] is False
+                assert "timeout" in database["message"].lower()
+                retries = [caller.submit(health_client.get, "/health/ready") for _ in range(3)]
+                assert all(retry.result(timeout=2).status_code == 503 for retry in retries)
+                assert not closed.is_set()
+                blocked_session.execute.assert_called_once()
+                factory.assert_called_once()
+            finally:
+                release.set()
+            assert closed.wait(timeout=2)
+            for _ in range(10):
+                recovered = health_client.get("/health/ready")
+                if recovered.status_code == 200:
+                    break
+                sleep(0.01)
+            assert recovered.status_code == 200, recovered.text
+            assert recovered.json()["checks"]["database"]["healthy"] is True
+            blocked_session.close.assert_called_once()
+            recovered_session.execute.assert_called_once()
+            recovered_session.close.assert_called_once()
+            assert factory.call_count == 2
 
     def test_readiness_503_disk_full(self, health_client, monkeypatch):
         """Test readiness probe returns 503 when disk space is below threshold."""

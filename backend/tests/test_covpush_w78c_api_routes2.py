@@ -608,8 +608,8 @@ class TestHealthRoutes:
     async def test_check_database_timeout(self):
         from api.health_routes import _check_database
         session = Mock()
-        with patch("core.database.SessionLocal", return_value=session), \
-             patch("asyncio.wait_for", side_effect=asyncio.TimeoutError()):
+        session.execute.side_effect = TimeoutError()
+        with patch("core.database.SessionLocal", return_value=session):
             result = await _check_database()
         assert result["healthy"] is False
         assert "timeout" in result["message"].lower()
@@ -631,73 +631,61 @@ class TestHealthRoutes:
         assert result["healthy"] is False
         assert result["message"] == "Unexpected database error"
 
-    async def test_execute_db_query_success(self):
+    def test_execute_db_query_success(self):
         from api.health_routes import _execute_db_query_session
         session = Mock()
         session.execute.return_value.fetchone.return_value = (1,)
-        assert await _execute_db_query_session(session) is True
+        assert _execute_db_query_session(session) is True
 
-    async def test_execute_db_query_exception_reraises(self):
+    def test_execute_db_query_exception_reraises(self):
         from api.health_routes import _execute_db_query_session
         session = Mock()
         session.execute.side_effect = RuntimeError("boom")
         with pytest.raises(RuntimeError):
-            await _execute_db_query_session(session)
+            _execute_db_query_session(session)
 
-    def _db_fixture(self, session_ok=True):
-        db = MagicMock()
+    def _session(self):
         session = Mock()
-        if session_ok:
-            session.execute.return_value.fetchone.return_value = (1,)
-        else:
-            session.execute.side_effect = RuntimeError("boom")
-        db.__next__.return_value = session
-        return db, session
+        session.execute.return_value.fetchone.return_value = (1,)
+        from sqlalchemy.pool import QueuePool
 
-    def test_database_connectivity_healthy(self, client):
-        from core.database import get_db
-        from api import health_routes as hr
-        c, app = client
-        db, session = self._db_fixture()
-        app.dependency_overrides[get_db] = lambda: db
-        pool = Mock()
+        pool = Mock(spec=QueuePool)
         pool.size.return_value, pool.checkedin.return_value = 5, 5
         pool.checkedout.return_value, pool.overflow.return_value = 0, 0
-        pool.max_overflow = 10
-        with patch.object(hr, "engine") as eng:
-            eng.pool = pool
-            r = c.get("/health/db")
-        assert r.status_code == 200
-        body = r.json()
-        assert body["database"]["connected"] is True
-        assert body["database"]["pool_status"]["size"] == 5
+        pool._max_overflow = 10
+        session.get_bind.return_value.pool = pool
+        return session
+
+    def test_database_connectivity_healthy(self, client):
+        c, _ = client
+        session = self._session()
+        with patch("core.database.SessionLocal", return_value=session):
+            resp = c.get("/health/db")
+        assert resp.status_code == 200
+        assert resp.json()["database"]["connected"] is True
+        assert resp.json()["database"]["pool_status"]["size"] == 5
         session.close.assert_called_once()
 
     def test_database_connectivity_slow_query_warning(self, client):
-        from core.database import get_db
         from api import health_routes as hr
-        c, app = client
-        db, session = self._db_fixture()
-        app.dependency_overrides[get_db] = lambda: db
-        pool = Mock()
-        pool.size.return_value, pool.checkedin.return_value = 5, 5
-        pool.checkedout.return_value, pool.overflow.return_value = 0, 0
-        pool.max_overflow = 10
-        with patch.object(hr, "engine") as eng, \
-             patch.object(hr.time, "time", side_effect=[0.0] + [0.2] * 100):
-            eng.pool = pool
-            r = c.get("/health/db")
-        assert r.status_code == 200
-        assert "warning" in r.json()["database"]
+
+        c, _ = client
+        session = self._session()
+        with patch("core.database.SessionLocal", return_value=session), patch.object(
+            hr, "time", SimpleNamespace(time=Mock(side_effect=[0.0, 0.2])),
+        ):
+            resp = c.get("/health/db")
+        assert resp.status_code == 200
+        assert "warning" in resp.json()["database"]
 
     def test_database_connectivity_failure_503(self, client):
-        from core.database import get_db
-        c, app = client
-        db, session = self._db_fixture(session_ok=False)
-        app.dependency_overrides[get_db] = lambda: db
-        r = c.get("/health/db")
-        assert r.status_code == 503
-        assert r.json()["detail"]["database"]["connected"] is False
+        c, _ = client
+        session = self._session()
+        session.execute.side_effect = RuntimeError("boom")
+        with patch("core.database.SessionLocal", return_value=session):
+            resp = c.get("/health/db")
+        assert resp.status_code == 503
+        assert resp.json()["detail"]["database"]["connected"] is False
         session.close.assert_called_once()
 
     async def test_disk_space_healthy(self):
