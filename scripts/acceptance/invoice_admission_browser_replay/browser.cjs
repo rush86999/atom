@@ -2,10 +2,11 @@ const { chromium, expect } = require('@playwright/test');
 const fs = require('fs');
 let checkpoint = 'start';
 const navigation = { destination: 'unobserved', loginStatus: null, sessionStatus: null };
+const admission = { attempts: 0, firstStatus: null, attached: false, hasRun: false, responseDropped: false };
 function recordFailure(error) {
   const failureType = error?.name === 'TimeoutError' ? 'TimeoutError' : 'Error';
   fs.writeFileSync(process.env.PROJECT_BROWSER_WORLD + '/browser-failure.json', JSON.stringify({
-    passed: false, source: process.env.PROJECT_SOURCE_SHA, checkpoint, failureType, navigation
+    passed: false, source: process.env.PROJECT_SOURCE_SHA, checkpoint, failureType, navigation, admission
   }));
   process.exitCode = 1;
 }
@@ -62,14 +63,19 @@ process.on('uncaughtExceptionMonitor', recordFailure);
     let first;
     await page.route('**/api/workflow-templates/htn_invoice_followup/execute', async route => {
       attempts.push(route.request().headers()['idempotency-key']);
+      admission.attempts = attempts.length;
       if (attempts.length !== 1) return route.continue();
       const response = await route.fetch();
+      admission.firstStatus = response.status();
       first = await response.json();
-      if (response.status() !== 200 || first.workflow_status !== 'attached' || !first.run_id) {
+      admission.attached = first.workflow_status === 'attached';
+      admission.hasRun = typeof first.run_id === 'string' && first.run_id.length > 0;
+      if (response.status() !== 200 || !admission.attached || !admission.hasRun) {
         await route.fulfill({response});
         return;
       }
-      return route.abort('failed');
+      await route.abort('failed');
+      admission.responseDropped = true;
     });
     async function submit() {
       await page.getByRole('button', {name:'Run',exact:true}).press("Enter");
@@ -79,7 +85,12 @@ process.on('uncaughtExceptionMonitor', recordFailure);
     checkpoint = 'submit_invoice';
     await submit();
     checkpoint = 'verify_first_commit';
-    await expect.poll(() => first?.workflow_status).toBe('attached');
+    await expect.poll(() => admission.firstStatus, {timeout:30000}).not.toBeNull();
+    if (admission.firstStatus !== 200 || !admission.attached || !admission.hasRun) {
+      throw Error('First invoice request did not produce an attached assignment');
+    }
+    await expect.poll(() => admission.responseDropped).toBe(true);
+    checkpoint = 'verify_lost_response_notice';
     await expect(page.locator('#__next').getByText('Failed to fetch', {exact:true})).toBeVisible();
     checkpoint = 'reload_editor';
     await page.reload();
