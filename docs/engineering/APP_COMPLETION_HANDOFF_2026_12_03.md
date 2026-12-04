@@ -706,3 +706,8 @@ installed dependency tree. Logs are in
 and `/private/tmp/atom-agent-cli/source-screen-frontend.log`. This is a
 bounded exact-assertion screen, with broader evidence extraction, general
 semantic evaluation and main-target hosted checks still open.
+
+Python 3.14 also passed all 97 Learning cases under the same module overlay
+and all five focused cases. The retained full-suite log is
+`/private/tmp/atom-agent-cli/source-screen-candidate-314.log`. The product
+branch stayed at `561fac4c2`.
