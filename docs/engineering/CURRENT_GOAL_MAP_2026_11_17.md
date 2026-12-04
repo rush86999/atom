@@ -27,6 +27,8 @@ layer over them.
 
 [Draft #1184](https://github.com/rush86999/atom/pull/1184) adds the Personal wheel packaging repair. Its [clean Linux diagnostic](https://github.com/rush86999/atom/actions/runs/47408719618) installed only declared dependencies, ran the installed `atom-os` entry point outside the checkout, returned HTTP 200 from `/alive` over loopback, and shut down with exit code 0. This qualifies that installation and service-start path. The packaging patch still needs delivery checks on main.
 
+[Quote margin #1185](https://github.com/rush86999/atom/pull/1185) and its [mailbox continuation successor #1186](https://github.com/rush86999/atom/pull/1186) advance goals 10 and 11. In a controlled ordinary-API run, two separately bound Outlook observations supplied price and delivery lead time to the original job. The wrong sender did not release the wait. Replaying the price reply did not release the lead-time wait. Atom generated one customer document with USD 131.25 and seven business days. Both PRs remain pending integration. The actual elapsed two-wait run, authenticated live supplier mailbox, live customer delivery and broader business-task coverage remain open.
+
 See the [December 3 completion handoff](APP_COMPLETION_HANDOFF_2026_12_03.md) for exact heads, hosted runs and pending work.
 
 ## December2 current-schema SQL recovery — submitted controlled proof
