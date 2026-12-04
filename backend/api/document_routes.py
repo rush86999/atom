@@ -535,6 +535,7 @@ async def _upsert_document(
     workspace_id: Optional[str] = None,
     extra_columns: Optional[Dict[str, Any]] = None,
     allow_unembedded: bool = False,
+    retry_unembedded: bool = False,
 ) -> str:
     """Content-aware upsert on a stable doc key.
 
@@ -554,6 +555,7 @@ async def _upsert_document(
         workspace_id=workspace_id,
         extra_columns=extra_columns,
         allow_unembedded=allow_unembedded,
+        retry_unembedded=retry_unembedded,
     )
     if result == "write_failed":
         raise RuntimeError("LanceDB add_document returned False")
@@ -1127,6 +1129,7 @@ async def upload_document(
             # permanently invisible even in the right workspace store.
             extra_columns={"freshness_status": "fresh"},
             allow_unembedded=allow_unembedded,
+            retry_unembedded=file_ext == "txt",
         )
         if upsert_status == "skipped_revoked":
             raise router.error_response(
@@ -1207,7 +1210,7 @@ async def upload_document(
                 status_code=503,
             ) from None
         
-        if allow_unembedded:
+        if file_ext == "txt":
             stored = await asyncio.to_thread(
                 lancedb_handler.get_document_by_id, "documents", doc_id)
             stored_metadata = (stored or {}).get("metadata") or {}

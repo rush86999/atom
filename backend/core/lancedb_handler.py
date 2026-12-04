@@ -1578,6 +1578,56 @@ class LanceDBHandler:
             logger.error(f"Failed to add document to '{table_name}': {e}")
             return False
 
+    def index_stored_text_document(
+        self, doc_id: str, workspace_id: str, content_hash: str,
+    ) -> bool:
+        """Add a vector to the exact existing text row without replacing it."""
+        prior = self.get_document_by_id("documents", doc_id)
+        if not prior or prior.get("workspace_id") != workspace_id:
+            return False
+        metadata = prior.get("metadata") or {}
+        if (metadata.get("source_content_hash") != content_hash
+                or metadata.get("embedding_status") != "unavailable"):
+            return False
+        vector = self._coerce_embedding_vector(self.embed_text(prior["text"]))
+        if vector is None:
+            return False
+
+        import pyarrow.compute as pc
+
+        with self._write_guard("documents"):
+            table = self._resolve_table_for_write("documents")
+            if table is None:
+                return False
+            matches = table.to_lance().to_table(
+                columns=["id", "workspace_id", "text", "metadata", "vector", "freshness_status"],
+                filter=pc.field("id") == doc_id, limit=2,
+            ).to_pylist()
+            if len(matches) != 1:
+                return False
+            current = matches[0]
+            if (current["workspace_id"] != workspace_id
+                    or current["freshness_status"] != "fresh"
+                    or current["text"] != prior["text"]
+                    or current["vector"] is not None
+                    or json.loads(current["metadata"]) != metadata):
+                return False
+            if len(vector) != table.schema.field("vector").type.list_size:
+                return False
+            indexed_metadata = dict(metadata)
+            indexed_metadata.pop("embedding_status")
+            # The write guard serializes ordinary LanceDB writers. Bind the
+            # update to the exact remaining null row as a second check.
+            conditions = []
+            for field in ("id", "workspace_id", "metadata", "freshness_status"):
+                escaped = current[field].replace("'", "''")
+                conditions.append(f"{field} = '{escaped}'")
+            result = table.update(
+                where=" AND ".join([*conditions, "vector IS NULL"]),
+                values={"vector": vector, "metadata": json.dumps(indexed_metadata)},
+            )
+            return result.rows_updated == 1
+
     def _add_document_with_embedding(
         self,
         table_name: str,

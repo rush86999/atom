@@ -61,6 +61,7 @@ async def upsert_document(
     skip_ai_triggers: bool = False,
     extra_columns: Optional[Dict[str, Any]] = None,
     allow_unembedded: bool = False,
+    retry_unembedded: bool = False,
 ) -> str:
     """Upsert one row by stable ``doc_id``. Returns "written",
     "skipped_unchanged", or "write_failed" (callers decide severity); the
@@ -79,6 +80,16 @@ async def upsert_document(
                 isinstance(prior_meta, dict)
                 and prior_meta.get("source_content_hash") == content_hash
             ):
+                if retry_unembedded and prior_meta.get("embedding_status") == "unavailable":
+                    try:
+                        updated = await asyncio.to_thread(
+                            handler.index_stored_text_document, doc_id, workspace_id, content_hash)
+                    except Exception as index_err:
+                        logger.warning("Document indexing remains unavailable (%s)",
+                                       type(index_err).__name__)
+                    else:
+                        if updated:
+                            return "written"
                 return "skipped_unchanged"
     except Exception as probe_err:  # noqa: BLE001 — probe failures fail OPEN to a write
         logger.debug(f"upsert probe failed for {doc_id}: {probe_err}")

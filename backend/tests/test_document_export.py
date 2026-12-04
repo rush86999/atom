@@ -212,7 +212,7 @@ def test_normal_upload_open_export_matches_current_stored_content(exported, fmt)
 def test_offline_text_upload_preserves_text_without_a_search_vector(exported, monkeypatch):
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     monkeypatch.setattr(exported.handler, "embed_text", lambda _text: None)
-    text = "Keep stored text available without an embedding."
+    text = "Keep stored text available without an embedding.\nSupplier's quoted price."
     reply = exported.client.post(
         "/api/documents/upload",
         files={"file": ("offline.txt", text.encode(), "text/plain")},
@@ -237,6 +237,21 @@ def test_offline_text_upload_preserves_text_without_a_search_vector(exported, mo
     assert row["vector"] is None
     assert all(value["id"] != doc_id for value in
                table.search([1.0] * 384).limit(5).to_list())
+
+    monkeypatch.setattr(exported.handler, "embed_text", lambda _text: [1.0] * 384)
+    indexed = exported.client.post(
+        "/api/documents/upload",
+        files={"file": ("offline.txt", text.encode(), "text/plain")},
+    )
+    assert indexed.status_code == 200, indexed.text
+    assert indexed.json()["id"] == doc_id
+    assert "embedding_status" not in indexed.json()["metadata"]
+    table = exported.handler.get_table("documents")
+    row, = [value for value in table.to_arrow().to_pylist() if value["id"] == doc_id]
+    assert row["vector"] == [1.0] * 384
+    result, = table.search([1.0] * 384).where(f"id = '{doc_id}'").limit(1).to_list()
+    assert result["id"] == doc_id
+    assert exported.client.get(f"/api/documents/{doc_id}/export").content == text.encode()
 
 
 def test_document_ingestion_upload_uses_opaque_revision_and_canonical_id(exported):
