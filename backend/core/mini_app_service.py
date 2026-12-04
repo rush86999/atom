@@ -2056,7 +2056,15 @@ async def run_stateful(
                 ) != 1:
                     db.rollback()
                     return stale_state(op_results, record_results)
-                db.commit()
+                try:
+                    db.commit()
+                except Exception as exc:  # the database may have committed
+                    logger.warning("Mini-app state commit failed: %s", type(exc).__name__)
+                    try:
+                        db.rollback()
+                    except SQLAlchemyError:
+                        logger.warning("Could not roll back mini-app state")
+                    return unknown_effect("state")
 
             if persist and user_id:
                 await _broadcast_state(user_id, canvas_id, new_version, new_state)

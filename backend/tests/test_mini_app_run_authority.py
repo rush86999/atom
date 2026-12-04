@@ -640,7 +640,7 @@ class TestLegitimateRuns:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("commit_event", ["before_commit", "after_commit"])
-    @pytest.mark.parametrize("effect", ["storage", "record"])
+    @pytest.mark.parametrize("effect", ["storage", "record", "state"])
     async def test_commit_failure_stops_later_effects(self, world, commit_event, effect):
         from core.mini_app_storage import get_mini_app_storage
 
@@ -649,11 +649,18 @@ class TestLegitimateRuns:
         canvas_id = world.instance(app_id=app_id, installer="alice",
                                    tenant_id="tenant-a", workspace_id="ws-a")
 
-        model = MiniAppAsset if effect == "storage" else CanvasRecord
-
         @event.listens_for(world.Session, "before_commit")
         def mark_effect_commit(db):
-            if any(isinstance(row, model) for row in db.new):
+            writes_record = any(isinstance(row, CanvasRecord) for row in db.new)
+            if effect == "storage":
+                is_target = any(isinstance(row, MiniAppAsset) for row in db.new)
+            elif effect == "record":
+                is_target = writes_record
+            else:
+                is_target = db.info.get("record_commit_done", False)
+                if writes_record:
+                    db.info["record_commit_done"] = True
+            if is_target:
                 if commit_event == "before_commit":
                     raise RuntimeError("injected effect commit failure")
                 db.info["effect_commit"] = True
@@ -668,15 +675,19 @@ class TestLegitimateRuns:
         assert result["success"] is False
         assert result["error_code"] == f"MINI_APP_{effect.upper()}_EFFECT_UNKNOWN"
         assert result["effect"] == "unknown"
-        outcomes = result["op_results"] if effect == "storage" else result["record_results"]
-        assert len(outcomes) == 1
-        assert outcomes[0]["ok"] is False
-        assert outcomes[0]["effect"] == "unknown"
+        if effect == "state":
+            assert result["op_results"][0]["ok"] is True
+            assert result["record_results"][0]["ok"] is True
+        else:
+            outcomes = result["op_results"] if effect == "storage" else result["record_results"]
+            assert len(outcomes) == 1
+            assert outcomes[0]["ok"] is False
+            assert outcomes[0]["effect"] == "unknown"
         assert get_mini_app_storage("tenant-a", canvas_id).retrieve("run.txt") == b"hello"
         counts = world.counts(canvas_id)
-        assert counts["assets"] == (effect == "record" or commit_event == "after_commit")
-        assert counts["records"] == (effect == "record" and commit_event == "after_commit")
-        assert world.state(canvas_id).version == 1
+        assert counts["assets"] == (effect != "storage" or commit_event == "after_commit")
+        assert counts["records"] == (effect == "state" or (effect == "record" and commit_event == "after_commit"))
+        assert world.state(canvas_id).version == (2 if effect == "state" and commit_event == "after_commit" else 1)
         assert len(world.runtime.calls) == 1
         world.broadcast_state.assert_not_awaited()
         world.broadcast_db.assert_not_awaited()
