@@ -1,0 +1,47 @@
+name: Invoice admission browser replay
+on:
+  push:
+    branches: [codex/invoice-admission-browser-replay-20261204]
+permissions:
+  contents: read
+jobs:
+  invoice-admission:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Materialize exact product preview
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/invoice-product" HEAD^
+          test "$(git -C "$RUNNER_TEMP/invoice-product" rev-parse 'HEAD^{tree}')" = 41bab99fc04cc797db27fd56b4d29b39577633f5
+      - name: Install replay dependencies
+        run: |
+          test -x /usr/bin/sandbox-exec
+          python -m pip install -r "$RUNNER_TEMP/invoice-product/backend/requirements.txt"
+          cd "$RUNNER_TEMP/invoice-product/frontend-nextjs"
+          npm ci --ignore-scripts
+          if ! test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'; then
+            ./node_modules/.bin/playwright install chrome
+          fi
+      - name: Replay lost response and verify the durable receipt
+        run: |
+          source="$RUNNER_TEMP/invoice-product"
+          world="$RUNNER_TEMP/invoice-browser"
+          mkdir "$world"
+          export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+          python scripts/acceptance/invoice_admission_browser_replay/run.py "$source" "$world" "$(git -C "$source" rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: invoice-admission-browser-summary
+          path: ${{ runner.temp }}/invoice-browser/browser-result.json
+          if-no-files-found: error
