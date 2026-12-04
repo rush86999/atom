@@ -555,9 +555,9 @@ class TestLegitimateRuns:
         assert len(world.runtime.calls) == 2
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("lose_response", [False, True])
+    @pytest.mark.parametrize("commit_fault", [None, "before", "after"])
     @pytest.mark.parametrize("with_records", [False, True])
-    async def test_local_replay_reads_exact_original_commit(self, world, monkeypatch, lose_response, with_records):
+    async def test_local_replay_reads_exact_original_commit(self, world, monkeypatch, commit_fault, with_records):
         from core.models import TaskOperationRecord
         from core.oracle import validate
         from core.oracle.request_expectations import build_request_expectations
@@ -579,12 +579,16 @@ class TestLegitimateRuns:
         request = {"canvas_id": canvas_id}
         context = {"user_id": "alice", "operation_id": "state-only"}
         loss_injected = False
-        if lose_response:
+        if commit_fault:
             @event.listens_for(world.Session, "before_commit")
             def detect_terminal_receipt(db):
+                nonlocal loss_injected
                 if not loss_injected and db.query(TaskOperationRecord).filter_by(
                     operation_id="state-only", status="succeeded",
                 ).first() is not None:
+                    if commit_fault == "before":
+                        loss_injected = True
+                        raise RuntimeError("injected failure before state and receipt commit")
                     db.info["lose_response"] = True
 
             @event.listens_for(world.Session, "after_commit")
@@ -595,11 +599,23 @@ class TestLegitimateRuns:
                     raise RuntimeError("injected loss after state and receipt commit")
 
         first = await _tool().mini_app_run(request, context)
-        assert first["success"] is not lose_response
-        if lose_response:
+        assert first["success"] is (commit_fault is None)
+        if commit_fault:
             assert first["error_code"] == "MINI_APP_STATE_EFFECT_UNKNOWN"
 
         replay = await _tool().mini_app_run(request, context)
+        if commit_fault == "before":
+            assert replay["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+            assert world.state(canvas_id).version == 1
+            assert world.counts(canvas_id)["records"] == 0
+            assert len(world.runtime.calls) == 1
+            world.broadcast_state.assert_not_awaited()
+            with world.Session() as db:
+                claim = db.query(TaskOperationRecord).filter_by(operation_id="state-only").one()
+                assert claim.status == "claimed"
+                assert claim.result_json is None
+            return
+
         assert replay["success"] is True
         assert replay["replayed"] is True
         assert replay["version"] == 2
@@ -633,7 +649,7 @@ class TestLegitimateRuns:
         assert mismatch["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
         assert not (await validate("mini_app_run", expected)).verified
         assert len(world.runtime.calls) == 1
-        assert world.broadcast_state.await_count == (0 if lose_response else 1)
+        assert world.broadcast_state.await_count == (0 if commit_fault else 1)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("guest_finishes", [True, False])
