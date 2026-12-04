@@ -771,6 +771,30 @@ describe("ConversationLearningReview correction", () => {
     expect(screen.getByTestId("learning-confirm")).toBeEnabled();
   });
 
+  test("shows source conflicts and keeps confirmation disabled", async () => {
+    listCandidates.mockResolvedValue([payload({
+      review_ready: false,
+      commercial_terms: {
+        freight: { value: "91.00", currency: "USD" },
+        tax_amount: { value: "12.50", currency: "USD" },
+        gross_margin: { value: "0.20" },
+      },
+      evidence_screen: {
+        freight: "conflicts_with_source",
+        tax_amount: "matches_source",
+        gross_margin: "unresolved",
+      },
+    })]);
+    render(
+      <ConversationLearningReview threadId="thread-1" sourceKind="email" />,
+    );
+
+    expect(await screen.findByText("Conflicts with source statement")).toBeVisible();
+    expect(screen.getByText("Matches source statement")).toBeVisible();
+    expect(screen.getByText("Source match unresolved")).toBeVisible();
+    expect(screen.getByTestId("learning-confirm")).toBeDisabled();
+  });
+
   test("creates a candidate with the entered terms and omits them when untouched", async () => {
     listCandidates.mockResolvedValue([]);
     createCandidate.mockResolvedValue(payload());

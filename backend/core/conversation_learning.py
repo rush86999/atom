@@ -538,6 +538,7 @@ class LearningCandidate(BaseModel):
     evidence_coverage: Dict[str, Any] = Field(default_factory=dict)
     authority_message_id: str = ""
     authority_excerpt: str = ""
+    exact_authority_revision: str = ""
     status: str = "draft"
     revision: int = 1
     digest: str = ""
@@ -1311,12 +1312,42 @@ def derive_dependencies(candidate: LearningCandidate) -> List[LearningDependency
     return deps
 
 
+_EXACT_MONEY_ASSERTION = re.compile(
+    r"Approved (?P<term>freight|tax amount) for (?P<customer>[^:\r\n]+): "
+    r"(?P<currency>[A-Z]{3}) (?P<value>[0-9]{1,16}(?:\.[0-9]{1,2})?)\."
+)
+
+
+def _screen_commercial_terms(candidate: LearningCandidate) -> Dict[str, str]:
+    """Compare only a whole, versioned assertion with the same typed scope."""
+    verdicts = dict.fromkeys(candidate.commercial_terms, "unresolved")
+    if (not candidate.exact_authority_revision
+            or candidate.status == "invalidated"):
+        return verdicts
+    match = _EXACT_MONEY_ASSERTION.fullmatch(candidate.authority_excerpt)
+    if not match or match["customer"] != candidate.context.get("customer"):
+        return verdicts
+    key = match["term"].replace(" ", "_")
+    term = candidate.commercial_terms.get(key)
+    if not term or not term.get("currency") or not term.get("value"):
+        return verdicts
+    verdicts[key] = (
+        "matches_source"
+        if term["currency"].upper() == match["currency"]
+        and Decimal(term["value"]) == Decimal(match["value"])
+        else "conflicts_with_source"
+    )
+    return verdicts
+
+
 def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
     dependencies = derive_dependencies(candidate)
     blocking = [
         dep for dep in dependencies
         if dep.required and dep.status not in ("resolved", "not_applicable")
     ]
+    evidence_screen = _screen_commercial_terms(candidate)
+    source_conflict = "conflicts_with_source" in evidence_screen.values()
     source_ready = True
     if candidate.source_kind == SOURCE_KIND_NATIVE_CHAT:
         coverage = candidate.evidence_coverage if isinstance(
@@ -1330,6 +1361,7 @@ def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
     review_ready = (
         source_ready
         and not blocking
+        and not source_conflict
         and _effective_method_status(candidate) in (
             "explicit", "not_applicable")
         and bool(candidate.proposed_lesson.strip())
@@ -1340,7 +1372,7 @@ def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
         status = candidate.status
     elif review_ready:
         status = "review_ready"
-    elif blocking:
+    elif blocking or source_conflict:
         status = "needs_clarification"
     else:
         status = "draft"
@@ -1349,6 +1381,7 @@ def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
         "status": status,
         "dependencies": dependencies,
         "blocking": blocking,
+        "evidence_screen": evidence_screen,
     }
 
 
@@ -1429,6 +1462,8 @@ def _candidate_digest(candidate: LearningCandidate) -> str:
         payload["decision_options"] = list(candidate.decision_options)
     if candidate.commercial_terms:
         payload["commercial_terms"] = candidate.commercial_terms
+    if candidate.exact_authority_revision:
+        payload["exact_authority_revision"] = candidate.exact_authority_revision
     return canonical_sha256(payload)
 
 
@@ -1531,6 +1566,7 @@ def build_candidate(
         authority_message_id = next(
             (message.message_id for message in reversed(evidence.messages)
              if message.authored_text), "")
+    exact_authority_revision = ""
     if evidence is not None and authority_message_id:
         authority_message = validate_authority(
             evidence, message_id=authority_message_id,
@@ -1543,6 +1579,15 @@ def build_candidate(
         # same length policy as a caller-supplied excerpt.
         if automatic_excerpt:
             authority_excerpt = _bounded(authority_message.authored_text, 500)
+        if (
+            authority_excerpt == authority_message.authored_text
+            and len(authority_excerpt) <= 500
+            and _EXACT_MONEY_ASSERTION.fullmatch(authority_excerpt)
+            and evidence.workspace_id == workspace_id
+            and (evidence.tenant_id or evidence.workspace_id) == tenant_id
+            and evidence.thread_id == thread_id
+        ):
+            exact_authority_revision = authority_message.revision
     method_model = (
         method if isinstance(method, MethodSpec)
         else MethodSpec.model_validate(method or {}))
@@ -1600,6 +1645,7 @@ def build_candidate(
             evidence.coverage.model_dump(mode="json") if evidence else {}),
         authority_message_id=str(authority_message_id or ""),
         authority_excerpt=_bounded(authority_excerpt, 500),
+        exact_authority_revision=exact_authority_revision,
         created_by=str(created_by or ""),
     )
     return refresh_candidate(candidate)
@@ -2940,6 +2986,7 @@ def review_payload(candidate: LearningCandidate) -> Dict[str, Any]:
         "revision": candidate.revision,
         "digest": _candidate_digest(candidate),
         "review_ready": readiness["review_ready"],
+        "evidence_screen": readiness["evidence_screen"],
         "source_kind": candidate.source_kind,
         "source_scope": candidate.source_scope,
         "source_owner_id": candidate.source_owner_id,

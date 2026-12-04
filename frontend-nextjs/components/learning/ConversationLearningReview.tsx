@@ -1892,6 +1892,12 @@ function ScopedConversationLearningReview({
               <dl className="mt-1 grid gap-x-3 gap-y-1 sm:grid-cols-2">
                 {savedTermFields.map((field) => {
                   const term = savedCommercialTerms[field.key]!;
+                  const sourceVerdict = review.evidence_screen?.[field.key];
+                  const sourceLabel = sourceVerdict === "matches_source"
+                    ? "Matches source statement"
+                    : sourceVerdict === "conflicts_with_source"
+                      ? "Conflicts with source statement"
+                      : "Source match unresolved";
                   const displayValue = field.key === "tax_rate" || field.key === "gross_margin"
                     ? normalizeCommercialRate(term.value, field.key) ?? term.value
                     : field.key === "tax_basis"
@@ -1910,6 +1916,9 @@ function ScopedConversationLearningReview({
                         {displayValue}
                         {field.monetary && term.currency
                           ? ` ${term.currency}` : ""}
+                        {sourceVerdict && (
+                          <span className="block text-sm">{sourceLabel}</span>
+                        )}
                       </dd>
                     </div>
                   );
@@ -2252,7 +2261,10 @@ function ScopedConversationLearningReview({
           ) : null}
           {!review.review_ready ? (
             <p className="flex items-center gap-1 text-amber-700" data-testid="learning-blocked">
-              <AlertTriangle className="h-3 w-3" /> Resolve the required questions before promotion.
+              <AlertTriangle className="h-3 w-3" />
+              {Object.values(review.evidence_screen ?? {}).includes("conflicts_with_source")
+                ? "Resolve the source conflict before confirming this lesson."
+                : "Resolve the required questions before promotion."}
             </p>
           ) : null}
             </>
