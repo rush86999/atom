@@ -5459,6 +5459,7 @@ class MiniAppAsset(Base):
     canvas_id = Column(String, ForeignKey("canvases.id", ondelete="CASCADE"), nullable=False, index=True)
     tenant_id = Column(String, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
     key = Column(String(500), nullable=False)  # logical, app-visible name
+    storage_key = Column(String(500), nullable=True)  # immutable generation; NULL for legacy rows
     uri = Column(String(1000), nullable=False)  # s3://bucket/... or local path
     content_type = Column(String(100), nullable=True)
     size = Column(Integer, default=0)

@@ -3569,15 +3569,20 @@ async def _verify_mini_app_run(ctx: Dict[str, Any]) -> OracleResult:
         receipt = row.result_json if row is not None else None
         records_match = False
         if isinstance(receipt, dict):
-            if receipt.get("kind") == "mini_app_state":
-                records_match = True
-            elif receipt.get("kind") == "mini_app_state_records":
-                from core.mini_app_service import _record_snapshot_digest
+            from core.mini_app_service import _asset_receipt_matches, _record_snapshot_digest
 
-                expected_records = receipt.get("records_sha256")
-                records_match = bool(
+            kind = receipt.get("kind")
+            expected_records = receipt.get("records_sha256")
+            records_match = kind in {"mini_app_state", "mini_app_state_records", "mini_app_state_assets"}
+            if expected_records is not None or kind == "mini_app_state_records":
+                records_match = records_match and bool(
                     expected_records and expected_records == _record_snapshot_digest(db, canvas_id)
                     and ("record_results" not in ctx or ctx["record_results"] == receipt.get("record_results"))
+                )
+            if kind == "mini_app_state_assets":
+                records_match = records_match and (
+                    _asset_receipt_matches(db, tenant, canvas_id, receipt.get("asset_effects"))
+                    and ("op_results" not in ctx or ctx["op_results"] == receipt.get("op_results"))
                 )
         return canvas, state, logic, row, records_match
 
