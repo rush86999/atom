@@ -440,3 +440,12 @@ joins to a read-only check for one execution, assignment and receipt.
 Static checks passed, and the receipt verifier accepted a retained scratch
 copy and refused a changed browser assignment. A fresh hosted pass is
 still required. The verification branch is separate from PR #1159.
+
+The graduation diagnostic was dispatched once on `b7d46943a` as
+[run 47239963942](https://github.com/rush86999/atom/actions/runs/47239963942),
+job `144728802272`. The invoice push-triggered
+[run 47240681571](https://github.com/rush86999/atom/actions/runs/47240681571)
+uses harness commit `4ac748a70`, with exact product commit `87acf13b8`.
+Invoice workflow follow-up `16cba4b20` pins the same product commit and
+adds manual dispatch. Use the existing invoice run while it is queued
+or active. Neither hosted browser result has passed at this checkpoint.
