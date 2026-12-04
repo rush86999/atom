@@ -3736,21 +3736,29 @@ def _journal_commercial_terms(
     return lesson
 
 
+@pytest.mark.parametrize(
+    "margin, echo_in_request", [(None, False), ("0.20", True), ("0.20", False)])
 def test_employee_objective_consumes_reviewed_commercial_terms(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, margin, echo_in_request):
     """A matched reviewed term reaches the proposal and the quote receipt."""
+    from core.conversation_learning import normalize_commercial_terms
     from core.employee_adaptation import WorkAdaptationProposal
     from core.employee_work_requests import (
-        MoneyTerm, QuoteCalculationRequest, QuoteColumns, TaxTerm,
+        GrossMarginTerm, MoneyTerm, QuoteCalculationRequest, QuoteColumns, TaxTerm,
     )
 
     _scotch_catalog(route_env, tmp_path, monkeypatch)
     agent_id = _commercial_terms_agent(route_env)
-    lesson = _journal_commercial_terms(route_env, agent_id, {
+    terms_to_review = {
         "currency": {"value": "USD"},
         "freight": {"value": "20.00", "currency": "USD"},
         "tax_basis": {"value": "none"},
-    }, context={"customer": "Acme"})
+    }
+    if margin is not None:
+        terms_to_review["gross_margin"] = {"value": margin}
+    lesson = _journal_commercial_terms(
+        route_env, agent_id, normalize_commercial_terms(terms_to_review),
+        context={"customer": "Acme"})
 
     async def initial(context, **_kwargs):
         return {
@@ -3776,6 +3784,12 @@ def test_employee_objective_consumes_reviewed_commercial_terms(
         # stays free of term values so reviewed teaching remains authority.
         currency = terms["currency"]["value"]
         freight_value = terms["freight"]["value"]
+        margin_request = None
+        if margin is not None:
+            assert terms["gross_margin"]["lesson_id"] == lesson["id"], terms
+            if echo_in_request:
+                margin_request = GrossMarginTerm(
+                    value=terms["gross_margin"]["value"], authority_ref="gross_margin")
         request = QuoteCalculationRequest(
             operation="quote_calculation",
             source_step_id="source-1",
@@ -3788,6 +3802,7 @@ def test_employee_objective_consumes_reviewed_commercial_terms(
                 value=freight_value, currency=currency,
                 authority_ref="freight"),
             tax=TaxTerm(basis="none", authority_ref="tax_basis"),
+            gross_margin=margin_request,
             reason="calculate the reviewed quote",
         )
         return {
@@ -3842,7 +3857,7 @@ def test_employee_objective_consumes_reviewed_commercial_terms(
 
     calc = next(step for step in internal["steps"]
                 if step.get("adapter") == "quote.calculate")
-    assert calc["result"]["value"] == "105.00"
+    assert calc["result"]["value"] == ("131.25" if margin is not None else "105.00")
     receipt = calc["inputs"]["term_receipt"]
     assert receipt["freight"]["lesson_id"] == lesson["id"]
     assert receipt["freight"]["lesson_digest"]
@@ -3850,6 +3865,11 @@ def test_employee_objective_consumes_reviewed_commercial_terms(
         "reviewed_commercial_terms")
     assert receipt["freight"]["provenance"]["reviewed_by"] == "owner-1"
     assert receipt["freight"]["provenance"]["candidate_id"]
+
+    if margin is not None:
+        assert receipt["gross_margin"]["lesson_id"] == lesson["id"]
+        assert receipt["gross_margin"]["value"] == margin
+        assert calc["result"]["calculation_receipt"]["landed_cost"] == "105.00"
 
 
 def test_employee_objective_term_context_mismatch_keeps_run_local_terms(

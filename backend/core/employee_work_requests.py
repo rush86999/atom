@@ -46,6 +46,15 @@ class TaxTerm(BaseModel):
     authority_ref: str = Field(min_length=1, max_length=300)
 
 
+class GrossMarginTerm(BaseModel):
+    """An accepted gross-margin fraction over landed cost."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(min_length=1, max_length=80)
+    authority_ref: str = Field(min_length=1, max_length=300)
+
+
 class QuoteColumns(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -70,6 +79,7 @@ class QuoteCalculationRequest(BaseModel):
     currency: str = Field(min_length=1, max_length=20)
     freight: MoneyTerm
     tax: TaxTerm = Field(default_factory=lambda: TaxTerm(basis="none"))
+    gross_margin: Optional[GrossMarginTerm] = None
     #: Already-applied document reads whose discount terms govern this quote.
     #: Omit to let the compiler consider every accepted document read. The
     #: compiler extracts the rate/scope from the document text; the model never

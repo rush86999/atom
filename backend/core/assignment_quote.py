@@ -26,14 +26,17 @@ from core.assignment_executor import (
 from core.employee_money_terms import (
     ROLE_CURRENCY,
     ROLE_FREIGHT_AMOUNT,
+    ROLE_GROSS_MARGIN,
     ROLE_TAX_AMOUNT,
     ROLE_TAX_EXEMPTION,
     ROLE_TAX_RATE,
     TermContractError,
+    applicable_gross_margin_key,
     canonical_role,
     resolve_accepted_term,
     same_role_value,
     source_identity,
+    validate_role_value,
 )
 
 #: Currencies are data. They are validated for structural identity, never
@@ -511,6 +514,7 @@ def calculate_line_items(
     scale: int = 2,
     rounding_authority: str = "currency_minor_unit",
     source_evidence: Optional[Sequence[Dict[str, Any]]] = None,
+    gross_margin: Optional[Decimal] = None,
 ) -> Dict[str, Any]:
     """Compute a line-item document total with an exact receipt."""
     if not isinstance(line_items, (list, tuple)) or not line_items:
@@ -683,6 +687,29 @@ def calculate_line_items(
         freight_value = _decimal(freight, "freight")
         if freight_value < 0:
             raise QuoteInputError("freight must not be negative")
+        subtotal = sum((Decimal(row["net"]) for row in computed), Decimal("0"))
+        landed_cost = subtotal + freight_value
+        selling_subtotal = landed_cost
+        if gross_margin is not None:
+            from core.pricing_calculation import (
+                Money, PolicyStep, PricingInputs, SourceRef, TaughtPolicy, run_policy,
+            )
+
+            pricing = run_policy(
+                TaughtPolicy(
+                    policy_id="quote-gross-margin", name="Accepted gross margin",
+                    steps=[PolicyStep("apply_margin", {"percent": gross_margin * 100})],
+                    provenance="validated quote term",
+                ),
+                PricingInputs(
+                    base=Money(landed_cost, currency),
+                    source=SourceRef(kind="assignment_result", reference="quote_landed_cost"),
+                ),
+            )
+            if pricing.status != "succeeded" or pricing.proposed is None:
+                raise QuoteInputError(
+                    "accepted quote gross margin could not be applied")
+            selling_subtotal = Decimal(_money_text(pricing.proposed.amount, scale))
         if not isinstance(tax, dict):
             raise QuoteInputError(
                 "tax must be an explicit descriptor, e.g. {'basis':'none'}")
@@ -699,8 +726,8 @@ def calculate_line_items(
             if rate < 0 or rate > 1:
                 raise QuoteInputError(
                     "tax.rate must be a fraction between 0 and 1")
-            tax_amount = sum(
-                (Decimal(row["net"]) for row in computed), Decimal("0")) * rate
+            taxable_amount = selling_subtotal if gross_margin is not None else subtotal
+            tax_amount = taxable_amount * rate
             tax_ref = {
                 "basis": "rate",
                 "rate": str(rate),
@@ -712,8 +739,7 @@ def calculate_line_items(
         if tax_amount < 0:
             raise QuoteInputError("tax must not be negative")
 
-        subtotal = sum((Decimal(row["net"]) for row in computed), Decimal("0"))
-        total = subtotal + freight_value + tax_amount
+        total = selling_subtotal + tax_amount
         receipt = {
             "currency": currency,
             "rounding": mode,
@@ -749,6 +775,12 @@ def calculate_line_items(
                 if isinstance(rule, dict)
             ],
         }
+        if gross_margin is not None:
+            receipt.update({
+                "selling_subtotal": _money_text(selling_subtotal, scale),
+                "gross_margin": str(gross_margin),
+                "landed_cost": _money_text(landed_cost, scale),
+            })
         return {
             "status": "applied",
             "summary": (
@@ -757,13 +789,14 @@ def calculate_line_items(
             "value": receipt["total"],
             "unit": currency,
             "currency": currency,
-            "expression": " + ".join(
-                [f"{row['quantity']}*{row['unit_price']}" for row in computed]
-                + ["freight"]
-            ),
-            "rows": computed,
+            "expression": ("customer quote total" if gross_margin is not None
+                           else " + ".join(
+                               [f"{row['quantity']}*{row['unit_price']}" for row in computed]
+                               + ["freight"])),
+            "rows": computed if gross_margin is None else [],
             "subtotals": {currency: {
-                "value": receipt["subtotal"], "rows": len(computed)}},
+                "value": receipt.get("selling_subtotal", receipt["subtotal"]),
+                "rows": len(computed)}},
             "values": [{"currency": currency, "value": receipt["total"]}],
             "operation": "line_items",
             "measure": "quote_total",
@@ -1199,7 +1232,8 @@ def _resolve_current_term(
 
 def _validate_term_receipt(
     receipt: Any, currency: str, freight: Any, tax: Any,
-    context: Optional[Dict[str, Any]] = None,
+    context: Optional[Dict[str, Any]] = None, *,
+    gross_margin: Optional[Decimal] = None,
 ) -> Dict[str, Any]:
     """Revalidate compiled money-term provenance at consumption.
 
@@ -1265,6 +1299,16 @@ def _validate_term_receipt(
             expected_value=expected, expected_currency=currency,
             roles=((ROLE_TAX_RATE,) if basis == "rate"
                    else (ROLE_TAX_AMOUNT,)))
+    margin_term = receipt.get("gross_margin")
+    if gross_margin is not None:
+        if not isinstance(margin_term, dict):
+            raise QuoteInputError("quote term receipt has no gross margin provenance")
+        _resolve_current_term(
+            margin_term, context=context, label="quote gross margin",
+            expected_value=gross_margin, expected_currency=currency,
+            roles=(ROLE_GROSS_MARGIN,))
+    elif margin_term is not None:
+        raise QuoteInputError("quote gross margin input differs from its accepted term")
     return receipt
 
 
@@ -1280,6 +1324,20 @@ async def _quote_calculate(
 ) -> Dict[str, Any]:
     try:
         merged_inputs = _merge_resolved_discount_inputs(inputs, context)
+        gross_margin = None
+        if "gross_margin" in merged_inputs:
+            gross_margin = validate_role_value(
+                ROLE_GROSS_MARGIN, merged_inputs["gross_margin"])
+        assignment = context.get("assignment") or {}
+        teaching = context.get("teaching") or assignment.get("teaching_snapshot") or {}
+        taught_margin = applicable_gross_margin_key(teaching)
+        if taught_margin:
+            term_receipt = merged_inputs.get("term_receipt") or {}
+            bound_margin = term_receipt.get("gross_margin") if isinstance(term_receipt, dict) else None
+            if (gross_margin is None or not isinstance(bound_margin, dict)
+                    or bound_margin.get("source") != "teaching"
+                    or bound_margin.get("basis") != taught_margin):
+                raise QuoteInputError("quote omitted or replaced its applicable gross margin")
         result = calculate_line_items(
             line_items=merged_inputs.get("line_items") or [],
             currency=str(merged_inputs.get("currency") or ""),
@@ -1293,9 +1351,11 @@ async def _quote_calculate(
                 merged_inputs.get("rounding_authority")
                 or "currency_minor_unit"),
             source_evidence=merged_inputs.get("source_evidence") or [],
+            gross_margin=gross_margin,
         )
         receipt = merged_inputs.get("term_receipt")
-        if receipt is None and merged_inputs.get("term_binding_required"):
+        if receipt is None and (
+                merged_inputs.get("term_binding_required") or gross_margin is not None):
             raise QuoteInputError(
                 "compiled quote term provenance is missing; recompile the "
                 "work request")
@@ -1303,12 +1363,12 @@ async def _quote_calculate(
             result["term_receipt"] = _validate_term_receipt(
                 receipt, str(merged_inputs.get("currency") or ""),
                 merged_inputs.get("freight"), merged_inputs.get("tax"),
-                context)
+                context, gross_margin=gross_margin)
         return result
     except NeedsContext as exc:
         _bind_quote_gap(exc.gap, inputs, context)
         raise
-    except QuoteInputError as exc:
+    except (QuoteInputError, TermContractError) as exc:
         gap = {
             "concept": "quote_input",
             "reason": str(exc),

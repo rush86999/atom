@@ -742,6 +742,7 @@ describe("ConversationLearningReview correction", () => {
       commercial_terms: {
         currency: { value: "EUR" },
         freight: { value: "125.00", currency: "EUR" },
+        gross_margin: { value: "0.2" },
         tax_rate: { value: "0.21" },
         tax_amount: { value: "26.25", currency: "EUR" },
         tax_basis: { value: "none" },
@@ -758,6 +759,8 @@ describe("ConversationLearningReview correction", () => {
       "Currency: EUR");
     expect(screen.getByTestId("learning-term-freight")).toHaveTextContent(
       "Freight: 125.00 EUR");
+    expect(screen.getByTestId("learning-term-gross-margin")).toHaveTextContent(
+      "Gross margin: 0.2");
     expect(screen.getByTestId("learning-term-tax-rate")).toHaveTextContent(
       "Tax rate: 0.21");
     expect(screen.getByTestId("learning-term-tax-amount")).toHaveTextContent(
@@ -799,11 +802,22 @@ describe("ConversationLearningReview correction", () => {
     fireEvent.change(screen.getByTestId("learning-terms-tax-basis"), {
       target: { value: "none" },
     });
+    fireEvent.change(screen.getByTestId("learning-terms-gross-margin"), {
+      target: { value: "100%" },
+    });
+    fireEvent.click(screen.getByTestId("learning-draft-button"));
+    expect(await screen.findByText("Gross margin must be at least 0% and below 100%."))
+      .toBeInTheDocument();
+    expect(createCandidate).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("learning-terms-gross-margin"), {
+      target: { value: "20%" },
+    });
     fireEvent.click(screen.getByTestId("learning-draft-button"));
 
     await waitFor(() => expect(createCandidate).toHaveBeenCalledTimes(1));
     expect(createCandidate.mock.calls[0][0].commercial_terms).toEqual({
       freight: { value: "15.50", currency: "EUR" },
+      gross_margin: { value: "0.2" },
       tax_rate: { value: "0.2" },
       tax_basis: { value: "none" },
     });
@@ -829,6 +843,9 @@ describe("ConversationLearningReview correction", () => {
       screen.getByTestId("learning-terms-freight-currency"),
       { target: { value: "" } },
     );
+    fireEvent.change(screen.getByTestId("learning-terms-gross-margin"), {
+      target: { value: "" },
+    });
     fireEvent.change(screen.getByTestId("learning-terms-tax-rate"), {
       target: { value: "" },
     });
