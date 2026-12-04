@@ -288,7 +288,14 @@ class EmbeddingService:
                 from fastembed import TextEmbedding
 
                 logger.info(f"Loading FastEmbed model: {model}")
-                client = TextEmbedding(model_name=model)
+                offline = any(
+                    os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+                    for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+                )
+                if offline:
+                    client = TextEmbedding(model_name=model, local_files_only=True)
+                else:
+                    client = TextEmbedding(model_name=model)
                 EmbeddingService._FASTEMBED_CLIENTS[model] = client
             return client
 
