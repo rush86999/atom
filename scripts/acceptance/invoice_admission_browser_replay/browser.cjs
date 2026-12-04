@@ -1,8 +1,10 @@
 const { chromium, expect } = require('@playwright/test');
 const fs = require('fs');
+let checkpoint = 'start';
 (async () => {
   const front = process.env.PROJECT_FRONTEND;
   const back = process.env.NEXT_PUBLIC_API_URL;
+  checkpoint = 'launch_browser';
   const browser = await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking','--disable-default-apps','--no-first-run']});
   try {
     const page = await browser.newPage();
@@ -11,13 +13,17 @@ const fs = require('fs');
       const origin = new URL(route.request().url()).origin;
       return (origin === front || origin === back) ? route.continue() : route.abort();
     });
+    checkpoint = 'verify_source';
     const source = await (await page.request.get(back + '/_source')).json();
     if (source.source !== process.env.PROJECT_SOURCE_SHA) throw Error('Backend source mismatch');
     const editor = '/workflows/editor/htn_invoice_followup';
+    checkpoint = 'load_login';
     await page.goto(front + '/login?callbackUrl=' + encodeURIComponent(editor));
     await page.getByTestId('login-email-input').fill('project-browser@example.invalid');
     await page.getByTestId('login-password-input').fill(process.env.PROJECT_BROWSER_PASSWORD);
+    checkpoint = 'submit_login';
     await page.getByTestId('login-submit-button').press("Enter");
+    checkpoint = 'wait_for_editor';
     await expect(page).toHaveURL(new RegExp(editor+'(?:$|\\?)'), {timeout:90000});
     const attempts = [];
     let first;
@@ -37,18 +43,23 @@ const fs = require('fs');
       await page.getByLabel(/Invoice number/i).fill('INV-920');
       await page.getByRole('button', {name:'Run workflow',exact:true}).press("Enter");
     }
+    checkpoint = 'submit_invoice';
     await submit();
+    checkpoint = 'verify_first_commit';
     await expect.poll(() => first?.workflow_status).toBe('attached');
     await expect(page.locator('#__next').getByText('Failed to fetch', {exact:true})).toBeVisible();
+    checkpoint = 'reload_editor';
     await page.reload();
     const confirmation = page.waitForResponse(response =>
       response.url().endsWith('/htn_invoice_followup/execute') && response.request().method() === 'POST');
     await submit();
+    checkpoint = 'read_replay_response';
     const original = await (await confirmation).json();
     if (!attempts[0] || attempts.length !== 2 || attempts[0] !== attempts[1] ||
         original.execution_id !== first.execution_id || original.run_id !== first.run_id) {
       throw Error('Retry did not recover original execution and assignment');
     }
+    checkpoint = 'verify_assignment_link';
     await expect(page.getByRole('link',{name:'Open invoice assignment'}))
       .toHaveAttribute('href','/goal-runs/'+first.run_id);
     fs.writeFileSync(process.env.PROJECT_BROWSER_WORLD + '/browser-identities.private.json',
@@ -60,4 +71,10 @@ const fs = require('fs');
   } finally {
     await browser.close();
   }
-})().catch(error => {console.error(String(error));process.exitCode=1;});
+})().catch(error => {
+  const failureType = error?.name === 'TimeoutError' ? 'TimeoutError' : 'Error';
+  fs.writeFileSync(process.env.PROJECT_BROWSER_WORLD + '/browser-failure.json', JSON.stringify({
+    passed: false, source: process.env.PROJECT_SOURCE_SHA, checkpoint, failureType
+  }));
+  process.exitCode = 1;
+});
