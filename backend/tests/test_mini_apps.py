@@ -444,6 +444,48 @@ class TestMiniAppStorage:
         st.delete("a/b.txt")
         assert not st.exists("a/b.txt")
 
+    def test_asset_generation_migration_preserves_legacy_rows(self, tmp_path):
+        from importlib.util import module_from_spec, spec_from_file_location
+        from pathlib import Path
+
+        import sqlalchemy as sa
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+
+        migration_path = (
+            Path(__file__).resolve().parents[1]
+            / "alembic/versions/20261204_miniapp_asset_storage_key.py"
+        )
+        spec = spec_from_file_location("mini_app_asset_migration", migration_path)
+        migration = module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        engine = sa.create_engine(f"sqlite:///{tmp_path / 'legacy-assets.db'}")
+        try:
+            with engine.begin() as connection, Operations.context(MigrationContext.configure(connection)):
+                connection.exec_driver_sql("CREATE TABLE mini_app_assets (id INTEGER PRIMARY KEY)")
+                connection.exec_driver_sql("INSERT INTO mini_app_assets (id) VALUES (1)")
+                migration.upgrade()
+                migration.upgrade()
+                assert connection.exec_driver_sql(
+                    "SELECT id, storage_key FROM mini_app_assets"
+                ).one() == (1, None)
+
+                connection.exec_driver_sql(
+                    "INSERT INTO mini_app_assets (id, storage_key) VALUES (2, 'published-generation')"
+                )
+                with pytest.raises(RuntimeError, match="published mini-app asset generations"):
+                    migration.downgrade()
+                assert connection.exec_driver_sql(
+                    "SELECT storage_key FROM mini_app_assets WHERE id = 2"
+                ).scalar_one() == "published-generation"
+
+                connection.exec_driver_sql("DELETE FROM mini_app_assets WHERE id = 2")
+                migration.downgrade()
+                assert connection.exec_driver_sql("SELECT * FROM mini_app_assets").one() == (1,)
+        finally:
+            engine.dispose()
+
     def test_local_generation_is_exclusive(self, tmp_path):
         from core.mini_app_storage import LocalFileSystemBackend, MiniAppStorage, new_asset_storage_key
 
