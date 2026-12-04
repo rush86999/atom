@@ -245,6 +245,8 @@ The controlled checks do not establish production service quality or close any o
 
 ## Older draft reconciliation
 
+The merged [#1107 integration](https://github.com/rush86999/atom/pull/1107) at `90e765721` carries the original-team runtime, web surface, and fresh-session discovery from #1101, #1102 and #1103. Current main `da0b301cf` contains all changed paths from those drafts, with 48/59, 15/25 and 27/32 exact matches respectively. The merged #1107 tree had 54/59, 16/25 and 27/32 exact matches, with integration changes for later Canvas behavior and shared verification. Keep the predecessor evidence by source and use the merged integration as the product baseline. Live generation, production topology and sustained multi-worker activity remain open.
+
 At main `e45f8bb34`, all 11 net changed paths in [#1104](https://github.com/rush86999/atom/pull/1104), including the planning-status UI, verifier, tests, and retained browser evidence, match the draft head `80fc72112` byte for byte. Treat the draft as provenance. No merge or rerun is needed to bring that content to main.
 
 For #1106, #1108, #1109, and #1110, comparisons used the first parent of each current GitHub PR range and its exact head. Main matched 21/25, 8/14, 6/8, and 22/29 changed paths respectively. The remaining differences include workflow registration, current documentation, and evolved source. In particular, main has later graduation service changes through #1118 and task recovery changes through #1115. Review those exact deltas before any successor work. A raw merge of the historical stacked branches would reintroduce unrelated conflicts. No draft was closed.
