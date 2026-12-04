@@ -449,3 +449,10 @@ uses harness commit `4ac748a70`, with exact product commit `87acf13b8`.
 Invoice workflow follow-up `16cba4b20` pins the same product commit and
 adds manual dispatch. Use the existing invoice run while it is queued
 or active. Neither hosted browser result has passed at this checkpoint.
+
+## December 4 integration and browser follow-through
+
+- Main reached `7e6bbc5a9`. Exact-head and integration-tree guards recorded 17 required successes for #1153 (canonical test collection, `333d841d2`), #1156 (preserve incomplete waits, `5cc761d4c`), #1162 (Learning correction and export, `0094d62bb`), #1163 (48-hour controlled wait evidence, `23d921c8d`), #1164 (independent work across worker restart, `1490429f1`), #1154 (named WAL restore, `5aef61fc2`), #1158 (bounded character estimate, `c043c82ba`), #1167 (graduation guide, `2ecdf1e23`), and #1166 (execution timestamps, `7e6bbc5a9`). Check the corresponding main runs separately.
+- #1161 retargeted to main at `f4046adf1`. The original 24-file change is preserved and its CI ledger adds the same control. Fresh required checks and the current browser qualification remain open.
+- Invoice replay run [47240681571](https://github.com/rush86999/atom/actions/runs/47240681571) failed without a bounded artifact. Its successor [47268233326](https://github.com/rush86999/atom/actions/runs/47268233326) retains a stage and error type on failure. Keep #1159 open until the product browser evidence is available.
+- Graduation run [47239963942](https://github.com/rush86999/atom/actions/runs/47239963942) timed out waiting for the teaching Canvas. Source shows the Agents shortcut called the strict attachment wrapper without a retained intent. [#1170](https://github.com/rush86999/atom/pull/1170) `351b99695` restores the ordinary path and tests readback after a lost response. Local focused Jest passed 66 tests and frontend type checking passed. The [hosted browser](https://github.com/rush86999/atom/actions/runs/47268886393) uses identical application code and three preexisting harness files. Browser and required CI results are pending.
