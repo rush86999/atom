@@ -100,6 +100,42 @@ class TestDispatchExecute:
         assert result["backend"] == "native"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("response", "expected_ok"),
+        [
+            ({"success": False, "error": "connector refused"}, False),
+            ({"status": "error", "error": "connector refused"}, False),
+            ({"success": True, "result": []}, True),
+        ],
+    )
+    async def test_native_preserves_connector_verdict(
+        self, monkeypatch, response, expected_ok,
+    ):
+        from core.integration_registry import IntegrationRegistry
+
+        class Connector:
+            def __init__(self, tenant_id, config):
+                pass
+
+            async def execute_operation(self, action, params, context):
+                return response
+
+        monkeypatch.setattr(
+            IntegrationRegistry, "get_service_class", lambda self, service: Connector,
+        )
+        monkeypatch.setattr(disp, "_load_token_row", lambda *args: None)
+        result = await disp.dispatch(
+            "notion", "search", {}, tenant_id="t1", db=None,
+            resolved_backend=(disp.NATIVE, None, None),
+        )
+        assert result["ok"] is expected_ok
+        if expected_ok:
+            assert result["data"] == response
+        else:
+            assert result["error"] == "failed"
+            assert "data" not in result
+
+    @pytest.mark.asyncio
     async def test_piece_translates_package_name(self, monkeypatch, db_session):
         """Piece path translates 'slack' → '@activepieces/piece-slack'."""
         seen_integration_id = {}

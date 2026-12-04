@@ -175,6 +175,10 @@ async def execute_native(service: str, action: str, params: Dict[str, Any],
         except TypeError:
             instance = service_cls(config=config)
         result = await instance.execute_operation(action, params, context={"tenant_id": tenant_id})
+        if isinstance(result, dict) and (
+            result.get("success") is False or result.get("status") == "error"
+        ):
+            return {"ok": False, "error": "failed", "backend": NATIVE, "service": service, "action": action}
         return {"ok": True, "data": result, "backend": NATIVE, "service": service, "action": action}
     except Exception as e:  # noqa: BLE001
         logger.warning("native %s.%s failed: %s", service, action, e)

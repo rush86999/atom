@@ -268,7 +268,8 @@ class TestRunStatefulCallback:
         monkeypatch.setattr(svc, "get_miniapp_runtime", FakeRuntime)
 
         # Mock the unified dispatcher so no real integration is contacted.
-        async def fake_dispatch(service, action, params, *, tenant_id, db):
+        async def fake_dispatch(service, action, params, *, tenant_id, db, resolved_backend):
+            assert resolved_backend == ("native", None, None)
             return {"ok": True, "data": {"pages": [1]}, "backend": "native"}
         monkeypatch.setattr("core.mini_app_integration_dispatch.dispatch", fake_dispatch)
 
