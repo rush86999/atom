@@ -573,6 +573,21 @@ async def import_template(
             message="Failed to import template"
         )
 
+def _stock_invoice_execution_receipt(db, row, current_user, execution_id):
+    from core.execution_state_manager import INVOICE_LAUNCH_WORKFLOW_ID
+
+    if getattr(row, "workflow_id", None) != INVOICE_LAUNCH_WORKFLOW_ID:
+        return None
+    from core.invoice_launch_attachment import read_stock_invoice_receipt
+
+    receipt = read_stock_invoice_receipt(
+        db, row, actor_id=str(current_user.id), execution_id=execution_id,
+    )
+    if receipt is None:
+        raise router.not_found_error("Execution", execution_id)
+    return receipt
+
+
 @router.get(
     "/executions/{execution_id}/status",
     dependencies=[Depends(require_permission(Permission.WORKFLOW_VIEW))],
@@ -601,6 +616,10 @@ async def get_execution_status(
     )
     if not row:
         raise router.not_found_error("Execution", execution_id)
+    stock_receipt = _stock_invoice_execution_receipt(db, row, current_user, execution_id)
+    if stock_receipt is not None:
+        return stock_receipt
+
 
     return {
         "success": True,
@@ -990,6 +1009,10 @@ async def get_execution_results(
     )
     if not row:
         raise router.not_found_error("Execution", execution_id)
+    stock_receipt = _stock_invoice_execution_receipt(db, row, current_user, execution_id)
+    if stock_receipt is not None:
+        return stock_receipt
+
 
     context = _safe_json_loads(row.context)
     if not isinstance(context, dict):
@@ -1039,6 +1062,65 @@ async def get_execution_results(
     }
 
 
+async def _execute_stock_invoice_template(current_user, db, parameters, request):
+    from sqlalchemy.orm import sessionmaker
+
+    from core.execution_state_manager import InvoiceLaunchConflict, get_state_manager
+    from core.invoice_launch_attachment import (
+        advance_stock_invoice_reservation, read_stock_invoice_receipt,
+    )
+    from core.models import WorkflowExecution
+
+    body_key = parameters.get("idempotency_key")
+    header_key = request.headers.get("Idempotency-Key") if request is not None else None
+    if header_key is not None and "idempotency_key" in parameters and header_key != body_key:
+        raise HTTPException(422, "Conflicting invoice request keys")
+    number = parameters.get("invoice_number")
+    key = header_key if header_key is not None else body_key
+    if (not isinstance(number, str) or not number.strip() or len(number) > 120
+            or not isinstance(key, str) or not key.strip() or len(key) > 255):
+        raise HTTPException(422, "A valid invoice number and request key are required")
+    owner_id = parameters.get("account_owner_user_id")
+    if owner_id is not None and (
+        not isinstance(owner_id, str) or not owner_id.strip() or len(owner_id) > 128
+    ):
+        raise HTTPException(422, "A valid account owner or null is required")
+
+    identity = {
+        "user_id": str(current_user.id),
+        "workspace_id": current_user.workspace_id,
+        "tenant_id": current_user.tenant_id,
+    }
+    if any(not value for value in identity.values()):
+        raise HTTPException(403, "Invoice launch scope is required")
+    manager = get_state_manager()
+    try:
+        execution_id, _ = await manager.reserve_invoice_launch(
+            number, identity=identity, idempotency_key=key,
+            account_owner_user_id=owner_id,
+        )
+    except InvoiceLaunchConflict as exc:
+        raise HTTPException(409, "Request key already belongs to another invoice launch") from exc
+    except PermissionError as exc:
+        raise HTTPException(403, "Invoice launch authority is unavailable") from exc
+
+    sessions = sessionmaker(bind=db.get_bind())
+    try:
+        await advance_stock_invoice_reservation(execution_id, sessions)
+    except InvoiceLaunchConflict as exc:
+        raise HTTPException(409, "Invoice reservation changed; inspect the original execution") from exc
+    except PermissionError as exc:
+        raise HTTPException(403, "Invoice launch authority changed") from exc
+    with sessions() as fresh:
+        row = fresh.get(WorkflowExecution, execution_id)
+        receipt = (read_stock_invoice_receipt(
+            fresh, row, actor_id=identity["user_id"], execution_id=execution_id,
+        ) if row is not None else None)
+    if receipt is None or not receipt["success"]:
+        raise HTTPException(503, "Invoice reservation readback is unavailable")
+    return {**receipt, "workflow_status": receipt["status"].lower()}
+
+
 @router.post(
     "/{template_id}/execute",
     dependencies=[Depends(require_permission(Permission.WORKFLOW_RUN))],
@@ -1075,6 +1157,16 @@ async def execute_template(
         if selected_template is None:
             raise ValueError(f"Template {template_id} not found")
         template = deepcopy(selected_template)
+
+        from core.execution_state_manager import INVOICE_LAUNCH_WORKFLOW_ID
+
+        if (template_id == INVOICE_LAUNCH_WORKFLOW_ID
+                and getattr(template, "template_id", None) == template_id
+                and ("idempotency_key" in (parameters or {})
+                     or (request is not None and "Idempotency-Key" in request.headers))):
+            return await _execute_stock_invoice_template(
+                current_user, db, parameters or {}, request,
+            )
 
         # 1. Instantiate the template (validates required inputs and keeps the
         # native editor contract). The generated id is only used by the

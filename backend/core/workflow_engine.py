@@ -1498,6 +1498,8 @@ class WorkflowEngine:
         user_id: str,
         workspace_id: str,
         tenant_id: str,
+        *,
+        stable_review_id: bool = False,
     ) -> Optional[str]:
         """TASK-LEVEL admission before the workflow's first step/model call.
 
@@ -1586,7 +1588,7 @@ class WorkflowEngine:
                 # decision every resume attempt for the same execution/task.
                 from core.models import HITLAction
 
-                pending = (
+                pending = () if stable_review_id else (
                     db.query(HITLAction)
                     .filter(
                         HITLAction.action_type == NEVER_TASK_ADMISSION_ACTION,
@@ -1618,6 +1620,17 @@ class WorkflowEngine:
                         extra={"workflow_id": workflow.get("id")},
                     )
                     decision_params["task_input"] = str(task_material)[:2000]
+                    review_identity = {}
+                    if stable_review_id:
+                        material = json.dumps([
+                            tenant_id, workspace_id, owner_user_id, agent_id,
+                            execution_id, workflow.get("id"),
+                            decision_params["task_fingerprint"],
+                            decision_params["rule_bindings"],
+                        ], sort_keys=True, separators=(",", ":"))
+                        review_identity["approval_id"] = str(uuid.uuid5(
+                            uuid.NAMESPACE_URL, "atom:workflow-task-review:" + material,
+                        ))
                     action_id = governance.request_approval(
                         agent_id=agent_id,
                         action_type=NEVER_TASK_ADMISSION_ACTION,
@@ -1632,6 +1645,7 @@ class WorkflowEngine:
                             "user_id": owner_user_id,
                         },
                         user_id=owner_user_id,
+                        **review_identity,
                     )
                 else:
                     action_id = analytics_task.id
@@ -1658,6 +1672,47 @@ class WorkflowEngine:
             await self.state_manager.update_execution_status(
                 execution_id, "PAUSED", error=reason)
             return "paused"
+
+    async def review_reserved_invoice_launch(self, execution_id: str) -> str:
+        """Evaluate task-level review for a verified stock invoice reservation."""
+        from core.execution_state_manager import InvoiceLaunchConflict
+        from core.invoice_reminder_plan import stock_invoice_review_material
+        from core.task_classification import (
+            begin_task_profile_boundary,
+            bind_task_profile,
+            build_workflow_task_profile,
+            end_task_profile_boundary,
+            reset_task_profile,
+        )
+
+        snapshot = await self.state_manager.read_invoice_launch_snapshot(execution_id)
+        if snapshot is None or snapshot["status"] not in ("PENDING", "PAUSED"):
+            raise InvoiceLaunchConflict("Invoice reservation is not awaiting admission")
+
+        identity = snapshot["identity"]
+        workflow, _ = stock_invoice_review_material(snapshot)
+        boundary = begin_task_profile_boundary(None)
+        token = None
+        try:
+            token = bind_task_profile(None, build_workflow_task_profile(workflow))
+            review = await self._admit_never_autonomous_task(
+                execution_id, workflow, {}, identity["user_id"],
+                identity["workspace_id"], identity["tenant_id"],
+                stable_review_id=True,
+            )
+        finally:
+            try:
+                if token is not None:
+                    reset_task_profile(token)
+            finally:
+                end_task_profile_boundary(boundary)
+        current = await self.state_manager.read_invoice_launch_snapshot(execution_id)
+        if (current is None or current["status"] not in ("PENDING", "PAUSED")
+                or any(current[key] != snapshot[key] for key in (
+                    "identity", "invoice_number", "account_owner_user_id",
+                ))):
+            raise InvoiceLaunchConflict("Invoice reservation changed during review")
+        return "paused" if review == "paused" else "ready_for_attachment"
 
     async def _run_execution(self, execution_id: str, workflow: Dict[str, Any]) -> None:
         """Bind the workflow's canonical task profile for the whole run.

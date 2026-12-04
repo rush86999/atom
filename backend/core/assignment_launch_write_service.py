@@ -98,7 +98,15 @@ def current_launch_scope(db, actor_user):
             'tenant_id': actor['tenant_id']}
 
 
-def original_launch_allows_execution(run_id, session_factory):
+def _original_source_link_matches(db, run_id, actor, extra):
+    if "source_link" not in extra:
+        return True
+    from core.invoice_launch_attachment import verify_invoice_assignment_link
+
+    return verify_invoice_assignment_link(db, run_id, actor, extra["source_link"])
+
+
+def original_launch_allows_execution(run_id, session_factory, *, source_execution_id=None):
     """Fresh admission proof for the ordinary executor and startup recovery.
 
     Failure is a hold, never a repair, replacement task or automatic retry.
@@ -138,8 +146,13 @@ def original_launch_allows_execution(run_id, session_factory):
                     or metadata.get('request_digest') != frame.get('request_digest')
                     or not decisions._feedback_authority_matches(expected, actor)):
                 return False
+            if source_execution_id is not None:
+                source = expected["extra"].get("source_link")
+                if not isinstance(source, dict) or source.get("execution_id") != source_execution_id:
+                    return False
             state = _material(db, run_id, actor)
             return (state is not None
+                    and _original_source_link_matches(db, run_id, actor, expected['extra'])
                     and decisions._state_digest({'state': state, 'decision': expected['extra']})
                     == expected['result_digest']
                     and decisions._verify_audit(db, expected).get('status') == 'verified')
@@ -148,7 +161,8 @@ def original_launch_allows_execution(run_id, session_factory):
 
 
 async def admit_original_launch(db, *, actor_user, key, payload, prepare,
-                                executor_factory, read_only=False, cancel_only=False, expected_scope=None):
+                                executor_factory, read_only=False, cancel_only=False, expected_scope=None,
+                                stage_source_link=None):
     """Atomically stage goal/run/plan and receipt, or inspect the original.
 
     The original payload is captured before preparation can fill derived fields.
@@ -216,6 +230,9 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
                      if cancelled else _material(fresh, run_id, current))
             if state is None or decisions._state_digest(
                     {'state': state, 'decision': expected['extra']}) != expected['result_digest']:
+                return None
+            if not cancelled and not _original_source_link_matches(
+                    fresh, run_id, current, expected['extra']):
                 return None
             common = {'run_id': run_id, 'actor_id': actor['id'],
                       'workspace_id': actor['workspace_id'], 'tenant_id': actor['tenant_id']}
@@ -292,6 +309,8 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
                 run_id, sealed_frame, parameters['task_lifecycle'])
             parameters['original_assignment_launch'] = sealed_frame
             staged.parameters = parameters
+            if stage_source_link is not None:
+                extra["source_link"] = stage_source_link(run_id)
             state = _material(db, run_id, actor)
             success = {**common, 'plan_revision': frame['plan_revision'],
                        'teaching_revision': frame['teaching_revision']}
