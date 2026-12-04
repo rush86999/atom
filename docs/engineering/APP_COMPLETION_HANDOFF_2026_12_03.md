@@ -410,3 +410,12 @@ The isolated backend suite for #1163 passed its hosted information-wait and
 source-trigger controls. Its final backend and Quickstart gates remain queued.
 Re-resolve the current main and exact PR head before using any preview for
 a merge. Required check results and the review decision remain separate gates.
+
+The section-link follow-up supersedes the #1169 head and preview above.
+The current head is `68b67413651bda1d2d5e6cf90dbd7bf1e7fa0372`, with
+reviewed preview `d014a871c121b9d69e185d6b20cb93172da20437` on the same
+main. The final static audit covered 201 Markdown documents, 814 local
+file or directory references and 143 Markdown section references, with
+zero unresolved targets. GitGuardian passed on this head. Actions CI
+and Docker had not appeared at the check, so the older workflow links
+above are historical and must not qualify the new commit.
