@@ -37,6 +37,8 @@ The static route scan at main `252a8b68f` found 866 mutation declarations, 383 m
 
 [Draft #1178](https://github.com/rush86999/atom/pull/1178) at `7ec95f644` is stacked on the asset-generation branch. Guest callbacks use the same backend and MCP server that cleared the scope gate, and dispatch the exact advertised tool name chosen by the resolver. The focused selection passed 28 cases on Python 3.11 and Python 3.14 with controlled adapters, including a catalogue that advertises only the dotted alias. Simulated parent squashes on main `92fb5ddda` preserve the callback patch byte for byte in preview tree `fb2d38f9d8a3b3819e54304cfbca3a3aafb3218e`. No live provider or remote effect was exercised. The durable parent run still needs provider-backed reconciliation of external effects.
 
+The current draft heads are #1177 `47f893158` and #1178 `0e27dd476`. The former registers the minimum-SDK step in all required CI ledgers. The latter adds the dispatcher tests to the existing mini-app authority step and updates its ledger. The full backend CI contract passed 692 cases on #1178. On main `92fb5ddda`, simulated parent squashes preserve normalized patch content in trees `e0736ec01dbdf3c94ed337a4aa0c33fcb86bf328` and `98ba8c698dafa6dc52c5a28078b5f7cb87603fac`, respectively. Hosted runs for these stacked drafts remain pending.
+
 The passing invoice run used Playwright-managed Chromium. Its original summary used a static Chrome label, which the new harness corrects. The replay proves recovery of the original execution and linked assignment after a lost response. Live sending, settlement and an elapsed-day invoice follow-up require separate evidence.
 
 ## Latest verified checkpoint — December 3, 19:58 UTC
