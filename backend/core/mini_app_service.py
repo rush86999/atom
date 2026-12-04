@@ -29,6 +29,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
+from sqlalchemy import Text, cast
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.mini_app_runtime import get_miniapp_runtime, get_miniapp_rootfs_dir, is_docker_dev_selected
@@ -1081,6 +1083,27 @@ def _read_state(db: Session, canvas_id: str) -> Tuple[Dict[str, Any], int]:
     return dict(row.state or {}), int(row.version or 0)
 
 
+def _read_state_snapshot(db: Session, canvas_id: str):
+    from core.models import CanvasState
+
+    return db.query(
+        CanvasState.id, CanvasState.tenant_id, CanvasState.state,
+        CanvasState.version, cast(CanvasState.state, Text).label("state_text"),
+    ).filter(CanvasState.canvas_id == canvas_id).one_or_none()
+
+
+def _expected_state_row(db: Session, canvas_id: str, snapshot):
+    from core.models import CanvasState
+
+    return db.query(CanvasState).filter(
+        CanvasState.canvas_id == canvas_id,
+        CanvasState.id == snapshot.id,
+        CanvasState.tenant_id == snapshot.tenant_id,
+        CanvasState.version == snapshot.version,
+        cast(CanvasState.state, Text) == snapshot.state_text,
+    )
+
+
 def _wrap_source(source: str) -> str:
     """Wrap app source so it runs in a ``try:`` block.
 
@@ -1685,7 +1708,13 @@ async def run_stateful(
                 )
 
             manifest = app.manifest or {}
-            if initial_state is not None:
+            state_snapshot = _read_state_snapshot(db, canvas_id) if persist else None
+            if persist:
+                current_state, version = (
+                    (dict(state_snapshot.state or {}), state_snapshot.version)
+                    if state_snapshot is not None else ({}, 0)
+                )
+            elif initial_state is not None:
                 current_state, version = dict(initial_state), 0
             else:
                 current_state, version = _read_state(db, canvas_id)
@@ -1830,8 +1859,52 @@ async def run_stateful(
                     "exit_code": exit_code,
                 }
 
+            def stale_state(storage_results=(), record_results=()):
+                return {
+                    "success": False,
+                    "error": "Canvas state changed during the mini-app run.",
+                    "error_code": "MINI_APP_STALE_STATE",
+                    "http_status": 409,
+                    "op_results": list(storage_results),
+                    "record_results": list(record_results),
+                    "callbacks": meta.get("callbacks", []),
+                }
+
             new_state = current_state
             op_results: List[Dict[str, Any]] = []
+            record_results: List[Dict[str, Any]] = []
+
+            def claim_state_snapshot():
+                if state_snapshot is None:
+                    return _read_state_snapshot(db, canvas_id) is None
+                return _expected_state_row(db, canvas_id, state_snapshot).update(
+                    {CanvasState.version: CanvasState.version}, synchronize_session=False,
+                ) == 1
+
+            def reclaim_local_write():
+                # A preceding effect may have committed the transaction and
+                # released its authority and state claims.
+                if not op_results and not record_results:
+                    return None
+                try:
+                    _authority_check()
+                    require_canvas_write(db, canvas_id, actor)
+                except CanvasAuthorityError as exc:
+                    db.rollback()
+                    return {
+                        "success": False,
+                        "error": str(exc),
+                        "http_status": exc.status_code,
+                        "error_code": exc.code,
+                        "op_results": op_results,
+                        "record_results": record_results,
+                        "callbacks": meta.get("callbacks", []),
+                    }
+                if not claim_state_snapshot():
+                    db.rollback()
+                    return stale_state(op_results, record_results)
+                return None
+
             if persist and envelope is not None:
                 # A persisting run is a canvas WRITE. First re-prove the canvas
                 # is still ACTIVE and that CURRENT actor + target still equal
@@ -1843,6 +1916,9 @@ async def run_stateful(
                 # transaction before the first storage/record/state effect.
                 _authority_check()
                 require_canvas_write(db, canvas_id, actor)
+                if not claim_state_snapshot():
+                    db.rollback()
+                    return stale_state()
             # Bug fix: storage_ops now respects the manifest storage.enabled
             # gate (parity with record_ops' db.enabled gate) AND uses the same
             # per-object cap as the REST upload path so an asset written via the
@@ -1872,6 +1948,9 @@ async def run_stateful(
                         logger.warning("Invalid storage_op skipped: %s", raw_op)
                         continue
                     if persist:
+                        refusal = reclaim_local_write()
+                        if refusal is not None:
+                            return refusal
                         op_results.append(_execute_storage_op(
                             valid, storage, db, canvas, app, created_by=user_id
                         ))
@@ -1889,7 +1968,6 @@ async def run_stateful(
             # proposes record_ops; the host validates and executes them against
             # CanvasRecord rows. Disabled store / disabled manifest → every op
             # rejected with db_disabled (fail-closed, never silently dropped).
-            record_results: List[Dict[str, Any]] = []
             if envelope is not None:
                 from core.mini_app_db_service import (
                     DEFAULT_MAX_RECORD_BYTES, DEFAULT_MAX_RECORDS_PER_SERIES,
@@ -1915,6 +1993,9 @@ async def run_stateful(
                         logger.warning("Invalid record_op skipped: %s", raw_op)
                         continue
                     if persist:
+                        refusal = reclaim_local_write()
+                        if refusal is not None:
+                            return refusal
                         record_results.append(_execute_record_op(
                             valid, db, canvas, app, created_by=user_id,
                             max_records=max_records,
@@ -1932,19 +2013,32 @@ async def run_stateful(
             new_version = version
 
             if persist and (state_changed or envelope is not None):
+                refusal = reclaim_local_write()
+                if refusal is not None:
+                    return refusal
                 new_version = version + 1 if version > 0 else 1
-                row = db.query(CanvasState).filter(CanvasState.canvas_id == canvas_id).first()
-                if row is None:
-                    db.add(CanvasState(
-                        canvas_id=canvas_id,
-                        tenant_id=canvas.tenant_id,
-                        created_by=user_id,
-                        state=new_state,
-                        version=new_version,
-                    ))
-                else:
-                    row.state = new_state
-                    row.version = new_version
+                if state_snapshot is None:
+                    try:
+                        with db.begin_nested():
+                            db.add(CanvasState(
+                                canvas_id=canvas_id,
+                                tenant_id=canvas.tenant_id,
+                                created_by=user_id,
+                                state=new_state,
+                                version=new_version,
+                            ))
+                            db.flush()
+                    except IntegrityError:
+                        if _read_state_snapshot(db, canvas_id) is None:
+                            raise
+                        db.rollback()
+                        return stale_state(op_results, record_results)
+                elif _expected_state_row(db, canvas_id, state_snapshot).update(
+                    {CanvasState.state: new_state, CanvasState.version: new_version},
+                    synchronize_session=False,
+                ) != 1:
+                    db.rollback()
+                    return stale_state(op_results, record_results)
                 db.commit()
 
             if persist and user_id:
