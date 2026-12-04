@@ -4117,6 +4117,7 @@ class AssignmentExecutor:
 
     async def _recover_accepted_evidence(
         self, run_id: str, *, deadline_seconds: float = 180.0,
+        continue_work: Optional[Callable[[], Awaitable[List[Dict[str, Any]]]]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Claim and continue ONE run's durable accepted evidence.
 
@@ -4160,8 +4161,11 @@ class AssignmentExecutor:
             return {"key": plan["key"], "status": "stale",
                     "claim_token": claim_token}
         try:
-            rounds = await self._continue_accepted_evidence(
-                run_id, deadline_seconds=deadline_seconds)
+            if continue_work is None:
+                rounds = await self._continue_accepted_evidence(
+                    run_id, deadline_seconds=deadline_seconds)
+            else:
+                rounds = await continue_work()
             remaining = self._unconsumed_evidence_key(
                 self.lifecycle.get_task(run_id) or {})
             status = (
@@ -4173,6 +4177,11 @@ class AssignmentExecutor:
             return {"key": plan["key"], "status": status,
                     "claim_token": claim_token, "rounds": rounds}
         except Exception as exc:  # noqa: BLE001 — per-run isolation
+            if continue_work is not None:
+                self._finish_evidence_recovery(
+                    run_id, plan["key"], "retryable",
+                    claim_token=claim_token, error=f"{type(exc).__name__}: {exc}")
+                raise
             logger.warning(
                 "assignment %s: accepted-evidence recovery failed: %s",
                 run_id, exc)
