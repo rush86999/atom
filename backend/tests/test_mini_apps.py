@@ -454,6 +454,37 @@ class TestMiniAppStorage:
             storage.store(key, b"replacement")
         assert storage.retrieve(key) == b"original"
 
+    @pytest.mark.parametrize("status", [200, None])
+    def test_cloud_generation_requires_confirmed_create(self, status):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from core.mini_app_storage import (
+            MiniAppStorage,
+            S3StorageBackend,
+            StorageMutationUnconfirmed,
+            new_asset_storage_key,
+        )
+
+        client = Mock()
+        client.put_object.return_value = {"ResponseMetadata": {"HTTPStatusCode": status}}
+        service = SimpleNamespace(s3=client, bucket="test-bucket")
+        storage = MiniAppStorage(S3StorageBackend(service, "mini-apps"), "tenant", "canvas")
+        key = new_asset_storage_key()
+        scoped_key = f"mini-apps/tenant/canvas/{key}"
+        if status == 200:
+            assert storage.store(key, b"payload") == f"s3://test-bucket/{scoped_key}"
+        else:
+            with pytest.raises(StorageMutationUnconfirmed):
+                storage.store(key, b"payload")
+        client.put_object.assert_called_once_with(
+            Bucket="test-bucket",
+            Key=scoped_key,
+            Body=b"payload",
+            ContentType="application/octet-stream",
+            IfNoneMatch="*",
+        )
+
     def test_path_traversal_rejected(self, tmp_path):
         from core.mini_app_storage import MiniAppStorage, LocalFileSystemBackend, validate_key
         st = MiniAppStorage(LocalFileSystemBackend(str(tmp_path)), "t1", "c1")

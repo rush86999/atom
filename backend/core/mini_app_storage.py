@@ -182,8 +182,19 @@ class S3StorageBackend:
         from io import BytesIO
 
         k = self._key(key)
-        uri = self._svc.upload_file(BytesIO(data), k, content_type=content_type)
-        return uri
+        parts = key.split("/", 2)
+        if len(parts) == 3 and _is_generation_key(parts[2]):
+            response = self._svc.s3.put_object(
+                Bucket=self._svc.bucket,
+                Key=k,
+                Body=data,
+                ContentType=content_type or "application/octet-stream",
+                IfNoneMatch="*",
+            )
+            if response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 200:
+                raise StorageMutationUnconfirmed("Cloud asset creation was not confirmed")
+            return f"s3://{self._svc.bucket}/{k}"
+        return self._svc.upload_file(BytesIO(data), k, content_type=content_type)
 
     def retrieve(self, key: str) -> Optional[bytes]:
         try:
