@@ -1,0 +1,87 @@
+name: Source continuation PostgreSQL diagnostic
+on:
+  push:
+    branches: [codex/source-claim-pg-proof-20261204]
+permissions:
+  contents: read
+jobs:
+  process-recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: atom_test
+          POSTGRES_DB: atom_repeated_wait_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U atom_test -d atom_repeated_wait_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt 'opentelemetry-api<1.46'
+      - name: Run the overlapping source delivery process control on PostgreSQL
+        working-directory: backend
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          REPEAT_WAIT_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source-claim-proof"
+          git rev-parse HEAD > "$RUNNER_TEMP/source-claim-proof/executed-source.txt"
+          python - <<'PY' 2>&1 | tee "$RUNNER_TEMP/source-claim-proof/result.log"
+          import os
+          from pathlib import Path
+          from tests import test_task_wait_process_recovery as proof
+
+          scratch = Path(os.environ["RUNNER_TEMP"]) / "source-claim-proof"
+          port = int(os.environ["REPEAT_WAIT_POSTGRES_PORT"])
+          database_url = f"postgresql://atom_test@127.0.0.1:{port}/atom_repeated_wait_test"
+          source = proof.WORKER
+          worker = scratch / "postgres_worker.py"
+          sqlite_setup = 'os.environ["DATABASE_URL"] = f"sqlite:///{scratch / \'routes.db\'}"'
+          text = source.read_text()
+          assert text.count(sqlite_setup) == 1
+          text = text.replace(sqlite_setup, f'os.environ["DATABASE_URL"] = {database_url!r}')
+          schema_setup = "    Base.metadata.create_all(engine)"
+          assert text.count(schema_setup) == 1
+          text = text.replace(
+              schema_setup,
+              '    assert engine.dialect.name == "postgresql", engine.dialect.name\n'
+              + schema_setup,
+          )
+          model_import = "    from core.models import Base, User"
+          assert text.count(model_import) == 1
+          text = text.replace(model_import, "    from core.models import Base, Tenant, User, Workspace")
+          user_setup = '        user = db.get(User, "lead-1")'
+          assert text.count(user_setup) == 1
+          text = text.replace(
+              user_setup,
+              '        if db.get(Tenant, "tenant-1") is None:\n'
+              '            db.add(Tenant(id="tenant-1", name="Fixture", subdomain="fixture"))\n'
+              '            db.flush()\n'
+              '        if db.get(Workspace, "ws-1") is None:\n'
+              '            db.add(Workspace(id="ws-1", name="Fixture", tenant_id="tenant-1"))\n'
+              '            db.flush()\n'
+              + user_setup,
+          )
+          worker.write_text(f'__file__ = {str(source)!r}\nexec(compile({text!r}, __file__, "exec"))\n')
+          proof.WORKER = worker
+          proof.test_overlapping_source_delivery_adapts_once(scratch)
+          print("PASS: concurrent PostgreSQL source delivery adapted once and reached one durable result")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-claim-postgres-proof
+          path: ${{ runner.temp }}/source-claim-proof/
+          retention-days: 14
