@@ -1,5 +1,20 @@
 # App completion handoff — December 3, 2026 (UTC)
 
+## December 4 merge and browser checkpoint
+
+The full completion inventory remains open at 143 claims and 18 goals. The historical 111/123 audit is retained and app completion is false.
+
+| Delivery | Latest verified state |
+| --- | --- |
+| #1168 / #1169 | Merged as `4f11b5eb6` / `860c7ea55`. |
+| #1165 / #1171 | Merged as `529b5a953` / `b3e1f25d0`. |
+| #1172 / #1161 | Merged as `dd6c039e8` / `252a8b68f`. Mini-app PostgreSQL evidence covers the tested predicate. The connected reply browser used a simulated mailbox. |
+| #1159 | Head `efd64e1d2` has 17 trusted required successes and a clean reviewed merge preview. [Invoice replay 47322199503](https://github.com/rush86999/atom/actions/runs/47322199503) passed the lost-response case. Current main changed assignment execution code, so [run 47323365291](https://github.com/rush86999/atom/actions/runs/47323365291) must qualify preview source `3a3a770f9`, tree `c1cae21e93`. Recheck main and the exact head before merging. |
+| #1160 | Head `b4dd9477b` applies with an identical patch over the reviewed #1159 preview. Retarget after the parent merges, verify the downstream diff and run all main-target checks. |
+| #1170 | Head `5180fe94f` supplies the missing session fixture for the information-job frontend tests. Both affected suites passed locally, 48 tests total. Hosted recheck pending. [Graduation replay 47322354144](https://github.com/rush86999/atom/actions/runs/47322354144) diagnoses the timeout after a valid qualification receipt. Reconcile its served source with the actual merge tree before acceptance. |
+
+The passing invoice run used Playwright-managed Chromium. Its original summary used a static Chrome label, which the new harness corrects. The replay proves recovery of the original execution and linked assignment after a lost response. Live sending, settlement and an elapsed-day invoice follow-up require separate evidence.
+
 ## Latest verified checkpoint — December 3, 19:58 UTC
 
 The goal inventory retains all 143 claims, 18 goals, the historical 111/123 result, and `app_complete: false`. Main web remains the priority. This checkpoint supersedes earlier delivery states in this handoff.
