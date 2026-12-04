@@ -1,7 +1,12 @@
 # Student Agent Training System - Implementation Summary
 
 **Date**: February 2, 2026
-**Status**: ✅ Complete - All 12 Tasks Implemented
+**Scope**: Historical Phase 1 implementation report
+
+For current training, evidence review, and promotion requirements, see
+[Agent training and graduation](TRAINING_AND_GRADUATION.md) and the
+[Agent Graduation Guide](graduation.md). The completion statements below
+refer to the original Phase 1 work.
 **Implementation Time**: Phase 1 (Foundation + Core Services + Integration)
 
 ---

@@ -645,6 +645,10 @@ This is canonical-router/scratch-SQL behavior with SMTP readiness/delivery/app U
 
 Main task delivery #1115 is merged; teaching/source freshness [draft #1116](https://github.com/rush86999/atom/pull/1116) is separate, with345cases each interpreter338pass/7exact selected-baseline failures and post-main focused30pass each. Its final hosted checks remain pending. The real48hour information-wait trial remains protected and cannot pass before December3 21:34UTC. Original143claim identities/18goals/app_complete:false are unchanged; older dated pending rows below are historical, not instructions to repeat accepted work.
 
+## Workspace-data training acceptance
+
+Goals 6 and 7 also cover the proposed [workspace-data training workflow](../agents/TRAINING_AND_GRADUATION.md#planned-training-from-workspace-data). Qualifying it requires source-version and scope checks, supported/contradicted/unresolved screening, measured model cost, governed lesson review, and transfer to held-out tasks. The existing reviewed-lesson and graduation evidence remains scoped to the tested cases.
+
 ## All 18 goals plus DOCS-REF-01
 
 | # | Goal | Audit state (unchanged) | Latest source-bound evidence and scope | Class | Concrete still-open user boundary |

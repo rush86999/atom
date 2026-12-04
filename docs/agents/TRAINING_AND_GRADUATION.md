@@ -47,6 +47,26 @@ flowchart LR
     H --> C
 ```
 
+## Planned training from workspace data
+
+A future training workflow should propose reusable lessons from authorized
+workspace material, such as approved procedures, corrected examples, and
+verified outcomes. It should run domain-independent evidence checks before
+requesting review.
+
+| Check | Acceptance evidence |
+| --- | --- |
+| Source scope | A candidate cites the exact accessible source versions and excerpts. Cross-workspace, revoked, and stale sources cannot support a proposed lesson. |
+| Claim screening | Each material claim is supported, contradicted, or unresolved. Exact structured values and calculations are checked directly where possible. A semantic check can flag ambiguity for review. The retained result shows the basis for each finding. |
+| Cost | Run deterministic checks first. Any optional model call follows the configured routing and budget policy. The acceptance run measures calls and cost for new material and for an unchanged replay. |
+| Promotion and correction | A reviewer sees the proposed lesson, its source evidence, and unresolved claims. Approved lessons retain their revision and scope. Changed or revoked source evidence requires reassessment. |
+| Transfer | On held-out tasks, compare results with and without the reviewed lesson. Include misleading, conflicting, missing, and revoked source cases. Measure unsupported claims, useful abstentions, and costs before broadening the workflow. |
+
+This workflow is still open. The verified teaching and graduation mechanisms
+above are the starting point. A future hosted edition would need its own
+consent, tenant isolation, retention, and cost controls before using customer
+data for training proposals.
+
 ## Two related maturity records
 
 | Record | What it describes | Current mechanism |
