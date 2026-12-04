@@ -1644,7 +1644,10 @@ def _make_callback_handler(
             logger.warning("callback %s denied by scope gate (need %s)", service, needed)
             return {"ok": False, "error": "scope_denied"}
         try:
-            result = await dispatch(service, action, params, tenant_id=tenant_id, db=db)
+            result = await dispatch(
+                service, action, params, tenant_id=tenant_id, db=db,
+                resolved_backend=(backend, server_id),
+            )
             payload = result.get("data")
             if _json_bytes(payload) > _DEFAULT_DATA_SOURCE_CAP:
                 return {"ok": False, "error": "result_too_large"}

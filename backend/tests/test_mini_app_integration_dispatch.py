@@ -200,5 +200,5 @@ def _async_resolve(backend, server_id=None):
     return _r
 
 
-async def _fake_dispatch_ok(service, action, params, *, tenant_id, db):
+async def _fake_dispatch_ok(service, action, params, *, tenant_id, db, resolved_backend=None):
     return {"ok": True, "data": {"result": "ok"}, "backend": "mcp"}

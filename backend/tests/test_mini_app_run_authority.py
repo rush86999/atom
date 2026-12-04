@@ -1591,16 +1591,24 @@ class TestInRunDispatchReauthorized:
                               workspace_id="ws-a")
         instance = world.instance(app_id=app_id, installer="alice",
                                   tenant_id="tenant-a", workspace_id="ws-a")
-        resolve, dispatch = _dispatch_spies(monkeypatch)
+        from core import mini_app_integration_dispatch as dispatcher
+
+        resolve = AsyncMock(side_effect=[("native", None), ("mcp", "unapproved-server")])
+        native = AsyncMock(return_value={"ok": True, "data": {"v": 1}, "backend": "native"})
+        mcp = AsyncMock()
+        monkeypatch.setattr(dispatcher, "resolve_backend", resolve)
+        monkeypatch.setattr(dispatcher, "execute_native", native)
+        monkeypatch.setattr(dispatcher, "execute_mcp", mcp)
         world.runtime = MutatingRuntime(world, lambda: None)
 
         result = await run_stateful(
-            instance, user_id="alice", persist=False, scopes=("*",))
+            instance, user_id="alice", persist=False, scopes=("integrations.notion",))
 
         assert world.runtime.callback_result == {
             "ok": True, "data": {"v": 1}, "backend": "native"}
         resolve.assert_awaited_once()
-        dispatch.assert_awaited_once()
+        native.assert_awaited_once()
+        mcp.assert_not_awaited()
         assert result["success"] is True
 
 

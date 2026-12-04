@@ -223,7 +223,8 @@ async def execute_mcp(server_id: str, tool_name: str, args: Dict[str, Any]) -> D
 # Dispatch
 # ---------------------------------------------------------------------------
 async def dispatch(service: str, action: str, params: Dict[str, Any],
-                   *, tenant_id: str, db: Any) -> Dict[str, Any]:
+                   *, tenant_id: str, db: Any,
+                   resolved_backend: Optional[Tuple[Optional[str], Optional[str]]] = None) -> Dict[str, Any]:
     """Resolve the backend and execute. Returns a uniform result dict.
 
     On ``not_found`` returns ``{ok: False, error: "not_found"}`` so callers can
@@ -232,7 +233,9 @@ async def dispatch(service: str, action: str, params: Dict[str, Any],
     entry point itself raises before its internal guard).
     """
     try:
-        backend, server_id = await resolve_backend(service, action)
+        if resolved_backend is None:
+            resolved_backend = await resolve_backend(service, action)
+        backend, server_id = resolved_backend
         if backend == NATIVE:
             return await execute_native(service, action, params, tenant_id, db)
         if backend == PIECE:
