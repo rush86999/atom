@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.auth import User, get_current_user
@@ -505,26 +506,41 @@ async def upload_instance_asset(
 
     _freeze_instance_write(db, canvas, current_user)  # before storage effect
     storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
-    uri = storage.store(key, data, content_type=file.content_type)
-    row = db.query(MiniAppAsset).filter(
-        MiniAppAsset.canvas_id == canvas_id,
-        MiniAppAsset.key == key,
-    ).first()
-    if row is None:
-        db.add(MiniAppAsset(
-            canvas_id=canvas_id,
-            tenant_id=canvas.tenant_id,
-            key=key,
-            uri=uri,
-            content_type=file.content_type,
-            size=len(data),
-            created_by=str(current_user.id),
-        ))
-    else:
-        row.uri = uri
-        row.content_type = file.content_type
-        row.size = len(data)
-    db.commit()
+    try:
+        uri = storage.store(key, data, content_type=file.content_type)
+        row = db.query(MiniAppAsset).filter(
+            MiniAppAsset.canvas_id == canvas_id,
+            MiniAppAsset.key == key,
+        ).first()
+        if row is None:
+            db.add(MiniAppAsset(
+                canvas_id=canvas_id,
+                tenant_id=canvas.tenant_id,
+                key=key,
+                uri=uri,
+                content_type=file.content_type,
+                size=len(data),
+                created_by=str(current_user.id),
+            ))
+        else:
+            row.uri = uri
+            row.content_type = file.content_type
+            row.size = len(data)
+        db.commit()
+    except Exception as exc:
+        logger.warning("Mini-app asset upload outcome unavailable: %s", type(exc).__name__)
+        try:
+            db.rollback()
+        except SQLAlchemyError:
+            logger.warning("Could not roll back mini-app asset upload metadata")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "MINI_APP_STORAGE_EFFECT_UNKNOWN",
+                "message": "Asset upload outcome could not be verified.",
+                "effect": "unknown",
+            },
+        ) from None
     return {"success": True, "key": key, "uri": uri}
 
 
@@ -561,16 +577,18 @@ async def download_instance_asset(
     from fastapi import Response
 
     canvas = _require_instance_canvas(db, canvas_id, current_user)
+    row = db.query(MiniAppAsset).filter(
+        MiniAppAsset.canvas_id == canvas_id,
+        MiniAppAsset.tenant_id == canvas.tenant_id,
+        MiniAppAsset.key == key,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Asset '{key}' not found")
     storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
     data = storage.retrieve(key)
     if data is None:
         raise HTTPException(status_code=404, detail=f"Asset '{key}' not found")
-    row = db.query(MiniAppAsset).filter(
-        MiniAppAsset.canvas_id == canvas_id,
-        MiniAppAsset.key == key,
-    ).first()
-    media_type = row.content_type if row and row.content_type else "application/octet-stream"
-    return Response(content=data, media_type=media_type)
+    return Response(content=data, media_type=row.content_type or "application/octet-stream")
 
 
 @router.delete("/mini-apps/instances/{canvas_id}/assets/{key}")

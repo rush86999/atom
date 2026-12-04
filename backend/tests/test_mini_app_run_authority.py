@@ -980,6 +980,80 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         world.broadcast_db.assert_not_awaited()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("commit_event", ["before_commit", "after_commit"])
+    async def test_asset_upload_returns_unknown_after_commit_failure(self, world, commit_event):
+        from io import BytesIO
+
+        from api.mini_app_routes import download_instance_asset, upload_instance_asset
+        from core.mini_app_storage import get_mini_app_storage
+        from fastapi import HTTPException, UploadFile
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+
+        @event.listens_for(world.Session, "before_commit")
+        def mark_upload(db):
+            if any(isinstance(row, MiniAppAsset) for row in db.new):
+                if commit_event == "before_commit":
+                    raise RuntimeError("injected upload metadata failure")
+                db.info["upload_committed"] = True
+
+        @event.listens_for(world.Session, "after_commit")
+        def drop_upload_response(db):
+            if db.info.pop("upload_committed", False):
+                raise RuntimeError("injected loss after upload commit")
+
+        with world.Session() as db, pytest.raises(HTTPException) as exc:
+            await upload_instance_asset(
+                canvas_id, "report.txt", UploadFile(file=BytesIO(b"report")), db.get(User, "alice"), db,
+            )
+        assert exc.value.status_code == 503
+        assert exc.value.detail["code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
+        assert exc.value.detail["effect"] == "unknown"
+        storage = get_mini_app_storage("tenant-a", canvas_id)
+        assert storage.retrieve("report.txt") == b"report"
+
+        with world.Session() as db:
+            actor = db.get(User, "alice")
+            if commit_event == "before_commit":
+                assert world.counts(canvas_id)["assets"] == 0
+                with pytest.raises(HTTPException) as missing:
+                    await download_instance_asset(canvas_id, "report.txt", actor, db)
+                assert missing.value.status_code == 404
+            else:
+                assert world.counts(canvas_id)["assets"] == 1
+                response = await download_instance_asset(canvas_id, "report.txt", actor, db)
+                assert response.body == b"report"
+
+    @pytest.mark.asyncio
+    async def test_download_requires_published_asset_metadata(self, world):
+        from api.mini_app_routes import download_instance_asset
+        from core.mini_app_storage import get_mini_app_storage
+        from fastapi import HTTPException
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        storage = get_mini_app_storage("tenant-a", canvas_id)
+        uri = storage.store("orphan.txt", b"pending")
+        with world.Session() as db, pytest.raises(HTTPException) as exc:
+            await download_instance_asset(canvas_id, "orphan.txt", db.get(User, "alice"), db)
+        assert exc.value.status_code == 404
+
+        with world.Session() as db:
+            db.add(MiniAppAsset(
+                canvas_id=canvas_id, tenant_id="tenant-a", key="orphan.txt",
+                uri=uri, size=7, content_type="text/plain", created_by="alice",
+            ))
+            db.commit()
+            result = await download_instance_asset(canvas_id, "orphan.txt", db.get(User, "alice"), db)
+            assert result.body == b"pending"
+            assert result.media_type == "text/plain"
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
     async def test_unconfirmed_cloud_delete_preserves_metadata(self, world, monkeypatch, entry_point):
         from api import mini_app_routes
