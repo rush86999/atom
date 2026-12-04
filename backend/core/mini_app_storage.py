@@ -90,10 +90,17 @@ def new_asset_storage_key() -> str:
     return _GENERATION_PREFIX + uuid.uuid4().hex
 
 
+def _is_generation_key(key: str) -> bool:
+    if not key.startswith(_GENERATION_PREFIX):
+        return False
+    token = key.removeprefix(_GENERATION_PREFIX)
+    return len(token) == 32 and all(char in "0123456789abcdef" for char in token)
+
+
 def asset_storage_key(key: str, asset: Any) -> str:
     """Resolve an authoritative asset row, retaining legacy logical keys."""
     storage_key = getattr(asset, "storage_key", None)
-    return storage_key if isinstance(storage_key, str) and storage_key.startswith(_GENERATION_PREFIX) else key
+    return storage_key if isinstance(storage_key, str) and _is_generation_key(storage_key) else key
 
 
 class LocalFileSystemBackend:
@@ -115,7 +122,22 @@ class LocalFileSystemBackend:
     def store(self, key: str, data: bytes, content_type: Optional[str] = None) -> str:
         path = self._resolve(key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        parts = key.split("/", 2)
+        if len(parts) == 3 and _is_generation_key(parts[2]):
+            with path.open("xb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            for directory in path.parents:
+                fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                if directory == self.root.parent:
+                    break
+        else:
+            path.write_bytes(data)
         return str(path)
 
     def retrieve(self, key: str) -> Optional[bytes]:
@@ -160,8 +182,19 @@ class S3StorageBackend:
         from io import BytesIO
 
         k = self._key(key)
-        uri = self._svc.upload_file(BytesIO(data), k, content_type=content_type)
-        return uri
+        parts = key.split("/", 2)
+        if len(parts) == 3 and _is_generation_key(parts[2]):
+            response = self._svc.s3.put_object(
+                Bucket=self._svc.bucket,
+                Key=k,
+                Body=data,
+                ContentType=content_type or "application/octet-stream",
+                IfNoneMatch="*",
+            )
+            if response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 200:
+                raise StorageMutationUnconfirmed("Cloud asset creation was not confirmed")
+            return f"s3://{self._svc.bucket}/{k}"
+        return self._svc.upload_file(BytesIO(data), k, content_type=content_type)
 
     def retrieve(self, key: str) -> Optional[bytes]:
         try:

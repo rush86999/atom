@@ -3,7 +3,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "20261204_miniapp_asset_storage_key"
+revision = "20261204_miniapp_asset_key"
 down_revision = "20261121_canvas_grade_runs"
 branch_labels = None
 depends_on = None

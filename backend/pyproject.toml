@@ -91,7 +91,7 @@ enterprise = [
     "slowapi>=0.1.9",
 
     # Additional integrations
-    "boto3>=1.28.0",  # AWS
+    "boto3>=1.35.5",  # S3 conditional asset creation
     "google-cloud-storage>=2.5.0",
 ]
 
