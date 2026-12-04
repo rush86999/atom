@@ -1,0 +1,86 @@
+name: Personal wheel clean runtime diagnostic
+on:
+  push:
+    branches: [codex/personal-wheel-clean-runtime-20261204]
+permissions:
+  contents: read
+jobs:
+  clean-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build and install the wheel in a clean environment
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/personal-wheel"
+          git rev-parse HEAD > "$RUNNER_TEMP/personal-wheel/executed-source.txt"
+          python -m pip wheel --no-deps -w "$RUNNER_TEMP/personal-wheel" backend
+          python -m venv "$RUNNER_TEMP/personal-env"
+          "$RUNNER_TEMP/personal-env/bin/python" -m pip install "$RUNNER_TEMP"/personal-wheel/*.whl
+          "$RUNNER_TEMP/personal-env/bin/python" -m pip check
+      - name: Verify the packaged command and app lifecycle
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/personal-wheel"
+          mkdir -p "$RUNNER_TEMP/personal-scratch"
+          cd "$RUNNER_TEMP/personal-scratch"
+          ATOM_WHEEL_SCRATCH="$PWD" "$RUNNER_TEMP/personal-env/bin/python" -I -B - <<'PY' 2>&1 | tee "$evidence/runtime.log"
+          import importlib
+          import os
+          import socket
+          import sys
+          from pathlib import Path
+
+          root = Path(os.environ["ATOM_WHEEL_SCRATCH"])
+          os.environ.update({
+              "TESTING": "1",
+              "ENVIRONMENT": "test",
+              "PYTEST_CURRENT_TEST": "personal_wheel_cli",
+              "DATABASE_URL": f"sqlite:///{root / 'test.db'}",
+              "ATOM_DATA_DIR": str(root / "data"),
+              "ATOM_LANCEDB_PATH": str(root / "lancedb"),
+              "SECRET_KEY": "personal-wheel-controlled-smoke",
+              "ENABLE_SCHEDULER": "false",
+              "ATOM_LOCAL_ONLY": "true",
+              "HF_HUB_OFFLINE": "1",
+              "TRANSFORMERS_OFFLINE": "1",
+          })
+          def deny(*args, **kwargs):
+              raise AssertionError("Outbound connections are disabled for wheel verification")
+          socket.socket.connect = deny
+          socket.socket.connect_ex = deny
+
+          import uvicorn
+          from cli.main import main_cli
+          from click.testing import CliRunner
+          from fastapi.testclient import TestClient
+
+          def check_served_app(app, **kwargs):
+              assert app == "main_api_app:app", app
+              module = importlib.import_module("main_api_app")
+              assert Path(module.__file__).is_relative_to(sys.prefix), module.__file__
+              with TestClient(module.app) as client:
+                  response = client.get("/alive")
+                  assert response.status_code == 200, response.text
+              print("PACKAGED_APP_ALIVE", response.status_code)
+
+          uvicorn.run = check_served_app
+          result = CliRunner().invoke(main_cli, ["start", "--host", "127.0.0.1"])
+          print(result.output)
+          if result.exception:
+              raise result.exception
+          assert result.exit_code == 0
+          assert "PACKAGED_APP_ALIVE 200" in result.output
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: personal-wheel-runtime-proof
+          path: |
+            ${{ runner.temp }}/personal-wheel/executed-source.txt
+            ${{ runner.temp }}/personal-wheel/runtime.log
+          retention-days: 14
