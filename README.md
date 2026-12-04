@@ -213,6 +213,14 @@ not change the frozen 111/123 score or qualify universal employee judgment.
 | **Backup and restore** | A normal application child-process restart verified restored records and exact document bytes in an isolated local world; this is not whole-app disaster-recovery or crash-durability qualification. |
 | **Model-routing feedback** | Scoped business verdicts and shared conditional updates have SQLite and targeted PostgreSQL verification. Grounding support, unresolved decisions and satisfied business outcomes remain distinct. Served multi-model quality is still open. |
 
+The current web app can keep an assignment on the same task when a planned
+step needs information. A controlled browser and API run verified the original
+wait and its continuation to one recorded effect. [Information-wait verification](https://github.com/rush86999/atom/pull/1129).
+
+A separate PostgreSQL drill restored the current 383-table schema and verified
+the restored records through two fresh API processes. This drill covered logical
+SQL restore in an isolated environment. [PostgreSQL restore evidence](docs/engineering/POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.md).
+
 See the [current completion and evidence map](docs/engineering/CURRENT_GOAL_MAP_2026_11_17.md)
 for exact source identities, retained negative results and remaining requirements.
 
@@ -267,10 +275,13 @@ alone does not establish reliable business judgment.
 
 **Can an agent wait for information for days?**
 
-Durable wait/restart/answer workflows are demonstrated at their recorded scopes.
-General days-long coordination with external people and systems is an explicit
+In a [controlled 48-hour trial](docs/acceptance/evidence/task_wait_real_48hour_original_d6d9b82a8/README.md),
+Atom kept the original assignment waiting with its worker stopped. After restart,
+an authorized answer resumed the same assignment and recorded one verified effect.
+A separate [restart test](https://github.com/rush86999/atom/pull/1164) showed that
+independent work can proceed while the original question stays open. Live coordination
+with external people and systems remains an
 [acceptance goal](docs/acceptance/GOAL_COMPLETION_DELTA_2026_11_06.md#task-wait-01--long-running-tasks-pause-for-information-and-resume-on-its-arrival).
-It is not yet a universal capability claim.
 
 **Does running locally keep all data on my computer?**
 

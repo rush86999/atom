@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
 
+# Keep the latest run for each PR. Unique run IDs preserve main and manual runs.
+concurrency:
+  group: atom-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # -------------------------------------------------------------------
   # Syntax gate (fast, dependency-free): every shipped backend module
@@ -228,6 +233,14 @@ jobs:
           ENVIRONMENT: "development"
         run: |
           python -m pytest tests/test_microsoft365_subscription_target_contract.py tests/test_workflow_event_transport_resumption.py tests/test_workflow_event_transport_replan.py tests/test_workflow_event_transport_lineage.py tests/test_workflow_event_source_replacement.py tests/test_workflow_event_source_checkpoint_transition.py tests/test_workflow_event_source_recovery.py tests/test_workflow_event_source_status.py tests/test_workflow_event_source_lost_document.py tests/test_workflow_event_source_catchup.py tests/test_workflow_event_temporal.py tests/test_workflow_event_temporal_policy.py tests/test_workflow_event_observation_restart.py tests/test_workflow_event_observation_callback.py tests/test_workflow_event_observation.py tests/test_workflow_event_admission.py tests/test_workflow_event_source_lost_claim.py tests/test_workflow_event_source_claim_allocation.py tests/test_generic_approved_material_contract.py tests/test_generic_request_expectations.py tests/test_oracle_shopify_product_replay.py tests/test_workflow_event_source_renewal_receipt_guard.py tests/test_workflow_event_source_receipt_admission.py tests/test_workflow_event_source_receipt_persistence.py tests/test_workflow_event_source_receipt_proof.py tests/test_workflow_event_source_receipt_claim.py tests/test_workflow_event_source_immutable_ids.py tests/test_microsoft365_immutable_id_transport.py tests/test_workflow_event_source_binding_readback.py tests/test_workflow_event_source_binding.py tests/test_workflow_event_source_binding_authority.py tests/test_workflow_event_activation.py tests/test_workflow_event_source_delta_adapter.py tests/test_workflow_event_source_resumption.py tests/test_workflow_event_source_lifecycle.py tests/test_workflow_event_source_lifecycle_adapter.py tests/test_workflow_event_source_maintenance.py tests/test_workflow_event_source_renewal.py tests/test_workflow_event_source_renewal_adapter.py tests/test_scoped_connection_refresh.py tests/test_operation_transition_effect.py tests/test_workflow_event_source_http.py tests/test_workflow_event_source_enrollment.py tests/test_workflow_event_source_registration.py tests/test_outlook_subscription_receiver_state.py tests/test_workflow_event_intake.py tests/test_workflow_event_trigger_dispatch.py tests/test_workflow_event_registration.py tests/test_workflow_event_connection_metadata.py tests/test_workflow_event_policy_owner.py tests/test_workflow_event_pending_dispatch.py tests/test_workflow_event_worker.py tests/test_workflow_engine_reserved_event_launch.py tests/test_workflow_event_reservation.py -q --tb=short --timeout=120 --timeout-method=thread
+      - name: Run verified assignment source observation controls
+        env:
+          TESTING: "1"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/assignment_observation_ci.db"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "development"
+        run: |
+          python -m pytest tests/test_assignment_observation_binding.py -q --tb=short --timeout=120 --timeout-method=thread
       - name: Run evidence manifest Git-ref controls
         env:
           TESTING: "1"
@@ -411,6 +424,32 @@ jobs:
           ENVIRONMENT: "development"
         run: |
           python -m pytest tests/test_nav_stub_task_crud.py tests/test_web_projects_durable_boundary.py -q --tb=short --timeout=300 --timeout-method=thread
+      - name: Run database health endpoint controls
+        env:
+          TESTING: "1"
+          ENVIRONMENT: testing
+          SECRET_KEY: ci-test-secret-key
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/health_endpoint_ci.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/health_endpoint_ci/data"
+          ATOM_LANCEDB_PATH: "${{ runner.temp }}/health_endpoint_ci/lance"
+          PYTHON_DOTENV_DISABLED: "1"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/api/test_health_routes_error_paths.py -q --tb=short
+      - name: Run workflow template read-only admission controls
+        env:
+          TESTING: "1"
+          PYTHON_DOTENV_DISABLED: "1"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/template_admission.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/template_admission"
+          ATOM_LANCEDB_PATH: "${{ runner.temp }}/template_admission/lance"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "testing"
+        run: |
+          python -m pytest -p tests.controlled_network_guard tests/test_workflow_template_execution_admission.py tests/test_round89_workflow_execution_scope.py -q --tb=short --timeout=300 --timeout-method=thread
       - name: Run document browser prerequisite controls
         env:
           TESTING: "1"
@@ -830,6 +869,21 @@ jobs:
           ENVIRONMENT: development
         run: |
           python -m pytest tests/test_agent_complete_output_readback.py -q --tb=short --timeout=60 --timeout-method=thread
+
+      - name: Run tight prompt context budget controls
+        env:
+          TESTING: "1"
+          ENVIRONMENT: "testing"
+          SECRET_KEY: "ci-test-secret-key"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/context_budget_ci.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/context_budget_ci/data"
+          LANCEDB_URI: "${{ runner.temp }}/context_budget_ci/lance"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/core/llm/test_byok_handler.py::TestTokenCounting -q --tb=short
 
   backend-core-extra:
     runs-on: ubuntu-latest
@@ -1605,6 +1659,22 @@ jobs:
         run: |
           python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_assignment_launch_initial_material_probe.py tests/test_assignment_launch_retry_probe.py tests/test_assignment_launch_receipt_contract.py tests/test_assignment_launch_process_recovery.py tests/test_assignment_launch_request_cancellation.py -q --tb=short
 
+      - name: Run recipient question and crash-recovery controls
+        env:
+          TESTING: "1"
+          ENVIRONMENT: testing
+          SECRET_KEY: ci-test-secret-key
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/assignment_recipient_ci.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/assignment_recipient_ci/data"
+          ATOM_OFFICE_DIR: "${{ runner.temp }}/assignment_recipient_ci/office"
+          ATOM_LANCEDB_PATH: "${{ runner.temp }}/assignment_recipient_ci/lance"
+          LANCEDB_URI: "${{ runner.temp }}/assignment_recipient_ci/lance"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/test_assignment_question_recipient.py tests/test_assignment_question_recipient_restart.py -q --tb=short
       - name: Run original employee preparation and dispatch-proof controls
         env:
           TESTING: "1"
@@ -1648,6 +1718,21 @@ jobs:
           TRANSFORMERS_OFFLINE: "1"
         run: |
           python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin tests/test_employee_initial_information_probe.py tests/test_initial_information_patch_terminal.py tests/test_initial_information_process_recovery.py -q --tb=short
+
+      - name: Run harness patch validation and rollback guards
+        env:
+          TESTING: "1"
+          ENVIRONMENT: "testing"
+          SECRET_KEY: "ci-test-secret-key"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/harness_patch_ci.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/harness_patch_ci/data"
+          LANCEDB_URI: "${{ runner.temp }}/harness_patch_ci/lance"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/unit/core/test_harness_evolution.py tests/test_covpush_w77_harness_evolution.py tests/test_round82_model_provenance.py tests/test_harness_evolution_api.py -q --tb=short
 
   backend-oracle:
     runs-on: ubuntu-latest
@@ -2197,7 +2282,7 @@ jobs:
         run: npx jest tests/pages/settings-index.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --no-coverage
       - name: Assignment source-answer regression tests
         # The source event owns continuation; the UI must not advance again.
-        run: npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx --runInBand --no-coverage
+        run: npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx components/assignments/__tests__/AssignmentReplySource.test.tsx --runInBand --no-coverage
       - name: Agents release-surface regression tests
         # Core profile must not advertise deferred Marketplace/Automations.
         run: npx jest tests/pages/agents-index.test.tsx components/Agents/__tests__/AgentLaunchGuide.test.tsx components/Agents/__tests__/EmployeeOnboardingGuide.test.tsx components/Agents/__tests__/GuidedAgentCreator.test.tsx --runInBand --no-coverage

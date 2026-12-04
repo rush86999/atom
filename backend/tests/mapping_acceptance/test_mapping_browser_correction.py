@@ -40,7 +40,7 @@ from test_mapping_browser_b import (  # noqa: E402
     _server_source,
     _wait,
 )
-from fixtures import CORRECTION_ROWS, expected_sum  # noqa: E402
+from tests.mapping_acceptance.fixtures import CORRECTION_ROWS, expected_sum  # noqa: E402
 
 TMP = Path(
     "/private/var/folders/sq/kf_272b520nc5wnsp27hq1h00000gn/T/opencode/"

@@ -6187,29 +6187,37 @@ class BYOKHandler:
         sanitize_tool_pairs() for that path.
         """
         context_window = self.get_context_window(model_name)
-        max_input_tokens = context_window - reserve_tokens
+        max_input_tokens = max(0, context_window - max(0, reserve_tokens))
 
-        # Approximate: 1 token ≈ 4 characters
+        # Approximate: 1 token ≈ 4 characters.
         max_chars = max_input_tokens * 4
-
         if len(text) <= max_chars:
             return text
+        if max_chars == 0:
+            return ""
 
-        # Boundary protection: preserve head + tail, drop the middle.
-        # Tail gets a larger share (60%) — it contains the active task and
-        # most recent observations, which matter most for the next step.
+        # Reserve the longest possible marker, including the elided count.
+        # Under a tight budget, favor the retained text over the marker.
         marker = "\n\n[... Content truncated: %d chars of middle context elided (head + tail preserved) ...]\n\n"
-        marker_overhead = len(marker % 0)
-        budget = max(100, max_chars - marker_overhead - 100)  # 100-char safety margin
+        marker_budget = max_chars // 4
+        reserved_marker = len(marker % len(text))
+        if reserved_marker > marker_budget:
+            marker = "\n[Truncated]\n"
+            if len(marker) > marker_budget:
+                marker = ""
+            reserved_marker = len(marker)
+        available = max_chars - reserved_marker
+        budget = available - min(100, available // 10)
 
-        head_share = int(budget * 0.4)
+        # Keep the beginning and give the latest turns a larger share.
+        head_share = max(1, int(budget * 0.4))
         tail_share = budget - head_share
-
         head = text[:head_share]
-        tail = text[-tail_share:]
-        elided = len(text) - head_share - tail_share
+        tail = text[-tail_share:] if tail_share else ""
+        elided = len(text) - budget
+        separator = marker % elided if "%" in marker else marker
 
-        truncated = head + (marker % elided) + tail
+        truncated = head + separator + tail
         logger.warning(
             f"Truncated prompt from {len(text)} to {len(truncated)} chars for {model_name} "
             f"(head={head_share}, tail={tail_share}, elided={elided})"
@@ -10673,6 +10681,7 @@ class BYOKHandler:
         # revalidated against current durable state inside the pin gate and
         # only substitutes the profile's measured quality component.
         qualification_authority: Optional[Any] = None,
+        _precompress_attempted: bool = False,
     ) -> Any:
         """
         Generate a structured response using instructor with tenant-aware routing.
@@ -11607,26 +11616,40 @@ class BYOKHandler:
                     _effective_temperature = _required_temperature(
                         provider_id, model, temperature)
                     
-                    # Truncate prompts to fit context window
+                    # Fit the flat prompt for this route only. A larger
+                    # fallback still starts from the caller's full prompt.
+                    route_prompt = prompt
                     context_window = self.get_context_window(model)
-                    if len(prompt) > context_window * 3:  # ~3 chars per token estimate
-                        # Pre-compress hook: drain durable facts before truncation
-                        # drops them. Strictly additive (queue + worker), never
-                        # blocks the user-visible response. Default ON.
-                        try:
-                            from core.turn_fact_queue import get_extraction_queue
-                            get_extraction_queue().enqueue(
-                                prompt=prompt,
-                                workspace_id=self.workspace_id or "default",
-                                model=model,
-                            )
-                            get_extraction_queue().ensure_worker()
-                        except Exception as _qe:
-                            logger.debug(f"turn_fact pre-compress enqueue skipped: {_qe}")
+                    reserve_context_tokens = 1500
+                    available_chars = max(0, context_window - reserve_context_tokens) * 4
+                    if not messages and len(prompt) > min(context_window * 3, available_chars):
+                        extraction_user_id = getattr(self, "user_id", None)
+                        extraction_scope = (self.workspace_id, self.tenant_id, extraction_user_id)
+                        if not _precompress_attempted and all(
+                            isinstance(value, str) and value.strip()
+                            for value in extraction_scope
+                        ):
+                            _precompress_attempted = True
+                            try:
+                                from core.turn_fact_queue import get_extraction_queue
 
-                        prompt = self.truncate_to_context(prompt, model, reserve_tokens=1500)
-                        logger.info(f"Truncated prompt for model {model} (context: {context_window} tokens)")
-                    
+                                queue = get_extraction_queue()
+                                queue.enqueue(
+                                    prompt=prompt,
+                                    workspace_id=self.workspace_id,
+                                    tenant_id=self.tenant_id,
+                                    user_id=extraction_user_id,
+                                    model=model,
+                                )
+                                queue.ensure_worker()
+                            except Exception as exc:
+                                logger.debug("turn fact pre-compress enqueue skipped: %s", exc)
+
+                        route_prompt = self.truncate_to_context(
+                            prompt, model, reserve_tokens=reserve_context_tokens)
+                        logger.info("Truncated prompt for %s (%s context tokens)",
+                                    model, context_window)
+
                     # Make the structured request
                     logger.info(f"Structured generation ({tenant_plan}, {'Managed' if is_managed else 'BYOK'}): {provider_id}/{model}")
                     
@@ -11646,7 +11669,7 @@ class BYOKHandler:
                         if image_payload:
                             # OpenAI / Compatible Vision Format
                             user_content = [
-                                {"type": "text", "text": prompt},
+                                {"type": "text", "text": route_prompt},
                                 {
                                     "type": "image_url",
                                     "image_url": {
@@ -11661,7 +11684,7 @@ class BYOKHandler:
                                 f"request for {model}")
                         else:
                             request_messages.append(
-                                {"role": "user", "content": prompt})
+                                {"role": "user", "content": route_prompt})
 
                     _structured_start = time.time()
                     # R83 #6: soft self-consistency — request logprobs and
@@ -11876,7 +11899,7 @@ class BYOKHandler:
                             _structured_dispatch_messages = (
                                 _create_kwargs.get("messages")
                                 or messages
-                                or [{"role": "user", "content": prompt}]
+                                or [{"role": "user", "content": route_prompt}]
                             )
                             try:
                                 _structured_reservation_bound = (
@@ -12750,6 +12773,7 @@ class BYOKHandler:
                         force_value_ranking=True,
                         relax_tier=True,
                         _sweep_depth=_sweep_depth + 1,
+                        _precompress_attempted=_precompress_attempted,
                         route_trace_id=route_trace_id,
                         _force_candidates=(
                             _sweep_candidates or None),

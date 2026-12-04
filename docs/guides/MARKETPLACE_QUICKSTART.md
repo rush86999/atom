@@ -503,8 +503,8 @@ curl http://localhost:8001/api/marketplace/skills/installed?include_stats=true
 - **[Agent Marketplace](../agents/marketplace.md)** - Agent templates
 
 ### Create and Share
-- **[Publish Your Skills](../marketplace/skills.md#publishing)** - Share with the community
-- **[Publish Your Agents](../agents/marketplace.md#publishing)** - Monetize your agents
+- **[Publish Your Skills](../marketplace/skills.md#publishing-skills)** - Share with the community
+- **[Agent Templates](../agents/marketplace.md#1-agent-templates)** - Learn how agents are packaged
 
 ### Get Help
 - **Documentation:** [docs.atomagentos.com](https://docs.atomagentos.com)

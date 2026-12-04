@@ -362,13 +362,32 @@ class OutlookMailSourceAdapter:
         if immutable_ids:
             binding = self.provider_binding(document['provider_binding'])
             owner_path = '/users/' + quote(binding['user_id'], safe='')
-        response = await self.service._make_graph_request('GET', self.service.base_url +
-            owner_path + '/messages/' + quote(message_id, safe='') + '?$select=' + ','.join(fields),
-            credentials['access_token'], **({'prefer_immutable_id': True} if immutable_ids else {}))
+        sealed = (document or {}).get('event_observation_version') == 1
+        url = self.service.base_url + owner_path + '/messages/' + quote(message_id, safe='')
+        options = {'prefer_immutable_id': True} if immutable_ids else {}
+        selection = fields + ['changeKey'] if sealed else fields
+        response = await self.service._make_graph_request(
+            'GET', url + '?$select=' + ','.join(selection), credentials['access_token'], **options)
         message = response.get('data') if response.get('status') == 'success' else None
         if not isinstance(message, dict) or message.get('id') != message_id:
             raise ValueError('Notification content is unavailable or mismatched')
         payload = {key: message[key] for key in fields if key in message}
+        from core.workflow_event_observation import is_assignment_reply_subject
+        if sealed and is_assignment_reply_subject(payload.get('subject')):
+            version = message.get('changeKey')
+            if not isinstance(version, str) or not version:
+                raise ValueError('Reply message version is unavailable')
+            reply_response = await self.service._make_graph_request(
+                'GET', url + '?$select=id,changeKey,uniqueBody', credentials['access_token'],
+                prefer_text_body=True, **options)
+            reply = reply_response.get('data') if reply_response.get('status') == 'success' else None
+            if not isinstance(reply, dict) or reply.get('id') != message_id or reply.get('changeKey') != version:
+                raise ValueError('Reply message changed before reading its answer')
+            body = reply.get('uniqueBody')
+            if (not isinstance(body, dict) or str(body.get('contentType', '')).lower() != 'text'
+                    or not isinstance(body.get('content'), str)):
+                raise ValueError('Reply text is unavailable')
+            payload['body'] = body
         payload['message_id'] = message_id
         return {'event_type': 'message.created', 'provider_event_id': self.event_identity(message_id, document=document),
                 'payload': payload}

@@ -698,8 +698,8 @@ GET /auto-install/status/{skill_id}
 
 ### Testing
 - Security Testing - 34 tests covering all threat vectors
-- [Performance Benchmarks](../backend/tests/test_performance_benchmarks.py) - Regression testing
-- [E2E Supply Chain Tests](../backend/tests/test_e2e_supply_chain.py) - Real-world attack simulation
+- [Performance Benchmarks](../../backend/tests/test_performance_benchmarks.py) - Regression testing
+- [E2E Supply Chain Tests](../../backend/tests/test_e2e_supply_chain.py) - Real-world attack simulation
 
 ---
 

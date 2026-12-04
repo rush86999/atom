@@ -318,7 +318,7 @@ async def receive_source_notification(connection_id: str, request: Request,
     if not isinstance(payload, dict) or not isinstance(payload.get('value'), list):
         raise HTTPException(400, detail={'code': 'INVALID_SOURCE_NOTIFICATION'})
     adapter = source_adapter(document['source'])
-    admitted = duplicates = ignored = 0
+    admitted = duplicates = ignored = assignment_replies = 0
     lifecycle_received = lifecycle_duplicates = 0
     for item in payload['value']:
         if not isinstance(item, dict):
@@ -419,7 +419,8 @@ async def receive_source_notification(connection_id: str, request: Request,
                         payload=observed_event['payload'], occurred_at=adapter.event_occurred_at(observed_event))
                 with factory() as db:
                     results = await admit_verified_observation(db, observation=observation,
-                                                              observation_arguments=observation_args)
+                                                              observation_arguments=observation_args,
+                                                              session_factory=factory)
             else:
                 # Legacy plans/receipts keep their existing normalization. A
                 # missing version cannot silently reinterpret old event proof.
@@ -437,10 +438,13 @@ async def receive_source_notification(connection_id: str, request: Request,
             # A failed content read/commit is not an accepted delivery. Let the
             # provider retry; earlier receipts in the batch reconcile normally.
             raise HTTPException(503, detail={'code': 'SOURCE_EVENT_UNAVAILABLE'}) from None
+        assignment_replies += sum(row['status'] == 'assignment_reply_accepted' for row in results)
         admitted += sum(row['status'] == 'admitted' for row in results)
         duplicates += sum(row['status'] == 'already_applied' for row in results)
         ignored += sum(row['status'] == 'ignored' for row in results)
     result = {'status': 'accepted', 'admitted': admitted, 'duplicates': duplicates, 'ignored': ignored}
+    if assignment_replies:
+        result['assignment_replies'] = assignment_replies
     if lifecycle_received or lifecycle_duplicates:
         result.update(lifecycle_received=lifecycle_received, lifecycle_duplicates=lifecycle_duplicates)
         return JSONResponse(result, status_code=202)

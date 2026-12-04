@@ -46,7 +46,7 @@ loop (`integrations/mcp_service.get_all_tools`) and the frontend RPC surface
 is fail-closed on identity (requester from `context`, never client-supplied)
 and owner-gated for mutations.
 
-The authoring loop (research-backed — see [Research basis](#research-basis)):
+The authoring loop (research-backed — see [Research basis](#research-basis-selected)):
 
 ```
 mini_app_status            # constraint probe: syntax, effective scopes (viewer tier ∩

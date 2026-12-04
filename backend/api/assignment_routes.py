@@ -19,9 +19,10 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from core.local_paths import resolve_local_path
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from core.auth import User, get_current_user
@@ -94,6 +95,12 @@ class AssignmentReconciliation(BaseModel):
     provider_ref: Optional[str] = None
 
 
+class AssignmentQuestionRecipient(BaseModel):
+    recipient_id: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    recipient_email: Optional[EmailStr] = None
+    expected_task_version: int = Field(ge=1)
+
+
 class AssignmentGapResolution(BaseModel):
     resolution: str
     evidence: str = ""
@@ -128,6 +135,15 @@ class AssignmentReassessment(BaseModel):
 
 class AssignmentInvalidation(BaseModel):
     reason: str = "authorized evidence changed"
+
+
+class AssignmentReplySource(BaseModel):
+    connection_id: str = Field(min_length=1, max_length=128)
+    registration_id: str = Field(min_length=1, max_length=128)
+    expected_sender: str = Field(min_length=1, max_length=254)
+    expires_at: str = Field(min_length=1, max_length=64)
+    expected_task_version: int = Field(strict=True, gt=0)
+    answer_kind: str = Field(default="text", max_length=16)
 
 
 class AssignmentExternalResponse(BaseModel):
@@ -3143,6 +3159,8 @@ async def assignment_status(
     status = executor.status(run_id)
     record = executor.lifecycle.get_task(run_id) or {}
     employee_routing = _latest_employee_routing(executor, run_id)
+    status["task_version"] = record.get("task_version")
+    status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
     status["employee_routing"] = employee_routing
     status["employee_job"] = employee_job_view(
         record.get("assignment") or {},
@@ -3789,6 +3807,54 @@ async def cancel_assignment(
     return executor.status(run_id)
 
 
+@router.get("/{run_id}/questions/{question_id}/reply-source")
+def recover_assignment_reply_source(
+    run_id: str,
+    question_id: str,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    from core.assignment_observation_binding import recover_question_source
+    from core.workflow_event_source_registration import SourceRegistrationError
+
+    run = _scoped_run(run_id, current_user)
+    actor_id = str(current_user.id)
+    if run.get("created_by") != actor_id:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    try:
+        result = recover_question_source(_executor(run).lifecycle, run_id, question_id, actor_id=actor_id)
+    except (TaskLifecycleError, SourceRegistrationError) as exc:
+        raise HTTPException(status_code=409, detail="Verified reply source is unavailable or changed") from exc
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.post("/{run_id}/questions/{question_id}/reply-source")
+def bind_assignment_reply_source(
+    run_id: str,
+    question_id: str,
+    body: AssignmentReplySource,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    from core.assignment_observation_binding import bind_question_source
+    from core.workflow_event_source_registration import SourceRegistrationError
+
+    run = _scoped_run(run_id, current_user)
+    actor_id = str(current_user.id)
+    if run.get("created_by") != actor_id:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    try:
+        result = bind_question_source(
+            _executor(run).lifecycle, run_id, question_id, actor_id=actor_id,
+            event_type="message.created", **body.model_dump(),
+        )
+    except (TaskLifecycleError, SourceRegistrationError) as exc:
+        raise HTTPException(status_code=409, detail="Verified reply source is unavailable or changed") from exc
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.post("/{run_id}/responses/{correlation_id}")
 async def record_assignment_response(
     run_id: str,
@@ -3857,6 +3923,47 @@ async def record_assignment_response(
             if rounds:
                 return {**resumed, "adaptive_rounds": rounds}
     return resumed
+
+
+@router.post("/{run_id}/gaps/{question_id}/recipient")
+async def assign_question_recipient(
+    run_id: str,
+    question_id: str,
+    body: AssignmentQuestionRecipient,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    if not actor.workspace_id or not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Assignment scope unavailable")
+    run = _scoped_run(run_id, actor)
+    if run.get("created_by") != actor.id:
+        raise HTTPException(status_code=403, detail="Only the assignment owner may assign a recipient")
+    if bool(body.recipient_id) == bool(body.recipient_email):
+        raise HTTPException(status_code=422, detail="Specify one recipient")
+    recipient_id = body.recipient_id
+    recipient_email = str(body.recipient_email).lower() if body.recipient_email else None
+    if recipient_email:
+        rows = db.query(User.id).filter(
+            User.tenant_id == actor.tenant_id,
+            func.lower(User.email) == recipient_email,
+        ).limit(2).all()
+        if len(rows) != 1:
+            raise HTTPException(status_code=409, detail="Recipient is not active in this workspace")
+        recipient_id = str(rows[0][0])
+    try:
+        return _executor(run).lifecycle.assign_question_recipient(
+            run_id, question_id, recipient_id=recipient_id,
+            actor_id=str(actor.id), expected_task_version=body.expected_task_version,
+            recipient_email=recipient_email,
+        )
+    except TaskLifecycleError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @router.post("/{run_id}/gaps/{question_id}/resolve")

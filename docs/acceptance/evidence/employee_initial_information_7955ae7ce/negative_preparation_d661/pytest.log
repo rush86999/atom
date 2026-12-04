@@ -1,0 +1,516 @@
+FF.FFFFFF.F................                                              [100%]
+=================================== FAILURES ===================================
+_ test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[True] _
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdae21e4c10>, 'current': {'user': <core.models.User object at 0x7fdae5ac7a90>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdae566ea90>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdae577e290>
+with_source = True
+
+    @pytest.mark.parametrize('with_source', [True, False])
+    def test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end(
+            route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        response = route_env['client'].post('/api/assignments/from-objective', json=body)
+        with route_env['factory']() as db: count = db.query(GoalRun).count()
+        assert (response.status_code, count) == (200, 1), {
+            'status': response.status_code, 'goal_runs': count, 'body': response.json()}
+        result = response.json()
+        record = route_env['lifecycle'].get_task(result['run_id'])
+        questions = open_unresolved_questions(record)
+        assert len(questions) == 1, record
+        assert record['assignment']['status'] == 'blocked', record
+>       assert record['assignment']['steps'] == []
+E       AssertionError: assert [{'adapter': ...pts': 0, ...}] == []
+E         Left contains one more item: {'adapter': 'document.read', 'approval': {'purpose': '', 'required': False}, 'artifact_revision': None, 'attempts': 0, ...}
+E         Full diff:
+E           [
+E         -  ,
+E         +  {'adapter': 'document.read',
+E         +   'approval': {'purpose': '',
+E         +                'required': False},
+E         +   'artifact_revision': None,
+E         +   'attempts': 0,
+E         +   'created_at': '2026-12-02T17:12:10.170624+00:00',
+E         +   'depends_on': [],
+E         +   'effect': 'read_only',
+E         +   'evidence_refs': [],
+E         +   'gap_ids': [],
+E         +   'inputs': {'path': '/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0/authorized-context.txt',
+E         +              'resource_binding': {'access_scope': {'tenant_id': 'tenant-1',
+E         +                                                    'user_id': 'lead-1',
+E         +                                                    'workspace_id': 'ws-1'},
+E         +                                   'columns': [],
+E         +                                   'coverage': {'controlled_fixture': True,
+E         +                                                'known': True,
+E         +                                                'truncated': False},
+E         +                                   'dataset_name': None,
+E         +                                   'document_id': None,
+E         +                                   'external_id': None,
+E         +                                   'internal_fixture': True,
+E         +                                   'numeric_columns': [],
+E         +                                   'original_file_name': 'authorized-context.txt',
+E         +                                   'representation': 'file',
+E         +                                   'resource_id': 'fixture:authorized-context.txt',
+E         +                                   'row_count': None,
+E         +                                   'sheet': None,
+E         +                                   'source': None,
+E         +                                   'source_kind': None,
+E         +                                   'source_version': '[prefix:0ef129326dbf]',
+E         +                                   'tenant_id': 'tenant-1',
+E         +                                   'workspace_id': 'ws-1'}},
+E         +   'instruction': '',
+E         +   'invalidate_on_revision_change': True,
+E         +   'max_attempts': 3,
+E         +   'operation_id': '3a946f3a-122c-41a2-b47b-7c52798fe3a0',
+E         +   'operation_type': 'retrieve',
+E         +   'pre_dispatch_budget_refusal': False,
+E         +   'prior_results': [],
+E         +   'readiness': None,
+E         +   'required': True,
+E         +   'requires': [],
+E         +   'result': {'account': None,
+E         +              'artifact': None,
+E         +              'artifact_revision': None,
+E         +              'at': '2026-12-02T17:12:12.992846+00:00',
+E         +              'calculation_receipt': None,
+E         +              'content_sha256': None,
+E         +              'coverage': {'complete': True,
+E         +                           'known': True,
+E         +                           'truncated': False},
+E         +              'data': {},
+E         +              'decision': None,
+E         +              'draft': None,
+E         +              'evidence': [{'content_hash': '[prefix:0ef129326dbf]',
+E         +                            'kind': 'document',
+E         +                            'path': '/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0/authorized-context.txt'}],
+E         +              'expression': None,
+E         +              'formulas': None,
+E         +              'group_by': None,
+E         +              'grouping_dimension': None,
+E         +              'line_items': None,
+E         +              'mailbox': None,
+E         +              'matched_count': None,
+E         +              'measure': None,
+E         +              'message_id': None,
+E         +              'operation': None,
+E         +              'oracle_evidence': None,
+E         +              'oracle_verified': None,
+E         +              'per_source': None,
+E         +              'population_count': None,
+E         +              'provider_ref': None,
+E         +              'readback': None,
+E         +              'receipt': {'action': 'document.read',
+E         +                          'at': '2026-12-02T17:12:12.998424+00:00',
+E         +                          'binding_sha256': '[prefix:0b32b5d0216a]',
+E         +                          'calculation': None,
+E         +                          'error_class': None,
+E         +                          'evidence': [{'content_hash': '[prefix:0ef129326dbf]',
+E         +                                        'kind': 'document',
+E         +                                        'path': '/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0/authorized-context.txt'}],
+E         +                          'execution_id': None,
+E         +                          'observed_status': 'confirmed',
+E         +                          'operation_id': '3a946f3a-122c-41a2-b47b-7c52798fe3a0',
+E         +                          'oracle_evidence': None,
+E         +                          'oracle_verified': None,
+E         +                          'outbound': None,
+E         +                          'readback': None,
+E         +                          'receipt_version': 1,
+E         +                          'reconciliation_required': False,
+E         +                          'remote_identity': {'conflicts': [],
+E         +                                              'operation': None,
+E         +                                              'payload_sha256': None,
+E         +                                              'provider': None,
+E         +                                              'provider_receipt': None,
+E         +                                              'provider_ref': '',
+E         +                                              'remote_id': '',
+E         +                                              'verification': {'coverage': {'complete': True,
+E         +                                                                            'known': True,
+E         +                                                                            'truncated': False},
+E         +                                                               'resource_id': 'fixture:authorized-context.txt',
+E         +                                                               'status': 'verified',
+E         +                                                               'version': '[prefix:0ef129326dbf]'}},
+E         +                          'source': {'coverage': {'complete': True,
+E         +                                                  'known': True,
+E         +                                                  'truncated': False},
+E         +                                     'kind': None,
+E         +                                     'path': None,
+E         +                                     'revision': None,
+E         +                                     'sha256': None,
+E         +                                     'source_version': '[prefix:0ef129326dbf]'},
+E         +                          'summary': 'read 46 characters from '
+E         +                                     'authorized-context.txt'},
+E         +              'remote_id': None,
+E         +              'request_id': None,
+E         +              'resource_id': 'fixture:authorized-context.txt',
+E         +              'retained_count': None,
+E         +              'rows': None,
+E         +              'rows_truncated': None,
+E         +              'schema': [],
+E         +              'selected_count': None,
+E         +              'source': None,
+E         +              'source_count': None,
+E         +              'source_label': None,
+E         +              'source_version': '[prefix:0ef129326dbf]',
+E         +              'sources': None,
+E         +              'subject': None,
+E         +              'subject_id': None,
+E         +              'substantive': None,
+E         +              'subtotals': None,
+E         +              'summary': 'read 46 characters from authorized-context.txt',
+E         +              'text': 'The approved parameter has not been supplied.\n',
+E         +              'truncated': False,
+E         +              'unit': None,
+E         +              'value': None,
+E         +              'values': None,
+E         +              'verification': {'coverage': {'complete': True,
+E         +                                            'known': True,
+E         +                                            'truncated': False},
+E         +                               'resource_id': 'fixture:authorized-context.txt',
+E         +                               'status': 'verified',
+E         +                               'version': '[prefix:0ef129326dbf]'}},
+E         +   'standing_authorization': None,
+E         +   'status': 'applied',
+E         +   'step_id': 'source-1',
+E         +   'title': 'Read authorized-context.txt',
+E         +   'updated_at': '2026-12-02T17:12:13.009038+00:00',
+E         +   'waiting': None},
+E           ]
+
+tests/test_employee_initial_information_probe.py:50: AssertionError
+_ test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[False] _
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdabe8612d0>, 'current': {'user': <core.models.User object at 0x7fdabc6cb290>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdabbd48310>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdabe6a5b50>
+with_source = False
+
+    @pytest.mark.parametrize('with_source', [True, False])
+    def test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end(
+            route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        response = route_env['client'].post('/api/assignments/from-objective', json=body)
+        with route_env['factory']() as db: count = db.query(GoalRun).count()
+>       assert (response.status_code, count) == (200, 1), {
+            'status': response.status_code, 'goal_runs': count, 'body': response.json()}
+E       AssertionError: {'body': {'detail': {'error': 'Assignment preparation could not be completed', 'error_code': 'AGENT_TRANSACTION_ROLLED...': 409, 'operation_id': 'assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377', ...}}, 'goal_runs': 0, 'status': 409}
+E       assert (409, 0) == (200, 1)
+E         At index 0 diff: 409 != 200
+E         Full diff:
+E         - (200, 1)
+E         + (409, 0)
+
+tests/test_employee_initial_information_probe.py:43: AssertionError
+_________ test_initial_question_survives_lost_post_commit_finish[True] _________
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdabb73d310>, 'current': {'user': <core.models.User object at 0x7fdabb662010>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdabb5c7f50>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_question_survives0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdabe6a6150>
+with_source = True
+
+    @pytest.mark.parametrize("with_source", [True, False])
+    def test_initial_question_survives_lost_post_commit_finish(route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        async def lose_finish(*args, **kwargs):
+            raise RuntimeError("controlled finish lost after admission")
+        monkeypatch.setattr("api.assignment_routes._finish_employee_objective", lose_finish)
+        with pytest.raises(RuntimeError, match="controlled finish lost"):
+            route_env["client"].post("/api/assignments/from-objective", json=body)
+        with route_env["factory"]() as db:
+            rows = db.query(GoalRun).all()
+            assert len(rows) == 1
+            run_id = rows[0].id
+        record = route_env["lifecycle"].get_task(run_id)
+        questions = open_unresolved_questions(record)
+        assert len(questions) == 1
+>       assert record["assignment"]["status"] == "blocked"
+E       AssertionError: assert 'planned' == 'blocked'
+E         - blocked
+E         + planned
+
+tests/test_employee_initial_information_probe.py:91: AssertionError
+________ test_initial_question_survives_lost_post_commit_finish[False] _________
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdabb53a410>, 'current': {'user': <core.models.User object at 0x7fdabb4dd950>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdabb4de250>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_initial_question_survives1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdabe6a4410>
+with_source = False
+
+    @pytest.mark.parametrize("with_source", [True, False])
+    def test_initial_question_survives_lost_post_commit_finish(route_env, tmp_path, monkeypatch, with_source):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=with_source)
+        async def lose_finish(*args, **kwargs):
+            raise RuntimeError("controlled finish lost after admission")
+        monkeypatch.setattr("api.assignment_routes._finish_employee_objective", lose_finish)
+>       with pytest.raises(RuntimeError, match="controlled finish lost"):
+E       Failed: DID NOT RAISE <class 'RuntimeError'>
+
+tests/test_employee_initial_information_probe.py:82: Failed
+_______ test_missing_source_wait_needs_no_model_or_fabricated_reference ________
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdabb287e50>, 'current': {'user': <core.models.User object at 0x7fdabb398b90>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdabb611090>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_missing_source_wait_needs0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdabb39a450>
+
+    def test_missing_source_wait_needs_no_model_or_fabricated_reference(route_env, tmp_path, monkeypatch):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        body["use_model"] = True
+        def unexpected_model(*args, **kwargs):
+            raise AssertionError("source access question must not initialize a model")
+        monkeypatch.setattr("api.assignment_routes._employee_llm", unexpected_model)
+        response = route_env["client"].post("/api/assignments/from-objective", json=body)
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+tests/test_employee_initial_information_probe.py:109: AssertionError
+___________ test_authorized_source_arrival_continues_same_task_once ____________
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdabb33e890>, 'current': {'user': <core.models.User object at 0x7fdabb361510>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdabb53b710>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_authorized_source_arrival0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdabb284a50>
+
+    def test_authorized_source_arrival_continues_same_task_once(route_env, tmp_path, monkeypatch):
+        body, calls = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        response = route_env["client"].post("/api/assignments/from-objective", json=body)
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+tests/test_employee_initial_information_probe.py:131: AssertionError
+______ test_foreign_actor_cannot_answer_or_supply_source_for_initial_wait ______
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdabb33f4d0>, 'current': {'user': <core.models.User object at 0x7fdabb3242d0>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdabb1a8dd0>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_foreign_actor_cannot_answ0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdabb2ff1d0>
+
+    def test_foreign_actor_cannot_answer_or_supply_source_for_initial_wait(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+>       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+tests/test_employee_initial_information_probe.py:156: AssertionError
+_______ test_failed_source_read_does_not_settle_initial_access_question ________
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdabaf60bd0>, 'current': {'user': <core.models.User object at 0x7fdabb0abc50>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdabb103490>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_failed_source_read_does_n0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdabb2fe1d0>
+
+    def test_failed_source_read_does_not_settle_initial_access_question(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+>       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+tests/test_employee_initial_information_probe.py:174: AssertionError
+_______ test_cancelled_initial_wait_rejects_late_source_without_new_work _______
+
+route_env = {'calls': {'send': 0}, 'client': <starlette.testclient.TestClient object at 0x7fdabadb0990>, 'current': {'user': <core.models.User object at 0x7fdabad6a450>}, 'db': <sqlalchemy.orm.session.Session object at 0x7fdabad7c6d0>, ...}
+tmp_path = PosixPath('/home/runner/work/_temp/employee-launch-unit/test_cancelled_initial_wait_re0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdabb022090>
+
+    def test_cancelled_initial_wait_rejects_late_source_without_new_work(route_env, tmp_path, monkeypatch):
+        body, _ = _request(route_env, tmp_path, monkeypatch, with_source=False)
+        created = route_env["client"].post("/api/assignments/from-objective", json=body)
+>       assert created.status_code == 200, created.text
+E       AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+E       assert 409 == 200
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+tests/test_employee_initial_information_probe.py:211: AssertionError
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/employee-launch-results/junit.xml -
+=========================== short test summary info ============================
+FAILED ../../../../../../dev/::test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[True] - AssertionError: assert [{'adapter': ...pts': 0, ...}] == []
+  Left contains one more item: {'adapter': 'document.read', 'approval': {'purpose': '', 'required': False}, 'artifact_revision': None, 'attempts': 0, ...}
+  Full diff:
+    [
+  -  ,
+  +  {'adapter': 'document.read',
+  +   'approval': {'purpose': '',
+  +                'required': False},
+  +   'artifact_revision': None,
+  +   'attempts': 0,
+  +   'created_at': '2026-12-02T17:12:10.170624+00:00',
+  +   'depends_on': [],
+  +   'effect': 'read_only',
+  +   'evidence_refs': [],
+  +   'gap_ids': [],
+  +   'inputs': {'path': '/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0/authorized-context.txt',
+  +              'resource_binding': {'access_scope': {'tenant_id': 'tenant-1',
+  +                                                    'user_id': 'lead-1',
+  +                                                    'workspace_id': 'ws-1'},
+  +                                   'columns': [],
+  +                                   'coverage': {'controlled_fixture': True,
+  +                                                'known': True,
+  +                                                'truncated': False},
+  +                                   'dataset_name': None,
+  +                                   'document_id': None,
+  +                                   'external_id': None,
+  +                                   'internal_fixture': True,
+  +                                   'numeric_columns': [],
+  +                                   'original_file_name': 'authorized-context.txt',
+  +                                   'representation': 'file',
+  +                                   'resource_id': 'fixture:authorized-context.txt',
+  +                                   'row_count': None,
+  +                                   'sheet': None,
+  +                                   'source': None,
+  +                                   'source_kind': None,
+  +                                   'source_version': '[prefix:0ef129326dbf]',
+  +                                   'tenant_id': 'tenant-1',
+  +                                   'workspace_id': 'ws-1'}},
+  +   'instruction': '',
+  +   'invalidate_on_revision_change': True,
+  +   'max_attempts': 3,
+  +   'operation_id': '3a946f3a-122c-41a2-b47b-7c52798fe3a0',
+  +   'operation_type': 'retrieve',
+  +   'pre_dispatch_budget_refusal': False,
+  +   'prior_results': [],
+  +   'readiness': None,
+  +   'required': True,
+  +   'requires': [],
+  +   'result': {'account': None,
+  +              'artifact': None,
+  +              'artifact_revision': None,
+  +              'at': '2026-12-02T17:12:12.992846+00:00',
+  +              'calculation_receipt': None,
+  +              'content_sha256': None,
+  +              'coverage': {'complete': True,
+  +                           'known': True,
+  +                           'truncated': False},
+  +              'data': {},
+  +              'decision': None,
+  +              'draft': None,
+  +              'evidence': [{'content_hash': '[prefix:0ef129326dbf]',
+  +                            'kind': 'document',
+  +                            'path': '/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0/authorized-context.txt'}],
+  +              'expression': None,
+  +              'formulas': None,
+  +              'group_by': None,
+  +              'grouping_dimension': None,
+  +              'line_items': None,
+  +              'mailbox': None,
+  +              'matched_count': None,
+  +              'measure': None,
+  +              'message_id': None,
+  +              'operation': None,
+  +              'oracle_evidence': None,
+  +              'oracle_verified': None,
+  +              'per_source': None,
+  +              'population_count': None,
+  +              'provider_ref': None,
+  +              'readback': None,
+  +              'receipt': {'action': 'document.read',
+  +                          'at': '2026-12-02T17:12:12.998424+00:00',
+  +                          'binding_sha256': '[prefix:0b32b5d0216a]',
+  +                          'calculation': None,
+  +                          'error_class': None,
+  +                          'evidence': [{'content_hash': '[prefix:0ef129326dbf]',
+  +                                        'kind': 'document',
+  +                                        'path': '/home/runner/work/_temp/employee-launch-unit/test_initial_missing_informati0/authorized-context.txt'}],
+  +                          'execution_id': None,
+  +                          'observed_status': 'confirmed',
+  +                          'operation_id': '3a946f3a-122c-41a2-b47b-7c52798fe3a0',
+  +                          'oracle_evidence': None,
+  +                          'oracle_verified': None,
+  +                          'outbound': None,
+  +                          'readback': None,
+  +                          'receipt_version': 1,
+  +                          'reconciliation_required': False,
+  +                          'remote_identity': {'conflicts': [],
+  +                                              'operation': None,
+  +                                              'payload_sha256': None,
+  +                                              'provider': None,
+  +                                              'provider_receipt': None,
+  +                                              'provider_ref': '',
+  +                                              'remote_id': '',
+  +                                              'verification': {'coverage': {'complete': True,
+  +                                                                            'known': True,
+  +                                                                            'truncated': False},
+  +                                                               'resource_id': 'fixture:authorized-context.txt',
+  +                                                               'status': 'verified',
+  +                                                               'version': '[prefix:0ef129326dbf]'}},
+  +                          'source': {'coverage': {'complete': True,
+  +                                                  'known': True,
+  +                                                  'truncated': False},
+  +                                     'kind': None,
+  +                                     'path': None,
+  +                                     'revision': None,
+  +                                     'sha256': None,
+  +                                     'source_version': '[prefix:0ef129326dbf]'},
+  +                          'summary': 'read 46 characters from '
+  +                                     'authorized-context.txt'},
+  +              'remote_id': None,
+  +              'request_id': None,
+  +              'resource_id': 'fixture:authorized-context.txt',
+  +              'retained_count': None,
+  +              'rows': None,
+  +              'rows_truncated': None,
+  +              'schema': [],
+  +              'selected_count': None,
+  +              'source': None,
+  +              'source_count': None,
+  +              'source_label': None,
+  +              'source_version': '[prefix:0ef129326dbf]',
+  +              'sources': None,
+  +              'subject': None,
+  +              'subject_id': None,
+  +              'substantive': None,
+  +              'subtotals': None,
+  +              'summary': 'read 46 characters from authorized-context.txt',
+  +              'text': 'The approved parameter has not been supplied.\n',
+  +              'truncated': False,
+  +              'unit': None,
+  +              'value': None,
+  +              'values': None,
+  +              'verification': {'coverage': {'complete': True,
+  +                                            'known': True,
+  +                                            'truncated': False},
+  +                               'resource_id': 'fixture:authorized-context.txt',
+  +                               'status': 'verified',
+  +                               'version': '[prefix:0ef129326dbf]'}},
+  +   'standing_authorization': None,
+  +   'status': 'applied',
+  +   'step_id': 'source-1',
+  +   'title': 'Read authorized-context.txt',
+  +   'updated_at': '2026-12-02T17:12:13.009038+00:00',
+  +   'waiting': None},
+    ]
+FAILED ../../../../../../dev/::test_initial_missing_information_is_a_durable_wait_not_a_pre_task_dead_end[False] - AssertionError: {'body': {'detail': {'error': 'Assignment preparation could not be completed', 'error_code': 'AGENT_TRANSACTION_ROLLED...': 409, 'operation_id': 'assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377', ...}}, 'goal_runs': 0, 'status': 409}
+assert (409, 0) == (200, 1)
+  At index 0 diff: 409 != 200
+  Full diff:
+  - (200, 1)
+  + (409, 0)
+FAILED ../../../../../../dev/::test_initial_question_survives_lost_post_commit_finish[True] - AssertionError: assert 'planned' == 'blocked'
+  - blocked
+  + planned
+FAILED ../../../../../../dev/::test_initial_question_survives_lost_post_commit_finish[False] - Failed: DID NOT RAISE <class 'RuntimeError'>
+FAILED ../../../../../../dev/::test_missing_source_wait_needs_no_model_or_fabricated_reference - AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+assert 409 == 200
+ +  where 409 = <Response [409 Conflict]>.status_code
+FAILED ../../../../../../dev/::test_authorized_source_arrival_continues_same_task_once - AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+assert 409 == 200
+ +  where 409 = <Response [409 Conflict]>.status_code
+FAILED ../../../../../../dev/::test_foreign_actor_cannot_answer_or_supply_source_for_initial_wait - AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+assert 409 == 200
+ +  where 409 = <Response [409 Conflict]>.status_code
+FAILED ../../../../../../dev/::test_failed_source_read_does_not_settle_initial_access_question - AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+assert 409 == 200
+ +  where 409 = <Response [409 Conflict]>.status_code
+FAILED ../../../../../../dev/::test_cancelled_initial_wait_rejects_late_source_without_new_work - AssertionError: {"detail":{"status":"not_applied","error":"Assignment preparation could not be completed","error_code":"AGENT_TRANSACTION_ROLLED_BACK","http_status":409,"verification":{"status":"refused","effect":"none","replay":"safe_after_refresh","effect_scope":"task_admission"},"operation_id":"assignment-launch:77893466-ad9d-5780-bff5-9bbb6af9c377","target_id":"bedf53ae-fcb7-562a-ad69-8d33595bae3f"}}
+assert 409 == 200
+ +  where 409 = <Response [409 Conflict]>.status_code
+9 failed, 18 passed, 1 warning in 62.95s (0:01:02)

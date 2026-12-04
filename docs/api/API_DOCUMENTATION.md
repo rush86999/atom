@@ -1327,10 +1327,15 @@ GET /health/ready
 ```json
 {
   "status": "ready",
-  "database": "connected",
-  "cache": "connected"
+  "timestamp": "2026-02-20T10:30:00.000Z",
+  "checks": {
+    "database": {"healthy": true, "message": "Database accessible", "latency_ms": 5.23},
+    "disk": {"healthy": true, "message": "10.50GB free", "free_gb": 10.50}
+  }
 }
 ```
+
+Readiness returns HTTP 503 with `status: "not_ready"` if either check fails. The database check has a five-second response deadline and allows at most one in-flight readiness query per application process.
 
 ---
 

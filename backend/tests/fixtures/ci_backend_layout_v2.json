@@ -16,6 +16,7 @@
       "Run goal-write authority regression controls",
       "Run automatic source-answer continuation controls",
       "Run reserved workflow event owner and pending-dispatch controls",
+      "Run verified assignment source observation controls",
       "Run evidence manifest Git-ref controls",
       "Run real MCP governance-budget controls",
       "Run local backup/restore contract",
@@ -34,6 +35,8 @@
       "Run typed LLM consumer contracts",
       "Run verified form presentation and submission controls",
       "Run authenticated web task and project controls",
+      "Run database health endpoint controls",
+      "Run workflow template read-only admission controls",
       "Run document browser prerequisite controls",
       "Run launcher world-storage preflight controls",
       "Run invoice replay transport guard controls",
@@ -57,7 +60,8 @@
       "Run never-autonomous task boundary controls",
       "Run Meta approved-material consumption controls",
       "Run explicit workflow event contract upgrade controls",
-      "Run complete admitted-agent output recovery controls"
+      "Run complete admitted-agent output recovery controls",
+      "Run tight prompt context budget controls"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
@@ -124,9 +128,11 @@
       "Run shared teaching source-freshness controls",
       "Run reviewed dataset scope and legacy-provenance controls",
       "Run original assignment launch and request-cancellation controls",
+      "Run recipient question and crash-recovery controls",
       "Run original employee preparation and dispatch-proof controls",
       "Run native extraction empty-unit budget controls",
-      "Run initial employee information-wait and source-trigger controls"
+      "Run initial employee information-wait and source-trigger controls",
+      "Run harness patch validation and rollback guards"
     ],
     "backend-oracle": [
       "Run shared ORACLE registry verification controls"
@@ -153,8 +159,10 @@
       "Run typed LLM consumer contracts",
       "Run verified form presentation and submission controls",
       "Run authenticated web task and project controls",
+      "Run database health endpoint controls",
       "Run board owner and atomic-authority controls",
       "Run utility-target regression controls",
+      "Run workflow template read-only admission controls",
       "Run document browser prerequisite controls",
       "Run launcher world-storage preflight controls",
       "Run invoice replay transport guard controls",
@@ -164,6 +172,7 @@
       "Run goal-write authority regression controls",
       "Run automatic source-answer continuation controls",
       "Run reserved workflow event owner and pending-dispatch controls",
+      "Run verified assignment source observation controls",
       "Run evidence manifest Git-ref controls",
       "Run real MCP governance-budget controls",
       "Run local backup/restore contract",
@@ -194,7 +203,8 @@
       "Run Meta approved-material consumption controls",
       "Run explicit workflow event contract upgrade controls",
       "Run Canvas current-authority and original-receipt contracts",
-      "Run complete admitted-agent output recovery controls"
+      "Run complete admitted-agent output recovery controls",
+      "Run tight prompt context budget controls"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
@@ -259,9 +269,11 @@
       "Run shared teaching source-freshness controls",
       "Run reviewed dataset scope and legacy-provenance controls",
       "Run original assignment launch and request-cancellation controls",
+      "Run recipient question and crash-recovery controls",
       "Run original employee preparation and dispatch-proof controls",
       "Run native extraction empty-unit budget controls",
-      "Run initial employee information-wait and source-trigger controls"
+      "Run initial employee information-wait and source-trigger controls",
+      "Run harness patch validation and rollback guards"
     ]
   },
   "lineage_owners": {

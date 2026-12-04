@@ -71,6 +71,37 @@ def test_ingest_ignores_non_matching(backend):
     assert svc.get_run(rid)["status"] == "waiting"
 
 
+def test_wake_preserves_a_replaced_wait(backend, monkeypatch):
+    svc, make, rid = backend
+    peer = make()
+    match = svc._match_wait
+    replacement = {
+        "event": "email_reply",
+        "match_exact": {"correlation_id": "next-request"},
+    }
+
+    def replace_after_match(spec, event):
+        matched_by = match(spec, event)
+        assert matched_by
+        peer.set_wait(rid, replacement)
+        return matched_by
+
+    with monkeypatch.context() as patch:
+        patch.setattr(svc, "_match_wait", replace_after_match)
+        stale = svc.consume_wake(
+            rid, {"event": "email_reply", "from": "acme@x.com"})
+
+    assert stale["consumed"] is False
+    current = svc.get_run(rid)
+    assert current["status"] == "waiting"
+    assert current["waiting_on"]["match_exact"] == replacement["match_exact"]
+    assert not any(item["kind"] == "wake" for item in current["decision_log"])
+
+    later = svc.consume_wake(
+        rid, {"event": "email_reply", "correlation_id": "next-request"})
+    assert later["consumed"] is True
+
+
 def test_ingest_is_fault_isolated(backend):
     svc, make, rid = backend
     # A run whose advance blows up must not break ingestion of others.

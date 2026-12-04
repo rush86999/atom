@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,7 @@ from core.conversation_learning import (
     candidate_history,
     candidate_readiness,
     candidate_visible_to_user,
+    is_private_learning_source,
     collect_thread_evidence,
     confirm_candidate,
     list_candidates,
@@ -431,14 +433,35 @@ def get_candidate_history(candidate_id: str, thread_id: str,
     promotions, rejections and invalidations -- not from client input, and not
     from a re-verification of old evidence against current state.
     """
+    return _read_candidate_history(db, current_user, candidate_id, thread_id, source_kind,
+                                   limit=limit, offset=offset)
+
+
+@router.get("/candidates/{candidate_id}/history/export")
+def export_candidate_history(candidate_id: str, thread_id: str,
+                             source_kind: str = SOURCE_KIND_EMAIL,
+                             db: Session = Depends(get_db),
+                             current_user: User = Depends(get_current_user)):
+    """Download all scoped entries available in one bounded ledger read."""
+    result = _read_candidate_history(db, current_user, candidate_id, thread_id, source_kind,
+                                     export_all=True)
+    return JSONResponse(result, headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": 'attachment; filename="learning-revision-history.json"',
+    })
+
+
+def _read_candidate_history(db, current_user, candidate_id, thread_id, source_kind, **options):
     user, _ = _require_learning_authority(db, current_user)
-    authority = learning_actor_snapshot(user)
-    _load_scoped(db, user, thread_id, candidate_id, source_kind)
+    candidate = _load_scoped(db, user, thread_id, candidate_id, source_kind)
     workspace_id, tenant_id = _scope(user)
     return candidate_history(
         db, thread_id=thread_id, candidate_id=candidate_id,
-        source_kind=source_kind, workspace_id=workspace_id,
-        tenant_id=tenant_id, limit=limit, offset=offset)
+        source_kind=source_kind, workspace_id=workspace_id, tenant_id=tenant_id,
+        viewer_user_id=str(user.id),
+        private_source=is_private_learning_source(candidate.source_kind, candidate.source_scope),
+        **options,
+    )
 
 
 @router.post("/candidates/{candidate_id}/revise")

@@ -260,6 +260,18 @@ export async function getLearningCandidateHistory(
   return data;
 }
 
+export async function exportLearningCandidateHistory(
+  threadId: string,
+  candidateId: string,
+  sourceKind = "email",
+): Promise<LearningCandidateHistory> {
+  const { data } = await apiClient.get<LearningCandidateHistory>(
+    `/api/conversation-learning/candidates/${encodeURIComponent(candidateId)}/history/export`,
+    { params: { thread_id: threadId, source_kind: sourceKind }, retry: false },
+  );
+  return data;
+}
+
 export async function reviseLearningCandidate(
   threadId: string,
   candidateId: string,

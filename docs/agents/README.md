@@ -110,7 +110,7 @@ See: [Fleet Admiral Documentation](fleet-admiral.md)
 ### Integration Points
 - [Canvas System](../canvas/) - Visual presentations and agent guidance
 - [Episodic Memory](../intelligence/episodic-memory.md) - Agent learning framework
-- [Package Governance](../security/PYTHON_PACKAGES.md) - Python package support
+- [Package Governance](../security/package-governance.md) - Python package support
 
 ---
 

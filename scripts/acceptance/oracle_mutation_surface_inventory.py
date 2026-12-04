@@ -350,7 +350,7 @@ def main() -> int:
         f"- Explicit read-only actions: **{len(read_only)}**",
         f"- Undeclared actions: **{len(undeclared)}**",
         "",
-        "The 90-action surface matches `core.action_registry` + "
+        f"The {registered['total']}-action surface matches `core.action_registry` + "
         "`core.connected_actions` (the baseline import). Lazy modules "
         "`core.agent_radio.radio_actions` and `core.bpe.actions` also declare "
         "effects but are registered only when their surfaces load; their "

@@ -24,8 +24,13 @@ from typing import Dict, Any
 from unittest.mock import MagicMock, AsyncMock
 from httpx import AsyncClient
 
-from core.database import get_db
-from core.models import AgentRegistry, Episode
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from core.auth import get_current_user
+from core.database import Base, get_db
+from core.models import AgentRegistry, Episode, Tenant, User, Workspace
 from main_api_app import app
 
 # Try to import pytest_benchmark, but don't fail if not available
@@ -40,6 +45,58 @@ pytestmark = pytest.mark.skipif(
     not BENCHMARK_AVAILABLE,
     reason="pytest-benchmark plugin not installed. Install with: pip install pytest-benchmark"
 )
+
+
+@pytest.fixture
+def scoped_agent_benchmark(tmp_path, monkeypatch):
+    """Exercise the real Agents API with one controlled identity and SQLite store."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'agent-latency.db'}")
+    Base.metadata.create_all(engine)
+    actor = User(
+        id="benchmark-reader", tenant_id="benchmark-tenant", workspace_id="benchmark-ws",
+        email="reader@example.test", first_name="Benchmark", last_name="Reader",
+        role="member", status="active", is_active=True,
+    )
+    visible_ids = {f"benchmark-agent-{i:03}" for i in range(100)}
+    small_ids = {f"benchmark-agent-{i:03}" for i in range(10)}
+    with Session(engine, expire_on_commit=False) as db:
+        db.add_all([
+            Tenant(id="benchmark-tenant", name="Benchmark", subdomain="benchmark"),
+            Workspace(id="benchmark-ws", name="Benchmark", tenant_id="benchmark-tenant"),
+            Workspace(id="benchmark-peer", name="Peer", tenant_id="benchmark-tenant"),
+            actor,
+        ])
+        db.add_all([
+            AgentRegistry(
+                id=agent_id, name=agent_id, description="Latency fixture",
+                category="small-benchmark" if agent_id in small_ids else "benchmark",
+                module_path="agents.benchmark", class_name="BenchmarkAgent",
+                status="student", capabilities=[], tenant_id="benchmark-tenant",
+                workspace_id="benchmark-ws", configuration={}, enabled=True,
+            )
+            for agent_id in sorted(visible_ids)
+        ])
+        db.add(AgentRegistry(
+            id="benchmark-peer-agent", name="Peer agent", description="Scoped negative",
+            category="small-benchmark", module_path="agents.benchmark",
+            class_name="BenchmarkAgent", status="student", capabilities=[],
+            tenant_id="benchmark-tenant", workspace_id="benchmark-peer",
+            configuration={}, enabled=True,
+        ))
+        db.commit()
+
+    def session():
+        with Session(engine) as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, session)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
+    client = TestClient(app)
+    try:
+        yield client, small_ids, visible_ids
+    finally:
+        client.close()
+        engine.dispose()
 
 
 class TestAPILatency:
@@ -60,100 +117,36 @@ class TestAPILatency:
 
         def get_health():
             response = client.get("/health/live")
-            # Health endpoint may not be registered in test environment
-            # Accept 200 or 404 for benchmarking purposes
-            assert response.status_code in [200, 404]
+            assert response.status_code == 200, response.text
+            assert response.json()["status"] == "alive"
             return response
 
-        result = benchmark(get_health)
-        # Accept 200 or 404 (endpoint may not be registered in test environment)
-        assert result.status_code in [200, 404]
+        benchmark(get_health)
 
     @pytest.mark.benchmark(group="api-latency")
-    def test_agent_list_latency(self, benchmark, db_session):
-        """
-        Benchmark agent list endpoint.
-
-        Target: <100ms P50 (agent listing with pagination)
-        Endpoint: GET /api/v1/agents
-        Setup: Create 10 agents in database
-        Verify: 200 response with agent list
-        """
-        from fastapi.testclient import TestClient
-
-        # Create 10 test agents
-        for i in range(10):
-            agent = AgentRegistry(
-                id=f"test_agent_{i}",
-                name=f"Test Agent {i}",
-                category="test",
-                module_path="test.module",
-                class_name="TestClass",
-                status="AUTONOMOUS",
-                confidence_score=0.9
-            )
-            db_session.add(agent)
-        db_session.commit()
-
-        client = TestClient(app)
+    def test_agent_list_latency(self, benchmark, scoped_agent_benchmark):
+        """Measure a scoped, category-filtered list of ten agents."""
+        client, expected_ids, _ = scoped_agent_benchmark
 
         def get_agents():
-            response = client.get("/api/v1/agents")
-            # Accept 200 or 404 (endpoint may not exist)
-            assert response.status_code in [200, 404]
-            return response
+            response = client.get("/api/agents/", params={"category": "small-benchmark"})
+            assert response.status_code == 200, response.text
+            assert {row["id"] for row in response.json()["data"]} == expected_ids
 
-        result = benchmark(get_agents)
-        # Accept 200 or 404 (endpoint may not exist)
-        assert result.status_code in [200, 404]
-
-        # Cleanup
-        db_session.query(AgentRegistry).filter(
-            AgentRegistry.id.like("test_agent_%")
-        ).delete(synchronize_session=False)
-        db_session.commit()
+        benchmark(get_agents)
 
     @pytest.mark.benchmark(group="api-latency")
-    def test_agent_get_latency(self, benchmark, db_session):
-        """
-        Benchmark single agent fetch endpoint.
-
-        Target: <50ms P50 (single agent fetch by ID)
-        Endpoint: GET /api/v1/agents/{agent_id}
-        Setup: Create agent in database
-        Verify: 200 response with agent details
-        """
-        from fastapi.testclient import TestClient
-
-        # Create test agent
-        agent = AgentRegistry(
-            id="benchmark_test_agent",
-            name="Benchmark Test Agent",
-            category="test",
-            module_path="test.module",
-            class_name="TestClass",
-            status="AUTONOMOUS",
-            confidence_score=0.95
-        )
-        db_session.add(agent)
-        db_session.commit()
-
-        client = TestClient(app)
+    def test_agent_get_latency(self, benchmark, scoped_agent_benchmark):
+        """Measure reading a known agent in the authenticated workspace."""
+        client, _, _ = scoped_agent_benchmark
+        agent_id = "benchmark-agent-000"
 
         def get_agent():
-            response = client.get("/api/v1/agents/benchmark_test_agent")
-            # Accept 200 or 404 (endpoint may not exist yet)
-            assert response.status_code in [200, 404]
-            return response
+            response = client.get(f"/api/agents/{agent_id}")
+            assert response.status_code == 200, response.text
+            assert response.json()["data"]["id"] == agent_id
 
-        result = benchmark(get_agent)
-        assert result.status_code in [200, 404]
-
-        # Cleanup
-        db_session.query(AgentRegistry).filter(
-            AgentRegistry.id == "benchmark_test_agent"
-        ).delete(synchronize_session=False)
-        db_session.commit()
+        benchmark(get_agent)
 
     @pytest.mark.benchmark(group="api-latency")
     def test_governance_check_latency(self, benchmark):
@@ -358,78 +351,38 @@ class TestAPIEdgeCases:
 
         def get_readiness():
             response = client.get("/health/ready")
-            # Accept 200 or 404 (endpoint may not exist in test environment)
-            assert response.status_code in [200, 404]
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["status"] == "ready"
+            assert body["checks"]["database"]["healthy"] is True
+            assert body["checks"]["disk"]["healthy"] is True
             return response
 
-        result = benchmark(get_readiness)
-        # Accept 200 or 404 (endpoint may not exist in test environment)
-        assert result.status_code in [200, 404]
+        benchmark(get_readiness)
 
     @pytest.mark.benchmark(group="api-latency")
-    def test_nonexistent_agent_latency(self, benchmark):
-        """
-        Benchmark agent fetch for non-existent agent.
-
-        Target: <50ms P50 (should fail fast)
-        Endpoint: GET /api/v1/agents/{nonexistent_id}
-        Verify: 404 response
-        """
-        from fastapi.testclient import TestClient
-
-        client = TestClient(app)
+    def test_nonexistent_agent_latency(self, benchmark, scoped_agent_benchmark):
+        """Measure the route's structured missing-agent response."""
+        client, _, _ = scoped_agent_benchmark
+        agent_id = "benchmark-missing-agent"
 
         def get_nonexistent_agent():
-            response = client.get("/api/v1/agents/nonexistent_agent_12345")
-            # Accept 404 or 422 (endpoint may not exist)
-            assert response.status_code in [404, 422]
-            return response
+            response = client.get(f"/api/agents/{agent_id}")
+            assert response.status_code == 404, response.text
+            error = response.json()["error"]
+            assert error["code"] == "NOT_FOUND"
+            assert error["details"]["resource_id"] == agent_id
 
-        result = benchmark(get_nonexistent_agent)
-        assert result.status_code in [404, 422]
+        benchmark(get_nonexistent_agent)
 
     @pytest.mark.benchmark(group="api-latency")
-    def test_large_agent_list_latency(self, benchmark, db_session):
-        """
-        Benchmark agent list with 100 agents.
-
-        Target: <200ms P50 (pagination should handle large datasets)
-        Endpoint: GET /api/v1/agents?limit=100
-        Setup: Create 100 agents in database
-        Verify: 200 response with paginated list
-        """
-        from fastapi.testclient import TestClient
-
-        # Create 100 test agents
-        agents_to_create = []
-        for i in range(100):
-            agent = AgentRegistry(
-                id=f"load_test_agent_{i}",
-                name=f"Load Test Agent {i}",
-                category="test",
-                module_path="test.module",
-                class_name="TestClass",
-                status="AUTONOMOUS",
-                confidence_score=0.9
-            )
-            agents_to_create.append(agent)
-
-        db_session.add_all(agents_to_create)
-        db_session.commit()
-
-        client = TestClient(app)
+    def test_large_agent_list_latency(self, benchmark, scoped_agent_benchmark):
+        """Measure a scoped list of 100 agents without assuming pagination."""
+        client, _, expected_ids = scoped_agent_benchmark
 
         def get_many_agents():
-            response = client.get("/api/v1/agents?limit=100")
-            # Accept 200 or 404 (endpoint may not exist)
-            assert response.status_code in [200, 404]
-            return response
+            response = client.get("/api/agents/")
+            assert response.status_code == 200, response.text
+            assert {row["id"] for row in response.json()["data"]} == expected_ids
 
-        result = benchmark(get_many_agents)
-        assert result.status_code in [200, 404]
-
-        # Cleanup
-        db_session.query(AgentRegistry).filter(
-            AgentRegistry.id.like("load_test_agent_%")
-        ).delete(synchronize_session=False)
-        db_session.commit()
+        benchmark(get_many_agents)

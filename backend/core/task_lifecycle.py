@@ -1532,7 +1532,8 @@ class TaskLifecycle:
     # silently overwriting. Same-process reentrancy stays safe via
     # the reentrant _MUTATION_LOCK held by @_guarded.
 
-    def _mutate(self, run_id: str, compute, retries: int = _CAS_RETRIES):
+    def _mutate(self, run_id: str, compute, retries: int = _CAS_RETRIES,
+                *, expected_wait_revision: Optional[int] = None, before_commit=None):
         """Run compute(record) -> (result, new_lifecycle, decision) and
         commit it iff the version is unchanged. A None lifecycle means
         'nothing to write' (idempotent replay): return the result."""
@@ -1561,7 +1562,13 @@ class TaskLifecycle:
             if record.get("assignment") is not None:
                 lifecycle.setdefault(
                     "assignment", copy.deepcopy(record.get("assignment")))
-            if self._cas_write(run_id, int(expected), lifecycle, decision):
+            claim = (
+                {"expected_wait_revision": expected_wait_revision}
+                if expected_wait_revision is not None else {}
+            )
+            if before_commit is not None:
+                claim["before_commit"] = before_commit
+            if self._cas_write(run_id, int(expected), lifecycle, decision, **claim):
                 return result
             last_conflict = TaskLifecycleConcurrencyError(
                 f"concurrent modification of task on run {run_id} "
@@ -1570,7 +1577,9 @@ class TaskLifecycle:
 
     def _cas_write(self, run_id: str, expected_version: int,
                    lifecycle: Dict[str, Any],
-                   decision: Optional[Dict[str, Any]]) -> bool:
+                   decision: Optional[Dict[str, Any]], *,
+                   before_commit=None,
+                   expected_wait_revision: Optional[int] = None) -> bool:
         """Single conditional UPDATE of parameters + decision log.
         Returns True iff exactly one row matched (version unchanged)."""
         from datetime import datetime, timezone
@@ -1624,6 +1633,12 @@ class TaskLifecycle:
                 filters.append(cast(GoalRun.parameters, Text) == raw_parameters)
             if workspace_id:
                 filters.append(GoalRun.workspace_id == workspace_id)
+            if expected_wait_revision is not None:
+                filters.extend((
+                    GoalRun.status == "waiting",
+                    GoalRun.material_revision == expected_wait_revision,
+                    GoalRun.waiting_on.isnot(None),
+                ))
             updated = session.query(GoalRun).filter(*filters).update(
                 {
                     "parameters": params,
@@ -1633,8 +1648,145 @@ class TaskLifecycle:
                     "material_revision": GoalRun.material_revision + 1,
                 },
                 synchronize_session=False)
+            if updated != 1:
+                return False
+            if before_commit is not None:
+                before_commit(session, row)
             session.commit()
-            return updated == 1
+            return True
+
+    def bind_question_observation(
+        self, run_id, question_id, *, binding, expected_task_version,
+        expected_wait_revision, before_commit,
+    ):
+        """Attach one source binding with its private index in the same commit."""
+        def compute(record):
+            if record.get("task_version") != expected_task_version:
+                raise TaskLifecycleConcurrencyError("Task changed; reload the question")
+            revision = copy.deepcopy(record["task_revision"])
+            questions = [item for item in revision.get("unresolved", ())
+                         if item.get("question_id") == question_id]
+            if (len(questions) != 1 or questions[0].get("status") != "open"
+                    or questions[0].get("kind") not in ("missing_evidence", "external_research")
+                    or revision.get("authorization") == "cancelled"):
+                raise TaskLifecycleError("Question is no longer open for external evidence")
+            question = questions[0]
+            if question.get("verified_source_binding"):
+                raise TaskLifecycleError("Question already has a verified source")
+            waiting = question.get("waiting")
+            correlation = waiting.get("correlation_id") if isinstance(waiting, dict) else None
+            if not isinstance(correlation, str) or not correlation:
+                raise TaskLifecycleError("Question has no durable wait correlation")
+            binding["wait_correlation_id"] = correlation
+            question["verified_source_binding"] = copy.deepcopy(binding)
+            revision["revision"] += 1
+            validate_task_revision(revision)
+            updated = {
+                "task_revision": revision,
+                "operations": record["operations"],
+                "conversation_id": record.get("conversation_id"),
+                "assignment": record.get("assignment"),
+            }
+            return None, updated, {"kind": "bind_question_observation",
+                                   "question_id": question_id, "binding_id": binding["binding_id"]}
+
+        with self._lock:
+            self._mutate(
+                run_id, compute, retries=1, expected_wait_revision=expected_wait_revision,
+                before_commit=before_commit,
+            )
+
+    def assign_question_recipient(
+        self, run_id: str, question_id: str, *, recipient_id: str,
+        actor_id: str, expected_task_version: int,
+        recipient_email: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Bind one open question and its inbox record in the same transaction."""
+        from urllib.parse import quote
+
+        from core.models import User, UserStatus
+        from core.notification_service import _workflow_notification_insert_statement
+
+        with self._lock:
+            record = self.get_task(run_id)
+            if record is None:
+                raise TaskLifecycleError("Assignment not found")
+            revision = copy.deepcopy(record["task_revision"])
+            question = next((q for q in revision.get("unresolved", [])
+                             if q.get("question_id") == question_id), None)
+            if (question is None or question.get("status") != "open"
+                    or str(revision.get("authorization") or "").lower() == "cancelled"):
+                raise TaskLifecycleError("Question is no longer open")
+
+            binding = question.get("recipient_binding")
+            if binding:
+                if (binding["recipient_id"] == recipient_id
+                        and binding["assigned_by"] == actor_id
+                        and binding["prior_task_version"] == expected_task_version):
+                    return {"status": "already_assigned", **binding}
+                raise TaskLifecycleError("Question already has a recipient")
+
+            if record["task_version"] != expected_task_version:
+                raise TaskLifecycleConcurrencyError("Task changed; reload the question")
+            binding = {
+                "recipient_id": recipient_id,
+                "assigned_by": actor_id,
+                "prior_task_version": expected_task_version,
+                "notification_id": str(uuid.uuid4()),
+            }
+            question["recipient_binding"] = binding
+            revision["revision"] += 1
+            validate_task_revision(revision)
+            lifecycle = {
+                "task_version": expected_task_version + 1,
+                "task_revision": revision,
+                "operations": record["operations"],
+                "deliveries": record.get("deliveries") or [],
+                "conversation_id": record.get("conversation_id"),
+                "assignment": record.get("assignment"),
+            }
+
+            def stage_inbox(session, run):
+                actor = (session.query(User).filter(User.id == actor_id)
+                         .with_for_update().first())
+                if (actor is None or run.created_by != actor.id
+                        or actor.status != UserStatus.ACTIVE.value
+                        or actor.is_active is False
+                        or actor.workspace_id != run.workspace_id
+                        or actor.tenant_id != run.tenant_id):
+                    raise TaskLifecycleError("Assignment owner authority changed")
+                statement = _workflow_notification_insert_statement(
+                    notification_id=binding["notification_id"],
+                    user_id=recipient_id,
+                    workspace_id=run.workspace_id,
+                    tenant_id=run.tenant_id,
+                    title="An assignment needs your answer",
+                    message=question["question"],
+                    metadata={
+                        "notification_type": "assignment_question",
+                        "run_id": run_id,
+                        "question_id": question_id,
+                    },
+                    action_url=(f"/assignments?run={quote(run_id, safe='')}"
+                                f"&question={quote(question_id, safe='')}"),
+                    action_label="Open task",
+                    expected_recipient_email=recipient_email,
+                    require_current_workspace=True,
+                )
+                if session.execute(statement).rowcount != 1:
+                    raise TaskLifecycleError("Recipient is not active in this workspace")
+
+            decision = {
+                "kind": "assign_question_recipient",
+                "question_id": question_id,
+                **binding,
+            }
+            if not self._cas_write(
+                run_id, expected_task_version, lifecycle, decision,
+                before_commit=stage_inbox,
+            ):
+                raise TaskLifecycleConcurrencyError("Task changed; reload the question")
+            return {"status": "assigned", **binding}
 
     # ----------------------------------------------------------- transitions
 
@@ -2119,6 +2271,8 @@ class TaskLifecycle:
         compute,
         *,
         rationale: str = "",
+        expected_wait_revision: Optional[int] = None,
+        before_commit=None,
     ) -> Any:
         """Atomically read-modify-write the assignment AND task revision.
 
@@ -2168,7 +2322,12 @@ class TaskLifecycle:
             return result, lifecycle, decision
 
         with self._lock:
-            return self._mutate(run_id, run)
+            options = {}
+            if before_commit is not None:
+                options["before_commit"] = before_commit
+            if expected_wait_revision is not None:
+                options.update(retries=1, expected_wait_revision=expected_wait_revision)
+            return self._mutate(run_id, run, **options)
 
     # ------------------------------------------------- approval binding
 

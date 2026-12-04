@@ -1,0 +1,59 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /home/runner/work/atom/atom/backend
+configfile: ../../../../../../dev/null
+asyncio: mode=Mode.STRICT
+collecting ... collected 24 items
+
+backend/tests/test_employee_proposal.py::test_context_is_bounded_and_excludes_paths PASSED [  4%]
+backend/tests/test_employee_proposal.py::test_valid_evidence_and_clarification_proposal PASSED [  8%]
+backend/tests/test_employee_proposal.py::test_invalid_proposals_are_refused[proposal0-at least one read] PASSED [ 12%]
+backend/tests/test_employee_proposal.py::test_invalid_proposals_are_refused[proposal1-requires a question] PASSED [ 16%]
+backend/tests/test_employee_proposal.py::test_invalid_proposals_are_refused[proposal2-unknown source_id] PASSED [ 20%]
+backend/tests/test_employee_proposal.py::test_invalid_proposals_are_refused[proposal3-unknown action] PASSED [ 25%]
+backend/tests/test_employee_proposal.py::test_invalid_proposals_are_refused[proposal4-not both] PASSED [ 29%]
+backend/tests/test_employee_proposal.py::test_deterministic_fallback_is_a_read_not_a_business_fact PASSED [ 33%]
+backend/tests/test_employee_proposal.py::test_model_proposal_is_captured_with_scoped_json_mode PASSED [ 37%]
+backend/tests/test_employee_proposal.py::test_invalid_model_output_falls_back_and_preserves_errors PASSED [ 41%]
+backend/tests/test_employee_proposal.py::test_compiler_builds_planner_kwargs_with_facts_and_requirements PASSED [ 45%]
+backend/tests/test_employee_proposal.py::test_employee_job_view_reports_objective_facts_and_blockers PASSED [ 50%]
+backend/tests/test_employee_proposal.py::test_planner_carries_facts_and_source_requirements PASSED [ 54%]
+backend/tests/test_employee_proposal.py::test_compiler_collapses_duplicate_source_reads PASSED [ 58%]
+backend/tests/test_employee_proposal.py::test_duplicate_applied_reads_do_not_make_invoice_roles_ambiguous PASSED [ 62%]
+backend/tests/test_employee_proposal.py::test_deterministic_unread_fallback_is_capped_to_the_proposal_limit PASSED [ 66%]
+backend/tests/test_employee_patch_invariants.py::test_transitive_uncertain_descendant_refuses_upstream_invalidation PASSED [ 70%]
+backend/tests/test_employee_patch_invariants.py::test_task_state_advance_without_plan_revision_refuses_old_patch[facts] PASSED [ 75%]
+backend/tests/test_employee_patch_invariants.py::test_task_state_advance_without_plan_revision_refuses_old_patch[teaching] PASSED [ 79%]
+backend/tests/test_employee_patch_invariants.py::test_duplicate_patch_content_conflict_and_concurrent_adoption PASSED [ 83%]
+backend/tests/test_employee_patch_invariants.py::test_requirements_cannot_be_weakened_and_facts_need_provenance PASSED [ 87%]
+backend/tests/test_employee_patch_invariants.py::test_registered_mutation_cannot_be_relabelled_read_only PASSED [ 91%]
+backend/tests/test_employee_patch_invariants.py::test_forced_cas_retry_keeps_the_callback_pure PASSED [ 95%]
+backend/tests/test_employee_patch_invariants.py::test_authority_change_advances_task_state_and_refuses_old_patch PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+tests/test_employee_proposal.py::test_context_is_bounded_and_excludes_paths
+  /home/runner/work/atom/atom/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/initial-information-results/affected/candidate/employee_proposal_patch/junit.xml -
+============================= slowest 10 durations =============================
+0.76s setup    tests/test_employee_proposal.py::test_context_is_bounded_and_excludes_paths
+0.39s call     tests/test_employee_patch_invariants.py::test_forced_cas_retry_keeps_the_callback_pure
+0.05s setup    tests/test_employee_patch_invariants.py::test_authority_change_advances_task_state_and_refuses_old_patch
+0.03s call     tests/test_employee_patch_invariants.py::test_authority_change_advances_task_state_and_refuses_old_patch
+0.03s call     tests/test_employee_patch_invariants.py::test_transitive_uncertain_descendant_refuses_upstream_invalidation
+0.03s call     tests/test_employee_patch_invariants.py::test_duplicate_patch_content_conflict_and_concurrent_adoption
+0.02s call     tests/test_employee_patch_invariants.py::test_task_state_advance_without_plan_revision_refuses_old_patch[teaching]
+0.02s call     tests/test_employee_patch_invariants.py::test_task_state_advance_without_plan_revision_refuses_old_patch[facts]
+0.02s setup    tests/test_employee_patch_invariants.py::test_task_state_advance_without_plan_revision_refuses_old_patch[facts]
+0.02s setup    tests/test_employee_patch_invariants.py::test_forced_cas_retry_keeps_the_callback_pure
+======================== 24 passed, 3 warnings in 2.36s ========================

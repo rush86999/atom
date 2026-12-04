@@ -10,6 +10,8 @@ import asyncio
 import copy
 import json
 import os
+import subprocess
+import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -637,7 +639,14 @@ def test_cancellation_prevents_unstarted_effect(env, monkeypatch):
     assert not outbox.exists() or not outbox.read_text().strip()
 
 
-def test_external_reply_matches_exact_correlation_once(env):
+@pytest.mark.parametrize(
+    "incomplete_first,interrupt_resume,replace_before_settlement",
+    [(False, False, False), (True, False, False), (True, True, False),
+     (False, False, True)],
+)
+def test_external_reply_matches_exact_correlation_once(
+    env, monkeypatch, incomplete_first, interrupt_resume, replace_before_settlement,
+):
     async def wait_reply(inputs, context):
         step = context.get("step") or {}
         if step.get("external_response"):
@@ -649,7 +658,9 @@ def test_external_reply_matches_exact_correlation_once(env):
         raise WaitingForExternal({
             "event": "email",
             "state": "waiting_for_external",
-            "party": "supplier",
+            "party": "outlook" if incomplete_first else "supplier",
+            "typed_binding": incomplete_first,
+            "expected_answer_type": "price" if incomplete_first else "",
             "correlation_id": "thread-1",
             "resume_on": "response",
             "detail": "authorized reply on thread-1",
@@ -687,19 +698,119 @@ def test_external_reply_matches_exact_correlation_once(env):
         env["lifecycle"].get_assignment(run_id), "wait")["waiting"][
             "correlation_id"] == "thread-1"
 
-    exact = _run(ingest_event(
-        {"event": "email", "correlation_id": "thread-1",
-         "message_id": "msg-1", "source": "outlook",
-         "summary": "approved reference REF-9"},
-        workspace_id="ws_assign", tenant_id="tenant_assign",
-        session_factory=env["factory"]))
-    assert exact["woke"] == [run_id]
+    if incomplete_first:
+        partial = _run(ingest_event(
+            {"event": "email", "correlation_id": "thread-1",
+             "message_id": "partial-1", "source": "outlook",
+             "summary": "pricing will arrive tomorrow"},
+            workspace_id="ws_assign", tenant_id="tenant_assign",
+            session_factory=env["factory"]))
+        current = step_by_id(env["lifecycle"].get_assignment(run_id), "wait")
+        assert current["status"] == "waiting"
+        assert current["reply_receipts"][-1]["outcome"] == "conflict"
+        assert partial["woke"] == []
+        assert env["runs"].get_run(run_id)["status"] == "waiting"
+
+    event = {
+        "event": "email", "correlation_id": "thread-1", "message_id": "msg-1",
+        "source": "outlook",
+        "summary": "12.50" if incomplete_first else "approved reference REF-9",
+    }
+
+    if replace_before_settlement:
+        original = env["runs"].get_run(run_id)["waiting_on"]
+        before = env["lifecycle"].get_assignment(run_id)
+        settle = AssignmentExecutor.record_external_response
+
+        def replace_then_settle(self, *args, **kwargs):
+            env["runs"].set_wait(run_id, {
+                **original, "match": {"subject": "updated request"},
+            })
+            return settle(self, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(AssignmentExecutor, "record_external_response", replace_then_settle)
+            stale = _run(ingest_event(
+                event, workspace_id="ws_assign", tenant_id="tenant_assign",
+                session_factory=env["factory"]))
+        assert stale["woke"] == []
+        assert env["lifecycle"].get_assignment(run_id) == before
+        assert env["runs"].get_run(run_id)["waiting_on"]["match"] == {
+            "subject": "updated request",
+        }
+        env["runs"].set_wait(run_id, original)
+
+    if interrupt_resume:
+        worker = """
+import asyncio
+import json
+import os
+import sys
+
+from tests import controlled_network_guard
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from core.assignment_executor import AssignmentExecutor, default_adapter_registry
+from core.goals.goal_run_events import ingest_event
+from core.goals.goal_run_service import GoalRunService
+from core.task_lifecycle import TaskLifecycle
+
+phase, database_url, raw_event = sys.argv[1:]
+factory = sessionmaker(bind=create_engine(database_url), expire_on_commit=False)
+scope = dict(workspace_id="ws_assign", tenant_id="tenant_assign",
+             session_factory=factory)
+
+async def interrupted_resume(self, run_id):
+    os._exit(79)
+
+async def apply_reply(inputs, context):
+    response = context["step"]["external_response"]
+    assert response["response"] == "12.50"
+    return {"status": "applied", "summary": "reply received as evidence"}
+
+if phase == "accept":
+    AssignmentExecutor.resume = interrupted_resume
+    asyncio.run(ingest_event(json.loads(raw_event), **scope))
+    raise AssertionError("accepted reply did not reach the resume boundary")
+
+registry = default_adapter_registry.clone()
+registry.register("test.wait_reply", apply_reply)
+executor = AssignmentExecutor(TaskLifecycle(GoalRunService(**scope)), adapters=registry)
+asyncio.run(executor.recover_ready_assignments())
+"""
+        database_url = str(env["factory"].kw["bind"].url)
+
+        def run_worker(phase):
+            return subprocess.run(
+                [sys.executable, "-c", worker, phase, database_url, json.dumps(event)],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True, text=True, timeout=90,
+            )
+
+        accepted = run_worker("accept")
+        assert accepted.returncode == 79, accepted.stderr
+        settled = step_by_id(env["lifecycle"].get_assignment(run_id), "wait")
+        assert settled["status"] == "pending"
+        assert settled["external_response"]["response"] == "12.50"
+        assert settled["reply_receipts"][-1]["outcome"] == "resolved"
+
+        recovered = run_worker("recover")
+        assert recovered.returncode == 0, recovered.stderr
+        applied = env["lifecycle"].get_assignment(run_id)
+        second = run_worker("recover")
+        assert second.returncode == 0, second.stderr
+        assert env["lifecycle"].get_assignment(run_id) == applied
+    else:
+        exact = _run(ingest_event(
+            event, workspace_id="ws_assign", tenant_id="tenant_assign",
+            session_factory=env["factory"]))
+        assert exact["woke"] == [run_id]
     wait_step = step_by_id(env["lifecycle"].get_assignment(run_id), "wait")
     assert wait_step["status"] == "applied", wait_step.get("failure")
     duplicate = _run(ingest_event(
         {"event": "email", "correlation_id": "thread-1",
          "message_id": "msg-1", "source": "outlook",
-         "summary": "approved reference REF-9"},
+         "summary": "12.50" if incomplete_first else "approved reference REF-9"},
         workspace_id="ws_assign", tenant_id="tenant_assign",
         session_factory=env["factory"]))
     assert duplicate["woke"] == []
@@ -4700,3 +4811,64 @@ def test_approval_clears_the_matching_human_input_wait(env, monkeypatch):
     completed = _run(executor.execute(run_id))
     assert completed["assignment"]["status"] == "completed", completed
     assert len(outbox.read_text().strip().splitlines()) == 1
+
+
+def test_verified_reply_source_claim_commits_with_original_wait_or_rolls_back(env):
+    from sqlalchemy import update
+    from core.models import TenantSetting
+    from core.task_lifecycle import TaskLifecycleError
+
+    factory = env["factory"]
+    with factory() as db:
+        TenantSetting.__table__.create(db.get_bind())
+        db.add(TenantSetting(id="observation", tenant_id="tenant_assign",
+                             setting_key="verified-source", setting_value="unclaimed"))
+        db.commit()
+
+    async def wait_for_source(inputs, context):
+        if context["step"].get("external_response"):
+            return {"status": "applied", "summary": "Original reply accepted"}
+        raise WaitingForExternal({
+            "event": "email", "state": "waiting_for_external",
+            "correlation_id": "source-wait", "resume_on": "response",
+            "detail": "Waiting for original source",
+        })
+
+    env["registry"].register("test.wait_verified_source", wait_for_source)
+    run_id, _ = _create(env, objective="Resolve original source", teaching=_teaching(), steps=[
+        new_step(step_id="wait", title="Wait for source", operation_type="retrieve",
+                 adapter="test.wait_verified_source", effect="read_only"),
+    ])
+    executor = env["executor"]
+    _run(executor.execute(run_id))
+    original = env["lifecycle"].get_task(run_id)
+    revision = env["runs"].get_run(run_id)["material_revision"]
+    reply = dict(response="Approved reference", source="outlook",
+                 reply_id="observation:original", expected_wait_revision=revision)
+
+    def claim(db, row):
+        assert row.id == run_id
+        assert row.workspace_id == "ws_assign"
+        db.execute(update(TenantSetting).where(TenantSetting.id == "observation")
+                   .values(setting_value="claimed"))
+
+    def refuse(db, row):
+        claim(db, row)
+        raise TaskLifecycleError("Source authorization changed")
+
+    with pytest.raises(TaskLifecycleError, match="Source authorization changed"):
+        executor.record_external_response(run_id, "source-wait", source_claim=refuse, **reply)
+    assert env["lifecycle"].get_task(run_id) == original
+    with factory() as db:
+        assert db.get(TenantSetting, "observation").setting_value == "unclaimed"
+
+    result = executor.record_external_response(run_id, "source-wait", source_claim=claim, **reply)
+    assert result["status"] == "resumed"
+    with factory() as db:
+        assert db.get(TenantSetting, "observation").setting_value == "claimed"
+    task_after_commit = env["lifecycle"].get_task(run_id)
+    with pytest.raises(TaskLifecycleError, match="Source authorization changed"):
+        executor.record_external_response(run_id, "source-wait", source_claim=refuse, **reply)
+    replay = executor.record_external_response(run_id, "source-wait", source_claim=claim, **reply)
+    assert replay["status"] == "already_applied"
+    assert env["lifecycle"].get_task(run_id) == task_after_commit

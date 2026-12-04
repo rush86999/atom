@@ -1,0 +1,13 @@
+{
+  "run": 47204173841,
+  "source": "16492a11d0c55539ffed44accb41e922cd2332f3",
+  "source_git_blob_prefixes": {
+    ".github/workflows/postgres-current-restore.yml": "ebd2fb090775",
+    "scripts/acceptance/current_schema_pg_restore.py": "495141c8d88d"
+  },
+  "artifact_git_blob_prefixes": {
+    "README.md": "03188639e5be",
+    "integrated-result.json": "1899cab6dfcd",
+    "integrated-diagnostics.json": "b07551960e6e"
+  }
+}

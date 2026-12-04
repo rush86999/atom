@@ -1350,6 +1350,10 @@ def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
     }
 
 
+def is_private_learning_source(source_kind: Any, source_scope: Any) -> bool:
+    return source_kind == SOURCE_KIND_NATIVE_CHAT or source_scope == "user_global"
+
+
 def candidate_visible_to_user(candidate: LearningCandidate,
                                user_id: str) -> bool:
     """One shared candidate-access decision for every review surface.
@@ -1359,8 +1363,7 @@ def candidate_visible_to_user(candidate: LearningCandidate,
     rather than being blessed by a workspace peer. Workspace-scoped email
     candidates keep their historical workspace/tenant policy.
     """
-    if (str(candidate.source_kind or "") != SOURCE_KIND_NATIVE_CHAT
-            and str(candidate.source_scope or "") != "user_global"):
+    if not is_private_learning_source(candidate.source_kind, candidate.source_scope):
         return True
     owner = str(candidate.source_owner_id or "")
     return bool(owner) and owner == str(user_id or "")
@@ -2107,6 +2110,9 @@ def candidate_history(
     tenant_id: str = "",
     limit: int = HISTORY_DEFAULT_LIMIT,
     offset: int = 0,
+    export_all: bool = False,
+    viewer_user_id: Optional[str] = None,
+    private_source: bool = False,
 ) -> Dict[str, Any]:
     """Read the candidate's stored revision history. Writes nothing.
 
@@ -2130,6 +2136,9 @@ def candidate_history(
         page_offset = max(0, int(offset))
     except (TypeError, ValueError):
         page_offset = 0
+
+    if export_all:
+        page_limit, page_offset = HISTORY_SCAN_LIMIT, 0
 
     rows = (
         db.query(ConversationEvent)
@@ -2164,9 +2173,15 @@ def candidate_history(
         if str(raw.get("source_kind") or SOURCE_KIND_EMAIL) != kind:
             continue
         if (str(raw.get("workspace_id") or "") != str(workspace_id or "")
-                or str(raw.get("tenant_id") or "") != str(tenant_id or "")):
+                or str(raw.get("tenant_id") or "") != str(tenant_id or "")
+                or row.workspace_id not in (None, "", workspace_id)
+                or row.tenant_id not in (None, "", tenant_id)):
             out_of_scope += 1
             continue
+        if private_source or is_private_learning_source(kind, raw.get("source_scope")):
+            if not viewer_user_id or raw.get("source_owner_id") != viewer_user_id:
+                out_of_scope += 1
+                continue
         matched.append((row, payload, raw))
 
     events: List[Dict[str, Any]] = []

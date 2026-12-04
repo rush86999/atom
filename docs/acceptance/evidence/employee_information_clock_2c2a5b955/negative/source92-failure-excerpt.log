@@ -1,0 +1,5 @@
+2026-12-02T22:19:40.8305061Z =================================== FAILURES ===================================
+2026-12-02T22:19:40.8305427Z _______ test_virtual_three_day_information_wait_preserves_active_budget ________
+2026-12-02T22:19:40.8305995Z tests/test_employee_initial_information_probe.py:317: in test_virtual_three_day_information_wait_preserves_active_budget
+2026-12-02T22:19:40.8306554Z     assert current["assignment"]["budget"]["paused_seconds"] == paused
+2026-12-02T22:19:40.8306885Z E   assert 259200.00000429153 == 259200.00000333786

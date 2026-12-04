@@ -98,7 +98,8 @@ async def test_patch_deployment_persists_to_agent_config():
         "patch_id": "patch_thought_unknown",
         "target_component": "system_prompt",
         "mutation_payload": {"append": "Be concise"},
-        "model_scope": "all"
+        "model_scope": "model_family",
+        "model_family": "gpt-5.4",
     }
 
     with patch("sqlalchemy.orm.attributes.flag_modified") as mock_flag:

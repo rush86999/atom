@@ -10,8 +10,8 @@ Integration guides for connecting Atom with external platforms and services.
 ### Core Integrations
 - **[Overview](OVERVIEW.md)** - Integration architecture and patterns
 - **[Advanced Skills](advanced-skills.md)** - Advanced skill execution (Phase 60)
-- **[Python Skill Execution](guides/ATOM_CLI_SKILLS_GUIDE.md)** - Python skill system
-- **[PDF OCR Vision](guides/ATOM_OFFICE_AUTOMATION_GUIDE.md)** - Document processing
+- **[Python Skill Execution](../guides/ATOM_CLI_SKILLS_GUIDE.md)** - Python skill system
+- **[PDF OCR Vision](../guides/ATOM_OFFICE_AUTOMATION_GUIDE.md)** - Document processing
 - **[PII Redaction](PII_REDACTION_SETUP.md)** - Privacy and data redaction
 
 ### IM Adapter

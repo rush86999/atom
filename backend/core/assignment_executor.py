@@ -2571,6 +2571,17 @@ def assignment_run_projection(assignment: Dict[str, Any]) -> List[Dict[str, Any]
     return plan
 
 
+def _public_open_questions(record):
+    questions = []
+    for question in open_unresolved_questions(record):
+        item = dict(question)
+        binding = item.pop("verified_source_binding", None)
+        if binding:
+            item["verified_reply_source_bound"] = True
+        questions.append(item)
+    return questions
+
+
 class AssignmentExecutor:
     """Advance one durable assignment plan through supported operations."""
 
@@ -2845,7 +2856,7 @@ class AssignmentExecutor:
         return {
             "run_id": run_id,
             "assignment": projected,
-            "open_gaps": open_unresolved_questions(record),
+            "open_gaps": _public_open_questions(record),
             "operations": [
                 {
                     "operation_id": operation.get("operation_id"),
@@ -4890,7 +4901,7 @@ class AssignmentExecutor:
                     raise _ExternalReplyStop({
                         "status": "already_resolved",
                         "assignment": assignment_projection(assignment),
-                        "open_gaps": open_unresolved_questions(record),
+                        "open_gaps": _public_open_questions(record),
                     })
                 raise AssignmentError("The question was settled with a different answer")
             material_keys = (
@@ -5642,6 +5653,8 @@ class AssignmentExecutor:
         evidence: str = "",
         value: Any = None,
         reply_id: Optional[str] = None,
+        expected_wait_revision: Optional[int] = None,
+        source_claim=None,
     ) -> Dict[str, Any]:
         """Match an authorized external reply to the waiting question.
 
@@ -5656,8 +5669,14 @@ class AssignmentExecutor:
         deriving identity from the exact material digest + wait scope, so an
         identical unkeyed retry replays while a corrected unkeyed reply remains
         a new event. Reply IDs are identity, never authentication or scope
-        authority.
+        authority. A sealed provider caller can validate its source in the
+        same transaction as settlement by supplying a source claim.
         """
+        if source_claim is not None and (
+            not callable(source_claim) or not isinstance(reply_id, str)
+            or not reply_id.strip() or type(expected_wait_revision) is not int
+        ):
+            raise TaskLifecycleError("Verified reply requires an exact wait and reply identity")
         record = self.lifecycle.get_task(run_id)
         if record is None:
             raise AssignmentError(f"no task record on run {run_id}")
@@ -6090,13 +6109,31 @@ class AssignmentExecutor:
                 "material_sha256": digest,
             }
 
+        claim = {"before_commit": source_claim} if source_claim is not None else {}
         try:
             result = self.lifecycle.mutate_assignment_and_task(
                 run_id, compute,
-                rationale=f"external response matched {correlation_id}")
+                rationale=f"external response matched {correlation_id}",
+                expected_wait_revision=expected_wait_revision,
+                **claim,
+            )
         except _ExternalReplyStop as stop:
             result = stop.result
-            if result.get("status") == "terminal":
+            if source_claim is not None and result.get("replayed"):
+                from core.models import GoalRun
+                from sqlalchemy import select
+
+                with self.lifecycle.runs._sessions()() as session:
+                    row = session.execute(select(GoalRun).where(
+                        GoalRun.id == run_id,
+                        GoalRun.workspace_id == self.lifecycle.runs.workspace_id,
+                        GoalRun.tenant_id == self.lifecycle.runs.tenant_id,
+                    ).with_for_update()).scalar_one_or_none()
+                    if row is None:
+                        raise TaskLifecycleError("Original reply scope is unavailable")
+                    source_claim(session, row)
+                    session.rollback()
+            if source_claim is None and result.get("status") == "terminal":
                 # A late reply must not match or wake terminal work, even when
                 # a cancelled step still carries its historical wait record.
                 try:

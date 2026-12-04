@@ -1,0 +1,139 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-7.4.4, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+rootdir: /home/runner/work/atom/atom/backend
+configfile: ../../../../../../dev/null
+asyncio: mode=Mode.STRICT
+collecting ... collected 100 items
+
+backend/tests/test_assignment_routes.py::test_authorized_team_lead_approves_once PASSED [  1%]
+backend/tests/test_assignment_routes.py::test_same_workspace_member_cannot_approve PASSED [  2%]
+backend/tests/test_assignment_routes.py::test_wrong_workspace_approver_is_refused PASSED [  3%]
+backend/tests/test_assignment_routes.py::test_changed_payload_is_not_approved_under_old_request PASSED [  4%]
+backend/tests/test_assignment_routes.py::test_cancelled_assignment_cannot_be_approved PASSED [  5%]
+backend/tests/test_assignment_routes.py::test_start_from_chat_objective_uses_registered_plan_and_teaching PASSED [  6%]
+backend/tests/test_assignment_routes.py::test_start_rejects_unregistered_proposed_adapter PASSED [  7%]
+backend/tests/test_assignment_routes.py::test_guided_discovery_mode_needs_no_paths PASSED [  8%]
+backend/tests/test_assignment_routes.py::test_public_proposed_steps_are_gated PASSED [  9%]
+backend/tests/test_assignment_routes.py::test_guided_connected_aggregate_is_grounded_and_survives_restart PASSED [ 10%]
+backend/tests/test_assignment_routes.py::test_guided_connected_count_presentation PASSED [ 11%]
+backend/tests/test_assignment_routes.py::test_supervisor_assignment_rechecks_requester_source_grant PASSED [ 12%]
+backend/tests/test_assignment_routes.py::test_bounded_taught_method_job_with_wait_and_draft PASSED [ 13%]
+backend/tests/test_assignment_routes.py::test_taught_method_missing_wait_is_a_clarification PASSED [ 14%]
+backend/tests/test_assignment_routes.py::test_unsupported_taught_method_is_a_clarification PASSED [ 15%]
+backend/tests/test_assignment_routes.py::test_guided_no_match_is_explicit_pending_work PASSED [ 16%]
+backend/tests/test_assignment_routes.py::test_guided_wrong_workspace_scope_is_refused PASSED [ 17%]
+backend/tests/test_assignment_routes.py::test_real_catalog_resource_from_another_workspace_is_refused PASSED [ 18%]
+backend/tests/test_assignment_routes.py::test_client_cannot_choose_an_output_path PASSED [ 19%]
+backend/tests/test_assignment_routes.py::test_start_second_domain_presentation_completes PASSED [ 20%]
+backend/tests/test_assignment_routes.py::test_mapping_correction_route_applies_and_resumes PASSED [ 21%]
+backend/tests/test_assignment_routes.py::test_stale_mapping_correction_is_refused_before_source_resolution PASSED [ 22%]
+backend/tests/test_assignment_routes.py::test_wrong_workspace_mapping_correction_is_refused PASSED [ 23%]
+backend/tests/test_assignment_routes.py::test_ambiguous_mapping_correction_requires_source_identity PASSED [ 24%]
+backend/tests/test_assignment_routes.py::test_mapping_gap_authority_controls_and_idempotent_replay PASSED [ 25%]
+backend/tests/test_assignment_routes.py::test_incomplete_inline_evidence_cannot_resume_route PASSED [ 26%]
+backend/tests/test_assignment_routes.py::test_assignment_consumes_contextual_conversation_method PASSED [ 27%]
+backend/tests/test_assignment_routes.py::test_route_reconcile_applied_never_resends PASSED [ 28%]
+backend/tests/test_assignment_routes.py::test_route_reconcile_insufficient_keeps_uncertain_and_never_resends PASSED [ 29%]
+backend/tests/test_assignment_routes.py::test_route_reconcile_not_applied_allows_one_new_operation PASSED [ 30%]
+backend/tests/test_assignment_routes.py::test_route_reconcile_requires_evidence_and_authority PASSED [ 31%]
+backend/tests/test_assignment_routes.py::test_standing_authority_requires_a_real_bound PASSED [ 32%]
+backend/tests/test_assignment_routes.py::test_over_limit_outbound_body_is_rejected_before_run_creation PASSED [ 33%]
+backend/tests/test_assignment_routes.py::test_budget_extension_raises_limits_without_restarting_the_job PASSED [ 34%]
+backend/tests/test_assignment_routes.py::test_cancel_clears_correlated_wait_and_refuses_late_reply PASSED [ 35%]
+backend/tests/test_assignment_routes.py::test_cancel_clears_mapping_wait_and_refuses_gap_and_reply PASSED [ 36%]
+backend/tests/test_assignment_routes.py::test_quote_journey_uses_sources_and_taught_line_discount PASSED [ 37%]
+backend/tests/test_assignment_routes.py::test_service_proposal_route_uses_the_same_assignment_api PASSED [ 38%]
+backend/tests/test_assignment_routes.py::test_teaching_correction_preserves_snapshot_and_reassessment_invalidates PASSED [ 39%]
+backend/tests/test_assignment_routes.py::test_quote_controlled_commercial_update_duplicate_and_uncertain PASSED [ 40%]
+backend/tests/test_assignment_routes.py::test_quote_missing_tax_is_a_typed_clarification_not_zero PASSED [ 41%]
+backend/tests/test_assignment_routes.py::test_source_revision_change_invalidates_dependent_artifact PASSED [ 42%]
+backend/tests/test_assignment_routes.py::test_quote_same_sku_different_pack_asks_before_arithmetic PASSED [ 43%]
+backend/tests/test_assignment_routes.py::test_unsupported_pricing_rule_refuses_public_plan_and_effect PASSED [ 44%]
+backend/tests/test_assignment_routes.py::test_onedrive_xlsx_public_route_uses_production_parser PASSED [ 45%]
+backend/tests/test_assignment_routes.py::test_quote_missing_qualification_waits_and_resolves_through_route PASSED [ 46%]
+backend/tests/test_assignment_routes.py::test_quote_ambiguous_discount_refuses_unrecognized_resolution PASSED [ 47%]
+backend/tests/test_assignment_routes.py::test_expense_reconciliation_uses_the_same_assignment_route PASSED [ 48%]
+backend/tests/test_assignment_routes.py::test_objective_only_reads_authorized_evidence PASSED [ 49%]
+backend/tests/test_assignment_routes.py::test_requested_output_uses_matching_reviewed_lesson PASSED [ 50%]
+backend/tests/test_assignment_routes.py::test_requested_output_ignores_lesson_with_other_context PASSED [ 51%]
+backend/tests/test_assignment_routes.py::test_objective_without_requested_output_keeps_artifact_teaching_unset PASSED [ 52%]
+backend/tests/test_assignment_routes.py::test_objective_uploaded_document_is_selectable_and_readable PASSED [ 53%]
+backend/tests/test_assignment_routes.py::test_objective_only_returns_one_targeted_business_question PASSED [ 54%]
+backend/tests/test_assignment_routes.py::test_objective_only_unknown_qualification_blocks_dependent_read PASSED [ 55%]
+backend/tests/test_assignment_routes.py::test_plan_patch_route_adopts_fact_and_refuses_stale_proposal PASSED [ 56%]
+backend/tests/test_assignment_routes.py::test_objective_only_runs_typed_adaptive_follow_up PASSED [ 57%]
+backend/tests/test_assignment_routes.py::test_employee_objective_consumes_reviewed_commercial_terms PASSED [ 58%]
+backend/tests/test_assignment_routes.py::test_employee_objective_term_context_mismatch_keeps_run_local_terms PASSED [ 59%]
+backend/tests/test_assignment_routes.py::test_employee_objective_conflicting_reviewed_terms_clarify PASSED [ 60%]
+backend/tests/test_assignment_routes.py::test_employee_objective_conflicting_run_local_term_is_refused PASSED [ 61%]
+backend/tests/test_assignment_routes.py::test_employee_objective_newer_reviewed_term_revision_corrects PASSED [ 62%]
+backend/tests/test_assignment_routes.py::test_public_from_objective_extracts_docx_discount[5-0.05-362.50] PASSED [ 63%]
+backend/tests/test_assignment_routes.py::test_public_from_objective_extracts_docx_discount[7-0.07-359.50] PASSED [ 64%]
+backend/tests/test_assignment_routes.py::test_public_docx_discount_conflict_asks_for_clarification PASSED [ 65%]
+backend/tests/test_assignment_routes.py::test_advance_route_adopts_typed_work_from_applied_evidence PASSED [ 66%]
+backend/tests/test_assignment_routes.py::test_advance_route_accepts_model_wait_choice_source PASSED [ 67%]
+backend/tests/test_assignment_routes.py::test_advance_route_does_not_adopt_a_policy_forbidden_wait PASSED [ 68%]
+backend/tests/test_assignment_routes.py::test_source_addition_settles_missing_prerequisite_without_duplicates PASSED [ 69%]
+backend/tests/test_assignment_routes.py::test_retained_authorized_scope_supports_later_evidence_reads PASSED [ 70%]
+backend/tests/test_assignment_routes.py::test_discovery_outside_scope_asks_one_actionable_question PASSED [ 71%]
+backend/tests/test_assignment_routes.py::test_discovery_repeated_read_falls_back_to_unread_authorized_scope PASSED [ 72%]
+backend/tests/test_assignment_routes.py::test_requested_document_compiles_after_verified_evidence_quote PASSED [ 73%]
+backend/tests/test_assignment_routes.py::test_requested_document_compiles_after_verified_invoice_reconciliation PASSED [ 74%]
+backend/tests/test_assignment_routes.py::test_no_suitable_reasoning_route_is_durable_and_business_safe PASSED [ 75%]
+backend/tests/test_assignment_external_reply_identity.py::test_changed_material_under_same_reply_identity_stays_unresolved PASSED [ 76%]
+backend/tests/test_assignment_external_reply_identity.py::test_same_reply_identity_same_material_is_idempotent PASSED [ 77%]
+backend/tests/test_assignment_external_reply_identity.py::test_new_reply_identity_resumes_same_job_once PASSED [ 78%]
+backend/tests/test_assignment_external_reply_identity.py::test_cancel_and_foreign_workspace_refuse_reply_identity PASSED [ 79%]
+backend/tests/test_assignment_external_reply_identity.py::test_same_identity_refuses_each_changed_material_field[response-changed0] PASSED [ 80%]
+backend/tests/test_assignment_external_reply_identity.py::test_same_identity_refuses_each_changed_material_field[source-changed1] PASSED [ 81%]
+backend/tests/test_assignment_external_reply_identity.py::test_same_identity_refuses_each_changed_material_field[evidence-changed2] PASSED [ 82%]
+backend/tests/test_assignment_external_reply_identity.py::test_same_identity_refuses_each_changed_material_field[value-changed3] PASSED [ 83%]
+backend/tests/test_assignment_external_reply_identity.py::test_opaque_reply_ids_are_exact_not_normalized[Reply-R1-reply-r1] PASSED [ 84%]
+backend/tests/test_assignment_external_reply_identity.py::test_opaque_reply_ids_are_exact_not_normalized[ reply-r1-reply-r1] PASSED [ 85%]
+backend/tests/test_assignment_external_reply_identity.py::test_opaque_reply_ids_are_exact_not_normalized[re\u0301ply-r1-r\xe9ply-r1] PASSED [ 86%]
+backend/tests/test_assignment_external_reply_identity.py::test_omitted_reply_id_partial_then_corrected_full PASSED [ 87%]
+backend/tests/test_assignment_external_reply_identity.py::test_old_identity_survives_more_than_ten_display_entries PASSED [ 88%]
+backend/tests/test_assignment_external_reply_identity.py::test_stale_wait_scope_refuses_same_identity PASSED [ 89%]
+backend/tests/test_assignment_external_reply_identity.py::test_cas_rechecks_identity_after_competing_writer PASSED [ 90%]
+backend/tests/test_assignment_gap_reply_identity.py::test_gap_partial_conflict_new_identity_replay_and_terminal PASSED [ 91%]
+backend/tests/test_assignment_gap_reply_identity.py::test_gap_same_identity_refuses_each_changed_material_field[response-changed0] PASSED [ 92%]
+backend/tests/test_assignment_gap_reply_identity.py::test_gap_same_identity_refuses_each_changed_material_field[source-changed1] PASSED [ 93%]
+backend/tests/test_assignment_gap_reply_identity.py::test_gap_same_identity_refuses_each_changed_material_field[evidence-changed2] PASSED [ 94%]
+backend/tests/test_assignment_gap_reply_identity.py::test_gap_same_identity_refuses_each_changed_material_field[value-changed3] PASSED [ 95%]
+backend/tests/test_assignment_gap_reply_identity.py::test_gap_cross_wait_identity_reuse_refuses_and_new_identity_resolves PASSED [ 96%]
+backend/tests/test_assignment_gap_reply_identity.py::test_reraised_question_same_correlation_replays_without_settling PASSED [ 97%]
+backend/tests/test_assignment_gap_reply_identity.py::test_gap_cas_rechecks_identity_after_competing_writer PASSED [ 98%]
+backend/tests/test_assignment_gap_reply_identity.py::test_direct_gap_resolution_matches_literal_bracket_not_audit_prefix PASSED [ 99%]
+backend/tests/test_assignment_gap_reply_identity.py::test_direct_gap_route_preserves_exact_human_answer_replay PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: pytest_asyncio
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/_pytest/config/__init__.py:754: PytestAssertRewriteWarning: Module already imported so cannot be rewritten: tests.e2e.fixtures.service_mock_fixtures
+    self.import_plugin(import_spec)
+
+../../../../../opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45
+  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/starlette/testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_assignment_routes.py::test_authorized_team_lead_approves_once
+  /home/runner/work/atom/atom/backend/core/graphrag_engine.py:196: DeprecationWarning: invalid escape sequence '\%'
+    """
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/_temp/initial-information-results/affected/candidate/routes/junit.xml -
+============================= slowest 10 durations =============================
+2.60s setup    tests/test_assignment_routes.py::test_authorized_team_lead_approves_once
+2.47s call     tests/test_assignment_routes.py::test_authorized_team_lead_approves_once
+2.09s call     tests/test_assignment_routes.py::test_quote_controlled_commercial_update_duplicate_and_uncertain
+1.88s setup    tests/test_assignment_routes.py::test_over_limit_outbound_body_is_rejected_before_run_creation
+1.68s setup    tests/test_assignment_routes.py::test_public_from_objective_extracts_docx_discount[7-0.07-359.50]
+1.63s call     tests/test_assignment_external_reply_identity.py::test_new_reply_identity_resumes_same_job_once
+1.62s setup    tests/test_assignment_routes.py::test_same_workspace_member_cannot_approve
+1.62s setup    tests/test_assignment_routes.py::test_changed_payload_is_not_approved_under_old_request
+1.62s setup    tests/test_assignment_routes.py::test_stale_mapping_correction_is_refused_before_source_resolution
+1.62s setup    tests/test_assignment_routes.py::test_taught_method_missing_wait_is_a_clarification
+================= 100 passed, 4 warnings in 198.47s (0:03:18) ==================

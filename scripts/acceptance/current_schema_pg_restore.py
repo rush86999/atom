@@ -5,17 +5,20 @@ Never accepts a user URL, container or database name. Does not run locally.
 Raw logs/dump stay private on the disposable runner; upload only proof JSON.
 """
 import hashlib
+import io
 from http.client import HTTPConnection, HTTPException
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE, TARGET = 'atom_restore_source', 'atom_restore_target'
@@ -27,6 +30,24 @@ def require(value, label):
     if not value:
         raise RuntimeError(label)
 
+
+
+def office_fixture():
+    """Build a self-contained, deterministic-content DOCX using only stdlib."""
+    fixture = io.BytesIO()
+    with ZipFile(fixture, 'w') as doc:
+        doc.writestr('[Content_Types].xml', """<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>""")
+        doc.writestr('_rels/.rels', """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>""")
+        doc.writestr('word/document.xml', """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body><w:p><w:r><w:t>Restored office fixture</w:t></w:r></w:p></w:body>
+</w:document>""")
+    return fixture.getvalue()
 
 
 def command_failure_summary(tool, returncode, stderr):
@@ -49,7 +70,7 @@ def command_failure_summary(tool, returncode, stderr):
         'not_null_violation': 'violates not-null constraint',
         'lock_limit': 'max_locks_per_transaction',
     }
-    return {'tool': tool if tool in {'psql','pg_dump','pg_restore','createdb'} else 'other',
+    return {'tool': tool if tool in {'psql','pg_dump','pg_restore','createdb','pg_basebackup','pg_verifybackup','pg_ctl'} else 'other',
         'returncode': returncode, 'stderr_bytes': len(stderr),
         'categories': sorted(key for key, phrase in signatures.items() if phrase in text)}
 
@@ -90,11 +111,15 @@ def main():
     world = runner / 'current-schema-restore-private'
     require(not out.exists() and not world.exists(), 'Fresh qualification paths required')
     out.mkdir(); world.mkdir()
+    office_probe = os.environ.get('ATOM_RESTORE_OFFICE_FILE_PROBE') == '1'
+    vector_probe = os.environ.get('ATOM_RESTORE_VECTOR_PROBE') == '1'
+    require(not (office_probe and vector_probe), 'Run storage qualifications separately')
     executed_source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     require(executed_source == os.environ['GITHUB_SHA'], 'Workflow/source identity mismatch')
     report = {'phase': 'incomplete', 'source_prefix': executed_source[:12],
         'scope': 'Current-source single-database logical SQL recovery and canonical authenticated API readback in controlled test mode',
         'app_complete': False, 'public_readbacks': [], 'process_pids': []}
+    pitr = os.environ.get('ATOM_RESTORE_PITR_PROBE') == '1'
     container = None
     host_port = None
     run_id, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
@@ -233,15 +258,57 @@ def main():
             try: app.wait(timeout=15)
             except subprocess.TimeoutExpired: app.kill(); app.wait(timeout=10)
             app = None
-    def http(method, path, body=None, token=None):
+    def request(method, path, body=None, token=None, content_type='application/json'):
+        headers = {'Content-Type': content_type}
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
         conn = HTTPConnection('127.0.0.1', port, timeout=20)
-        headers = {'Content-Type': 'application/json'}
-        if token: headers['Authorization'] = 'Bearer ' + token
-        conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
-        response = conn.getresponse(); raw = response.read(); status = response.status; conn.close()
-        try: value = json.loads(raw)
-        except ValueError: value = {}
+        try:
+            conn.request(method, path, body=body, headers=headers)
+            response = conn.getresponse()
+            return response.status, response.read()
+        finally:
+            conn.close()
+
+    def http(method, path, body=None, token=None):
+        status, raw = request(method, path, json.dumps(body) if body is not None else None, token)
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            value = {}
         return status, value
+
+    def upload_file(path, fields, filename, media_type, content, token):
+        boundary = 'AtomRestore' + secrets.token_hex(12)
+        multipart = b''.join(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+            for key, value in fields.items()
+        )
+        multipart += (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f'Content-Type: {media_type}\r\n\r\n'
+        ).encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+        status, raw = request('POST', path, multipart, token,
+                              'multipart/form-data; boundary=' + boundary)
+        require(status == 200, 'Restore fixture upload refused: ' + str(status))
+        return json.loads(raw)
+
+    def upload_office(canvas_id, content, token):
+        return upload_file('/api/v1/office/upload', {'canvas_id': canvas_id},
+                           'restore-fixture.docx',
+                           'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                           content, token)
+
+    def vector_store_manifest(directory):
+        require(directory.is_dir() and not directory.is_symlink(), 'Owned vector directory missing')
+        hashes = {}
+        for path in sorted(directory.rglob('*')):
+            require(not path.is_symlink(), 'Unexpected vector snapshot symlink')
+            if path.is_file():
+                hashes[str(path.relative_to(directory))] = hashlib.sha256(path.read_bytes()).hexdigest()
+        require(bool(hashes), 'Vector snapshot has no files')
+        return hashes
+
     def ok(method, path, body=None, token=None, expected=(200,)):
         status, value = http(method, path, body, token)
         require(status in expected, 'Public route refused: ' + method + ' ' + path + ' status=' + str(status))
@@ -257,9 +324,17 @@ def main():
         env['PYTEST_VERSION'] = 'hosted-restore-qualification'
         env['PORT'] = str(port)
         env['ATOM_RESTORE_LISTEN_FD'] = str(listener.fileno())
+        fixture_bootstrap = ''
+        if vector_probe:
+            env['EMBEDDING_PROVIDER'] = 'fastembed'
+            fixture_bootstrap = (
+                "from core.lancedb_handler import LanceDBHandler; "
+                "LanceDBHandler.embed_text = lambda self, text: [1.0 if 'restore-vector-marker' in text else 0.0, "
+                "0.0 if 'restore-vector-marker' in text else 1.0] + [0.0] * 382; "
+            )
         log = world/(label+'.log'); logs.append(log)
         with log.open('wb') as handle:
-            app = subprocess.Popen([sys.executable, '-c', CHILD_GUARD + "import uvicorn; uvicorn.run('main_api_app:app', host='127.0.0.1', port=int(os.environ['PORT']), fd=int(os.environ['ATOM_RESTORE_LISTEN_FD']))"],
+            app = subprocess.Popen([sys.executable, '-c', CHILD_GUARD + fixture_bootstrap + "import uvicorn; uvicorn.run('main_api_app:app', host='127.0.0.1', port=int(os.environ['PORT']), fd=int(os.environ['ATOM_RESTORE_LISTEN_FD']))"],
                 cwd=ROOT/'backend', env=env, stdout=handle, stderr=subprocess.STDOUT, pass_fds=(listener.fileno(),))
         listener.close()
         report['process_pids'].append(app.pid)
@@ -280,15 +355,169 @@ def main():
     def scope(token):
         value=ok('GET','/api/auth/me',token=token)
         return {key:value.get(key) for key in ['id','workspace_id','tenant_id','role']}
+    def qualify_pitr(info, principal, source_identity):
+        global STAGE
+        nonlocal host_port
+
+        def inside(*args, postgres=True, password=False):
+            command = ['docker', 'exec']
+            if postgres:
+                command.extend(['--user', 'postgres'])
+            if password:
+                command.extend(['--env', 'PGPASSWORD'])
+            command.extend([container, *args])
+            process = subprocess.run(
+                command, capture_output=True, env=pg_env if password else None, timeout=180)
+            if process.returncode:
+                report['command_failure'] = command_failure_summary(
+                    args[0], process.returncode, process.stderr)
+            require(process.returncode == 0, 'Owned PITR command refused at ' + STAGE)
+            return process.stdout
+
+        STAGE = 'physical_backup_directories'
+        inside('install', '-d', '-o', 'postgres', '-g', 'postgres',
+               '/pitr/wal', '/pitr/base', '/pitr/restored', postgres=False)
+        STAGE = 'physical_backup_copy'
+        inside('pg_basebackup', '-h', '127.0.0.1', '-U', 'postgres',
+               '-D', '/pitr/base', '-X', 'stream', '-c', 'fast', password=True)
+        STAGE = 'physical_backup_manifest'
+        inside('pg_verifybackup', '/pitr/base')
+
+        STAGE = 'pitr_source_material'
+        start(SOURCE, 'pitr-source-writer')
+        token = login()
+        require(scope(token) == principal, 'Source writer principal changed')
+        before = ok('POST', '/api/canvas',
+                    {'title': 'Before the restore point', 'canvas_type': 'document'}, token=token)
+        before_path = '/api/canvas/' + before['canvas_id']
+        expected = ok('GET', before_path, token=token)
+        target_lsn = sql(SOURCE, "SELECT pg_create_restore_point('atom_qualification');").strip()
+        after = ok('POST', '/api/canvas',
+                   {'title': 'After the restore point', 'canvas_type': 'document'}, token=token)
+        after_path = '/api/canvas/' + after['canvas_id']
+        require(before_path != after_path, 'PITR fixtures must be distinct')
+        ok('GET', after_path, token=token)
+        stop()
+        segment = sql(SOURCE, 'SELECT pg_walfile_name(pg_current_wal_insert_lsn());').strip()
+        require(bool(re.fullmatch(r'[0-9A-F]{24}', segment)), 'Invalid WAL segment identity')
+        sql(SOURCE, 'SELECT pg_switch_wal();')
+        for _ in range(60):
+            found = subprocess.run(['docker', 'exec', container, 'test', '-s',
+                                    '/pitr/wal/' + segment], capture_output=True, timeout=5)
+            if found.returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('WAL archive deadline')
+
+        STAGE = 'pitr_restore'
+        inside('cp', '-a', '/pitr/base/.', '/pitr/restored/')
+        # The pre-created backup and restore directories can retain install's
+        # default mode. PostgreSQL requires private data-directory permissions.
+        inside('chmod', '0700', '/pitr/restored')
+        require(inside('stat', '-c', '%a', '/pitr/restored').strip() == b'700',
+                'Restored data directory must be private')
+        inside('touch', '/pitr/restored/recovery.signal')
+        def capture_recovery_log():
+            result = subprocess.run(
+                ['docker', 'exec', '--user', 'postgres', container, 'cat', '/pitr/recovery.log'],
+                capture_output=True, timeout=10)
+            log = result.stdout.lower()
+            markers = {
+                'permission_denied': b'permission denied',
+                'invalid_permissions': b'has invalid permissions',
+                'wrong_ownership': b'has wrong ownership',
+                'fatal_startup': b'fatal:',
+                'configuration_error': b'configuration file',
+                'port_unavailable': b'could not bind',
+                'waiting_for_wal': b'waiting for wal',
+                'archive_file_missing': b'no such file or directory',
+                'restored_wal': b'restored log file',
+                'named_target_reached': b'recovery stopping at restore point',
+                'target_not_reached': b'ends before configured recovery target was reached',
+                'promoted': b'archive recovery complete',
+                'ready': b'database system is ready to accept connections',
+            }
+            report['pitr_recovery_diagnostics'] = {
+                'log_available': result.returncode == 0,
+                'log_bytes': len(log),
+                'markers': sorted(name for name, marker in markers.items() if marker in log),
+            }
+            return log
+
+        STAGE = 'pitr_start_recovery_process'
+        try:
+            inside('pg_ctl', '-D', '/pitr/restored', '-l', '/pitr/recovery.log',
+                   '-o', "-p 5433 -c archive_mode=off "
+                   "-c restore_command='cp /pitr/wal/%f %p' "
+                   "-c recovery_target_name=atom_qualification "
+                   "-c recovery_target_action=promote",
+                   '-W', 'start')
+        except RuntimeError:
+            capture_recovery_log()
+            raise
+        STAGE = 'pitr_wait_for_recovery_target'
+        for _ in range(90):
+            result = subprocess.run(
+                ['docker', 'exec', '--user', 'postgres', container,
+                 'psql', '-XAt', '-p', '5433', '-U', 'postgres', '-d', SOURCE,
+                 '-c', "SELECT NOT pg_is_in_recovery() AND current_setting('data_directory') = '/pitr/restored'"],
+                capture_output=True, timeout=5)
+            if result.returncode == 0 and result.stdout.strip() == b't':
+                break
+            time.sleep(1)
+        else:
+            capture_recovery_log()
+            report['pitr_recovery_diagnostics']['last_probe_returncode'] = result.returncode
+            report['pitr_recovery_diagnostics']['last_probe_said_false'] = result.stdout.strip() == b'f'
+            raise RuntimeError('PITR target readiness deadline')
+        STAGE = 'pitr_verify_recovery_target'
+        replay_log = capture_recovery_log()
+        require(b'recovery stopping at restore point "atom_qualification"' in replay_log,
+                'Named recovery target not observed')
+
+        mappings = info['NetworkSettings']['Ports']['5433/tcp']
+        require(len(mappings) == 1 and mappings[0]['HostIp'] == '127.0.0.1',
+                'PITR target must bind only loopback')
+        host_port = int(mappings[0]['HostPort'])
+        require(1024 <= host_port <= 65535, 'Invalid owned target port')
+        for label in ('pitr-api-first', 'pitr-api-second'):
+            STAGE = label
+            start(SOURCE, label)
+            require(http('GET', '/api/auth/me')[0] == 401, 'Unauthenticated read must refuse')
+            token = login()
+            require(scope(token) == principal, 'Recovered principal scope changed')
+            require(ok('GET', before_path, token=token) == expected, 'Pre-target Canvas changed')
+            require(http('GET', after_path, token=token)[0] == 404, 'Post-target Canvas survived')
+            report['public_readbacks'].append({'phase': label, 'pre_target': 200,
+                                               'post_target': 404, 'unauthenticated': 401})
+            stop()
+
+        require(len(set(report['process_pids'])) == 4, 'Four distinct API processes required')
+        loads = [json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
+        require(set(report['process_pids']).issubset({row['pid'] for row in loads}),
+                'Guard-load PID proof missing')
+        report.update(
+            phase='passed', scope='Controlled PostgreSQL 15 physical recovery to a named target',
+            pitr={'source_version': source_identity['version'], 'base_manifest_verified': True,
+                  'restore_point': 'atom_qualification', 'target_lsn': target_lsn,
+                  'archived_segment': segment, 'target_observed': True,
+                  'restored_distinct_data_directory': True},
+        )
+
     port = 0
     try:
         STAGE='owned_container_creation'
         existing = subprocess.check_output(['docker','ps','-a','--filter','name=^/'+owned_name+'$','--format','{{.ID}}'],text=True).strip()
         require(not existing, 'Refuse an existing container name')
+        pitr_mounts = ['--tmpfs', '/pitr:rw,nosuid,size=536870912',
+                       '--publish', '127.0.0.1::5433'] if pitr else []
+        pitr_config = ['-c', 'archive_mode=on', '-c', 'wal_level=replica',
+                       '-c', "archive_command=test ! -f /pitr/wal/%f && cp %p /pitr/wal/%f"] if pitr else []
         created = subprocess.run(['docker','run','--detach','--rm','--name',owned_name,
             '--label','atom.restore.run='+run_id,'--label','atom.restore.source='+executed_source,
             '--memory=512m','--cpus=1','--tmpfs','/var/lib/postgresql/data:rw,nosuid,size=268435456','--publish','127.0.0.1::5432',
-            '--env','POSTGRES_PASSWORD','--env','POSTGRES_DB='+SOURCE,'postgres:15'],
+            *pitr_mounts,'--env','POSTGRES_PASSWORD','--env','POSTGRES_DB='+SOURCE,'postgres:15',*pitr_config],
             env=dict(os.environ,POSTGRES_PASSWORD=database_password),capture_output=True,text=True,timeout=180)
         require(created.returncode==0, 'Owned container creation refused')
         container=created.stdout.strip()
@@ -325,13 +554,72 @@ def main():
         source_canvas=ok('GET','/api/canvas/'+canvas_id,token=token)
         rule=ok('POST','/api/autonomy/never-rules',{'name':'Qualification human decision','match':{'domain':['finance']},'enabled':True},token=token,expected=(201,))['rule']
         source_rules=ok('GET','/api/autonomy/never-rules',token=token)
+        if office_probe:
+            STAGE = 'office_source_upload'
+            content = office_fixture()
+            digest = hashlib.sha256(content).hexdigest()
+            uploaded = upload_office(canvas_id, content, token)
+            require(uploaded['sha256'] == digest, 'Office upload digest mismatch')
+            stored = Path(uploaded['file_path'])
+            require(stored.is_file() and not stored.is_symlink()
+                    and stored.resolve().parent == (world / 'office').resolve(),
+                    'Office fixture is outside owned scratch storage')
+            download = '/api/v1/office/download?' + urlencode({
+                'file_path': str(stored), 'canvas_id': canvas_id,
+            })
+            require(request('GET', download, token=token) == (200, content),
+                    'Source authenticated office readback mismatch')
+            source_canvas = ok('GET', '/api/canvas/' + canvas_id, token=token)
+        if vector_probe:
+            STAGE = 'vector_source_upload'
+            marker = 'restore-vector-marker'
+            uploaded_doc = upload_file('/api/documents/upload', {}, 'restore-vector.txt', 'text/plain',
+                                       f'{marker} controlled workspace document.\n'.encode(), token)
+            doc_id = uploaded_doc['id']
+            vector_query = '/api/documents/search?' + urlencode({'q': marker})
+            def matching_vector(results):
+                return [row for row in results['results']
+                        if row.get('metadata', {}).get('doc_id') == doc_id
+                        and marker in row.get('content_preview', '')]
+            require(bool(matching_vector(ok('GET', vector_query, token=token))),
+                    'Source vector search did not return uploaded fixture')
+            workspace = str(principal['workspace_id'])
+            require(Path(workspace).name == workspace and workspace not in ('.', '..'),
+                    'Unexpected workspace identifier')
+            vector_dir = world / 'lance' / workspace
         stop();token=None
+        if pitr:
+            qualify_pitr(info, principal, source_identity)
+            print(json.dumps({'phase': report['phase'], 'source_prefix': report['source_prefix'],
+                              'restored_api_processes': len(report['public_readbacks'])}))
+            return
         STAGE='seed_changed_lineage_tombstone'
         # Synthetic SQL-only tombstone; no file is advertised as accessible.
         sql(SOURCE,"INSERT INTO dataset_entries(id,source,external_id,content_hash,entity_name,dataset_name,parquet_path,status,source_document_id) VALUES ('restore-removed-source','qualification','removed-source','synthetic-version','Qualification','restore_removed_source','/not-materialized-removed.parquet','removed','restore-original-document');")
         STAGE='stopped_source_snapshot'
         require(sql(SOURCE,"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid();").strip()=='0','Source still has application clients')
         before=snapshot(SOURCE)
+        if office_probe:
+            STAGE = 'office_storage_snapshot'
+            office_snapshot = stored.read_bytes()
+            require(office_snapshot == content, 'Stopped source file bytes changed')
+            quarantine = world / 'office-source-original.docx'
+            require(not quarantine.exists(), 'Office quarantine already exists')
+            stored.rename(quarantine)
+            require(not stored.exists() and quarantine.read_bytes() == office_snapshot,
+                    'Original file was not isolated from the restore path')
+        if vector_probe:
+            STAGE = 'vector_storage_snapshot'
+            vector_manifest = vector_store_manifest(vector_dir)
+            vector_snapshot = world / 'lance-vector-snapshot'
+            vector_original = world / 'lance-vector-original'
+            require(not vector_snapshot.exists() and not vector_original.exists(),
+                    'Fresh vector snapshot paths required')
+            shutil.copytree(vector_dir, vector_snapshot)
+            require(vector_store_manifest(vector_snapshot) == vector_manifest,
+                    'Vector snapshot byte manifest mismatch')
+            vector_dir.rename(vector_original)
+            require(not vector_dir.exists(), 'Source vector store remained accessible')
         require('action_autonomy_rules' in before['tables'] and before['tables']['action_autonomy_rules']['rows']==1,'New autonomy material missing')
         report['source_identity']={k:source_identity[k] for k in ['database','version','schema','encoding','collation','ctype','locale_provider']}
         STAGE='dump_and_empty_target'
@@ -363,15 +651,69 @@ def main():
         require(restored==before,'Exact SQL content/catalog/sequence/heads restore mismatch')
         report.update(sql_tables=len(before['tables']),migration_heads=before['heads'],canonical_sql_snapshot_equal=True,schema_catalog_hash_format='postgresql15_check_reparse_v1',source_unchanged_during_dump=True,
             archive_bytes=archive.stat().st_size,archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),target_empty_before_restore=True)
+        if vector_probe:
+            STAGE = 'restored-sql-without-vector-files'
+            start(TARGET, 'restored-api-no-vector')
+            token = login()
+            require(scope(token) == principal, 'Restored vector negative principal changed')
+            empty = ok('GET', vector_query, token=token)
+            require(empty['total_count'] == 0, 'SQL-only restore unexpectedly returned vectors')
+            stop(); token = None
+            if vector_dir.exists():
+                vector_dir.rename(world / 'lance-vector-negative')
+            shutil.copytree(vector_snapshot, vector_dir)
+            require(vector_store_manifest(vector_dir) == vector_manifest,
+                    'Restored vector byte manifest mismatch')
+            report['vector_store_restore'] = {
+                'sql_only_results': 0, 'byte_manifest_equal_before_start': True,
+                'file_count': len(vector_manifest), 'embedding': 'deterministic synthetic vector',
+                'readbacks': [],
+            }
         for label in ['restored-api-first','restored-api-second']:
             STAGE=label;start(TARGET,label)
             require(http('GET','/api/auth/me')[0]==401,'Unauthenticated read must refuse')
             token=login();require(scope(token)==principal,'Restored principal/scope changed')
             require(ok('GET','/api/canvas/'+canvas_id,token=token)==source_canvas,'Restored canonical canvas changed')
             require(ok('GET','/api/autonomy/never-rules',token=token)==source_rules,'Restored owner exception changed')
+            if office_probe:
+                require(request('GET', download)[0] == 401,
+                        'Unauthenticated office download must refuse')
+                if label == 'restored-api-first':
+                    require(request('GET', download, token=token)[0] == 404,
+                            'Restored SQL alone unexpectedly served the missing file')
+                    with stored.open('xb') as restored_file:
+                        restored_file.write(office_snapshot)
+                    report['office_file_restore'] = {
+                        'sql_only_status': 404, 'expected_sha256': digest,
+                        'bytes': len(office_snapshot), 'readbacks': [],
+                    }
+                require(request('GET', download, token=token) == (200, office_snapshot),
+                        'Restored authenticated office bytes mismatch')
+                require(quarantine.read_bytes() == office_snapshot,
+                        'Quarantined source file changed')
+                report['office_file_restore']['readbacks'].append({
+                    'phase': label, 'authorized_status': 200,
+                    'unauthenticated_status': 401, 'exact_bytes': True,
+                })
+            if vector_probe:
+                require(http('GET', vector_query)[0] == 401,
+                        'Unauthenticated vector search must refuse')
+                require(bool(matching_vector(ok('GET', vector_query, token=token))),
+                        'Restored vector search did not return original fixture')
+                require(vector_store_manifest(vector_original) == vector_manifest,
+                        'Original vector files changed after restore')
+                report['vector_store_restore']['readbacks'].append({
+                    'phase': label, 'same_document_and_content': True, 'unauthenticated': 401,
+                })
             report['public_readbacks'].append({'phase':label,'login':200,'same_principal_scope':True,'same_canvas':True,'same_never_rules':True,'unauthenticated':401})
             stop();token=None
-        require(len(set(report['process_pids']))==3,'Three distinct API processes required')
+        if office_probe:
+            report['scope'] += '; one isolated canvas-bound office file restored from its stopped source snapshot'
+            report['office_file_restore']['original_quarantined'] = True
+        if vector_probe:
+            report['scope'] += '; one isolated workspace vector store with controlled embeddings'
+        require(len(set(report['process_pids'])) == (4 if vector_probe else 3),
+                'Distinct API process proof incomplete')
         require(snapshot(SOURCE)==before,'Source changed after restored API readbacks')
         loads=[json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
         require(set(report['process_pids']).issubset({row['pid'] for row in loads}),'Guard-load PID proof missing')
@@ -379,7 +721,7 @@ def main():
         report.update(phase='passed',canonical_auth_override=False,model_inference_requested_by_harness=False,
             provider_transport_counter='not instrumented; no provider/model action requested; Python external networking denied',
             auth_bookkeeping='Normal source registration and restored logins write auth/session/audit bookkeeping after the exact restore comparison.',
-            limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','SQL logical recovery only: external files/vectors, roles/ACLs/extensions/PITR/container restart/multiworker/soak are not certified.','Synthetic archive remains private on disposable runner; no user backup was read.'])
+            limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','Only the recorded SQL and optional single office file are covered; other files and vector workloads, roles/ACLs/extensions/PITR/container restart/multiworker/soak remain outside this run.','Synthetic archive remains private on disposable runner; no user backup was read.'])
     finally:
         stop()
         cleanup_ok = True

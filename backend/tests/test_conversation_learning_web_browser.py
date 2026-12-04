@@ -14,6 +14,7 @@ pytestmark = pytest.mark.skipif(os.getenv('ATOM_LEARNING_REVIEW_BROWSER') != '1'
 @pytest.mark.parametrize('confirmation',['normal','lost'])
 def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,monkeypatch,confirmation):
     import uvicorn
+    from fastapi import Request
     from playwright.sync_api import sync_playwright
     from starlette.middleware.cors import CORSMiddleware
     from core.world_storage_guard import assert_worlds_root_usable
@@ -36,7 +37,13 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
     def request_db():
         with factory() as db:yield db
     app.dependency_overrides[get_db]=request_db
-    app.dependency_overrides[get_current_user]=lambda:SimpleNamespace(id='user-1')
+    def fixture_actor(request: Request):
+        fixture_scope = request.headers.get('X-Learning-Fixture-Scope')
+        return SimpleNamespace(id={'foreign': 'user-empty', 'viewer': 'user-viewer'}.get(
+            fixture_scope, 'user-1',
+        ))
+
+    app.dependency_overrides[get_current_user] = fixture_actor
     from api.product_profile_routes import router as profile_router
     app.include_router(profile_router)
     monkeypatch.setenv('ATOM_PRODUCT_PROFILE','core')
@@ -147,10 +154,103 @@ def test_actual_learning_page_review_and_original_recovery(route_env,tmp_path,mo
                 with factory() as db:
                     assert load_candidate(db,'thread-1',row['candidate_id']).promoted_entry_id==lesson_id
                     assert db.query(ConversationEvent).filter(ConversationEvent.kind=='learning_candidate_promoted').count()==1
+                correction_verified = False
+                if confirmation == 'normal':
+                    page.get_by_test_id('learning-revise').press('Enter')
+                    lesson = page.get_by_test_id('learning-edit-lesson')
+                    original_lesson = lesson.input_value()
+                    lesson.press('End')
+                    lesson.press('Space')
+                    lesson.press('x')
+                    assert lesson.input_value() != original_lesson
+                    with page.expect_response(
+                        lambda response: response.request.method == 'POST'
+                        and '/api/conversation-learning/candidates/' in response.url
+                        and '/revise' in response.url,
+                        timeout=15000,
+                    ) as revision:
+                        page.get_by_test_id('learning-revise-save').press('Enter')
+                    assert revision.value.status == 200
+                    revised = revision.value.json()
+                    assert revised['review']['revision'] == 2
+                    assert revised['review']['status'] == 'review_ready'
+                    assert revised['review_ready'] is True
+                    page.get_by_text(
+                        'Revision 2 saved (review ready). The previous confirmation was cleared; '
+                        'confirm this revision again before promotion.',
+                        exact=True,
+                    ).wait_for(timeout=15000)
+                    assert page.get_by_test_id('learning-promote').is_disabled()
+                    with factory() as db:
+                        current = load_candidate(db, 'thread-1', row['candidate_id'])
+                        assert current.revision == 2
+                        assert current.confirmed_revision is None
+                        assert current.status == 'review_ready'
+                    page.get_by_test_id('learning-confirm').press('Enter')
+                    page.wait_for_function(
+                        "!document.querySelector('[data-testid=learning-promote]')?.disabled",
+                        timeout=15000,
+                    )
+                    page.get_by_test_id('learning-promote').press('Enter')
+                    page.get_by_test_id('learning-apply').wait_for(timeout=15000)
+                    with factory() as db:
+                        current = load_candidate(db, 'thread-1', row['candidate_id'])
+                        assert current.revision == current.confirmed_revision == 2
+                        assert current.status == 'promoted'
+                        assert current.promoted_entry_id != lesson_id
+                        assert db.query(ConversationEvent).filter(
+                            ConversationEvent.kind == 'learning_candidate_revised').count() == 1
+                    assert len([url for url in writes if url.endswith('/confirm')]) == 2
+                    assert len([url for url in writes if url.endswith('/promote')]) == 2
+                    correction_verified = True
+                history_verified = False
+                if correction_verified:
+                    history_path = f"/api/conversation-learning/candidates/{row['candidate_id']}/history"
+                    with factory() as db:
+                        before_history = db.query(ConversationEvent).count()
+
+                    with page.expect_response(
+                        lambda response: history_path in response.url and response.request.method == 'GET',
+                    ) as history:
+                        page.get_by_test_id('learning-history-toggle').press('Enter')
+                    assert history.value.status == 200
+                    revisions = history.value.json()
+                    assert revisions['coverage']['returned'] >= 5
+                    assert {event['revision'] for event in revisions['events']} == {1, 2}
+                    page.get_by_test_id('learning-history-event').first.wait_for(timeout=15000)
+                    assert page.get_by_test_id('learning-history-toggle').get_attribute('aria-expanded') == 'true'
+
+                    export_path = history_path + '/export'
+                    with page.expect_download() as download:
+                        page.get_by_test_id('learning-history-export').press('Enter')
+                    assert download.value.suggested_filename == 'learning-revision-history.json'
+                    exported = json.loads(download.value.path().read_text())
+                    assert exported['events'] == revisions['events']
+                    assert exported['coverage']['history_complete'] is True
+                    assert exported['read_only'] is True
+                    assert exported['signatures']['present'] is False
+
+                    for scope, code in (('foreign', 404), ('viewer', 403)):
+                        for path in (history_path, export_path):
+                            refused = page.request.get(
+                                backend + path,
+                                params={'thread_id': 'thread-1', 'source_kind': 'email'},
+                                headers={'X-Learning-Fixture-Scope': scope},
+                            )
+                            assert refused.status == code
+                            assert 'events' not in refused.json() and 'coverage' not in refused.json()
+                            assert 'content-disposition' not in refused.headers
+                    with factory() as db:
+                        assert db.query(ConversationEvent).count() == before_history
+                    history_verified = True
                 assert not outbound_attempts
                 (tmp_path/'learning-browser.json').write_text(json.dumps({
                     'source':subprocess.check_output(['git','rev-parse','--short=12','HEAD'],cwd=root,text=True).strip(),
-                    'case':confirmation,'confirm_posts':1,'confirm_events':1,'promote_posts':1,'lessons':1,
+                    'case':confirmation,'confirm_posts':2 if correction_verified else 1,
+                    'confirm_events':2 if correction_verified else 1,
+                    'promote_posts':2 if correction_verified else 1,'initial_lessons':1,
+                    'keyboard_correction_and_renewed_review':correction_verified,
+                    'keyboard_history_export_and_current_access':history_verified,
                     'reload_confirmed_and_promoted':True,'explicit_original_readback':confirmation=='lost',
                     'typed_method_result':'15 USD','identity_transport':'synthetic','model_provider_calls':0,
                     'generated_code_execution':False,'live_source':False,'external_connect_attempts':len(outbound_attempts)},indent=2)+'\n')
