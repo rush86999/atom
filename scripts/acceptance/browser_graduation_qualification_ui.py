@@ -769,10 +769,24 @@ def main() -> int:
             result["notification_id"] = graduation_notifications[0]["id"]
             result["promotion_history_id"] = history[0]["id"]
 
-            # Fresh UI reload must show the same durable result.
-            page.reload(wait_until="domcontentloaded")
-            page.wait_for_selector('[data-testid="training-panel"]')
-            page.wait_for_timeout(2500)
+            # Reload must show the durable INTERN tier and fetch readiness for
+            # SUPERVISED. The consumed INTERN receipt cannot qualify a new tier.
+            result["checkpoint"] = "reload_promoted_training"
+            with page.expect_response(
+                    lambda r: urlparse(r.url).path.endswith(
+                        f"/graduation/readiness/{agent_id}")
+                    and "target_maturity=SUPERVISED" in urlparse(r.url).query
+                    and r.request.method == "GET") as readiness_info:
+                page.reload(wait_until="domcontentloaded")
+            next_readiness = readiness_info.value
+            if next_readiness.status != 200:
+                raise RuntimeError("fresh UI could not read SUPERVISED readiness")
+            assessment = next_readiness.json().get("assessment") or {}
+            if assessment.get("receipt_id") == receipt_id:
+                raise RuntimeError("INTERN receipt was reused for SUPERVISED readiness")
+            page.wait_for_function(
+                """() => document.querySelector('[data-testid="training-tier-badge"]')
+                    ?.textContent.trim().toLowerCase() === 'intern'""")
             tier_badge = page.locator('[data-testid="training-tier-badge"]')
             result["ui"]["fresh_reload"] = {
                 "tier_badge": tier_badge.inner_text() if tier_badge.count() else None,
@@ -785,8 +799,6 @@ def main() -> int:
             }
             if "intern" not in (result["ui"]["fresh_reload"]["tier_badge"] or "").lower():
                 raise RuntimeError("fresh UI reload did not show INTERN")
-            if result["ui"]["fresh_reload"]["state_title"] not in (None, "valid"):
-                raise RuntimeError("fresh UI reload state is not valid")
             if result["ui"]["fresh_reload"]["pending_copy"]:
                 raise RuntimeError("fresh UI reload shows stale pending copy")
             page.screenshot(
