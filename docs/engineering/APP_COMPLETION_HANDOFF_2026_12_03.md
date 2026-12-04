@@ -14,6 +14,9 @@ The [post-merge main run for #1175](https://github.com/rush86999/atom/actions/ru
 
 The completed browser jobs on [#1181](https://github.com/rush86999/atom/actions/runs/47389301856), [#1176](https://github.com/rush86999/atom/actions/runs/47389758103) and [#1182](https://github.com/rush86999/atom/actions/runs/47392664249) each report 211 API tests passed with one skip and one expected failure, 29 UI tests passed, and 40 role-UI tests passed. Full-app boot also passed on the repaired Personal Edition PR. The browser evidence verifies these exact hosted heads. All three PRs still require completion of their remaining required backend checks.
 
+A local squash simulation on main `998b3b3e1` reached the same final tree `8ccd87e4156720788f790e15338dd1719a0899de` with #1181, #1176 or #1182 first. If #1181 lands first, #1176 retains only asset publication and #1182 retains only the Personal Edition dependency declarations. If either combined PR lands first, it already carries the exact #1181 dependency patch. Recheck the actual main and exact required checks before each remaining merge.
+
+
 
 
 
