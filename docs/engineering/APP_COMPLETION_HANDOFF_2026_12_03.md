@@ -647,3 +647,9 @@ The installed-wheel signed account restart passed earlier. A new scratch databas
 ### Recovery successor integrated onto main
 
 [#1178](https://github.com/rush86999/atom/pull/1178) now targets main `46e581ac7` at head `65ee575dc`. Its 15-path delta and stable patch ID match the previous review delta from `47f893158` to `dab51d1da`. The integration preserves both histories without a forced update. GitHub reports mergeable and ready for review; fresh required checks still apply. Python 3.11 passed 101 controls in the main selection. Two simulated guest tests failed under restricted local Unix socket access and passed on the isolated rerun with that access. The Python 3.14 focused rerun is in progress. Logs are indexed at `/private/tmp/atom-agent-cli/pr1178-current-main-proof`.
+
+### Fresh wheel with offline TXT persistence
+
+A fresh wheel built from local integration tree `b54fbe06e47ccf42ca66c7a5c1a0edb595648cbc` combines main `46e581ac7`, the packaging candidate [#1184](https://github.com/rush86999/atom/pull/1184), and the offline TXT repair [#1188](https://github.com/rush86999/atom/pull/1188). The installed files were used unchanged. In a fresh SQLite and LanceDB scratch world without a cached embedding model, the authenticated API stored TXT and reported the embedding unavailable. Signed opens and text exports returned 200 before and after process replacement, and both export digests matched the original input. Both processes shut down cleanly. This local run reused installed dependencies. The independent clean Linux dependency-install proof remains the packaging run linked above. The exact combination, wheel, and process proof are indexed at `/private/tmp/atom-agent-cli/personal-integrated-wheel-world`.
+
+The #1178 Python 3.14 rerun finished with 103 passing focused cases, including both simulated callback socket controls. The restricted Python 3.11 run and permitted socket rerun remain retained independently.
