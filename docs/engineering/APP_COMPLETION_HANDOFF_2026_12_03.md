@@ -12,6 +12,9 @@ The [post-merge main run for #1175](https://github.com/rush86999/atom/actions/ru
 
 [#1182](https://github.com/rush86999/atom/pull/1182) at `6eb41beef` carries the same bound in the Personal Edition requirements and both package metadata declarations. A network-disabled Python 3.11 wheel build from the exact packaging metadata, README and CLI package completed. Its emitted `Requires-Dist` accepts 1.45.3 and excludes 1.46.0. This build verifies distribution metadata from a partial source export. The full Personal Edition runtime install remains unqualified. The initial #1182 hosted full-app boot encountered the same telemetry error as main. Ready head `19dee46be` now includes the independent #1181 dependency layer, with unchanged Personal Edition metadata from `6eb41beef`. Fresh [CI](https://github.com/rush86999/atom/actions/runs/47392664249) and [Docker Build](https://github.com/rush86999/atom/actions/runs/47392664229) were pending at readback.
 
+The completed browser jobs on [#1181](https://github.com/rush86999/atom/actions/runs/47389301856), [#1176](https://github.com/rush86999/atom/actions/runs/47389758103) and [#1182](https://github.com/rush86999/atom/actions/runs/47392664249) each report 211 API tests passed with one skip and one expected failure, 29 UI tests passed, and 40 role-UI tests passed. Full-app boot also passed on the repaired Personal Edition PR. The browser evidence verifies these exact hosted heads. All three PRs still require completion of their remaining required backend checks.
+
+
 
 
 
