@@ -758,3 +758,17 @@ and Learning tree `c80839193`. The complete binary delta from margin to the
 Learning preview equals the delta already exercised on the branch. After
 the margin merge, reproduce that comparison against the actual main tree
 before creating the main-target Learning delivery.
+
+### Isolated assignment fixture time and laptop storage
+
+[#1191](https://github.com/rush86999/atom/pull/1191) at `31f502e74` builds a
+blank SQLite schema once and copies it to a new file for each assignment
+route test. The same 11-case selection passed before and after in 14.76 and
+6.34 seconds. The full proposed 75-case suite passed on Python 3.11 and 3.14
+in 25.67 and 25.51 seconds respectively. Hosted timing remains open.
+Local logs are indexed by `/private/tmp/atom-agent-cli/assignment-schema-*-31*.log`.
+
+After the tests completed, 159 bounded synthetic route fixture databases
+were removed from the three verified inactive pytest runs. The source,
+logs, schema templates, and other scratch outputs remain. The disk history
+records each removed file and a change from 3.39 to 4.70 GiB free.
