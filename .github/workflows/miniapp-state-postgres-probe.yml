@@ -1,0 +1,47 @@
+name: Mini-app state guard PostgreSQL verification
+on:
+  push:
+    branches: [codex/miniapp-state-postgres-20261204]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  miniapp-state-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      database:
+        image: postgres:15
+        env:
+          POSTGRES_USER: state_probe
+          POSTGRES_PASSWORD: synthetic-local-state-probe
+          POSTGRES_DB: state_probe
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U state_probe -d state_probe" --health-interval 5s --health-timeout 5s --health-retries 8
+    env:
+      TESTING: '1'
+      ENVIRONMENT: testing
+      PYTHONDONTWRITEBYTECODE: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Verify the exact source and exercise the JSONB guard
+        env:
+          PROBE_PORT: ${{ job.services.database.ports[5432] }}
+        run: |
+          git diff --exit-code 501e60a45 HEAD -- backend
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/unused-miniapp-bootstrap.db"
+          export ATOM_DATA_DIR="$RUNNER_TEMP/miniapp-state-data"
+          export ATOM_LANCEDB_PATH="$RUNNER_TEMP/miniapp-state-lance"
+          python scripts/acceptance/miniapp_state_postgres_probe.py
