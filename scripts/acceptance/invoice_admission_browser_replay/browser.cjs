@@ -1,10 +1,11 @@
 const { chromium, expect } = require('@playwright/test');
 const fs = require('fs');
 let checkpoint = 'start';
+const navigation = { destination: 'unobserved', loginStatus: null, sessionStatus: null };
 function recordFailure(error) {
   const failureType = error?.name === 'TimeoutError' ? 'TimeoutError' : 'Error';
   fs.writeFileSync(process.env.PROJECT_BROWSER_WORLD + '/browser-failure.json', JSON.stringify({
-    passed: false, source: process.env.PROJECT_SOURCE_SHA, checkpoint, failureType
+    passed: false, source: process.env.PROJECT_SOURCE_SHA, checkpoint, failureType, navigation
   }));
   process.exitCode = 1;
 }
@@ -27,8 +28,23 @@ process.on('uncaughtExceptionMonitor', recordFailure);
     const editor = '/workflows/editor/htn_invoice_followup';
     checkpoint = 'load_login';
     await page.goto(front + '/login?callbackUrl=' + encodeURIComponent(editor));
+    await page.waitForLoadState('networkidle');
     await page.getByTestId('login-email-input').fill('project-browser@example.invalid');
     await page.getByTestId('login-password-input').fill(process.env.PROJECT_BROWSER_PASSWORD);
+    page.on('response', response => {
+      if (response.request().method() !== 'POST') return;
+      const pathname = new URL(response.url()).pathname;
+      if (pathname === '/api/auth/login') navigation.loginStatus = response.status();
+      if (pathname.startsWith('/api/auth/callback/')) navigation.sessionStatus = response.status();
+    });
+    page.on('framenavigated', frame => {
+      if (frame !== page.mainFrame()) return;
+      const pathname = new URL(frame.url()).pathname;
+      navigation.destination = pathname === editor ? 'editor'
+        : pathname === '/login' ? 'login'
+        : pathname === '/dashboard' ? 'dashboard' : 'other';
+    });
+    navigation.destination = 'login';
     checkpoint = 'submit_login';
     await page.getByTestId('login-submit-button').press("Enter");
     checkpoint = 'wait_for_editor';
