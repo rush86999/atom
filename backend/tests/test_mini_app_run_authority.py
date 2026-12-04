@@ -1155,8 +1155,8 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
-    @pytest.mark.parametrize("published", [False, True])
-    async def test_delete_requires_published_asset(self, world, entry_point, published):
+    @pytest.mark.parametrize("asset_kind", ["unpublished", "legacy", "generation"])
+    async def test_delete_requires_published_asset(self, world, entry_point, asset_kind):
         from io import BytesIO
 
         from api.mini_app_routes import (
@@ -1176,17 +1176,25 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         storage = get_mini_app_storage("tenant-a", canvas_id)
         key = "asset.txt"
         data = b"retained bytes"
+        published = asset_kind != "unpublished"
 
         with world.Session() as db:
             actor = db.get(User, "alice")
-            if published:
+            if asset_kind == "generation":
                 await upload_instance_asset(canvas_id, key, UploadFile(file=BytesIO(data)), actor, db)
                 physical_key = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one().storage_key
                 assert physical_key != key
                 assert (await download_instance_asset(canvas_id, key, actor, db)).body == data
             else:
                 physical_key = key
-                storage.store(key, data)
+                uri = storage.store(key, data)
+                if asset_kind == "legacy":
+                    db.add(MiniAppAsset(
+                        canvas_id=canvas_id, tenant_id="tenant-a", key=key,
+                        uri=uri, size=len(data), created_by="alice",
+                    ))
+                    db.commit()
+                    assert (await download_instance_asset(canvas_id, key, actor, db)).body == data
 
             if entry_point == "route":
                 outcome = await delete_instance_asset(canvas_id, key, actor, db)
@@ -1208,48 +1216,72 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
-    async def test_unconfirmed_cloud_delete_preserves_metadata(self, world, monkeypatch, entry_point):
+    @pytest.mark.parametrize("committed", [False, True])
+    async def test_unconfirmed_legacy_asset_delete_preserves_bytes(
+        self, world, monkeypatch, entry_point, committed
+    ):
         from api import mini_app_routes
         from core import mini_app_storage
         from fastapi import HTTPException
+        from sqlalchemy.exc import SQLAlchemyError
 
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
-        canvas_id = world.instance(app_id=app_id, installer="alice",
-                                   tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(
+            app_id=app_id, installer="alice", tenant_id="tenant-a", workspace_id="ws-a",
+        )
+        storage = mini_app_storage.get_mini_app_storage("tenant-a", canvas_id)
+        key = "run.txt"
+        data = b"legacy content"
+        uri = storage.store(key, data)
         with world.Session() as db:
             db.add(MiniAppAsset(
-                canvas_id=canvas_id, tenant_id="tenant-a", key="run.txt",
-                uri="s3://test/run.txt", size=5, created_by="alice",
+                canvas_id=canvas_id, tenant_id="tenant-a", key=key,
+                uri=uri, size=len(data), created_by="alice",
             ))
             db.commit()
 
-        provider = SimpleNamespace(delete_object=MagicMock(return_value=False))
-        storage = mini_app_storage.MiniAppStorage(
-            mini_app_storage.S3StorageBackend(provider, "mini-apps"), "tenant-a", canvas_id,
-        )
+        original_commit = world.Session.class_.commit
+
+        def unconfirmed_commit(db):
+            if not any(isinstance(row, MiniAppAsset) for row in db.deleted):
+                return original_commit(db)
+            if committed:
+                original_commit(db)
+            raise SQLAlchemyError("controlled asset commit failure")
+
+        monkeypatch.setattr(world.Session.class_, "commit", unconfirmed_commit)
         if entry_point == "guest":
             execute = world.runtime.execute_python
 
             async def delete_asset(*args, **kwargs):
                 response = await execute(*args, **kwargs)
-                response.metadata["state_envelope"]["storage_ops"] = [{"op": "delete", "key": "run.txt"}]
+                response.metadata["state_envelope"]["storage_ops"] = [{"op": "delete", "key": key}]
                 return response
 
             monkeypatch.setattr(world.runtime, "execute_python", delete_asset)
-            monkeypatch.setattr(mini_app_storage, "get_mini_app_storage", lambda *_: storage)
             result = await _tool().mini_app_run({"canvas_id": canvas_id}, {"user_id": "alice"})
             assert result["success"] is False
             assert result["error_code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
             assert result["op_results"][0]["effect"] == "unknown"
         else:
-            monkeypatch.setattr(mini_app_routes, "get_mini_app_storage", lambda *_: storage)
             with world.Session() as db, pytest.raises(HTTPException) as exc:
-                await mini_app_routes.delete_instance_asset(canvas_id, "run.txt", db.get(User, "alice"), db)
+                await mini_app_routes.delete_instance_asset(canvas_id, key, db.get(User, "alice"), db)
             assert exc.value.status_code == 503
+            assert exc.value.detail["code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
+            assert exc.value.detail["effect"] == "unknown"
 
-        provider.delete_object.assert_called_once_with(f"mini-apps/tenant-a/{canvas_id}/run.txt")
-        assert world.counts(canvas_id)["assets"] == 1
+        assert storage.retrieve(key) == data
+        with world.Session() as db:
+            actor = db.get(User, "alice")
+            if committed:
+                with pytest.raises(HTTPException) as missing:
+                    await mini_app_routes.download_instance_asset(canvas_id, key, actor, db)
+                assert missing.value.status_code == 404
+            else:
+                response = await mini_app_routes.download_instance_asset(canvas_id, key, actor, db)
+                assert response.body == data
+        assert world.counts(canvas_id)["assets"] == (0 if committed else 1)
         assert world.counts(canvas_id)["records"] == 0
         assert world.state(canvas_id).version == 1
         world.broadcast_state.assert_not_awaited()

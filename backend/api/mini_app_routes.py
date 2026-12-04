@@ -24,7 +24,6 @@ from core.blueprint_sanitizer import strip_credentials
 from core.database import get_db
 from core.mini_app_db_service import DEFAULT_MAX_RECORD_BYTES, db_store_enabled
 from core.mini_app_storage import (
-    StorageMutationUnconfirmed,
     asset_storage_key,
     get_max_object_bytes,
     get_mini_app_storage,
@@ -621,26 +620,28 @@ async def delete_instance_asset(
     if row is None:
         return {"success": True, "key": key, "deleted": False}
     try:
-        physical_key = asset_storage_key(key, row)
+        asset_storage_key(key, row)
     except ValueError:
         raise HTTPException(status_code=503, detail="Published asset storage key is invalid.") from None
-    if physical_key != key:
-        # Removing the committed pointer hides this generation without
-        # destroying the bytes before the database outcome is known.
-        ok = True
-    else:
-        storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
+    # The committed row controls visibility for legacy keys and generations.
+    # Retain the bytes so a refused database commit cannot break the old pointer.
+    try:
+        db.delete(row)
+        db.commit()
+    except SQLAlchemyError:
         try:
-            ok = storage.delete(key)
-        except StorageMutationUnconfirmed:
             db.rollback()
-            raise HTTPException(
-                status_code=503,
-                detail="Cloud asset deletion was not confirmed.",
-            ) from None
-    db.delete(row)
-    db.commit()
-    return {"success": True, "key": key, "deleted": ok}
+        except SQLAlchemyError:
+            logger.warning("Could not roll back mini-app asset deletion metadata")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "MINI_APP_STORAGE_EFFECT_UNKNOWN",
+                "message": "Asset deletion outcome could not be verified.",
+                "effect": "unknown",
+            },
+        ) from None
+    return {"success": True, "key": key, "deleted": True}
 
 
 # ---------------------------------------------------------------------------

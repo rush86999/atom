@@ -2430,11 +2430,10 @@ def _execute_storage_op(
                 "size": len(data),
             }
         if op == "delete":
-            ok = physical_key != key or storage.delete(key)
-            if ok:
-                db.delete(row)
-                db.commit()
-            return {"op": "delete", "key": key, "ok": ok}
+            # Unpublish in SQL. Physical bytes remain readable if the row survives.
+            db.delete(row)
+            db.commit()
+            return {"op": "delete", "key": key, "ok": True}
     except Exception as e:  # noqa: BLE001
         logger.warning("storage_op %s %s failed: %s", op, key, e)
         outcome = {"op": op, "key": key, "ok": False, "error": "failed"}
