@@ -1137,3 +1137,22 @@ compatibility, service-session lookup and the existing response contract.
 At main `ddb606810`, #1116 has 68/76 changed paths identical, #1114 has
 48/60, and #1101 has 48/59. All three have remaining code or contract
 differences. Leave them open pending path-by-path reconciliation.
+
+### Elapsed trial and model-review readback
+
+At 23:52 UTC on December 4, the retained elapsed trial database matched the
+original first-wait receipt byte for byte. The first answer remains gated
+until December 5 at 19:07:13.570631 UTC. This trial exercises receiving and
+invoice evidence in the same assignment. The supplier quote browser
+candidate #1186 is separate.
+
+A single tool-denied DeepSeek Flash request through OpenCode Go reviewed
+fictional control design. Its strongest controls were to require the
+persisted price to survive process restart without fetching it again,
+then check exact quote readback after a publish acknowledgement is lost.
+The existing elapsed harness already checks repeat delivery before the
+second response, zero adaptations while waiting, and one final result.
+The quote-specific price reuse and publish readback should be checked
+where the actual quote path exposes those boundaries. The model review
+asserts no product result. A parallel single ZCode GLM-5.3-Flash request
+ended with `project_token_login_failed`; no reply or fallback was used.
