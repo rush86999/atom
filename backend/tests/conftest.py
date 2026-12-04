@@ -2011,6 +2011,13 @@ def pytest_exception_interact(node, call, report):
             # This test will automatically file a bug on failure
             assert fuzz_api_endpoint() is safe
     """
+    # Collection reports can carry a Module whose obj property re-imports
+    # the failed module. pytest failures derive from BaseException, so the
+    # legacy except Exception below cannot safely probe that property.
+    # Bug filing is for executable test items, never failed collectors.
+    if getattr(report, "when", None) == "collect" or not isinstance(node, pytest.Item):
+        return
+
     from tests.bug_discovery.bug_filing_service import BugFilingService
     import os
 
