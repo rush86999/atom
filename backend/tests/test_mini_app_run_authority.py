@@ -663,7 +663,8 @@ class TestLegitimateRuns:
         assert len(world.runtime.calls) == 1
         assert world.broadcast_state.await_count == (0 if commit_fault else 1)
 
-    def test_process_exit_after_local_commit_recovers_in_fresh_process(self, world):
+    @pytest.mark.parametrize("with_asset", [False, True])
+    def test_process_exit_after_local_commit_recovers_in_fresh_process(self, world, with_asset):
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
         canvas_id = world.instance(app_id=app_id, installer="alice",
@@ -690,7 +691,7 @@ from core import database, mini_app_service
 from core.models import TaskOperationRecord
 from tools.mini_app_tool import mini_app_run
 
-phase, canvas_id = sys.argv[1:]
+phase, canvas_id, with_asset = sys.argv[1:]
 engine = create_engine(os.environ["DATABASE_URL"])
 sessions = sessionmaker(bind=engine, expire_on_commit=False)
 database.get_db_session = sessions
@@ -703,6 +704,8 @@ class Guest:
             metadata={"state_envelope": {
                 "state": {"n": 7},
                 "record_ops": [{"op": "append", "series": "runs", "data": {"n": 7}}],
+                "storage_ops": [{"op": "put", "key": "run.txt", "data": "restart proof"}]
+                if with_asset == "yes" else [],
             }},
         )
 
@@ -732,16 +735,18 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
             DATABASE_URL=f"sqlite:///{scratch / 'miniapp_authority.db'}",
             ATOM_DATA_DIR=str(scratch / "data"),
             MINIAPP_ROOTFS_DIR=str(scratch / "rootfs"),
+            MINIAPP_STORAGE_LOCAL_ROOT=str(scratch / "storage"),
         )
+        asset_arg = "yes" if with_asset else "no"
         first = subprocess.run(
-            [sys.executable, "-c", child, "commit", canvas_id],
+            [sys.executable, "-c", child, "commit", canvas_id, asset_arg],
             cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
         )
         assert first.returncode == 73, first.stderr[-3000:]
         assert "MINI_APP_PROCESS " not in first.stdout
 
         second = subprocess.run(
-            [sys.executable, "-c", child, "replay", canvas_id],
+            [sys.executable, "-c", child, "replay", canvas_id, asset_arg],
             cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
         )
         assert second.returncode == 0, second.stderr[-3000:]
@@ -751,6 +756,13 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         assert replay["state"] == {"n": 7} and replay["version"] == 2
         assert replay["record_results"][0]["ok"] is True
         assert world.counts(canvas_id)["records"] == 1
+        if with_asset:
+            from core.mini_app_storage import get_mini_app_storage
+
+            assert replay["op_results"][0]["ok"] is True
+            with world.Session() as db:
+                asset = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id, key="run.txt").one()
+                assert get_mini_app_storage("tenant-a", canvas_id).retrieve(asset.storage_key) == b"restart proof"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("guest_finishes", [True, False])
