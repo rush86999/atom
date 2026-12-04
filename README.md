@@ -275,10 +275,13 @@ alone does not establish reliable business judgment.
 
 **Can an agent wait for information for days?**
 
-Durable wait/restart/answer workflows are demonstrated at their recorded scopes.
-General days-long coordination with external people and systems is an explicit
+In a [controlled 48-hour trial](docs/acceptance/evidence/task_wait_real_48hour_original_d6d9b82a8/README.md),
+Atom kept the original assignment waiting with its worker stopped. After restart,
+an authorized answer resumed the same assignment and recorded one verified effect.
+A separate [restart test](https://github.com/rush86999/atom/pull/1164) showed that
+independent work can proceed while the original question stays open. Live coordination
+with external people and systems remains an
 [acceptance goal](docs/acceptance/GOAL_COMPLETION_DELTA_2026_11_06.md#task-wait-01--long-running-tasks-pause-for-information-and-resume-on-its-arrival).
-It is not yet a universal capability claim.
 
 **Does running locally keep all data on my computer?**
 
