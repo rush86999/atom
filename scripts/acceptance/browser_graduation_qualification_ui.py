@@ -452,6 +452,25 @@ def main() -> int:
                 page.wait_for_timeout(800)
                 result["ui"]["leftover_dialog_dismissed"] = True
 
+            result["checkpoint"] = "verify_teaching_web_session"
+            web_session = page.request.get(f"{frontend_base}/api/auth/session")
+            if not web_session.ok or str(
+                    (web_session.json().get("user") or {}).get("id") or "") != admin_id:
+                raise RuntimeError("Agents page lacked the expected web session")
+
+            teaching_responses = {}
+            result["teaching_responses"] = teaching_responses
+
+            def capture_teaching_response(response):
+                path = urlparse(response.url).path.rstrip("/")
+                if response.request.method != "POST":
+                    return
+                if path == "/api/canvas":
+                    teaching_responses["create_status"] = response.status
+                elif path.startswith("/api/canvas/") and path.endswith("/agents"):
+                    teaching_responses["attach_status"] = response.status
+
+            page.on("response", capture_teaching_response)
             result["checkpoint"] = "open_agent_teaching"
             page.locator(
                 f'[data-testid="agent-teach-button-{agent_id}"]').click()

@@ -79,6 +79,7 @@ jobs:
               "db_checkpoints": sorted(record.get("db", {})),
               "checkpoint": record.get("checkpoint"),
               "failure_type": record.get("failure_type"),
+              "teaching_responses": record.get("teaching_responses"),
           }
           output.write_text(json.dumps(summary, indent=2) + "\n")
           if exit_code or summary["status"] != "PASS" or summary["reported_source"] != summary["source"]:
