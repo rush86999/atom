@@ -8,6 +8,9 @@
 
 [Architecture diagrams #1180](https://github.com/rush86999/atom/pull/1180) is ready for review at `89b68d20c`. The docs-only change maps the single-tenant personal Compose services and storage, distinguishes the standard Compose services, and links the controlled PostgreSQL logical and named-point restore evidence. All relative links resolved and all four diagrams rendered in offline Chrome after restricted startup failed. The SVGs are local verification artifacts. The merge guard pins preview tree `3671da430ddabddf1954b22b8bdd7e6f15077bea` against main `92864a681`. Required hosted checks are still running. Production persistent-volume restart, multi-worker failover and soak remain open.
 
+The open-draft comparison against main `92864a681` confirms that all 11 changed paths in [#1104](https://github.com/rush86999/atom/pull/1104) match main exactly. No port is needed. [#1116](https://github.com/rush86999/atom/pull/1116) has 68 of 76 exact matches after later changes. Retain the accepted #1122 integration and inspect later edits in context. [#1105](https://github.com/rush86999/atom/pull/1105) has eight absent paths, including its separately named process harness, and one changed path. [#1035](https://github.com/rush86999/atom/pull/1035) has five exact matches, 24 changed paths and 11 absent paths. Those counts alone do not establish whether a successor covers the unique behavior. Review by requirement before carrying forward either old patch.
+
+
 The full completion inventory remains open at 143 claims and 18 goals. The historical 111/123 audit is retained and app completion is false.
 
 | Delivery | Latest verified state |
