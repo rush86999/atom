@@ -913,3 +913,17 @@ Verified exact-content duplicate PRs #1181, #1133, and #1104 were closed.
 Their changed path counts were 1, 154, and 11 respectively, all matching
 main `0048a4f03`. Branches and review history were preserved. Other reviewed
 drafts had differences and were left open.
+
+### Synthetic CLI competence preflight
+
+A single tool-disabled OpenCode Go call requested DeepSeek V4.1 Flash and
+matched both scored outputs on a fictional supplier case. The complete
+case returned the correct USD 120 draft and four business days. The case
+with an unverified lead time returned waiting and produced no quote.
+CLI-reported cost was zero, with no fallback or tool events. Raw output,
+the prompt and the exact-score record are retained in
+`/private/tmp/atom-synthetic-competence.USSgma`.
+This was a direct CLI exercise outside Atom, with the rule in the prompt.
+It is evidence about the test cases and CLI setup. It does not establish
+durable teaching transfer, served route identity, autonomous operation,
+or live mailbox behavior.
