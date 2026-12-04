@@ -564,6 +564,17 @@
     "run": "python -m pytest tests/test_mini_app_run_authority.py tests/test_mini_app_instance_privacy.py -q --tb=short --timeout=300 --timeout-method=thread\n"
   },
   {
+    "name": "Run mini-app storage controls on minimum cloud SDK",
+    "env": {
+      "TESTING": "1",
+      "DATABASE_URL": "sqlite:///test_ci_miniapp_storage.db",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "development",
+      "AWS_EC2_METADATA_DISABLED": "true"
+    },
+    "run": "sdk_dir=$(mktemp -d \"${RUNNER_TEMP}/miniapp-cloud-sdk-XXXXXX\")\npython -m pip install --target \"$sdk_dir\" \"boto3==1.35.5\" \"botocore==1.35.5\"\nexport PYTHONPATH=\"$sdk_dir${PYTHONPATH:+:$PYTHONPATH}\"\npython -c 'import boto3, botocore; assert boto3.__version__ == botocore.__version__ == \"1.35.5\"'\npython -m pytest tests/test_mini_apps.py::TestMiniAppStorage -q --tb=short --timeout=120 --timeout-method=thread\n"
+  },
+  {
     "name": "Run goal-run wait specification controls",
     "env": {
       "TESTING": "1",
