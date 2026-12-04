@@ -294,7 +294,9 @@ def main() -> int:
         result["world_preflight"] = pre
 
         backend_base = f"http://127.0.0.1:{args.backend_port}"
-        frontend_base = f"http://127.0.0.1:{args.frontend_port}"
+        # Match the NextAuth origin set by start_frontend_copy so the
+        # browser retains and reads the same host-scoped session cookie.
+        frontend_base = f"http://localhost:{args.frontend_port}"
         os.environ["ADDITIONAL_ALLOWED_ORIGINS"] = frontend_base
         os.environ["BACKEND_URL"] = backend_base
         server_proc = R.launch_server(args.backend_port, world)
