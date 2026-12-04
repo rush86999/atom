@@ -168,6 +168,17 @@ def install_controlled_transport(calls: list) -> None:
                 ),
                 **common,
             )
+        elif not roles.get("receiving"):
+            proposal = WorkAdaptationProposal(
+                decision="clarify",
+                clarification={
+                    "question": "Which authorized source confirms receiving for PO-TRIGGER-63?",
+                    "concept": "invoice_reconciliation",
+                    "unblocks": "invoice reconciliation",
+                    "missing_roles": ["receiving"],
+                },
+                **common,
+            )
         else:
             proposal = WorkAdaptationProposal(
                 decision="clarify",
@@ -252,6 +263,7 @@ def _snapshot(lifecycle, run_id: str, calls: list) -> dict:
         "open_questions": [
             {"question_id": item.get("question_id"),
              "kind": item.get("kind"),
+             "question": item.get("question"),
              "operation": item.get("operation") or item.get("concept")}
             for item in open_unresolved_questions(record)
         ],
@@ -270,16 +282,16 @@ def _snapshot(lifecycle, run_id: str, calls: list) -> dict:
     }
 
 
-def _start(client, scratch: Path) -> dict:
+def _start(client, scratch: Path, *, missing_receiving: bool = False) -> dict:
+    sources = [{"path": str(scratch / "sources" / "po.json")}]
+    if not missing_receiving:
+        sources.append({"path": str(scratch / "sources" / "receiving.json")})
     response = client.post(
         "/api/assignments/from-objective",
         json={
             "objective": (
                 "Reconcile invoice INV-TRIGGER-91 for PO-TRIGGER-63"),
-            "sources": [
-                {"path": str(scratch / "sources" / "po.json")},
-                {"path": str(scratch / "sources" / "receiving.json")},
-            ],
+            "sources": sources,
             "authorized_actions": ["retrieve", "calculate"],
             "use_model": True,
         })
@@ -307,8 +319,9 @@ def main() -> int:
     client = build_client()
     lifecycle = _lifecycle()
 
-    if args.phase == "start":
-        started = _start(client, scratch)
+    if args.phase in {"start", "start-missing-receiving"}:
+        started = _start(
+            client, scratch, missing_receiving=args.phase == "start-missing-receiving")
         run_id = started["run_id"]
         report = _snapshot(lifecycle, run_id, calls)
         report.update({"phase": args.phase, "pid": os.getpid()})
@@ -318,8 +331,17 @@ def main() -> int:
     if not args.run_id:
         raise RuntimeError("--run-id is required for this phase")
 
-    if args.phase == "source-complete":
-        answer = _add_invoice(client, args.run_id, scratch)
+    if args.phase in {"source-complete", "source-receiving"}:
+        if args.phase == "source-receiving":
+            answer = client.post(
+                f"/api/assignments/{args.run_id}/sources",
+                json={
+                    "source": {"path": str(scratch / "sources" / "receiving.json")},
+                    "reason": "authorized receiving record answers the original question",
+                },
+            )
+        else:
+            answer = _add_invoice(client, args.run_id, scratch)
         report = _snapshot(lifecycle, args.run_id, calls)
         report.update({
             "phase": args.phase,
