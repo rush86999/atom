@@ -1,13 +1,17 @@
 """Typed business work requests compile to supported assignment steps."""
 from __future__ import annotations
 
+from copy import deepcopy
 from decimal import Decimal
+from zipfile import ZipFile
 
 import pytest
 
 import core.assignment_invoice  # noqa: F401,E402
 import core.assignment_quote  # noqa: F401,E402
 import core.quote_rows  # noqa: F401,E402
+from core.assignment_executor import NeedsContext
+from core.assignment_quote import _quote_calculate
 from core.assignment_plan import (
     new_assignment, new_step, new_teaching_snapshot, step_by_id,
 )
@@ -22,6 +26,7 @@ from core.employee_work_compiler import (
     compile_work_request_patch,
 )
 from core.employee_work_requests import (
+    GrossMarginTerm,
     InvoiceReconciliationRequest,
     MoneyTerm,
     QuoteCalculationRequest,
@@ -98,16 +103,31 @@ def _quote_request():
         reason="compute the exact quote from accepted rows and terms")
 
 
+@pytest.mark.parametrize("margin", [None, "0.20"])
 def test_quote_request_compiles_and_executes_from_full_evidence(
-        env, source_authority):
+        env, source_authority, tmp_path, monkeypatch, margin):
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
     read = bind_applied_read(
         _verified_quote_evidence(), source_authority, "heldout-prices.json")
+    teaching = _terms_teaching()
+    request = _quote_request()
+    if margin is not None:
+        teaching["terms"]["gross_margin"] = margin
+        request.gross_margin = GrossMarginTerm(
+            value=margin, authority_ref="gross_margin")
+    quote_document = tmp_path / "customer-quote.docx"
+    provenance = ({
+        "requested_output": "document",
+        "requested_output_path": str(quote_document),
+        "requested_output_deliverable_id": "customer-quote",
+    } if margin is not None else {})
     plan = new_assignment(
         objective="Quote the held-out request",
         employee_id="employee-1", workspace_id="ws_assign",
         tenant_id="tenant_assign", steps=[read],
-        teaching_snapshot=_terms_teaching(),
-        authorized_actions=["retrieve", "calculate"],
+        teaching_snapshot=teaching,
+        authorized_actions=["retrieve", "calculate", "present"],
+        provenance=provenance,
         completion_criteria=[{"kind": "required_work_complete"}])
     record = env["executor"].create_assignment(
         "conv-work-quote", plan["objective"], assignment=plan)
@@ -116,9 +136,9 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
     assert context["stage"] == "follow_up"
     assert context["rules"]["evidence_only"] is False
     assert context["work_request_schemas"]
-    assignment = env["lifecycle"].get_assignment(run_id)
+    initial = env["lifecycle"].get_assignment(run_id)
     patch = compile_work_request_patch(
-        _quote_request(), assignment, context=context)
+        request, initial, context=context)
     assert patch["add_steps"][0]["inputs"]["rows"] == "${read.rows}"
     assert patch["add_steps"][1]["inputs"]["line_items"] == (
         f"${{{patch['add_steps'][0]['step_id']}.line_items}}")
@@ -126,15 +146,63 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
     proposal = AdaptationProposal(
         decision="replan", reason="compute the exact quote",
         observation_ids=["evidence-read-1"],
-        work_request=_quote_request())
+        work_request=request)
     adopted = adopt_adaptation(env["lifecycle"], run_id, proposal)
     assert adopted["status"] == "applied"
     status = _run(env["executor"].execute(run_id))
     assignment = env["lifecycle"].get_assignment(run_id)
     calc = step_by_id(assignment, patch["add_steps"][1]["step_id"])
     assert calc["status"] == "applied"
-    assert Decimal(str(calc["result"]["value"])) == Decimal("370.00")
-    assert status["assignment"]["status"] == "completed"
+    expected = "462.50" if margin is not None else "370.00"
+    assert Decimal(str(calc["result"]["value"])) == Decimal(expected)
+    if margin is not None:
+        assert calc["result"]["calculation_receipt"]["landed_cost"] == "370.00"
+        assert calc["result"]["calculation_receipt"]["gross_margin"] == margin
+        assert calc["result"]["rows"] == []
+    assert status["assignment"]["status"] == "completed", [
+        (step["step_id"], step["status"], (step.get("result") or {}).get("summary"))
+        for step in assignment["steps"]
+    ]
+    if margin is not None:
+        with ZipFile(quote_document) as document:
+            text = document.read("word/document.xml").decode()
+        assert "462.50" in text
+        assert "370.00" not in text
+        assert "gross_margin" not in text
+
+        calc_inputs = dict(calc["inputs"], line_items=[{
+            "item_id": "A", "quantity": "2", "unit": "each", "pack_size": "1",
+            "unit_price": "100", "price_basis": "quoted", "currency": "USD",
+        }])
+        current = {"assignment": assignment, "teaching": teaching}
+        changed = deepcopy(current)
+        changed["teaching"]["terms"]["gross_margin"] = "0.25"
+        missing = deepcopy(current)
+        del missing["teaching"]["terms"]["gross_margin"]
+        no_receipt = dict(calc_inputs, term_receipt=None)
+        no_input = {key: value for key, value in calc_inputs.items() if key != "gross_margin"}
+        for inputs, runtime_context, reason in (
+            (calc_inputs, changed, "gross margin"),
+            (calc_inputs, missing, "gross margin"),
+            (no_receipt, current, "provenance"),
+            (no_input, current, "gross margin"),
+        ):
+            with pytest.raises(NeedsContext) as excinfo:
+                _run(_quote_calculate(inputs, runtime_context))
+            assert reason in excinfo.value.gap["reason"]
+
+        for authority, value, reason in (
+            ("freight", "0.20", "semantic role"),
+            ("gross_margin", "0.30", "does not match"),
+        ):
+            request.gross_margin = GrossMarginTerm(value=value, authority_ref=authority)
+            with pytest.raises(WorkRequestCompileError, match=reason):
+                compile_work_request_patch(request, initial, context=context)
+        invalid = deepcopy(initial)
+        invalid["teaching_snapshot"]["terms"]["gross_margin"] = "1"
+        request.gross_margin = GrossMarginTerm(value="1", authority_ref="gross_margin")
+        with pytest.raises(WorkRequestCompileError, match="dimensionless fraction"):
+            compile_work_request_patch(request, invalid)
 
 
 def test_requested_artifact_waits_for_the_open_business_fact():

@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 ROLE_CURRENCY = "currency"
 ROLE_FREIGHT_AMOUNT = "freight_amount"
 ROLE_TAX_RATE = "tax_rate"
+ROLE_GROSS_MARGIN = "gross_margin"
 ROLE_TAX_AMOUNT = "tax_amount"
 ROLE_TAX_EXEMPTION = "tax_exemption"
 
@@ -28,6 +29,7 @@ ROLE_DIMENSIONS = {
     ROLE_CURRENCY: "currency",
     ROLE_FREIGHT_AMOUNT: "money",
     ROLE_TAX_RATE: "rate",
+    ROLE_GROSS_MARGIN: "rate",
     ROLE_TAX_AMOUNT: "money",
     ROLE_TAX_EXEMPTION: "exemption",
 }
@@ -46,6 +48,8 @@ TERM_ROLE_ALIASES = {
     "shipping_amount": ROLE_FREIGHT_AMOUNT,
     "delivery_amount": ROLE_FREIGHT_AMOUNT,
     "tax_rate": ROLE_TAX_RATE,
+    "gross_margin": ROLE_GROSS_MARGIN,
+    "gross_margin_rate": ROLE_GROSS_MARGIN,
     "vat_rate": ROLE_TAX_RATE,
     "sales_tax_rate": ROLE_TAX_RATE,
     "gst_rate": ROLE_TAX_RATE,
@@ -126,6 +130,12 @@ def validate_role_value(role: str, value: Any) -> Any:
         if number < 0 or number > 1:
             raise TermContractError(
                 "tax_rate must be a dimensionless fraction between 0 and 1")
+        return number
+    if role == ROLE_GROSS_MARGIN:
+        number = _decimal(value, role)
+        if not 0 <= number < 1:
+            raise TermContractError(
+                "gross_margin must be a dimensionless fraction in [0, 1)")
         return number
     if role == ROLE_TAX_EXEMPTION:
         text = str(value or "").strip().lower()

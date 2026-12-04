@@ -19,6 +19,7 @@ from core.assignment_readiness import evaluate_step_readiness
 from core.employee_money_terms import (
     ROLE_CURRENCY,
     ROLE_FREIGHT_AMOUNT,
+    ROLE_GROSS_MARGIN,
     ROLE_TAX_AMOUNT,
     ROLE_TAX_EXEMPTION,
     ROLE_TAX_RATE,
@@ -714,6 +715,16 @@ def _quote_patch(
         "freight": dict(freight),
         "tax": dict(tax),
     }
+    margin_inputs = {}
+    if request.gross_margin is not None:
+        margin = _resolved_money(
+            assignment, context, request.gross_margin.authority_ref,
+            "quote gross margin", quote_currency, (ROLE_GROSS_MARGIN,))
+        if not _same_money(request.gross_margin.value, margin["value"]):
+            raise WorkRequestCompileError(
+                "quote gross margin does not match the accepted term")
+        term_receipt["gross_margin"] = margin
+        margin_inputs["gross_margin"] = margin["value"]
     teaching_snapshot = assignment.get("teaching_snapshot") or {}
     for key, receipt_key in (
         ("revision", "teaching_revision"),
@@ -786,6 +797,7 @@ def _quote_patch(
                 "discount_rules": discount_rules,
                 "source_evidence": source_evidence,
                 "term_receipt": term_receipt,
+                **margin_inputs,
                 # Marks this as a compiled typed request so removing the
                 # receipt cannot silently downgrade it to a legacy caller.
                 "term_binding_required": True,
