@@ -61,12 +61,15 @@ from core.models_registration import Base  # noqa: E402
 class World:
     """One scratch SQLite file per test; every actor/canvas is a real row."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, database_url=None):
         self.tmp_path = tmp_path
-        self.engine = create_engine(
-            f"sqlite:///{tmp_path}/miniapp_authority.db",
-            connect_args={"check_same_thread": False},
-        )
+        if database_url:
+            self.engine = create_engine(database_url)
+        else:
+            self.engine = create_engine(
+                f"sqlite:///{tmp_path}/miniapp_authority.db",
+                connect_args={"check_same_thread": False},
+            )
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
         suffix = uuid.uuid4().hex[:8]
@@ -118,20 +121,24 @@ class World:
             "initial_state": {}, "blueprint": {},
         })
         with self.Session() as db:
+            if blueprint_of is None:
+                blueprint = Canvas(
+                    id=blueprint_id, tenant_id=tenant_id,
+                    workspace_id=workspace_id, created_by=author,
+                    name="Counter", canvas_type="mini_app",
+                    content={"blocks": []}, style={}, status="active",
+                )
+                db.add(blueprint)
+                db.flush()
             db.add(MiniApp(
                 id=app_id, tenant_id=tenant_id, workspace_id=workspace_id,
                 created_by=author, name="Counter", manifest=manifest,
                 blueprint_canvas_id=blueprint_of or blueprint_id,
                 status=status, runtime_version=0,
             ))
+            db.flush()
             if blueprint_of is None:
-                db.add(Canvas(
-                    id=blueprint_id, tenant_id=tenant_id,
-                    workspace_id=workspace_id, created_by=author,
-                    name="Counter", canvas_type="mini_app",
-                    content={"blocks": []}, style={}, status="active",
-                    mini_app_id=app_id,
-                ))
+                blueprint.mini_app_id = app_id
                 db.add(CanvasLogic(
                     canvas_id=blueprint_id, language="python",
                     source="state = state", created_by=author,
@@ -155,6 +162,7 @@ class World:
                 content={"blocks": []}, style={}, status="active",
                 mini_app_id=app_id,
             ))
+            db.flush()
             db.add(CanvasLogic(
                 canvas_id=canvas_id, language="python",
                 source="state = state", created_by=installer,
@@ -665,6 +673,14 @@ class TestLegitimateRuns:
 
     @pytest.mark.parametrize("with_asset", [False, True])
     def test_process_exit_after_local_commit_recovers_in_fresh_process(self, world, with_asset):
+        postgres_url = os.environ.get("ATOM_MINIAPP_RECOVERY_TEST_POSTGRES_URL")
+        if postgres_url:
+            from sqlalchemy.engine import make_url
+
+            url = make_url(postgres_url)
+            assert url.drivername == "postgresql+psycopg2"
+            assert url.host == "127.0.0.1" and url.database == "atom_miniapp_test"
+            world = World(world.tmp_path, postgres_url)
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
         canvas_id = world.instance(app_id=app_id, installer="alice",
@@ -744,7 +760,7 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         env.update(
             TESTING="1", PYTHONDONTWRITEBYTECODE="1",
             PYTHONPATH=str(Path(__file__).resolve().parents[1]),
-            DATABASE_URL=f"sqlite:///{scratch / 'miniapp_authority.db'}",
+            DATABASE_URL=postgres_url or f"sqlite:///{scratch / 'miniapp_authority.db'}",
             ATOM_DATA_DIR=str(scratch / "data"),
             MINIAPP_ROOTFS_DIR=str(scratch / "rootfs"),
             MINIAPP_STORAGE_LOCAL_ROOT=str(scratch / "storage"),
