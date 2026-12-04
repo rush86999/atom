@@ -889,3 +889,27 @@ The separate two-day elapsed world was untouched. Next, reproduce on current
 main and share a durable continuation claim across source delivery and
 startup recovery, with an interrupted-owner takeover control and a final
 independent result readback.
+
+### Final-source overlap repair submitted
+
+Current-main base `0048a4f03` reproduced duplicate adaptation with a controlled
+model barrier, followed by independent readback of one completed
+reconciliation. The candidate [#1193](https://github.com/rush86999/atom/pull/1193)
+shares the startup claim with eligible final-source deliveries. The
+controlled SQLite race passed with one adaptation and one result. The
+focused Python 3.11 selection passed 22 checks, and the committed held-owner
+overlap test passed separately. Startup interruption before claim and takeover
+after a startup claim passed in the focused selection. Retained baseline and
+candidate worlds are `/private/tmp/atom-source-race-barrier.qkCbxw` and
+`/private/tmp/atom-source-race-candidate.MQQerq`.
+
+[Hosted PostgreSQL 16 diagnostic](https://github.com/rush86999/atom/actions/runs/47441180105)
+was queued from a diagnostic branch whose backend matches PR #1193. The
+local PostgreSQL init failed at shared-memory allocation. Actual elapsed
+waits, live third-party transports, and sustained multi-worker qualification
+remain separate. The Protected elapsed world was untouched.
+
+Verified exact-content duplicate PRs #1181, #1133, and #1104 were closed.
+Their changed path counts were 1, 154, and 11 respectively, all matching
+main `0048a4f03`. Branches and review history were preserved. Other reviewed
+drafts had differences and were left open.
