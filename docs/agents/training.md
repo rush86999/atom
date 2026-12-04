@@ -447,21 +447,16 @@ backend/integrations/
 
 ## Performance Validation
 
-### Cache Performance
-Using existing `GovernanceCache`:
-- **Target**: <1ms lookups, >90% hit rate
-- **Current**: 0.027ms P99, 95% hit rate (existing implementation)
-- ✅ **MEETS TARGET**
+| Area | Design target |
+|---|---|
+| Cache lookups | <1 ms with >90% workload hit rate |
+| Routing decisions | <5 ms |
+| Proposal generation | <500 ms |
 
-### Routing Decision Latency
-- **Target**: <5ms
-- **Implementation**: 1 cache lookup (<1ms) + minimal logic
-- ✅ **MEETS TARGET**
+Use the [governance cache benchmark](../../scripts/benchmark_governance.py)
+for cache-only measurements. Verify routing and proposal latency on a
+declared workload before relying on these design targets.
 
-### Proposal Generation
-- **Target**: <500ms
-- **Implementation**: Async DB queries + AI estimation
-- ✅ **MEETS TARGET** (estimated 200-400ms)
 
 ---
 

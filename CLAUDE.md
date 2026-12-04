@@ -512,17 +512,23 @@ alembic revision -m "description" | upgrade head | downgrade -1 | current | hist
 
 ## Performance Targets
 
-| Metric | Target | Current |
-|---|---|---|
-| Cached governance check | <10ms | 0.027ms P99 |
-| Agent resolution | <50ms | 0.084ms avg |
-| Streaming overhead | <50ms | 1.06ms avg |
-| Cache hit rate | >90% | 95% |
-| Cache throughput | >5k ops/s | 616k ops/s |
-| Browser session creation | <5s | ~1–2s avg |
-| Health liveness / readiness | <10 / <100ms | 2ms / 15ms P50 |
-| Metrics scrape | <50ms | 8ms P50 |
-| Vector embedding | <20ms | 10–20ms (FastEmbed) |
+| Metric | Design target |
+|---|---|
+| Cached governance check | <10 ms |
+| Agent resolution | <50 ms |
+| Streaming overhead | <50 ms |
+| Cache hit rate | >90% |
+| Cache throughput | >5,000 ops/s |
+| Browser session creation | <5 s |
+| Health liveness / readiness | <10 ms / <100 ms |
+| Metrics scrape | <50 ms |
+| Vector embedding | <20 ms |
+
+Treat latency, throughput and hit-rate figures as workload-specific.
+The [governance cache benchmark](scripts/benchmark_governance.py) measures
+in-memory lookups. Use API measurements with a declared workload and
+environment for service latency or scalability claims.
+
 
 ---
 
