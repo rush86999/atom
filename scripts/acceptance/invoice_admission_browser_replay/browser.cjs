@@ -1,6 +1,14 @@
 const { chromium, expect } = require('@playwright/test');
 const fs = require('fs');
 let checkpoint = 'start';
+function recordFailure(error) {
+  const failureType = error?.name === 'TimeoutError' ? 'TimeoutError' : 'Error';
+  fs.writeFileSync(process.env.PROJECT_BROWSER_WORLD + '/browser-failure.json', JSON.stringify({
+    passed: false, source: process.env.PROJECT_SOURCE_SHA, checkpoint, failureType
+  }));
+  process.exitCode = 1;
+}
+process.on('uncaughtExceptionMonitor', recordFailure);
 (async () => {
   const front = process.env.PROJECT_FRONTEND;
   const back = process.env.NEXT_PUBLIC_API_URL;
@@ -50,11 +58,14 @@ let checkpoint = 'start';
     await expect(page.locator('#__next').getByText('Failed to fetch', {exact:true})).toBeVisible();
     checkpoint = 'reload_editor';
     await page.reload();
-    const confirmation = page.waitForResponse(response =>
-      response.url().endsWith('/htn_invoice_followup/execute') && response.request().method() === 'POST');
-    await submit();
+    checkpoint = 'submit_replay';
+    const [confirmation] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/htn_invoice_followup/execute') &&
+        response.request().method() === 'POST'),
+      submit(),
+    ]);
     checkpoint = 'read_replay_response';
-    const original = await (await confirmation).json();
+    const original = await confirmation.json();
     if (!attempts[0] || attempts.length !== 2 || attempts[0] !== attempts[1] ||
         original.execution_id !== first.execution_id || original.run_id !== first.run_id) {
       throw Error('Retry did not recover original execution and assignment');
@@ -71,10 +82,4 @@ let checkpoint = 'start';
   } finally {
     await browser.close();
   }
-})().catch(error => {
-  const failureType = error?.name === 'TimeoutError' ? 'TimeoutError' : 'Error';
-  fs.writeFileSync(process.env.PROJECT_BROWSER_WORLD + '/browser-failure.json', JSON.stringify({
-    passed: false, source: process.env.PROJECT_SOURCE_SHA, checkpoint, failureType
-  }));
-  process.exitCode = 1;
-});
+})().catch(recordFailure);
