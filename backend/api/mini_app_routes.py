@@ -561,16 +561,18 @@ async def download_instance_asset(
     from fastapi import Response
 
     canvas = _require_instance_canvas(db, canvas_id, current_user)
+    row = db.query(MiniAppAsset).filter(
+        MiniAppAsset.canvas_id == canvas_id,
+        MiniAppAsset.tenant_id == canvas.tenant_id,
+        MiniAppAsset.key == key,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Asset '{key}' not found")
     storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
     data = storage.retrieve(key)
     if data is None:
         raise HTTPException(status_code=404, detail=f"Asset '{key}' not found")
-    row = db.query(MiniAppAsset).filter(
-        MiniAppAsset.canvas_id == canvas_id,
-        MiniAppAsset.key == key,
-    ).first()
-    media_type = row.content_type if row and row.content_type else "application/octet-stream"
-    return Response(content=data, media_type=media_type)
+    return Response(content=data, media_type=row.content_type or "application/octet-stream")
 
 
 @router.delete("/mini-apps/instances/{canvas_id}/assets/{key}")

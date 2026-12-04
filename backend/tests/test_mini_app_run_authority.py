@@ -980,6 +980,32 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         world.broadcast_db.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_download_requires_published_asset_metadata(self, world):
+        from api.mini_app_routes import download_instance_asset
+        from core.mini_app_storage import get_mini_app_storage
+        from fastapi import HTTPException
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        storage = get_mini_app_storage("tenant-a", canvas_id)
+        uri = storage.store("orphan.txt", b"pending")
+        with world.Session() as db, pytest.raises(HTTPException) as exc:
+            await download_instance_asset(canvas_id, "orphan.txt", db.get(User, "alice"), db)
+        assert exc.value.status_code == 404
+
+        with world.Session() as db:
+            db.add(MiniAppAsset(
+                canvas_id=canvas_id, tenant_id="tenant-a", key="orphan.txt",
+                uri=uri, size=7, content_type="text/plain", created_by="alice",
+            ))
+            db.commit()
+            result = await download_instance_asset(canvas_id, "orphan.txt", db.get(User, "alice"), db)
+            assert result.body == b"pending"
+            assert result.media_type == "text/plain"
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
     async def test_unconfirmed_cloud_delete_preserves_metadata(self, world, monkeypatch, entry_point):
         from api import mini_app_routes
