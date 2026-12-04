@@ -1981,6 +1981,23 @@ async def run_stateful(
             new_version = version
 
             if persist and (state_changed or envelope is not None):
+                # Storage and record handlers may have committed the earlier
+                # authority claim. Reacquire it before the final state write.
+                if op_results or record_results:
+                    try:
+                        _authority_check()
+                        require_canvas_write(db, canvas_id, actor)
+                    except CanvasAuthorityError as exc:
+                        db.rollback()
+                        return {
+                            "success": False,
+                            "error": str(exc),
+                            "http_status": exc.status_code,
+                            "error_code": exc.code,
+                            "op_results": op_results,
+                            "record_results": record_results,
+                            "callbacks": meta.get("callbacks", []),
+                        }
                 new_version = version + 1 if version > 0 else 1
                 if state_snapshot is None:
                     try:
