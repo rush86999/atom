@@ -1092,6 +1092,22 @@ def _read_state_snapshot(db: Session, canvas_id: str):
     ).filter(CanvasState.canvas_id == canvas_id).one_or_none()
 
 
+def _record_snapshot_digest(db: Session, canvas_id: str) -> Optional[str]:
+    """Bounded exact material for a run that commits records with its state."""
+    from core.models import CanvasRecord
+
+    rows = (
+        db.query(CanvasRecord).filter_by(canvas_id=canvas_id)
+        .order_by(CanvasRecord.id).limit(_MAX_RECEIPT_ROWS + 1).all()
+    )
+    if len(rows) > _MAX_RECEIPT_ROWS:
+        return None
+    return _json_sha256([
+        [row.id, row.tenant_id, row.app_id, row.series, row.seq, row.data, row.created_by]
+        for row in rows
+    ])
+
+
 def _expected_state_row(db: Session, canvas_id: str, snapshot):
     from core.models import CanvasState
 
@@ -1780,7 +1796,13 @@ async def run_stateful(
                     if original is not None:
                         receipt = original.result_json or {}
                         current = _read_state_snapshot(db, canvas_id)
-                        if (receipt.get("kind") == "mini_app_state"
+                        record_matches = (
+                            receipt.get("kind") == "mini_app_state"
+                            or (receipt.get("kind") == "mini_app_state_records"
+                                and receipt.get("records_sha256") is not None
+                                and receipt["records_sha256"] == _record_snapshot_digest(db, canvas_id))
+                        )
+                        if (record_matches
                                 and current is not None
                                 and current.tenant_id == frozen_scope["tenant_id"]
                                 and current.id == receipt.get("state_id")
@@ -1789,6 +1811,8 @@ async def run_stateful(
                             return {
                                 "success": True, "replayed": True, "version": current.version,
                                 "state": current.state, "operation_id": operation_id,
+                                **({"record_results": receipt["record_results"]}
+                                   if receipt.get("kind") == "mini_app_state_records" else {}),
                             }
                     return reconciliation_required
                 except Exception as exc:
@@ -2053,6 +2077,18 @@ async def run_stateful(
                             "proposed": True,
                         })
 
+            local_only = (
+                claim_id and envelope is not None and not callback_seen and not meta.get("callbacks")
+                and not any(manifest.get(key) for key in ("data_sources", "integrations", "mcp_servers"))
+                and not envelope.get("storage_ops")
+            )
+            requested_records = (envelope or {}).get("record_ops") or []
+            atomic_records = bool(local_only and requested_records and all(
+                isinstance(raw, dict) and raw.get("op") in {
+                    "append", "update", "update_many", "delete", "delete_series", "clear",
+                } for raw in requested_records
+            ))
+
             # Host-mediated record store (mini-app data layer): the guest
             # proposes record_ops; the host validates and executes them against
             # CanvasRecord rows. Disabled store / disabled manifest → every op
@@ -2080,6 +2116,9 @@ async def run_stateful(
                     valid = _validate_record_op(raw_op, max_record_bytes)
                     if valid is None:
                         logger.warning("Invalid record_op skipped: %s", raw_op)
+                        if atomic_records:
+                            db.rollback()
+                            return unknown_effect("record")
                         continue
                     if persist:
                         refusal = reclaim_local_write()
@@ -2089,9 +2128,13 @@ async def run_stateful(
                             valid, db, canvas, app, created_by=user_id,
                             max_records=max_records,
                             max_record_bytes=max_record_bytes,
+                            **({"defer_commit": True} if atomic_records else {}),
                         )
                         record_results.append(outcome)
                         if outcome.get("effect") == "unknown":
+                            return unknown_effect("record")
+                        if atomic_records and not outcome.get("ok"):
+                            db.rollback()
                             return unknown_effect("record")
                     else:
                         record_results.append({
@@ -2131,12 +2174,12 @@ async def run_stateful(
                 ) != 1:
                     db.rollback()
                     return stale_state(op_results, record_results)
-                if (claim_id and envelope is not None and not callback_seen and not meta.get("callbacks")
-                        and not any(manifest.get(key) for key in ("data_sources", "integrations", "mcp_servers"))
-                        and not envelope.get("storage_ops") and not envelope.get("record_ops")
+                if (local_only and (not requested_records or atomic_records)
+                        and all(item.get("ok") for item in record_results)
                         and strict_json_value(new_state)):
                     saved = _read_state_snapshot(db, canvas_id)
-                    if saved is None:
+                    records_digest = _record_snapshot_digest(db, canvas_id) if atomic_records else None
+                    if saved is None or (atomic_records and records_digest is None):
                         db.rollback()
                         return unknown_effect("state")
                     updated = db.query(TaskOperationRecord).filter_by(
@@ -2144,7 +2187,10 @@ async def run_stateful(
                     ).update({
                         TaskOperationRecord.status: SUCCEEDED,
                         TaskOperationRecord.result_json: {
-                            "kind": "mini_app_state", "state_id": saved.id,
+                            "kind": "mini_app_state_records" if atomic_records else "mini_app_state",
+                            "state_id": saved.id,
+                            **({"records_sha256": records_digest, "record_results": record_results}
+                               if atomic_records else {}),
                             "canvas_id": canvas_id, "app_id": frozen_scope["mini_app_id"],
                             "actor_id": user_id, "request_sha256": request_sha256,
                             "controller_sha256": logic_source_sha256(logic_source),
@@ -2386,6 +2432,7 @@ def _execute_record_op(
     max_records: Optional[int] = None,
     max_record_bytes: Optional[int] = None,
     receipt: Optional[Dict[str, Any]] = None,
+    defer_commit: bool = False,
 ) -> Dict[str, Any]:
     """Execute a validated record op against the mini-app DB store.
 
@@ -2409,7 +2456,7 @@ def _execute_record_op(
     write_op = op in {
         "append", "update", "update_many", "delete", "delete_series", "clear"}
     write_receipt = bool(receipt is not None and write_op)
-    commit = not write_receipt
+    commit = not (write_receipt or defer_commit)
     receipt_details: Dict[str, Any] = dict(receipt or {})
     base: Dict[str, Any] = {"op": op}
     if series is not None:

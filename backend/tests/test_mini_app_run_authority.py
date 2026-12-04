@@ -556,7 +556,8 @@ class TestLegitimateRuns:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("lose_response", [False, True])
-    async def test_state_only_replay_reads_exact_original_commit(self, world, monkeypatch, lose_response):
+    @pytest.mark.parametrize("with_records", [False, True])
+    async def test_local_replay_reads_exact_original_commit(self, world, monkeypatch, lose_response, with_records):
         from core.models import TaskOperationRecord
         from core.oracle import validate
         from core.oracle.request_expectations import build_request_expectations
@@ -570,7 +571,8 @@ class TestLegitimateRuns:
         async def state_only(*args, **kwargs):
             result = await execute(*args, **kwargs)
             result.metadata["state_envelope"].pop("storage_ops")
-            result.metadata["state_envelope"].pop("record_ops")
+            if not with_records:
+                result.metadata["state_envelope"].pop("record_ops")
             return result
 
         monkeypatch.setattr(world.runtime, "execute_python", state_only)
@@ -598,10 +600,14 @@ class TestLegitimateRuns:
             assert first["error_code"] == "MINI_APP_STATE_EFFECT_UNKNOWN"
 
         replay = await _tool().mini_app_run(request, context)
-        assert replay == {
-            "success": True, "replayed": True, "version": 2,
-            "state": {"n": 1}, "operation_id": "state-only",
-        }
+        assert replay["success"] is True
+        assert replay["replayed"] is True
+        assert replay["version"] == 2
+        assert replay["state"] == {"n": 1}
+        assert replay["operation_id"] == "state-only"
+        if with_records:
+            assert replay["record_results"][0]["ok"] is True
+            assert world.counts(canvas_id)["records"] == 1
         expected = build_request_expectations(
             "mini_app_run", request, operation_id="state-only",
             tenant_id="tenant-a", workspace_id="ws-a", actor_id="alice",
@@ -618,7 +624,10 @@ class TestLegitimateRuns:
             assert not (await validate("mini_app_run", {**reported, **mismatch})).verified
 
         with world.Session() as peer:
-            peer.query(CanvasState).filter_by(canvas_id=canvas_id).one().state = {"n": 80}
+            if with_records:
+                peer.query(CanvasRecord).filter_by(canvas_id=canvas_id).one().data = {"n": 80}
+            else:
+                peer.query(CanvasState).filter_by(canvas_id=canvas_id).one().state = {"n": 80}
             peer.commit()
         mismatch = await _tool().mini_app_run(request, context)
         assert mismatch["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"

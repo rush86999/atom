@@ -3566,10 +3566,23 @@ async def _verify_mini_app_run(ctx: Dict[str, Any]) -> OracleResult:
             idempotency_key=operation, operation_id=operation,
             operation_type="mini_app:run", status="succeeded",
         ).one_or_none()
-        return canvas, state, logic, row
+        receipt = row.result_json if row is not None else None
+        records_match = False
+        if isinstance(receipt, dict):
+            if receipt.get("kind") == "mini_app_state":
+                records_match = True
+            elif receipt.get("kind") == "mini_app_state_records":
+                from core.mini_app_service import _record_snapshot_digest
+
+                expected_records = receipt.get("records_sha256")
+                records_match = bool(
+                    expected_records and expected_records == _record_snapshot_digest(db, canvas_id)
+                    and ("record_results" not in ctx or ctx["record_results"] == receipt.get("record_results"))
+                )
+        return canvas, state, logic, row, records_match
 
     try:
-        canvas, state, logic, row = _fresh_read_with_db(ctx, _read)
+        canvas, state, logic, row, records_match = _fresh_read_with_db(ctx, _read)
         if canvas is None or state is None or logic is None or row is None:
             return OracleResult(action, False, "original state receipt or target is absent")
         receipt = row.result_json
@@ -3578,7 +3591,7 @@ async def _verify_mini_app_run(ctx: Dict[str, Any]) -> OracleResult:
         verified = (
             canvas.tenant_id == tenant and canvas.workspace_id == workspace
             and isinstance(receipt, dict)
-            and receipt.get("kind") == "mini_app_state"
+            and records_match
             and receipt.get("actor_id") == actor_id
             and receipt.get("canvas_id") == canvas_id
             and receipt.get("app_id") == canvas.mini_app_id
