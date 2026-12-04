@@ -51,15 +51,28 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+@pytest.fixture(scope="module")
+def empty_assignment_schema(tmp_path_factory):
+    """Create the schema once and give each test its own database file."""
+    path = tmp_path_factory.mktemp("assignment-schema") / "routes.db"
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        Base.metadata.create_all(engine)
+    finally:
+        engine.dispose()
+    return path
+
+
 @pytest.fixture()
-def route_env(tmp_path, monkeypatch):
+def route_env(tmp_path, monkeypatch, empty_assignment_schema):
     monkeypatch.setenv(
         "ATOM_ASSIGNMENT_OUTBOX", str(tmp_path / "controlled-outbox.jsonl"))
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
     monkeypatch.setenv("ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS", "1")
     monkeypatch.setenv("ATOM_ASSIGNMENT_INTERNAL_FIXTURE_ROOT", str(tmp_path))
-    engine = create_engine(f"sqlite:///{tmp_path}/routes.db")
-    Base.metadata.create_all(engine)
+    path = tmp_path / "routes.db"
+    shutil.copyfile(empty_assignment_schema, path)
+    engine = create_engine(f"sqlite:///{path}")
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     db = factory()
     users = {
