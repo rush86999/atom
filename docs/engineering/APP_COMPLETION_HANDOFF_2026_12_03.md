@@ -788,3 +788,19 @@ prompt or call a tool. Effective model tool isolation, served model identity,
 and subscription quota remain unverified. Keep the working OpenCode
 source-free advisory path available without reopening the ZCode generation
 lane on this metadata alone.
+
+The isolated ZCode stdio check now passes local capability discovery and
+session creation. The subprocess allowed Unix IPC while denying outbound
+TCP and UDP and access to the shared ZCode profile and Atom source. A
+scratch session used an empty tool allowlist and MCP server list and
+disabled memory, tool search, title generation and dynamic workflows in
+the request. The server still requested official MCP auth headers. The
+probe sent none. The successful session snapshot exposed active calls and
+permission state but did not expose the effective tool inventory, so it
+does not qualify live generation. No prompt was sent. The local receipt
+is indexed at `/private/tmp/atom-agent-cli/zcode-local-ipc-latest`.
+
+The Learning source screen is now [draft #1192](https://github.com/rush86999/atom/pull/1192)
+at `ab259ad02`, based on the margin branch. Its reviewed patch composes
+byte-for-byte with the independent supplier reply patch on the projected
+margin tree. The retarget still depends on the #1185 merge.
