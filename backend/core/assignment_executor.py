@@ -3597,6 +3597,14 @@ class AssignmentExecutor:
         """Resume eligible pending/waiting work without asserting loss."""
         return await self.execute(run_id, max_steps=max_steps)
 
+    async def resume_from_verified_evidence(self, run_id: str) -> Dict[str, Any]:
+        """Resume the wait and let the durable evidence owner adapt off-request."""
+        result = await self.resume(run_id)
+        record = self.lifecycle.get_task(run_id)
+        if record is not None and self._unconsumed_evidence_key(record) is not None:
+            self._schedule_evidence_recovery_wake(run_id, 0)
+        return result
+
     async def recover_after_restart(
         self,
         run_id: str,
@@ -4197,7 +4205,7 @@ class AssignmentExecutor:
     def _schedule_evidence_recovery_wake(
         self, run_id: str, delay: float,
     ) -> bool:
-        """Schedule one bounded re-entry after a claim lease expires.
+        """Schedule one bounded evidence continuation or lease-expiry re-entry.
 
         Reuses the existing recovery owner; it is not a polling daemon and it
         never invents an advance/new task. The durable marker stays the only

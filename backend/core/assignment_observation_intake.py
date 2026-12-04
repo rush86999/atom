@@ -159,7 +159,7 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
     if result.get("status") in ("resolved", "resumed") and not result.get("replayed"):
         # Settlement is durable before this await. Existing startup recovery
         # owns the original run if this worker is lost here.
-        await executor.resume(run_id)
+        await executor.resume_from_verified_evidence(run_id)
     return {"status": result.get("status"), "run_id": run_id}
 
 

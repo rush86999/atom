@@ -32,7 +32,7 @@ from tests.test_workflow_event_source_registration import source_world
 
 
 @pytest.mark.parametrize("delivery", [
-    "sealed", "changed_wait", "webhook", "catchup", "restart",
+    "sealed", "employee", "changed_wait", "webhook", "catchup", "restart",
     pytest.param("served", marks=pytest.mark.skipif(
         os.getenv("ATOM_ASSIGNMENT_REPLY_BROWSER") != "1",
         reason="explicit isolated served assignment browser world required",
@@ -55,7 +55,10 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     async def missing_price(inputs, context):
         reply = (context.get("step") or {}).get("external_response")
         if reply:
-            return {"status": "applied", "value": reply["response"], "summary": "Unit price received"}
+            return {
+                "status": "applied", "value": reply["response"],
+                "summary": "Unit price received", "data": {"unit_price": reply["response"]},
+            }
         raise NeedsContext({
             "concept": "unit_price",
             "reason": "Waiting for the supplier price",
@@ -75,6 +78,28 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             adapter="test.wait_bound_price", effect="read_only",
         )],
     )
+    continuations = []
+    if delivery == "employee":
+        plan["provenance"].update(started_from="employee_objective", use_model=True)
+        plan["completion_criteria"] = [{
+            "criterion_id": "business_result:supplier-quote", "kind": "business_result",
+            "required": True, "verifier": "business_result",
+            "requirement_id": "supplier-quote",
+        }]
+        plan["business_requirements"] = [{
+            "requirement_id": "supplier-quote", "operation": "quote_calculation",
+        }]
+
+        async def controlled_continuation(self, run_id, **_kwargs):
+            original = self.lifecycle.get_assignment(run_id)
+            assert original["evidence_recovery"]["status"] == "claimed"
+            assert original["steps"][0]["result"]["value"] == "12.50"
+            continuations.append(run_id)
+            return []
+
+        monkeypatch.setattr(
+            AssignmentExecutor, "_continue_accepted_evidence", controlled_continuation)
+
     async def prepare(_principal):
         return plan, "owner"
 
@@ -305,10 +330,20 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             return {"status": next(value for key, value in statuses.items() if receipt.get(key))}
         observation, arguments = sealed(message_id, sender, content)
         assert asyncio.run(_receipts(document, observation, None)) == []
-        with factory() as db:
-            results = asyncio.run(admit_verified_observation(
-                db, observation=observation, observation_arguments=arguments, session_factory=factory,
-            ))
+        async def admit():
+            from core.assignment_executor import _EVIDENCE_RECOVERY_WAKES
+
+            with factory() as db:
+                results = await admit_verified_observation(
+                    db, observation=observation, observation_arguments=arguments,
+                    session_factory=factory,
+                )
+            continuation = _EVIDENCE_RECOVERY_WAKES.get(run_id)
+            if continuation is not None:
+                await continuation
+            return results
+
+        results = asyncio.run(admit())
         assert len(results) == 1
         return {"status": results[0]["status"]}
 
@@ -367,6 +402,11 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             occurred["different-reply"] = expiry - timedelta(seconds=1)
             assert accept("different-reply", "vendor@example.invalid", "Answer: 99.00")["status"] == "ignored"
     assert lifecycle.get_task(run_id) == executed
+    assert continuations == ([run_id] if delivery == "employee" else []), {
+        "status": executed["assignment"]["status"],
+        "evidence": executor._unconsumed_evidence_key(executed),
+        "marker": executed["assignment"].get("evidence_recovery"),
+    }
     if delivery == "catchup":
         from core.workflow_event_source_catchup import _state, catchup_source_once
 
