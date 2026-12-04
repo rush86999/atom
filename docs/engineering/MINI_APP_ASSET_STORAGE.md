@@ -16,7 +16,7 @@ and requires the endpoint to support conditional `PutObject` with
 
 ## Upgrade and recovery
 
-Apply Alembic revision `20261204_miniapp_asset_storage_key` before starting
+Apply Alembic revision `20261204_miniapp_asset_key` before starting
 workers that publish asset generations. The migration adds a nullable
 `storage_key` column. An existing row with a null value continues to serve its
 legacy object. An upload or guest write publishes the new object key through

@@ -454,7 +454,7 @@ class TestMiniAppStorage:
 
         migration_path = (
             Path(__file__).resolve().parents[1]
-            / "alembic/versions/20261204_miniapp_asset_storage_key.py"
+            / "alembic/versions/20261204_miniapp_asset_key.py"
         )
         spec = spec_from_file_location("mini_app_asset_migration", migration_path)
         migration = module_from_spec(spec)
