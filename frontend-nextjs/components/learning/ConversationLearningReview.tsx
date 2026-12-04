@@ -17,6 +17,7 @@ import {
   getLearningCandidate,
   getLearningProposalIntent,
   getLearningCandidateHistory,
+  exportLearningCandidateHistory,
   LearningCandidateHistory,
   LearningCandidatePayload,
   LearningCommercialTerms,
@@ -664,6 +665,8 @@ function ScopedConversationLearningReview({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<LearningCandidateHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyExportLoading, setHistoryExportLoading] = useState(false);
+  const [historyExportError, setHistoryExportError] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
   // History pages are fetched asynchronously and can land after the reviewer
@@ -714,6 +717,8 @@ function ScopedConversationLearningReview({
     setHistory(null);
     setHistoryError(null);
     setHistoryLoading(false);
+    setHistoryExportLoading(false);
+    setHistoryExportError(null);
   }, []);
 
   const load = useCallback(async () => {
@@ -913,6 +918,37 @@ function ScopedConversationLearningReview({
       if (isCurrent()) setHistoryLoading(false);
     }
   }, [payload?.review.candidate_id, payload?.review.revision, threadId, sourceKind]);
+
+  async function exportHistory() {
+    const candidateKey = payload?.review.candidate_id;
+    if (!candidateKey || historyExportLoading) return;
+    const scope = historyScopeRef.current;
+    const isCurrent = () => historyMountedRef.current && historyScopeRef.current === scope;
+    setHistoryExportLoading(true);
+    setHistoryExportError(null);
+    try {
+      const saved = await exportLearningCandidateHistory(threadId, candidateKey, sourceKind);
+      if (!isCurrent()) return;
+      if (saved.candidate_id !== candidateKey || saved.thread_id !== threadId
+          || saved.source_kind !== sourceKind || !saved.read_only) {
+        throw new Error("The download does not match this learning history.");
+      }
+      const blob = new Blob([JSON.stringify(saved, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      try {
+        link.href = url;
+        link.download = "learning-revision-history.json";
+        link.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (err: unknown) {
+      if (isCurrent()) setHistoryExportError(errorText(err, "Could not download the revision history"));
+    } finally {
+      if (isCurrent()) setHistoryExportLoading(false);
+    }
+  }
 
   useEffect(() => {
     // Explicit opening only: the review itself issues no history request.
@@ -1995,6 +2031,15 @@ function ScopedConversationLearningReview({
                         ? "Entries carry the ledger's recorded signature."
                         : "These are the stored ledger rows; they are not signed."}
                     </p>
+                    <Button
+                      variant="outline"
+                      data-testid="learning-history-export"
+                      disabled={historyExportLoading}
+                      onClick={() => void exportHistory()}
+                    >
+                      {historyExportLoading ? "Preparing download…" : "Download revision history"}
+                    </Button>
+                    {historyExportError ? <p role="alert">{historyExportError}</p> : null}
                     {history.coverage.has_more ? (
                       <Button
                         variant="outline"

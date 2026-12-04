@@ -62,7 +62,10 @@ def _stale_active_minutes() -> float:
     return DEFAULT_STALE_ACTIVE_MINUTES
 
 
-async def _resume_woken_run(svc, run_id: str, event: Dict[str, Any]) -> Dict[str, Any]:
+async def _resume_woken_run(
+    svc, run_id: str, event: Dict[str, Any], *, assignment_reply: bool = False,
+    expected_wait_revision: Optional[int] = None,
+) -> Dict[str, Any]:
     """Resume the durable work a wake event unblocked.
 
     Runs carrying an assignment plan resume through the assignment executor
@@ -70,6 +73,7 @@ async def _resume_woken_run(svc, run_id: str, event: Dict[str, Any]) -> Dict[str
     router advance path. The event's correlation id is authoritative; its
     prose is evidence only and never becomes teaching.
     """
+    accepted_reply = False
     try:
         from core.assignment_executor import AssignmentExecutor
         from core.task_lifecycle import TaskLifecycle
@@ -95,24 +99,34 @@ async def _resume_woken_run(svc, run_id: str, event: Dict[str, Any]) -> Dict[str
                     value=event.get("value"),
                     reply_id=(
                         str(reply_id) if reply_id is not None else None),
+                    expected_wait_revision=expected_wait_revision,
                 )
                 if (result.get("status") not in ("resolved", "resumed")
                         or result.get("replayed")):
                     # Only an explicitly accepted settlement may advance work.
                     # Unknown/new statuses fail closed, as do exact replays.
                     return result
-            return await executor.resume(run_id)
+                accepted_reply = assignment_reply
+            result = await executor.resume(run_id)
+            if accepted_reply:
+                return {**result, "assignment_reply_accepted": True}
+            return result
+        if assignment_reply:
+            return {"status": "unavailable", "code": "assignment_wait_unavailable"}
     except Exception as exc:  # noqa: BLE001 — ingestion isolates each run
         # An assignment may already have accepted the reply or applied work.
         # Uncertainty here is not permission to dispatch through another engine.
         logger.warning(
             "goal run %s: assignment wake resume unavailable (%s)",
             run_id, type(exc).__name__)
-        return {
+        result = {
             "status": "unavailable",
             "code": "assignment_wake_resume_unavailable",
             "run_id": run_id,
         }
+        if accepted_reply:
+            result["assignment_reply_accepted"] = True
+        return result
     return await svc.advance(run_id, event=event)
 
 
@@ -120,8 +134,11 @@ async def ingest_event(event: Dict[str, Any],
                        workspace_id: str = "default",
                        tenant_id: str = "default",
                        session_factory=None) -> Dict[str, Any]:
-    """Deliver an event to the workspace's waiting runs. Returns which runs
-    woke ({woke: [run_id…], skipped: n})."""
+    """Deliver an event and report newly consumed waits.
+
+    An accepted reply is a wake even if later execution needs recovery.
+    The result does not report assignment completion.
+    """
     from core.goals.goal_run_service import GoalRunService
     svc = GoalRunService(workspace_id=workspace_id, tenant_id=tenant_id,
                          session_factory=session_factory)
@@ -129,6 +146,27 @@ async def ingest_event(event: Dict[str, Any],
     skipped = 0
     for run in svc.list_runs(status="waiting", include_terminal=False):
         try:
+            spec = run.get("waiting_on") or {}
+            assignment_wait = spec.get("assignment_wait") or {}
+            correlation = assignment_wait.get("correlation_id")
+            if correlation and (spec.get("match_exact") or {}).get(
+                "correlation_id"
+            ) == correlation:
+                revision = run.get("material_revision")
+                if type(revision) is not int or not svc._match_wait(spec, event):
+                    skipped += 1
+                    continue
+                # An exact event can carry an incomplete or refused answer.
+                # The assignment settles its durable reply before its own
+                # wake projection consumes the GoalRun wait.
+                result = await _resume_woken_run(
+                    svc, run["id"], event, assignment_reply=True,
+                    expected_wait_revision=revision)
+                if result.get("assignment_reply_accepted"):
+                    woke.append(run["id"])
+                else:
+                    skipped += 1
+                continue
             result = svc.consume_wake(run["id"], event)
             if not result.get("consumed"):
                 skipped += 1

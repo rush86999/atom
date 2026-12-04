@@ -103,12 +103,15 @@ Agents must demonstrate competence before gaining autonomy. Graduation ensures:
 - Recorded policy/compliance checks; a score is not regulatory certification
 - Proven track record of correct decisions
 
-### 2. Governance Compliance
+### 2. Governance review
 
-Regulated industries require audit trails proving:
-- Agent performance over time
-- Human intervention rates
-- Compliance with domain-specific rules
+Graduation records support governance review by showing:
+- Recorded agent performance over time
+- Recorded human interventions used to calculate intervention rates
+- Results of the checks applied to the assessed work
+
+For a domain-specific review, use the applicable policy and the evidence for
+the work being assessed.
 
 ### 3. Trust
 

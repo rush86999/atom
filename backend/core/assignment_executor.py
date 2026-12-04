@@ -5630,6 +5630,7 @@ class AssignmentExecutor:
         evidence: str = "",
         value: Any = None,
         reply_id: Optional[str] = None,
+        expected_wait_revision: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Match an authorized external reply to the waiting question.
 
@@ -6081,7 +6082,9 @@ class AssignmentExecutor:
         try:
             result = self.lifecycle.mutate_assignment_and_task(
                 run_id, compute,
-                rationale=f"external response matched {correlation_id}")
+                rationale=f"external response matched {correlation_id}",
+                expected_wait_revision=expected_wait_revision,
+            )
         except _ExternalReplyStop as stop:
             result = stop.result
             if result.get("status") == "terminal":

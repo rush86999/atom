@@ -238,6 +238,31 @@ async def _controlled_structured(
 
     assert response_model is ReActStep, response_model
     phase = _read_phase()
+    independent_request = os.environ.get("GENERIC_WAIT_INDEPENDENT_REQUEST")
+    if independent_request and prompt.splitlines()[0] == f"Request: {independent_request}":
+        if not phase.get("independent_step"):
+            phase["independent_step"] = 1
+            _write_phase(phase)
+            return response_model.model_validate({
+                "thought": "Create the independent task without the pending fact.",
+                "action": {
+                    "tool": "tasks.create",
+                    "params": {
+                        "board_id": BOARD_ID,
+                        "column_id": COLUMN_ID,
+                        "title": independent_request,
+                        "status": "backlog",
+                    },
+                },
+            })
+        assert phase["independent_step"] == 1
+        phase["independent_step"] = 2
+        _write_phase(phase)
+        return response_model.model_validate({
+            "thought": "The independent action finished.",
+            "final_answer": "Created the independent task.",
+        })
+
     step = int(phase.get("step") or 0)
     phase["step"] = step + 1
     phase.setdefault("prompts", []).append(prompt[:8000])

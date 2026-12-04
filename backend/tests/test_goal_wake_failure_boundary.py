@@ -10,7 +10,10 @@ from core.goals.goal_run_events import _resume_woken_run
 
 
 @pytest.mark.parametrize("failure_stage", ["lookup", "reply", "resume"])
-def test_assignment_wake_failure_never_advances_general_router(monkeypatch, caplog, failure_stage):
+@pytest.mark.parametrize("assignment_reply", [False, True])
+def test_assignment_wake_failure_never_advances_general_router(
+    monkeypatch, caplog, failure_stage, assignment_reply,
+):
     private_detail = "PRIVATE_WAKE_FAILURE_DETAIL"
     calls = []
 
@@ -48,10 +51,17 @@ def test_assignment_wake_failure_never_advances_general_router(monkeypatch, capl
     monkeypatch.setitem(sys.modules, "core.assignment_executor", executor_module)
     with caplog.at_level(logging.WARNING):
         result = asyncio.run(_resume_woken_run(
-            Service(), "run-exact", {"correlation_id": "reply-exact"}))
+            Service(), "run-exact", {"correlation_id": "reply-exact"},
+            assignment_reply=assignment_reply))
     assert calls == []
-    assert result == {"status": "unavailable",
-                      "code": "assignment_wake_resume_unavailable", "run_id": "run-exact"}
+    expected = {
+        "status": "unavailable",
+        "code": "assignment_wake_resume_unavailable",
+        "run_id": "run-exact",
+    }
+    if assignment_reply and failure_stage == "resume":
+        expected["assignment_reply_accepted"] = True
+    assert result == expected
     assert private_detail not in caplog.text
     assert "RuntimeError" in caplog.text
 

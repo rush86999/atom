@@ -1,3 +1,4 @@
+import { useSession } from "next-auth/react";
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -502,16 +503,55 @@ const AgentsDashboard = () => {
         routerPush(`/chat?agent_id=${id}`);
     };
 
+    const { data: teachingSession } = useSession();
+    const teachingActor = teachingSession?.user?.id;
+    const currentTeachingActor = useRef(teachingActor);
+    currentTeachingActor.current = teachingActor;
+    const teachingInFlight = useRef(false);
+
     const handleTeach = async (id: string) => {
+        if (!teachingActor || teachingInFlight.current) return;
+        teachingInFlight.current = true;
+        const key = `atom.teaching.canvas.${encodeURIComponent(teachingActor)}.${encodeURIComponent(id)}`;
         try {
             const { attachCanvasAgent, createBlankCanvas } = await import("@/lib/canvas-api");
-            const canvas = await createBlankCanvas({
-                title: "Teaching workspace",
-                description: "Teach this employee a method, context and output format.",
-            });
-            await attachCanvasAgent(canvas.canvas_id, id, "collaborator");
-            routerPush(
-                `/canvas/${canvas.canvas_id}?agent_id=${encodeURIComponent(id)}&side=training`
+            const {
+                beginCanvasAttachment, CanvasAttachmentError, finishCanvasAttachment,
+                readCanvasAttachmentIntent, recoverCanvasAttachment, verifyCanvasAttachment,
+            } = await import("@/lib/canvas-attachment-intent");
+
+            let canvasId = sessionStorage.getItem(key);
+            if (!canvasId) {
+                const canvas = await createBlankCanvas({
+                    title: "Teaching workspace",
+                    description: "Teach this employee a method, context and output format.",
+                });
+                canvasId = canvas.canvas_id;
+                sessionStorage.setItem(key, canvasId);
+            }
+            if (currentTeachingActor.current !== teachingActor) return;
+
+            const original = readCanvasAttachmentIntent(teachingActor, canvasId);
+            if (original && (original.agentId !== id || original.role !== "collaborator")) {
+                throw new Error("Check the saved Canvas attachment before continuing.");
+            }
+            const intent = original ?? beginCanvasAttachment(teachingActor, canvasId, id);
+            try {
+                const result = original
+                    ? await recoverCanvasAttachment(intent, teachingSession?.backendToken)
+                    : await attachCanvasAgent(canvasId, id, intent.role, intent, teachingSession?.backendToken);
+                if (currentTeachingActor.current !== teachingActor) return;
+                verifyCanvasAttachment(result, intent);
+                finishCanvasAttachment(intent);
+            } catch (error) {
+                if (error instanceof CanvasAttachmentError && error.effect === "none") {
+                    finishCanvasAttachment(intent);
+                }
+                throw error;
+            }
+            sessionStorage.removeItem(key);
+            await routerPush(
+                `/canvas/${encodeURIComponent(canvasId)}?agent_id=${encodeURIComponent(id)}&side=training`
             );
         } catch (e) {
             toast({
@@ -519,6 +559,8 @@ const AgentsDashboard = () => {
                 description: e instanceof Error ? e.message : String(e),
                 variant: "error",
             });
+        } finally {
+            teachingInFlight.current = false;
         }
     };
 

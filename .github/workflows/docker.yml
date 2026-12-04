@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Keep the latest run for each PR. Unique run IDs preserve main and manual runs.
+concurrency:
+  group: atom-docker-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   docker-build:
     runs-on: ubuntu-latest

@@ -1532,7 +1532,8 @@ class TaskLifecycle:
     # silently overwriting. Same-process reentrancy stays safe via
     # the reentrant _MUTATION_LOCK held by @_guarded.
 
-    def _mutate(self, run_id: str, compute, retries: int = _CAS_RETRIES):
+    def _mutate(self, run_id: str, compute, retries: int = _CAS_RETRIES,
+                *, expected_wait_revision: Optional[int] = None):
         """Run compute(record) -> (result, new_lifecycle, decision) and
         commit it iff the version is unchanged. A None lifecycle means
         'nothing to write' (idempotent replay): return the result."""
@@ -1561,7 +1562,11 @@ class TaskLifecycle:
             if record.get("assignment") is not None:
                 lifecycle.setdefault(
                     "assignment", copy.deepcopy(record.get("assignment")))
-            if self._cas_write(run_id, int(expected), lifecycle, decision):
+            claim = (
+                {"expected_wait_revision": expected_wait_revision}
+                if expected_wait_revision is not None else {}
+            )
+            if self._cas_write(run_id, int(expected), lifecycle, decision, **claim):
                 return result
             last_conflict = TaskLifecycleConcurrencyError(
                 f"concurrent modification of task on run {run_id} "
@@ -1571,7 +1576,8 @@ class TaskLifecycle:
     def _cas_write(self, run_id: str, expected_version: int,
                    lifecycle: Dict[str, Any],
                    decision: Optional[Dict[str, Any]], *,
-                   before_commit=None) -> bool:
+                   before_commit=None,
+                   expected_wait_revision: Optional[int] = None) -> bool:
         """Single conditional UPDATE of parameters + decision log.
         Returns True iff exactly one row matched (version unchanged)."""
         from datetime import datetime, timezone
@@ -1625,6 +1631,12 @@ class TaskLifecycle:
                 filters.append(cast(GoalRun.parameters, Text) == raw_parameters)
             if workspace_id:
                 filters.append(GoalRun.workspace_id == workspace_id)
+            if expected_wait_revision is not None:
+                filters.extend((
+                    GoalRun.status == "waiting",
+                    GoalRun.material_revision == expected_wait_revision,
+                    GoalRun.waiting_on.isnot(None),
+                ))
             updated = session.query(GoalRun).filter(*filters).update(
                 {
                     "parameters": params,
@@ -2216,6 +2228,7 @@ class TaskLifecycle:
         compute,
         *,
         rationale: str = "",
+        expected_wait_revision: Optional[int] = None,
     ) -> Any:
         """Atomically read-modify-write the assignment AND task revision.
 
@@ -2265,7 +2278,12 @@ class TaskLifecycle:
             return result, lifecycle, decision
 
         with self._lock:
-            return self._mutate(run_id, run)
+            if expected_wait_revision is None:
+                return self._mutate(run_id, run)
+            return self._mutate(
+                run_id, run, retries=1,
+                expected_wait_revision=expected_wait_revision,
+            )
 
     # ------------------------------------------------- approval binding
 
