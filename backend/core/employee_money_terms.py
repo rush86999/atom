@@ -113,6 +113,25 @@ def role_for_record(
     return None
 
 
+def applicable_gross_margin_key(teaching: Mapping[str, Any]) -> Optional[str]:
+    """Find a gross-margin term in the applicable teaching snapshot."""
+    terms = teaching.get("terms") or {}
+    keys = []
+    for key, raw in terms.items():
+        if canonical_role(key) == ROLE_GROSS_MARGIN:
+            keys.append(str(key))
+        elif isinstance(raw, Mapping):
+            try:
+                if role_for_record(raw) == ROLE_GROSS_MARGIN:
+                    keys.append(str(key))
+            except TermContractError:
+                # Unrelated fields are validated when selected by their consumers.
+                continue
+    if len(keys) > 1:
+        raise TermContractError("multiple applicable gross margin terms require resolution")
+    return keys[0] if keys else None
+
+
 def validate_role_value(role: str, value: Any) -> Any:
     """Validate a value against its role; returns the canonical value."""
     if role == ROLE_CURRENCY:

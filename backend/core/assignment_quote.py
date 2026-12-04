@@ -31,6 +31,7 @@ from core.employee_money_terms import (
     ROLE_TAX_EXEMPTION,
     ROLE_TAX_RATE,
     TermContractError,
+    applicable_gross_margin_key,
     canonical_role,
     resolve_accepted_term,
     same_role_value,
@@ -1327,6 +1328,16 @@ async def _quote_calculate(
         if "gross_margin" in merged_inputs:
             gross_margin = validate_role_value(
                 ROLE_GROSS_MARGIN, merged_inputs["gross_margin"])
+        assignment = context.get("assignment") or {}
+        teaching = context.get("teaching") or assignment.get("teaching_snapshot") or {}
+        taught_margin = applicable_gross_margin_key(teaching)
+        if taught_margin:
+            term_receipt = merged_inputs.get("term_receipt") or {}
+            bound_margin = term_receipt.get("gross_margin") if isinstance(term_receipt, dict) else None
+            if (gross_margin is None or not isinstance(bound_margin, dict)
+                    or bound_margin.get("source") != "teaching"
+                    or bound_margin.get("basis") != taught_margin):
+                raise QuoteInputError("quote omitted or replaced its applicable gross margin")
         result = calculate_line_items(
             line_items=merged_inputs.get("line_items") or [],
             currency=str(merged_inputs.get("currency") or ""),

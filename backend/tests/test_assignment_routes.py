@@ -3736,9 +3736,10 @@ def _journal_commercial_terms(
     return lesson
 
 
-@pytest.mark.parametrize("margin", [None, "0.20"])
+@pytest.mark.parametrize(
+    "margin, echo_in_request", [(None, False), ("0.20", True), ("0.20", False)])
 def test_employee_objective_consumes_reviewed_commercial_terms(
-        route_env, tmp_path, monkeypatch, margin):
+        route_env, tmp_path, monkeypatch, margin, echo_in_request):
     """A matched reviewed term reaches the proposal and the quote receipt."""
     from core.conversation_learning import normalize_commercial_terms
     from core.employee_adaptation import WorkAdaptationProposal
@@ -3786,8 +3787,9 @@ def test_employee_objective_consumes_reviewed_commercial_terms(
         margin_request = None
         if margin is not None:
             assert terms["gross_margin"]["lesson_id"] == lesson["id"], terms
-            margin_request = GrossMarginTerm(
-                value=terms["gross_margin"]["value"], authority_ref="gross_margin")
+            if echo_in_request:
+                margin_request = GrossMarginTerm(
+                    value=terms["gross_margin"]["value"], authority_ref="gross_margin")
         request = QuoteCalculationRequest(
             operation="quote_calculation",
             source_step_id="source-1",

@@ -24,6 +24,7 @@ from core.employee_money_terms import (
     ROLE_TAX_EXEMPTION,
     ROLE_TAX_RATE,
     TermContractError,
+    applicable_gross_margin_key,
     canonical_role,
     resolve_accepted_term,
     role_dimension,
@@ -715,17 +716,28 @@ def _quote_patch(
         "freight": dict(freight),
         "tax": dict(tax),
     }
+    teaching_snapshot = assignment.get("teaching_snapshot") or {}
+    try:
+        taught_margin = applicable_gross_margin_key(
+            teaching_snapshot or context.get("teaching") or {})
+    except TermContractError as exc:
+        raise WorkRequestCompileError(str(exc)) from exc
+    margin_request = request.gross_margin
+    margin_ref = margin_request.authority_ref if margin_request else taught_margin
     margin_inputs = {}
-    if request.gross_margin is not None:
+    if margin_ref:
         margin = _resolved_money(
-            assignment, context, request.gross_margin.authority_ref,
-            "quote gross margin", quote_currency, (ROLE_GROSS_MARGIN,))
-        if not _same_money(request.gross_margin.value, margin["value"]):
+            assignment, context, margin_ref, "quote gross margin",
+            quote_currency, (ROLE_GROSS_MARGIN,))
+        if taught_margin and (margin.get("source") != "teaching"
+                              or margin.get("basis") != taught_margin):
+            raise WorkRequestCompileError(
+                "quote gross margin must use the applicable taught authority")
+        if margin_request and not _same_money(margin_request.value, margin["value"]):
             raise WorkRequestCompileError(
                 "quote gross margin does not match the accepted term")
         term_receipt["gross_margin"] = margin
         margin_inputs["gross_margin"] = margin["value"]
-    teaching_snapshot = assignment.get("teaching_snapshot") or {}
     for key, receipt_key in (
         ("revision", "teaching_revision"),
         ("fingerprint", "teaching_fingerprint"),

@@ -184,7 +184,7 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
         for inputs, runtime_context, reason in (
             (calc_inputs, changed, "gross margin"),
             (calc_inputs, missing, "gross margin"),
-            (no_receipt, current, "provenance"),
+            (no_receipt, current, "gross margin"),
             (no_input, current, "gross margin"),
         ):
             with pytest.raises(NeedsContext) as excinfo:
