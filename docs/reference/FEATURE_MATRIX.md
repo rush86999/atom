@@ -13,7 +13,7 @@ Atom is a self-hosted, single-tenant platform for teaching agents business rules
 | Additional services | Frontend and backend | PostgreSQL, piece engine, and browser service alongside frontend and backend |
 | Setup | [Personal Compose file](../../docker-compose-personal.yml) | [Standard Compose file](../../docker-compose.yml) |
 
-See the [deployment guide](../deployment/DEPLOYMENT_GUIDE.md) for setup and [architecture diagrams](ARCHITECTURE_DIAGRAMS.md) for service topology and recovery evidence. Compose service definitions describe configuration. Production failover, sustained multi-worker operation, and broader deployment conditions require their own evidence.
+See the [Docker Compose reference](../deployment/DOCKER_DEPLOYMENT.md) for setup and [architecture diagrams](ARCHITECTURE_DIAGRAMS.md) for service topology and recovery evidence. Compose service definitions describe configuration. Production failover, sustained multi-worker operation, and broader deployment conditions require their own evidence.
 
 ## Capabilities and verification
 
