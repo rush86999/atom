@@ -214,6 +214,17 @@ class TestScopeGate:
         assert result["ok"] is True
 
     @pytest.mark.asyncio
+    async def test_unavailable_integration_preserves_dispatch_error(self, monkeypatch):
+        import core.mini_app_service as svc
+
+        monkeypatch.setattr(disp, "resolve_backend", _async_resolve(None))
+        handler = svc._make_callback_handler(None, "t1", ("*",), None, None)
+        result = await handler({
+            "kind": "fetch_integration", "service": "unknown", "action": "query",
+        })
+        assert result == {"ok": False, "error": "not_found"}
+
+    @pytest.mark.asyncio
     async def test_native_allowed_with_integrations_scope(self, monkeypatch, db_session):
         import core.mini_app_service as svc
         monkeypatch.setattr(disp, "resolve_backend", _async_resolve("native"))

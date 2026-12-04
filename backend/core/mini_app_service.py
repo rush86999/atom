@@ -1659,11 +1659,12 @@ def _make_callback_handler(
                 service, action, params, tenant_id=tenant_id, db=db,
                 resolved_backend=resolved_backend,
             )
+            if not result.get("ok"):
+                return {"ok": False, "error": result.get("error") or "failed"}
             payload = result.get("data")
             if _json_bytes(payload) > _DEFAULT_DATA_SOURCE_CAP:
                 return {"ok": False, "error": "result_too_large"}
-            return {"ok": result.get("ok", True), "data": payload,
-                    "backend": result.get("backend")}
+            return {"ok": True, "data": payload, "backend": result.get("backend")}
         except Exception as e:  # noqa: BLE001
             logger.warning("callback fetch_integration %s.%s failed: %s", service, action, e)
             return {"ok": False, "error": "failed"}
