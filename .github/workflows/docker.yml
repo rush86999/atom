@@ -38,6 +38,13 @@ jobs:
 
       - name: Smoke-test the image (backend /alive + frontend /)
         run: |
+          finish_smoke() {
+            local smoke_status=$?
+            docker logs --tail 20 atom-smoke 2>&1 || true
+            docker rm -f atom-smoke || true
+            exit "$smoke_status"
+          }
+
           # Run the dual-app image and wait for both ports.
           docker run -d --name atom-smoke -p 3000:3000 -p 8000:8000 \
             -e DATABASE_URL="sqlite:///smoke.db" \
@@ -45,6 +52,7 @@ jobs:
             -e ENVIRONMENT="development" \
             -e BYPASS_RATE_LIMIT="1" \
             atom:test
+          trap finish_smoke EXIT
 
           for i in $(seq 1 45); do
             if curl -fs http://127.0.0.1:8000/alive > /dev/null 2>&1; then
@@ -63,6 +71,3 @@ jobs:
           # Final assertion: both endpoints must respond.
           curl -fs http://127.0.0.1:8000/alive | grep -q alive
           curl -fsI http://127.0.0.1:3000 | grep -qi "HTTP"
-
-          docker logs atom-smoke | tail -20
-          docker rm -f atom-smoke
