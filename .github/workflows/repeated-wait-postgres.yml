@@ -52,6 +52,13 @@ jobs:
           text = source.read_text()
           assert text.count(sqlite_setup) == 1
           text = text.replace(sqlite_setup, f'os.environ["DATABASE_URL"] = {database_url!r}')
+          schema_setup = "    Base.metadata.create_all(engine)"
+          assert text.count(schema_setup) == 1
+          text = text.replace(
+              schema_setup,
+              '    assert engine.dialect.name == "postgresql", engine.dialect.name\n'
+              + schema_setup,
+          )
           worker.write_text(f'__file__ = {str(source)!r}\nexec(compile({text!r}, __file__, "exec"))\n')
           proof.WORKER = worker
           proof.test_repeated_source_wait_survives_independent_processes(scratch)
