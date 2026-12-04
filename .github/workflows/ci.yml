@@ -2027,6 +2027,9 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: frontend-nextjs
+        env:
+          # This job uses the Playwright Chromium installed and verified above.
+          CHROMEDRIVER_SKIP_DOWNLOAD: 'true'
         run: npm install --legacy-peer-deps
 
       - name: Start full backend (main_api_app) on :8001
