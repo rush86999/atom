@@ -1618,3 +1618,33 @@ def test_started_workflow_cancellation_keeps_unresolved_intent(host, monkeypatch
     assert len(rows) == 1
     assert rows[0].cost_usd is None
     assert rows[0].reservation_status in ("active", "uncertain")
+
+
+@pytest.mark.parametrize("provider,workspace,host,async_host,runtime_declared,expected", [
+    ("ollama", WORKSPACE, "127.0.0.1", "::1", True, 0.0),
+    ("ollama", WORKSPACE, None, "localhost", True, 0.0),
+    ("ollama", WORKSPACE, "models.example.invalid", None, True, None),
+    ("ollama", WORKSPACE, "127.0.0.1", "models.example.invalid", True, None),
+    ("ollama", WORKSPACE, None, None, True, None),
+    ("ollama", "peer-workspace", "127.0.0.1", None, True, None),
+    ("ollama", WORKSPACE, "127.0.0.1", None, False, None),
+    ("openrouter", WORKSPACE, "127.0.0.1", None, True, None),
+])
+def test_reservation_uses_only_own_discovered_loopback_runtime(
+        scratch_pricing, provider, workspace, host, async_host, runtime_declared, expected):
+    handler = object.__new__(BYOKHandler)
+    handler.workspace_id = WORKSPACE
+    model = "isolated-local-model"
+    handler.clients = (
+        {"ollama": SimpleNamespace(base_url=SimpleNamespace(host=host))}
+        if host else {})
+    handler.async_clients = (
+        {"ollama": SimpleNamespace(base_url=SimpleNamespace(host=async_host))}
+        if async_host else {})
+    handler._local_routes = {model: {
+        "workspace_id": workspace,
+        "provider_key": "ollama",
+        "runtime_declared": runtime_declared,
+    }}
+    assert handler._estimate_reservation_bound(
+        provider, model, ["test"], 10) == expected
