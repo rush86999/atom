@@ -1731,8 +1731,10 @@ async def run_stateful(
                     and logic_source_sha256(logic_source) != expected_source_sha256):
                 return {"success": False, "error": "mini_app_logic_changed"}
 
+            claim_id = claim_hash = None
             if persist and operation_id:
-                from core.outbound_operation_claim import allocate_generic_operation_record, strict_json_value
+                from core.models import TaskOperationRecord
+                from core.outbound_operation_claim import CLAIMED, SUCCEEDED, allocate_generic_operation_record, strict_json_value
 
                 workspace_id = frozen_scope.get("workspace_id")
                 if not workspace_id or not frozen_scope.get("tenant_id") or not strict_json_value(inputs or {}):
@@ -1742,28 +1744,53 @@ async def run_stateful(
                         "error_code": "MINI_APP_OPERATION_BINDING_REQUIRED",
                     }
                 require_canvas_write(db, canvas_id, actor)
+                claim_hash = _json_sha256({
+                    "actor": user_id, "actor_scope": frozen_actor_scope,
+                    "canvas": canvas_id, "instance": frozen_scope, "inputs": inputs or {},
+                    "controller": logic_source_sha256(logic_source),
+                    "scopes": list(scopes), "agent": agent_id, "manifest": manifest,
+                })
+                claim_id = str(uuid.uuid4())
                 allocate_generic_operation_record(
                     db, workspace_id=workspace_id, tenant_id=canvas.tenant_id,
                     operation_id=operation_id, action="mini_app_run", scope_id="mini-app-run",
-                    operation_type="mini_app:run",
-                    payload_hash=_json_sha256({
-                        "actor": user_id, "actor_scope": frozen_actor_scope,
-                        "canvas": canvas_id, "instance": frozen_scope, "inputs": inputs or {},
-                        "controller": logic_source_sha256(logic_source),
-                        "scopes": list(scopes), "agent": agent_id, "manifest": manifest,
-                    }),
+                    operation_type="mini_app:run", payload_hash=claim_hash, record_id=claim_id,
                 )
+                reconciliation_required = {
+                    "success": False, "action_result": "uncertain", "effect": "unknown",
+                    "error": "Mini-app operation requires reconciliation.",
+                    "error_code": "MINI_APP_OPERATION_RECONCILIATION_REQUIRED",
+                }
                 try:
                     db.commit()
+                except IntegrityError:
+                    db.rollback()
+                    require_canvas_write(db, canvas_id, actor)
+                    _authority_check()
+                    original = db.query(TaskOperationRecord).filter_by(
+                        workspace_id=workspace_id, tenant_id=frozen_scope["tenant_id"],
+                        run_id="mini-app-run", idempotency_key=operation_id.strip(),
+                        operation_type="mini_app:run", payload_sha256=claim_hash,
+                        status=SUCCEEDED,
+                    ).one_or_none()
+                    if original is not None:
+                        receipt = original.result_json or {}
+                        current = _read_state_snapshot(db, canvas_id)
+                        if (receipt.get("kind") == "mini_app_state"
+                                and current is not None
+                                and current.tenant_id == frozen_scope["tenant_id"]
+                                and current.id == receipt.get("state_id")
+                                and current.version == receipt.get("version")
+                                and _json_sha256(current.state) == receipt.get("state_sha256")):
+                            return {
+                                "success": True, "replayed": True, "version": current.version,
+                                "state": current.state, "operation_id": operation_id,
+                            }
+                    return reconciliation_required
                 except Exception as exc:
-                    # A duplicate or interrupted commit proves no right to
-                    # repeat prefetch or enter the guest under the same key.
+                    # An interrupted commit gives no right to dispatch.
                     logger.warning("Mini-app operation claim did not complete: %s", type(exc).__name__)
-                    return {
-                        "success": False, "action_result": "uncertain", "effect": "unknown",
-                        "error": "Mini-app operation requires reconciliation.",
-                        "error_code": "MINI_APP_OPERATION_RECONCILIATION_REQUIRED",
-                    }
+                    return reconciliation_required
                 _authority_check()
 
             asset_inputs = _inject_assets(manifest, canvas.tenant_id, canvas_id)
@@ -1821,12 +1848,19 @@ async def run_stateful(
                 # the pre-run grant.
                 authority_check=_authority_check,
             )
+            callback_seen = False
+
+            async def tracked_callback(request):
+                nonlocal callback_seen
+                callback_seen = True
+                return await callback_handler(request)
+
             result = await runtime.execute_python(
                 wrapped,
                 policy=policy,
                 inputs=run_inputs,
                 image=app.runtime_image,  # None → base template rootfs
-                callback_handler=callback_handler,
+                callback_handler=tracked_callback,
                 # Manifest deps drive the docker-dev runner's image resolution;
                 # FirecrackerRuntime ignores them (its rootfs is operator-built).
                 deps=list((app.manifest or {}).get("dependencies") or []),
@@ -2093,6 +2127,26 @@ async def run_stateful(
                 ) != 1:
                     db.rollback()
                     return stale_state(op_results, record_results)
+                if (claim_id and envelope is not None and not callback_seen and not meta.get("callbacks")
+                        and not any(manifest.get(key) for key in ("data_sources", "integrations", "mcp_servers"))
+                        and not envelope.get("storage_ops") and not envelope.get("record_ops")
+                        and strict_json_value(new_state)):
+                    saved = _read_state_snapshot(db, canvas_id)
+                    if saved is None:
+                        db.rollback()
+                        return unknown_effect("state")
+                    updated = db.query(TaskOperationRecord).filter_by(
+                        id=claim_id, status=CLAIMED, payload_sha256=claim_hash,
+                    ).update({
+                        TaskOperationRecord.status: SUCCEEDED,
+                        TaskOperationRecord.result_json: {
+                            "kind": "mini_app_state", "state_id": saved.id,
+                            "version": new_version, "state_sha256": _json_sha256(new_state),
+                        },
+                    }, synchronize_session=False)
+                    if updated != 1:
+                        db.rollback()
+                        return unknown_effect("state")
                 try:
                     db.commit()
                 except Exception as exc:  # the database may have committed

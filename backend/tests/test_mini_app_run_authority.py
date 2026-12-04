@@ -532,6 +532,38 @@ class TestLegitimateRuns:
         assert world.counts(canvas_id)["records"] == 1
 
     @pytest.mark.asyncio
+    async def test_state_only_replay_reads_exact_original_commit(self, world, monkeypatch):
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        execute = world.runtime.execute_python
+
+        async def state_only(*args, **kwargs):
+            result = await execute(*args, **kwargs)
+            result.metadata["state_envelope"].pop("storage_ops")
+            result.metadata["state_envelope"].pop("record_ops")
+            return result
+
+        monkeypatch.setattr(world.runtime, "execute_python", state_only)
+        request = {"canvas_id": canvas_id}
+        context = {"user_id": "alice", "operation_id": "state-only"}
+        assert (await _tool().mini_app_run(request, context))["success"] is True
+
+        replay = await _tool().mini_app_run(request, context)
+        assert replay == {
+            "success": True, "replayed": True, "version": 2,
+            "state": {"n": 1}, "operation_id": "state-only",
+        }
+        with world.Session() as peer:
+            peer.query(CanvasState).filter_by(canvas_id=canvas_id).one().state = {"n": 80}
+            peer.commit()
+        mismatch = await _tool().mini_app_run(request, context)
+        assert mismatch["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert len(world.runtime.calls) == 1
+        world.broadcast_state.assert_awaited_once()
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("guest_finishes", [True, False])
     async def test_run_claim_survives_overlap_and_transport_loss(self, world, monkeypatch, guest_finishes):
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
