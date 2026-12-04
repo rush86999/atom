@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
+from zipfile import ZipFile
 
 import pytest
 from sqlalchemy import create_engine
@@ -952,3 +953,105 @@ def test_industrial_quote_campaign_refuses_infeasible_delivery(env):
     assert result["assignment"]["status"] != "completed"
     summary = assignment.get("outcome_summary")
     assert summary is None or summary["objective_met"] is not True
+
+
+def test_supplier_quote_waits_for_price_then_lead_time(env):
+    calls = Counter()
+    path = env["tmp"] / "supplier-quote.docx"
+    price_id = "vendor-price-27"
+    lead_id = "vendor-lead-27"
+
+    def supplier_fact(field, correlation):
+        async def fetch(inputs, context):
+            calls[field] += 1
+            reply = context["step"].get("external_response")
+            if not reply:
+                raise WaitingForExternal({
+                    "event": "email",
+                    "state": "waiting_for_external",
+                    "party": "supplier",
+                    "correlation_id": correlation,
+                    "resume_on": "response",
+                    "detail": f"Please confirm {field} for the quoted item.",
+                })
+            return {"status": "applied", "value": reply["response"]}
+        return fetch
+
+    async def line_item(inputs, context):
+        return {"status": "applied", "data": {"line": {
+            "item_id": "vendor-part-27",
+            "quantity": "3",
+            "unit": "each",
+            "pack_size": "1",
+            "unit_price": inputs["price"],
+            "price_basis": "quoted",
+            "currency": "USD",
+            "source_ref": {"resource_id": "supplier-a", "source_version": "vendor-price-27-v1"},
+        }}}
+
+    for name, handler in (
+        ("test.vendor.wait_price", supplier_fact("price", price_id)),
+        ("test.vendor.wait_lead", supplier_fact("lead time", lead_id)),
+        ("test.vendor.line_item", line_item),
+    ):
+        env["registry"].register(name, handler)
+
+    steps = [
+        new_step(step_id="price", title="Read supplier price", operation_type="retrieve",
+                 adapter="test.vendor.wait_price", effect="read_only"),
+        new_step(step_id="lead", title="Read delivery lead time", operation_type="retrieve",
+                 adapter="test.vendor.wait_lead", depends_on=["price"], effect="read_only"),
+        new_step(step_id="line", title="Prepare priced line item", operation_type="calculate",
+                 adapter="test.vendor.line_item", depends_on=["price"], effect="local",
+                 inputs={"price": {"$ref": "price.value"}}),
+        new_step(step_id="calculate", title="Calculate final quote", operation_type="calculate",
+                 adapter="quote.calculate", depends_on=["line", "lead"], effect="local",
+                 inputs={"line_items": [{"$ref": "line.data.line"}], "currency": "USD",
+                         "freight": "12.75", "tax": {"basis": "none"}, "rounding": "half_up",
+                         "scale": 2, "rounding_authority": "customer agreement", "as_of": "2026-11-02"}),
+        new_step(step_id="document", title="Render approved material", operation_type="present",
+                 adapter="artifact.document", depends_on=["calculate"], effect="local",
+                 inputs={"path": str(path), "title": "Supplier quote",
+                         "content": "Total: ${calculate.value} USD\nDelivery: ${lead.value} days"}),
+    ]
+    run_id = _create(env, objective="Calculate a quote using confirmed supplier price and delivery",
+                     steps=steps, criteria=[{"kind": "required_work_complete"}, {"kind": "artifact_verified"}],
+                     actions=["retrieve", "calculate", "present"])
+
+    def restart():
+        return AssignmentExecutor(env["lifecycle"], adapters=env["registry"])
+
+    def snapshot():
+        return env["lifecycle"].get_assignment(run_id)
+
+    _run(restart().execute(run_id))
+    assert step_by_id(snapshot(), "price")["status"] == "waiting"
+    assert step_by_id(snapshot(), "lead")["status"] == "pending"
+    first = restart()
+    assert first.record_external_response(run_id, lead_id, response="7", reply_id="early-lead")["status"] == "unmatched"
+    assert first.record_external_response(run_id, price_id, response="42.50", reply_id="quoted-price")["status"] == "resumed"
+    _run(first.execute(run_id))
+    after_price = snapshot()
+    assert step_by_id(after_price, "price")["status"] == "applied"
+    assert step_by_id(after_price, "lead")["status"] == "waiting"
+    assert step_by_id(after_price, "calculate")["status"] == "pending"
+    assert not path.exists()
+    second = restart()
+    replay = second.record_external_response(run_id, price_id, response="42.50", reply_id="quoted-price")
+    assert replay["status"] != "resumed"
+    before = calls.copy()
+    _run(second.execute(run_id))
+    assert calls == before
+    assert snapshot()["status"] == "waiting"
+    assert second.record_external_response(run_id, lead_id, response="7", reply_id="confirmed-lead")["status"] == "resumed"
+    _run(second.execute(run_id))
+    final = snapshot()
+    assert final["assignment_id"] == after_price["assignment_id"]
+    assert final["status"] == "completed", step_by_id(final, "calculate")
+    assert Decimal(step_by_id(final, "calculate")["result"]["value"]) == Decimal("140.25")
+    assert step_by_id(final, "lead")["result"]["value"] == "7"
+    with ZipFile(path) as document:
+        contents = document.read("word/document.xml").decode()
+    assert "Total: 140.25 USD" in contents
+    assert "Delivery: 7 days" in contents
+    assert calls == {"price": 2, "lead time": 2}
