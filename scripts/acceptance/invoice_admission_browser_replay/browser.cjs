@@ -65,7 +65,7 @@ let checkpoint = 'start';
     fs.writeFileSync(process.env.PROJECT_BROWSER_WORLD + '/browser-identities.private.json',
       JSON.stringify({execution: first.execution_id, assignment: first.run_id}), {mode: 0o600});
     fs.writeFileSync(process.env.PROJECT_BROWSER_WORLD + '/browser-result.json', JSON.stringify({
-      passed:true, source:source.source, browser:'Chrome', canonicalLogin:true, firstCommitResponseDropped:true,
+      passed:true, source:source.source, browser:'Playwright Chromium', canonicalLogin:true, firstCommitResponseDropped:true,
       attempts:attempts.length, identicalRequestKey:true, sameExecution:true, sameAssignment:true, linkedAssignment:true
     }, null, 2));
   } finally {
