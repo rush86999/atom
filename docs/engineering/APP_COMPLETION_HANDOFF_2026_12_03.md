@@ -126,13 +126,17 @@ Later post-merge main runs remain separately subject to readback. Do not infer t
 
 These heads are snapshots. Resolve the actual remote head before taking ownership; never inherit another head's green status. The bounded1128 observer finished without merging while checks were pending. No standing observer should be assumed live without checking its handle.
 
-## Active extraction family, not yet a PR or acceptance
+## Merged native document extraction repair
+
+[#1138](https://github.com/rush86999/atom/pull/1138) landed as `60a197572`, verified as an ancestor of `92fb5ddda`. It carries the native extraction repair and required CI controls. The separator-only probe at `69817c602` is a historical pre-repair run and concluded failure. Preserve its source binding. Broader extraction and grounding qualification remain open.
+
+### Historical pre-merge evidence
 
 Branch `codex/document-empty-unit-repair-20261202`: blank native PDF input returned200 with an indexed row in original0e7. Candidatee87 fixes empty-unit traversal/marker-only refusal for PDF/DOCX/CSV, counts DOCX rows honestly and uses extractor revision5. Existing version4 extractions need re-ingestion to qualify as current; opaque exact-match behavior is unchanged. No owner worker restart, data deletion, migration or re-ingestion was performed.
 
 Hosted run46998999710/job143886130013 at **e87fc872a0a3**: producer74/74 versus baseline68/74; budget16/16 versus9/16; affected sources51/54 in both, same three failure IDs from offline embedding fixture storage. All case IDs match, no errors/skips. Raw results are retained; a green comparison is not an all-tests pass.
 
-Four additional separator-only empty-cell negative controls are pushed at **69817c602**; run47001147959/job143893813591 is active at readback. Do not alter/relabel its executed source. Test-only preparation **8dd03d215** on `codex/document-source-fixture-preparation-20261203` installs the existing deterministic384-vector leaf in each scratch child and carries the same worker to baseline. It has not been executed and claims no embedding quality. Wait for the measured empty-cell negative before any runtime follow-up.
+Four additional separator-only empty-cell negative controls are pushed at **69817c602**; run47001147959/job143893813591 concluded failure. Do not alter/relabel its executed source. Test-only preparation **8dd03d215** on `codex/document-source-fixture-preparation-20261203` installs the existing deterministic384-vector leaf in each scratch child and carries the same worker to baseline. It has not been executed and claims no embedding quality. Wait for the measured empty-cell negative before any runtime follow-up.
 
 The existing `docs/engineering/work_orders/DOCUMENT_EMPTY_UNIT_REPAIR_2026_12_02.md` is on those unmerged branches, not assumed present on main. Native extraction scope excludes OCR, arbitrary layout, optional Docling, model grounding and whole-app competence.
 
