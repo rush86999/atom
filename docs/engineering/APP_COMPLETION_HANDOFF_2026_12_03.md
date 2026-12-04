@@ -950,3 +950,17 @@ route/build where supported. A CLI evaluator with the answer rule included
 in its direct prompt cannot substitute for this campaign. Synthetic data
 and a bounded authorized model route are sufficient to start the product
 proof; any use of other data requires explicit authorization.
+
+### PostgreSQL overlap result
+
+[Hosted PostgreSQL 16 run 47441180105](https://github.com/rush86999/atom/actions/runs/47441180105)
+passed the held-owner source-delivery regression. While the first worker
+was held inside the controlled adaptation, the second process returned
+HTTP 200 and made zero adaptation calls. The first worker adapted once
+after release. A fresh process confirmed the original assignment was
+completed with one reconciliation. The downloaded artifact identifies
+`7b5d0aa84`; its backend tree is byte-identical to PR #1193 at
+`b5ccb2b3a`. The retained artifact is at
+`/private/tmp/atom-source-claim-pg-result.Aft3xV`. This is a controlled
+two-worker overlap proof. Sustained operation, live provider work, and the
+required merge checks remain separate.
