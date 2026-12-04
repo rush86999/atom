@@ -155,6 +155,7 @@ class TestStructuredEdges:
     @pytest.mark.asyncio
     async def test_pre_compress_enqueue_before_truncation(self):
         handler, _ = _make_handler()
+        handler.user_id = "member-1"
         handler.get_context_window = MagicMock(return_value=4096)
         fake_result = SimpleNamespace(parsed="ok")
         queue = MagicMock()
@@ -172,6 +173,7 @@ class TestStructuredEdges:
     @pytest.mark.asyncio
     async def test_pre_compress_queue_error_tolerated(self):
         handler, _ = _make_handler()
+        handler.user_id = "member-1"
         handler.get_context_window = MagicMock(return_value=4096)
         fake_result = SimpleNamespace(parsed="ok")
         with self._instructor_patch(result=fake_result)[0], \

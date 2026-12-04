@@ -166,12 +166,13 @@ def _clear_pair_memos(provider_id: str, model: str) -> None:
     bh._PROVIDER_COOLDOWN_UNTIL.pop(provider_id, None)
 
 
-def _call(handler, *, disable_reasoning: bool, messages=None):
+def _call(handler, *, disable_reasoning: bool, messages=None,
+          prompt="Return the requested object."):
     kwargs = {}
     if messages is not None:
         kwargs["messages"] = messages
     return asyncio.run(handler.generate_structured_response(
-        prompt="Return the requested object.",
+        prompt=prompt,
         system_instruction="You return only the requested JSON object.",
         response_model=_WireProbe,
         task_type="planning",
@@ -668,6 +669,64 @@ def test_ollama_local_route_uses_json_for_chat_turn_interpretation(
 # ---------------------------------------------------------------------------
 # Full caller message history survives the protocol correction
 # ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("user_id", ["member-1", None])
+@pytest.mark.parametrize("repetitions", [100, 400], ids=["reserved-budget", "long-prompt"])
+def test_structured_fallback_keeps_original_prompt_for_larger_route(
+    monkeypatch, user_id, repetitions
+):
+    provider, smaller = "openai", "gpt-4o-mini"
+    fallback, larger = "opencode-go", "deepseek-v4-pro"
+    _clear_pair_memos(provider, smaller)
+    _clear_pair_memos(fallback, larger)
+    monkeypatch.setenv("ATOM_SC_SOFT", "false")
+    extraction = MagicMock()
+    monkeypatch.setattr("core.turn_fact_queue.get_extraction_queue", lambda: extraction)
+    seen = {}
+    prompt = "HEAD " + "retained context " * repetitions + " TAIL"
+
+    def respond(request):
+        body = json.loads(request.content)
+        model = body["model"]
+        seen.setdefault(model, []).append(body["messages"])
+        if model == smaller:
+            return _error(400, "The fixture rejects the smaller route.")
+        return httpx.Response(200, json=_completion_body(body, {"value": "ok"}, model))
+
+    handler = _handler_for(provider, smaller, respond)
+    handler.user_id = user_id
+    monkeypatch.setattr(
+        handler, "truncate_to_context", BYOKHandler.truncate_to_context.__get__(handler))
+    handler.clients[fallback] = _client(respond, fallback)
+    handler.get_ranked_providers.return_value = AwaitableResult([
+        (provider, smaller), (fallback, larger),
+    ])
+    monkeypatch.setattr(
+        handler, "get_context_window", lambda model: 1800 if model == smaller else 16000)
+    result = asyncio.run(handler.generate_structured_response(
+        prompt=prompt,
+        system_instruction="Return a structured value.",
+        response_model=_WireProbe,
+        task_type="planning",
+        disable_reasoning=True,
+        allow_moa=False,
+        max_tokens=1000,
+    ))
+    assert isinstance(result, _WireProbe) and result.value == "ok"
+    assert prompt not in seen[smaller][0][-1]["content"]
+    # JSON mode may add schema text to the original user turn.
+    assert prompt in seen[larger][0][-1]["content"]
+    if user_id is None:
+        extraction.enqueue.assert_not_called()
+        extraction.ensure_worker.assert_not_called()
+    else:
+        extraction.enqueue.assert_called_once_with(
+            prompt=prompt, workspace_id=handler.workspace_id,
+            tenant_id=handler.tenant_id, user_id=user_id, model=smaller,
+        )
+        extraction.ensure_worker.assert_called_once()
+
+
 def test_gateway_json_mode_preserves_complete_message_history(monkeypatch):
     monkeypatch.setenv("ATOM_SC_SOFT", "true")
     provider, model = "opencode-go", "deepseek-v4-pro"
@@ -686,7 +745,12 @@ def test_gateway_json_mode_preserves_complete_message_history(monkeypatch):
         return _deepseek_twin(request, model, expect_protocol="json")
 
     handler = _handler_for(provider, model, _responder)
-    result = _call(handler, disable_reasoning=True, messages=messages)
+    extraction = MagicMock()
+    monkeypatch.setattr("core.turn_fact_queue.get_extraction_queue", lambda: extraction)
+    monkeypatch.setattr(handler, "get_context_window", lambda model: 4096)
+    result = _call(
+        handler, disable_reasoning=True, messages=messages, prompt="unused " * 2000)
+    extraction.enqueue.assert_not_called()
     assert isinstance(result, _WireProbe), result
     assert len(seen) == 1, seen
     wire_messages = seen[0].get("messages") or []
