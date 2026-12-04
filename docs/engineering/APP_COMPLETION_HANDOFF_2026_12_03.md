@@ -282,6 +282,10 @@ resumption. The controlled run is retained locally at
 enforcement of current exceptions. End-to-end autonomy across ordinary work
 still requires qualification.
 
+## Tasks recovery draft reconciliation
+
+[#1114](https://github.com/rush86999/atom/pull/1114) is superseded by merged [#1115](https://github.com/rush86999/atom/pull/1115) at `0f1b4d81f`. The original draft preserves the recovery and UTC date evidence. Its stale-edit dead end was resolved in the successor with an explicit cancellation receipt for the original request. The [cancellation evidence](../acceptance/evidence/task_request_cancellation_e2914d7a5/README.md) verifies that the peer edit survives, a delayed original receives HTTP 409, a lost cancellation response is reconciled after backend restart, and an earlier committed original is recovered without another write. The qualification is a targeted Full-profile SQLite and Chromium composition. Default Core Tasks, PostgreSQL and multi-worker recovery remain outside that qualification.
+
 ## Teaching source freshness draft reconciliation
 
 Draft [#1116](https://github.com/rush86999/atom/pull/1116) at `45f0a5318`
