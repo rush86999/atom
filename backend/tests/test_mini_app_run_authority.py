@@ -495,6 +495,42 @@ class TestLegitimateRuns:
         world.broadcast_db.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_original_operation_claim_blocks_duplicate_prefetch_and_guest(self, world, monkeypatch):
+        from core import mini_app_service
+        from core.models import TaskOperationRecord
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+
+        async def observe_claim_before_prefetch(*args, **kwargs):
+            with world.Session() as db:
+                claim = db.query(TaskOperationRecord).filter_by(
+                    operation_id="run-a", operation_type="mini_app:run",
+                ).one()
+                assert claim.status == "claimed"
+                assert (claim.tenant_id, claim.workspace_id) == ("tenant-a", "ws-a")
+            return {}
+
+        prefetch = AsyncMock(side_effect=observe_claim_before_prefetch)
+        monkeypatch.setattr(mini_app_service, "_inject_data_sources", prefetch)
+        request = {"canvas_id": canvas_id}
+        context = {"user_id": "alice", "operation_id": "run-a"}
+        first = await _tool().mini_app_run(request, context)
+        assert first["success"] is True, first
+
+        for request_args in (request, {**request, "inputs": {"changed": True}}):
+            duplicate = await _tool().mini_app_run(request_args, context)
+            assert duplicate["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+            assert duplicate["action_result"] == "uncertain"
+
+        prefetch.assert_awaited_once()
+        assert len(world.runtime.calls) == 1
+        assert world.state(canvas_id).version == 2
+        assert world.counts(canvas_id)["records"] == 1
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("peer_version", [1, 7])
     async def test_stale_guest_preserves_peer_state_before_local_effects(
         self, world, monkeypatch, peer_version,

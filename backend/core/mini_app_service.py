@@ -1611,6 +1611,7 @@ async def run_stateful(
     viewer_tier: Optional[str] = None,
     initial_state: Optional[Dict[str, Any]] = None,
     expected_source_sha256: Optional[str] = None,
+    operation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run the mini-app logic once (stateful controller run).
 
@@ -1722,6 +1723,49 @@ async def run_stateful(
             if scopes is None:
                 scopes = resolve_effective_scopes(manifest, viewer=viewer, tier=viewer_tier)
 
+            source = CanvasLogicService(db).load_logic(canvas_id)
+            if source is None:
+                return {"success": False, "error": f"No logic saved for canvas {canvas_id}"}
+            logic_source = source.get("source", "")
+            if (expected_source_sha256 is not None
+                    and logic_source_sha256(logic_source) != expected_source_sha256):
+                return {"success": False, "error": "mini_app_logic_changed"}
+
+            if persist and operation_id:
+                from core.outbound_operation_claim import allocate_generic_operation_record, strict_json_value
+
+                workspace_id = frozen_scope.get("workspace_id")
+                if not workspace_id or not frozen_scope.get("tenant_id") or not strict_json_value(inputs or {}):
+                    return {
+                        "success": False,
+                        "error": "Mini-app operation scope or request could not be bound.",
+                        "error_code": "MINI_APP_OPERATION_BINDING_REQUIRED",
+                    }
+                require_canvas_write(db, canvas_id, actor)
+                allocate_generic_operation_record(
+                    db, workspace_id=workspace_id, tenant_id=canvas.tenant_id,
+                    operation_id=operation_id, action="mini_app_run", scope_id="mini-app-run",
+                    operation_type="mini_app:run",
+                    payload_hash=_json_sha256({
+                        "actor": user_id, "actor_scope": frozen_actor_scope,
+                        "canvas": canvas_id, "instance": frozen_scope, "inputs": inputs or {},
+                        "controller": logic_source_sha256(logic_source),
+                        "scopes": list(scopes), "agent": agent_id, "manifest": manifest,
+                    }),
+                )
+                try:
+                    db.commit()
+                except Exception as exc:
+                    # A duplicate or interrupted commit proves no right to
+                    # repeat prefetch or enter the guest under the same key.
+                    logger.warning("Mini-app operation claim did not complete: %s", type(exc).__name__)
+                    return {
+                        "success": False, "action_result": "uncertain", "effect": "unknown",
+                        "error": "Mini-app operation requires reconciliation.",
+                        "error_code": "MINI_APP_OPERATION_RECONCILIATION_REQUIRED",
+                    }
+                _authority_check()
+
             asset_inputs = _inject_assets(manifest, canvas.tenant_id, canvas_id)
             record_inputs = _inject_record_queries(manifest, db, canvas_id)
             # The pre-fetch injectors dispatch external integrations with
@@ -1763,13 +1807,6 @@ async def run_stateful(
             )
             policy = replace(policy, tool_whitelist=tuple(scopes))
 
-            source = CanvasLogicService(db).load_logic(canvas_id)
-            if source is None:
-                return {"success": False, "error": f"No logic saved for canvas {canvas_id}"}
-            logic_source = source.get("source", "")
-            if (expected_source_sha256 is not None
-                    and logic_source_sha256(logic_source) != expected_source_sha256):
-                return {"success": False, "error": "mini_app_logic_changed"}
             wrapped = _wrap_source(logic_source)
 
             runtime = get_miniapp_runtime()  # raises RuntimeError when FC unavailable (or docker-dev refused/unreachable)

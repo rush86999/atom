@@ -464,6 +464,7 @@ async def mini_app_run(args: Dict[str, Any], context: Dict[str, Any]) -> Dict[st
         user_id=viewer.id,
         viewer=viewer,
         persist=True,
+        **({"operation_id": str(context["operation_id"])} if context.get("operation_id") else {}),
     )
     return result
 
