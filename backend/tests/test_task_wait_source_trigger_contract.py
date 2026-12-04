@@ -6,6 +6,12 @@ This is not model quality, ordinary-login or browser qualification.
 """
 import json
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from api import assignment_routes
 from tests.test_assignment_routes import route_env
 from core.employee_adaptation import WorkAdaptationProposal
 from core.employee_work_requests import InvoiceReconciliationRequest
@@ -14,7 +20,7 @@ from core.task_lifecycle import open_unresolved_questions
 @pytest.mark.parametrize('separate_advance',[False,True])
 @pytest.mark.parametrize('missing_receiving', [False, True])
 def test_authorized_source_answer_continues_same_task(
-        route_env, tmp_path, monkeypatch, separate_advance, missing_receiving):
+        route_env, tmp_path, monkeypatch, request, separate_advance, missing_receiving):
     facts={'po.json':{'po_id':'PO-TRIGGER-63','vendor_id':'V-6','quantity':'3','unit_price':'42.50','freight':'12.75','currency':'USD'},
            'receiving.json':{'po_id':'PO-TRIGGER-63','received_quantity':'3'},
            'invoice.json':{'po_id':'PO-TRIGGER-63','invoice_id':'INV-TRIGGER-91','quantity':'3','unit_price':'42.50','freight':'12.75','currency':'USD'}}
@@ -59,7 +65,11 @@ def test_authorized_source_answer_continues_same_task(
         assert first.json()['resolved_question_ids'] == [questions_before[0]['question_id']]
         after_receiving = lifecycle.get_assignment(run_id)
         questions_after = open_unresolved_questions(lifecycle.get_task(run_id))
-        assert any('INV-TRIGGER-91' in question['question'] for question in questions_after)
+        invoice_questions = [
+            question for question in questions_after
+            if 'INV-TRIGGER-91' in question['question']
+        ]
+        assert len(invoice_questions) == 1
         assert questions_before[0]['question_id'] not in {
             question['question_id'] for question in questions_after
         }
@@ -74,10 +84,32 @@ def test_authorized_source_answer_continues_same_task(
         assert duplicate.json()['resolved_question_ids'] == []
         assert len(calls) == calls_after_receiving
         assert open_unresolved_questions(lifecycle.get_task(run_id)) == questions_after
+        # Reopen the persisted run through a new API instance and connection pool.
+        client.close()
+        engine = create_engine(f"sqlite:///{tmp_path}/routes.db")
+        request.addfinalizer(engine.dispose)
+        factory = sessionmaker(bind=engine, expire_on_commit=False)
+        db = factory()
+        request.addfinalizer(db.close)
+        monkeypatch.setattr("core.database.get_db_session", factory)
+        app = FastAPI()
+        app.include_router(assignment_routes.router)
+        user = db.get(type(route_env["users"]["lead"]), route_env["users"]["lead"].id)
+        app.dependency_overrides[assignment_routes.get_current_user] = lambda: user
+        app.dependency_overrides[assignment_routes.get_db] = lambda: db
+        client = TestClient(app)
+        request.addfinalizer(client.close)
+        resumed = client.get(f'/api/assignments/{run_id}')
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()['run_id'] == run_id
     before=len(calls)
     answer=client.post(f'/api/assignments/{run_id}/sources',json={'source':{'path':str(tmp_path/'invoice.json')},'reason':'authorized source answers the invoice question'})
     assert answer.status_code==200,answer.text
     assert answer.json()['resolved_question_ids'],answer.json()
+    if missing_receiving:
+        assert answer.json()['resolved_question_ids'] == [
+            invoice_questions[0]['question_id']
+        ]
     if separate_advance:
         extra=client.post(f'/api/assignments/{run_id}/advance',json={'use_model':True})
         assert extra.status_code==200,extra.text
