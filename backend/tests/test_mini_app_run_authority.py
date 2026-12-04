@@ -1155,6 +1155,37 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
+    async def test_delete_leaves_unpublished_bytes_untouched(self, world, entry_point):
+        from api.mini_app_routes import delete_instance_asset
+        from core.mini_app_service import _execute_storage_op
+        from core.mini_app_storage import get_mini_app_storage
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(
+            app_id=app_id, installer="alice", tenant_id="tenant-a", workspace_id="ws-a",
+        )
+        storage = get_mini_app_storage("tenant-a", canvas_id)
+        storage.store("unpublished.txt", b"retained bytes")
+
+        with world.Session() as db:
+            if entry_point == "route":
+                outcome = await delete_instance_asset(
+                    canvas_id, "unpublished.txt", db.get(User, "alice"), db,
+                )
+                assert outcome["deleted"] is False
+            else:
+                outcome = _execute_storage_op(
+                    {"op": "delete", "key": "unpublished.txt"}, storage, db,
+                    db.get(Canvas, canvas_id), db.get(MiniApp, app_id),
+                )
+                assert outcome["ok"] is False
+                assert outcome["error"] == "not_found"
+            assert storage.retrieve("unpublished.txt") == b"retained bytes"
+            assert db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).count() == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ["guest", "route"])
     async def test_unconfirmed_cloud_delete_preserves_metadata(self, world, monkeypatch, entry_point):
         from api import mini_app_routes
         from core import mini_app_storage

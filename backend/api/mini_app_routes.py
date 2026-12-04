@@ -618,6 +618,8 @@ async def delete_instance_asset(
         MiniAppAsset.tenant_id == canvas.tenant_id,
         MiniAppAsset.key == key,
     ).first()
+    if row is None:
+        return {"success": True, "key": key, "deleted": False}
     try:
         physical_key = asset_storage_key(key, row)
     except ValueError:
@@ -636,9 +638,8 @@ async def delete_instance_asset(
                 status_code=503,
                 detail="Cloud asset deletion was not confirmed.",
             ) from None
-    if row is not None:
-        db.delete(row)
-        db.commit()
+    db.delete(row)
+    db.commit()
     return {"success": True, "key": key, "deleted": ok}
 
 

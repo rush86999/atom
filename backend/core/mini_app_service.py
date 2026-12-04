@@ -2411,9 +2411,11 @@ def _execute_storage_op(
             else:
                 db.commit()
             return outcome
+        if row is None and op in {"get", "delete"}:
+            return {"op": op, "key": key, "ok": False, "error": "not_found"}
         physical_key = asset_storage_key(key, row)
         if op == "get":
-            data = storage.retrieve(physical_key) if row is not None else None
+            data = storage.retrieve(physical_key)
             if data is None:
                 return {"op": "get", "key": key, "ok": False, "error": "not_found"}
             # Base64 so binary assets (xlsx/images/pdf) round-trip losslessly
@@ -2429,7 +2431,7 @@ def _execute_storage_op(
             }
         if op == "delete":
             ok = physical_key != key or storage.delete(key)
-            if ok and row is not None:
+            if ok:
                 db.delete(row)
                 db.commit()
             return {"op": "delete", "key": key, "ok": ok}
