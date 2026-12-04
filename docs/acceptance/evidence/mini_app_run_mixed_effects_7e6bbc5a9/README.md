@@ -1,0 +1,5 @@
+# Controlled partial effect in a stateful mini-app run
+
+The isolated probe drives the ordinary mini-app tool with the existing controlled guest fixture and disables the record store. One invocation returns overall success and persists Canvas revision 2 and one asset. The record request reports `db_disabled` and no record row exists. The response does not identify the operation. The same Canvas version cannot verify whether every intended effect committed.
+
+The focused Python 3.14 result was one passing test. The verification record binds the source and probe bytes. The source comparison covered the backend core, tools and reused fixture. This captures a baseline for the remaining verifier. The test uses a controlled guest and has no live provider, external callback, or production-storage result.

@@ -1,0 +1,18 @@
+{
+  "source": "7e6bbc5a952860726b89b3ebf076b908bf82ae99",
+  "executed_worktree": "d9adc0a64b4bc33b556c21de058f65c9990e8bd0",
+  "source_sha256": {
+    "backend/core/mini_app_service.py": "fbd0763bc4a705a94de1f5fdc1996a7c9e3d5f5c4e95ac584d08f34f8fbdf19b",
+    "backend/tools/mini_app_tool.py": "0eee8c09bb336ab03365be7ea4206d69f85c37d932587e3d64f7ab10015c6845",
+    "backend/tests/test_mini_app_run_authority.py": "55aaa92850bb54b5923879e619d9a207263cac3d26d34f48081546f0489d4ff9"
+  },
+  "probe_sha256": "05945e1cbe12590f876d265c545ce630e78a74f51ec2ceea48bedf25e60ff459",
+  "result": "1 passed in 5.49s",
+  "runtime": "controlled guest, isolated SQLite and local asset storage, record store disabled",
+  "guest_invocations": 1,
+  "state_version": 2,
+  "asset_rows": 1,
+  "record_rows": 0,
+  "record_result": "db_disabled",
+  "operation_id_present": false
+}
