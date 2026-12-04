@@ -525,10 +525,11 @@ class TestLegitimateRuns:
         first = await _tool().mini_app_run(request, context)
         assert first["success"] is True, first
 
-        for request_args in (request, {**request, "inputs": {"changed": True}}):
-            duplicate = await _tool().mini_app_run(request_args, context)
-            assert duplicate["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
-            assert duplicate["action_result"] == "uncertain"
+        duplicate = await _tool().mini_app_run(request, context)
+        assert duplicate["success"] is True and duplicate["replayed"] is True
+        changed = await _tool().mini_app_run({**request, "inputs": {"changed": True}}, context)
+        assert changed["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        assert changed["action_result"] == "uncertain"
 
         prefetch.assert_awaited_once()
         assert len(world.runtime.calls) == 1
@@ -560,8 +561,10 @@ class TestLegitimateRuns:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("commit_fault", [None, "before", "after"])
-    @pytest.mark.parametrize("with_records", [False, True])
-    async def test_local_replay_reads_exact_original_commit(self, world, monkeypatch, commit_fault, with_records):
+    @pytest.mark.parametrize("effects", ["state", "records", "assets_and_records"])
+    async def test_local_replay_reads_exact_original_commit(self, world, monkeypatch, commit_fault, effects):
+        with_assets = effects == "assets_and_records"
+        with_records = effects != "state"
         from core.models import TaskOperationRecord
         from core.oracle import validate
         from core.oracle.request_expectations import build_request_expectations
@@ -574,7 +577,8 @@ class TestLegitimateRuns:
 
         async def state_only(*args, **kwargs):
             result = await execute(*args, **kwargs)
-            result.metadata["state_envelope"].pop("storage_ops")
+            if not with_assets:
+                result.metadata["state_envelope"].pop("storage_ops")
             if not with_records:
                 result.metadata["state_envelope"].pop("record_ops")
             return result
@@ -612,6 +616,7 @@ class TestLegitimateRuns:
             assert replay["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
             assert world.state(canvas_id).version == 1
             assert world.counts(canvas_id)["records"] == 0
+            assert world.counts(canvas_id)["assets"] == 0
             assert len(world.runtime.calls) == 1
             world.broadcast_state.assert_not_awaited()
             with world.Session() as db:
@@ -625,6 +630,9 @@ class TestLegitimateRuns:
         assert replay["version"] == 2
         assert replay["state"] == {"n": 1}
         assert replay["operation_id"] == "state-only"
+        if with_assets:
+            assert replay["op_results"][0]["ok"] is True
+            assert world.counts(canvas_id)["assets"] == 1
         if with_records:
             assert replay["record_results"][0]["ok"] is True
             assert world.counts(canvas_id)["records"] == 1
@@ -777,7 +785,10 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 
         assert original["success"] is guest_finishes
         after = await _tool().mini_app_run(args, context)
-        assert after["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        if guest_finishes:
+            assert after["success"] is True and after["replayed"] is True
+        else:
+            assert after["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
         guest_dispatch.assert_awaited_once()
         assert world.state(canvas_id).version == (2 if guest_finishes else 1)
 
@@ -1396,7 +1407,15 @@ class TestCompoundRunReconciliation:
         ctx = {"user_id": "alice", "operation_id": "unattributed"}
         original = await _tool().mini_app_run(args, ctx)
         assert original["success"] is True, original
+        expected = build_request_expectations(
+            "mini_app_run", args, operation_id="unattributed", tenant_id="tenant-a",
+            workspace_id="ws-a", actor_id="alice",
+        )
         if effect == "storage":
+            assert (await validate("mini_app_run", {**original, **expected})).verified
+            replay = await _tool().mini_app_run(args, ctx)
+            assert replay["success"] and replay["replayed"]
+            assert replay["op_results"] == original["op_results"]
             storage = get_mini_app_storage("tenant-a", canvas_id)
             generation, = storage.list_keys()
             assert storage.retrieve(generation) == b"hello"
@@ -1413,10 +1432,6 @@ class TestCompoundRunReconciliation:
         else:
             dispatch.assert_awaited_once()
 
-        expected = build_request_expectations(
-            "mini_app_run", args, operation_id="unattributed", tenant_id="tenant-a",
-            workspace_id="ws-a", actor_id="alice",
-        )
         assert not (await validate("mini_app_run", {**original, **expected})).verified
         retry = await _tool().mini_app_run(args, ctx)
         assert retry["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"

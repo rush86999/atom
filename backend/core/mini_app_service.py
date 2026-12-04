@@ -1108,6 +1108,30 @@ def _record_snapshot_digest(db: Session, canvas_id: str) -> Optional[str]:
     ])
 
 
+def _asset_receipt_matches(db: Session, tenant_id: str, canvas_id: str, effects: Any) -> bool:
+    from core.mini_app_storage import LocalFileSystemBackend, get_mini_app_storage
+    from core.models import MiniAppAsset
+
+    if not isinstance(effects, dict) or not effects or len(effects) > _MAX_RECEIPT_ROWS:
+        return False
+    storage = get_mini_app_storage(tenant_id, canvas_id)
+    if not isinstance(storage.backend, LocalFileSystemBackend):
+        return False
+    for key, effect in effects.items():
+        asset = db.query(MiniAppAsset).filter_by(
+            canvas_id=canvas_id, tenant_id=tenant_id, key=key,
+        ).one_or_none()
+        if (asset is None or not isinstance(effect, dict)
+                or not asset.storage_key or asset.storage_key != effect.get("storage_key")
+                or asset.content_type != effect.get("content_type")
+                or asset.size != effect.get("size")):
+            return False
+        contents = storage.retrieve(asset.storage_key)
+        if contents is None or hashlib.sha256(contents).hexdigest() != effect.get("sha256"):
+            return False
+    return True
+
+
 def _expected_state_row(db: Session, canvas_id: str, snapshot):
     from core.models import CanvasState
 
@@ -1811,13 +1835,14 @@ async def run_stateful(
                     if original is not None:
                         receipt = original.result_json or {}
                         current = _read_state_snapshot(db, canvas_id)
-                        record_matches = (
-                            receipt.get("kind") == "mini_app_state"
-                            or (receipt.get("kind") == "mini_app_state_records"
-                                and receipt.get("records_sha256") is not None
-                                and receipt["records_sha256"] == _record_snapshot_digest(db, canvas_id))
+                        records_digest = receipt.get("records_sha256")
+                        records_match = records_digest is None or records_digest == _record_snapshot_digest(db, canvas_id)
+                        asset_effects = receipt.get("asset_effects")
+                        assets_match = asset_effects is None or _asset_receipt_matches(
+                            db, frozen_scope["tenant_id"], canvas_id, asset_effects,
                         )
-                        if (record_matches
+                        if (receipt.get("kind") in {"mini_app_state", "mini_app_state_records", "mini_app_state_assets"}
+                                and records_match and assets_match
                                 and current is not None
                                 and current.tenant_id == frozen_scope["tenant_id"]
                                 and current.id == receipt.get("state_id")
@@ -1827,7 +1852,8 @@ async def run_stateful(
                                 "success": True, "replayed": True, "version": current.version,
                                 "state": current.state, "operation_id": operation_id,
                                 **({"record_results": receipt["record_results"]}
-                                   if receipt.get("kind") == "mini_app_state_records" else {}),
+                                   if records_digest is not None else {}),
+                                **({"op_results": receipt["op_results"]} if asset_effects is not None else {}),
                             }
                     return reconciliation_required
                 except Exception as exc:
@@ -2048,6 +2074,19 @@ async def run_stateful(
             # gate (parity with record_ops' db.enabled gate) AND uses the same
             # per-object cap as the REST upload path so an asset written via the
             # API isn't silently dropped when written back via storage_ops.
+            local_only = (
+                claim_id and envelope is not None and not callback_seen and not meta.get("callbacks")
+                and not any(manifest.get(key) for key in ("data_sources", "integrations", "mcp_servers"))
+            )
+            requested_assets = (envelope or {}).get("storage_ops") or []
+            requested_records = (envelope or {}).get("record_ops") or []
+            record_ops_supported = all(
+                isinstance(raw, dict) and raw.get("op") in {
+                    "append", "update", "update_many", "delete", "delete_series", "clear",
+                } for raw in requested_records
+            )
+            atomic_assets = atomic_records = False
+            asset_effects = {}
             storage_cfg = manifest.get("storage") or {}
             storage_enabled = bool(storage_cfg.get("enabled", True))
             if envelope is not None:
@@ -2059,7 +2098,15 @@ async def run_stateful(
                     "max_bytes_per_object", get_max_object_bytes()
                 )
                 storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
-                for raw_op in envelope.get("storage_ops") or []:
+                from core.mini_app_storage import LocalFileSystemBackend
+
+                atomic_assets = bool(local_only and storage_enabled and record_ops_supported and requested_assets
+                    and isinstance(storage.backend, LocalFileSystemBackend)
+                    and len(requested_assets) <= _MAX_RECEIPT_ROWS
+                    and all(isinstance(raw, dict) and raw.get("op") == "put" for raw in requested_assets))
+                atomic_records = bool(local_only and record_ops_supported and requested_records
+                                      and (not requested_assets or atomic_assets))
+                for raw_op in requested_assets:
                     if not storage_enabled:
                         op_results.append({
                             "op": raw_op.get("op") if isinstance(raw_op, dict) else "?",
@@ -2071,14 +2118,20 @@ async def run_stateful(
                     valid = _validate_storage_op(raw_op, max_bytes)
                     if valid is None:
                         logger.warning("Invalid storage_op skipped: %s", raw_op)
+                        if atomic_assets:
+                            db.rollback()
+                            return unknown_effect("storage")
                         continue
                     if persist:
                         refusal = reclaim_local_write()
                         if refusal is not None:
                             return refusal
                         outcome = _execute_storage_op(
-                            valid, storage, db, canvas, app, created_by=user_id
+                            valid, storage, db, canvas, app, created_by=user_id,
+                            **({"defer_commit": True} if atomic_assets else {}),
                         )
+                        if atomic_assets and outcome.get("ok"):
+                            asset_effects[valid["key"]] = outcome.pop("asset_effect")
                         op_results.append(outcome)
                         if outcome.get("effect") == "unknown":
                             return unknown_effect("storage")
@@ -2091,18 +2144,6 @@ async def run_stateful(
                             "ok": True,
                             "proposed": True,
                         })
-
-            local_only = (
-                claim_id and envelope is not None and not callback_seen and not meta.get("callbacks")
-                and not any(manifest.get(key) for key in ("data_sources", "integrations", "mcp_servers"))
-                and not envelope.get("storage_ops")
-            )
-            requested_records = (envelope or {}).get("record_ops") or []
-            atomic_records = bool(local_only and requested_records and all(
-                isinstance(raw, dict) and raw.get("op") in {
-                    "append", "update", "update_many", "delete", "delete_series", "clear",
-                } for raw in requested_records
-            ))
 
             # Host-mediated record store (mini-app data layer): the guest
             # proposes record_ops; the host validates and executes them against
@@ -2122,6 +2163,9 @@ async def run_stateful(
                 )
                 for raw_op in envelope.get("record_ops") or []:
                     if not store_ok:
+                        if atomic_assets:
+                            db.rollback()
+                            return unknown_effect("record")
                         record_results.append({
                             "op": raw_op.get("op") if isinstance(raw_op, dict) else "?",
                             "ok": False,
@@ -2189,8 +2233,9 @@ async def run_stateful(
                 ) != 1:
                     db.rollback()
                     return stale_state(op_results, record_results)
-                if (local_only and (not requested_records or atomic_records)
-                        and all(item.get("ok") for item in record_results)
+                if (local_only and (not requested_assets or atomic_assets)
+                        and (not requested_records or atomic_records)
+                        and all(item.get("ok") for item in op_results + record_results)
                         and strict_json_value(new_state)):
                     saved = _read_state_snapshot(db, canvas_id)
                     records_digest = _record_snapshot_digest(db, canvas_id) if atomic_records else None
@@ -2202,8 +2247,11 @@ async def run_stateful(
                     ).update({
                         TaskOperationRecord.status: SUCCEEDED,
                         TaskOperationRecord.result_json: {
-                            "kind": "mini_app_state_records" if atomic_records else "mini_app_state",
+                            "kind": ("mini_app_state_assets" if atomic_assets
+                                     else "mini_app_state_records" if atomic_records else "mini_app_state"),
                             "state_id": saved.id,
+                            **({"asset_effects": asset_effects, "op_results": op_results}
+                               if atomic_assets else {}),
                             **({"records_sha256": records_digest, "record_results": record_results}
                                if atomic_records else {}),
                             "canvas_id": canvas_id, "app_id": frozen_scope["mini_app_id"],
@@ -2293,6 +2341,8 @@ def _execute_storage_op(
     canvas: Any,
     app: Any,
     created_by: Optional[str] = None,
+    *,
+    defer_commit: bool = False,
 ) -> Dict[str, Any]:
     """Execute a validated storage op against the backend + rows.
 
@@ -2333,8 +2383,15 @@ def _execute_storage_op(
                 row.storage_key = generation
                 row.content_type = valid_op.get("content_type")
                 row.size = len(valid_op["data"])
-            db.commit()
-            return {"op": "put", "key": key, "ok": True, "uri": uri}
+            outcome = {"op": "put", "key": key, "ok": True, "uri": uri}
+            if defer_commit:
+                outcome["asset_effect"] = {
+                    "storage_key": generation, "sha256": hashlib.sha256(valid_op["data"]).hexdigest(),
+                    "size": len(valid_op["data"]), "content_type": valid_op.get("content_type"),
+                }
+            else:
+                db.commit()
+            return outcome
         if op == "get":
             data = storage.retrieve(physical_key)
             if data is None:
