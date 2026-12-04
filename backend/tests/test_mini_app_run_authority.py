@@ -1451,7 +1451,12 @@ class TestCompoundRunReconciliation:
         args = {"canvas_id": canvas_id}
         ctx = {"user_id": "alice", "operation_id": "unattributed"}
         original = await _tool().mini_app_run(args, ctx)
-        assert original["success"] is True, original
+        if effect == "callback":
+            assert original["success"] is False
+            assert original["action_result"] == "uncertain"
+            assert original["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        else:
+            assert original["success"] is True, original
         expected = build_request_expectations(
             "mini_app_run", args, operation_id="unattributed", tenant_id="tenant-a",
             workspace_id="ws-a", actor_id="alice",

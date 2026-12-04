@@ -2029,6 +2029,7 @@ async def run_stateful(
                 }
 
             new_state = current_state
+            receipt_written = False
             op_results: List[Dict[str, Any]] = []
             record_results: List[Dict[str, Any]] = []
 
@@ -2281,6 +2282,7 @@ async def run_stateful(
                     if updated != 1:
                         db.rollback()
                         return unknown_effect("state")
+                    receipt_written = True
                 try:
                     db.commit()
                 except Exception as exc:  # the database may have committed
@@ -2297,7 +2299,7 @@ async def run_stateful(
                     await _broadcast_db(user_id, canvas_id, record_results)
 
             return {
-                "success": True,
+                **(reconciliation_required if claim_id and not receipt_written else {"success": True}),
                 "stdout": stdout,
                 "stderr": stderr,
                 "exit_code": exit_code,
