@@ -673,3 +673,15 @@ Use the matching-value, conflicting-value, and missing/ambiguous controls agains
 [#1184](https://github.com/rush86999/atom/pull/1184) passed 17 trusted required checks at `303028948` and squash-merged to main as `fac668fe0`. The merge has parent `46e581ac7` and tree `12cdf6b9f5a7ec5c00aa957a01e3b656624a1b60`, matching the reviewed preview. [Main CI](https://github.com/rush86999/atom/actions/runs/47427939615) and [Docker Build](https://github.com/rush86999/atom/actions/runs/47427939695) are queued. This ships the packaging fix in source; no wheel publication or deployment was performed.
 
 On the new main, the reviewed diffs of #1185, #1187, #1188, and #1178 still integrate cleanly. Their preview trees are respectively `eb37b3ecc75155e91583b9fad47cb00933fa424a`, `1f9660cd065bbf2ea8788c87700acb2a1993adee`, `c80a7903774321fb85e8434cec72dc2a00403d38`, and `8416ee5bd080c3f669dc398125b015eb3cd2fd62`. Each still needs exact-head required checks and a fresh main/tree readback before merge.
+
+### Supplier reply integration preview
+
+On main `fac668fe01`, the projected margin tree is `eb37b3ecc` and the
+projected supplier-reply tree is `ac80565d9`, using the verified common
+ancestor `19e4da9d5`. The complete binary diff from the projected margin
+tree to the projected supplier tree equals the diff from the original
+margin head `5b4338a72` to the tested supplier head `e9c7f7f2f`. The
+preview also preserves main's workflow and CI fixture bytes. Once #1185
+lands, compare its merged tree against the margin preview and re-resolve
+against the latest main before retargeting #1186. The controlled reply
+proof still requires hosted checks on its eventual main-target head.
