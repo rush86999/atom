@@ -350,3 +350,52 @@ def test_actual_process_successor_crash_after_recovery_claim_wakes_at_lease(
     assert recovered["open_questions"] == [], recovered
     assert recovered["run_id"] == run_id
     assert recovered["objective"] == started["objective"]
+
+
+def test_repeated_source_wait_survives_independent_processes(tmp_path):
+    _require_python()
+    scratch = tmp_path / "repeated-wait"
+    _write_facts(scratch)
+
+    proc, started, _ = _spawn(scratch, "start-missing-receiving")
+    assert proc.returncode == 0, _fail_message(proc, started)
+    run_id = started["run_id"]
+    receiving, = started["open_questions"]
+    assert "confirms receiving" in receiving["question"]
+
+    proc, first, _ = _spawn(scratch, "source-receiving", run_id=run_id)
+    assert proc.returncode == 0, _fail_message(proc, first)
+    assert first["source_response_status"] == 200, first
+    assert first["source_response"]["resolved_question_ids"] == [receiving["question_id"]]
+    invoice, = first["open_questions"]
+    assert invoice["question_id"] != receiving["question_id"]
+    assert INVOICE in invoice["question"]
+    assert first["reconciliations"] == []
+
+    proc, waiting, _ = _spawn(scratch, "startup-recover", run_id=run_id)
+    assert proc.returncode == 0, _fail_message(proc, waiting)
+    assert waiting["open_questions"] == [invoice]
+    assert waiting["adaptation_calls"] == 0
+    assert waiting["reconciliations"] == []
+
+    proc, duplicate, _ = _spawn(scratch, "source-receiving", run_id=run_id)
+    assert proc.returncode == 0, _fail_message(proc, duplicate)
+    assert duplicate["source_response_status"] == 200, duplicate
+    assert duplicate["source_response"]["resolved_question_ids"] == []
+    assert duplicate["adaptation_calls"] == 0
+    assert duplicate["open_questions"] == [invoice]
+
+    proc, finished, _ = _spawn(scratch, "source-complete", run_id=run_id)
+    assert proc.returncode == 0, _fail_message(proc, finished)
+    assert finished["source_response_status"] == 200, finished
+    assert finished["source_response"]["resolved_question_ids"] == [invoice["question_id"]]
+    phases = (started, first, waiting, duplicate, finished)
+    assert len({phase["pid"] for phase in phases}) == len(phases)
+    assert {phase["assignment_id"] for phase in phases} == {started["assignment_id"]}
+    assert started["assignment_id"]
+    assert {phase["objective"] for phase in phases} == {started["objective"]}
+    result, = _reconciliations(finished)
+    assert result["result_value"] == EXPECTED_TOTAL
+    assert finished["status"] == "completed"
+    assert finished["open_questions"] == []
+    assert finished["adaptation_calls"] == 1
