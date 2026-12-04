@@ -22,7 +22,11 @@ from core.auth import User, get_current_user
 from core.blueprint_sanitizer import strip_credentials
 from core.database import get_db
 from core.mini_app_db_service import DEFAULT_MAX_RECORD_BYTES, db_store_enabled
-from core.mini_app_storage import get_max_object_bytes, get_mini_app_storage
+from core.mini_app_storage import (
+    StorageMutationUnconfirmed,
+    get_max_object_bytes,
+    get_mini_app_storage,
+)
 from core.models import Canvas, CanvasLogic, MiniApp, MiniAppAsset
 from core.models import UserRole
 from core.security.rbac import user_meets_role
@@ -580,7 +584,14 @@ async def delete_instance_asset(
     _require_instance_owner(canvas, current_user)
     _freeze_instance_write(db, canvas, current_user)  # before storage effect
     storage = get_mini_app_storage(canvas.tenant_id, canvas_id)
-    ok = storage.delete(key)
+    try:
+        ok = storage.delete(key)
+    except StorageMutationUnconfirmed:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Cloud asset deletion was not confirmed.",
+        ) from None
     row = db.query(MiniAppAsset).filter(
         MiniAppAsset.canvas_id == canvas_id,
         MiniAppAsset.key == key,

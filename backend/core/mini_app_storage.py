@@ -35,6 +35,10 @@ MINIAPP_STORAGE_MAX_OBJECT_BYTES = "MINIAPP_STORAGE_MAX_OBJECT_BYTES"
 DEFAULT_MAX_OBJECT_BYTES = 50 * 1024 * 1024  # 50 MiB
 
 
+class StorageMutationUnconfirmed(RuntimeError):
+    """The backend could not confirm whether the storage mutation took effect."""
+
+
 class StorageBackend(Protocol):
     """Storage backend contract used by MiniAppStorage."""
 
@@ -145,7 +149,9 @@ class S3StorageBackend:
             return None
 
     def delete(self, key: str) -> bool:
-        return self._svc.delete_object(self._key(key))
+        if not self._svc.delete_object(self._key(key)):
+            raise StorageMutationUnconfirmed("Cloud asset deletion was not confirmed")
+        return True
 
     def exists(self, key: str) -> bool:
         return self._svc.check_exists(self._key(key))
