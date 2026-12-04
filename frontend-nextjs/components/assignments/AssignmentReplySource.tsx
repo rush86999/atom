@@ -16,16 +16,18 @@ export function AssignmentReplySource({
   questionId,
   taskVersion,
   replySourceBound,
+  expectedAnswerKind,
 }: {
   runId: string;
   questionId: string;
   taskVersion: number;
   replySourceBound?: boolean;
+  expectedAnswerKind?: 'text' | 'number' | 'boolean';
 }) {
   const [mailboxes, setMailboxes] = useState<Mailbox[] | null>(null);
   const [connection, setConnection] = useState("");
   const [sender, setSender] = useState("");
-  const [kind, setKind] = useState("text");
+  const [kind, setKind] = useState(expectedAnswerKind || "text");
   const [deadline, setDeadline] = useState("");
   const [pending, setPending] = useState<AssignmentReplySourceInput | null>(null);
   const [result, setResult] = useState<{ correlation_token: string; expires_at: string; answer_kind: string } | null>(null);
@@ -122,7 +124,7 @@ export function AssignmentReplySource({
             <input className={field} type="email" required value={sender} onChange={(event) => setSender(event.target.value)} />
           </label>
           <label>Answer type
-            <select className={field} value={kind} onChange={(event) => setKind(event.target.value)}>
+            <select className={field} value={kind} disabled={Boolean(expectedAnswerKind)} onChange={(event) => setKind(event.target.value as typeof kind)}>
               <option value="text">Text</option>
               <option value="number">Number</option>
               <option value="boolean">True or false</option>

@@ -32,7 +32,7 @@ from tests.test_workflow_event_source_registration import source_world
 
 
 @pytest.mark.parametrize("delivery", [
-    "sealed", "employee", "changed_wait", "webhook", "catchup", "restart",
+    "sealed", "employee", "typed", "changed_wait", "webhook", "catchup", "restart",
     pytest.param("served", marks=pytest.mark.skipif(
         os.getenv("ATOM_ASSIGNMENT_REPLY_BROWSER") != "1",
         reason="explicit isolated served assignment browser world required",
@@ -78,8 +78,19 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             adapter="test.wait_bound_price", effect="read_only",
         )],
     )
+    if delivery == "typed":
+        plan["steps"] = [new_step(
+            step_id="price", title="Await price", operation_type="retrieve",
+            adapter="assignment.wait", effect="read_only",
+            inputs={
+                "fact": "supplier unit price", "subject": "SC-1",
+                "party": "vendor@example.invalid", "correlation_id": "original-wait",
+                "expected_answer_type": "price", "blocks_operation": "quote_calculation",
+            },
+        )]
+
     continuations = []
-    if delivery == "employee":
+    if delivery in ("employee", "typed"):
         plan["provenance"].update(started_from="employee_objective", use_model=True)
         plan["completion_criteria"] = [{
             "criterion_id": "business_result:supplier-quote", "kind": "business_result",
@@ -113,7 +124,12 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     run_id = admitted["data"]["run_id"]
     asyncio.run(executor.execute(run_id))
     task = lifecycle.get_task(run_id)
-    question = task["task_revision"]["unresolved"][0]
+    if delivery == "typed":
+        assert not task["task_revision"]["unresolved"]
+        question = {"question_id": "price"}
+        assert runs.get_run(run_id)["waiting_on"]["assignment_wait"]["question_id"] is None
+    else:
+        question = task["task_revision"]["unresolved"][0]
     kwargs = dict(
         actor_id="owner", connection_id="connection",
         registration_id=enrollment["operation_id"], event_type="message.created",
@@ -206,6 +222,10 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         payload = browser_setup["input"]
 
     with TestClient(app) as client:
+        if delivery == "typed":
+            assert client.post(endpoint, json={
+                **payload, "expected_sender": "other@example.invalid",
+            }).status_code == 409
         setup = client.post(endpoint, json=payload)
         assert setup.status_code == 200, setup.text
         assert setup.headers["Cache-Control"] == "no-store"
@@ -218,9 +238,10 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         assert readback.status_code == 200
         assert readback.headers["Cache-Control"] == "no-store"
         assert readback.json() == {**result, "answer_kind": "number"}
-        public_gap = executor.status(run_id)["open_gaps"][0]
-        assert public_gap["verified_reply_source_bound"] is True
-        assert "verified_source_binding" not in public_gap
+        public = executor.status(run_id)
+        public_wait = (public["assignment"]["steps"][0] if delivery == "typed" else public["open_gaps"][0])
+        assert public_wait["verified_reply_source_bound"] is True
+        assert "verified_source_binding" not in public_wait
         assert client.post(endpoint, json={**payload, "answer_kind": "text"}).status_code == 409
         app.dependency_overrides[assignment_routes.get_current_user] = lambda: SimpleNamespace(id="peer", workspace_id="workspace", tenant_id="tenant")
         assert client.post(endpoint, json=payload).status_code == 404
@@ -228,8 +249,13 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     assert lifecycle.get_task(run_id) == bound_task
     token = result["correlation_token"]
     key = "assignment_observation_wait:" + hashlib.sha256(token.encode("ascii")).hexdigest()
-    current = lifecycle.get_task(run_id)["task_revision"]["unresolved"][0]
-    assert current["status"] == "open"
+    current_task = lifecycle.get_task(run_id)
+    if delivery == "typed":
+        current = current_task["assignment"]["steps"][0]
+        assert current["status"] == "waiting"
+    else:
+        current = current_task["task_revision"]["unresolved"][0]
+        assert current["status"] == "open"
     binding = current["verified_source_binding"]
     assert binding["wait_correlation_id"] == "original-wait"
     assert binding["expected_sender"] == "vendor@example.invalid"
@@ -348,6 +374,13 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         return {"status": results[0]["status"]}
 
     waiting = lifecycle.get_task(run_id)
+    if delivery == "typed":
+        manual = executor.record_external_response(
+            run_id, "original-wait", response="12.50",
+            source="vendor@example.invalid", reply_id="manual-price",
+        )
+        assert manual["status"] == "reply_scope_conflict"
+        assert lifecycle.get_task(run_id) == waiting
     assert accept("wrong-sender", "unrelated@example.invalid", "Answer: 12.50")["status"] == "ignored"
     assert accept("incomplete-answer", "vendor@example.invalid", "Answer: later")["status"] == "ignored"
     assert lifecycle.get_task(run_id) == waiting
@@ -402,7 +435,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             occurred["different-reply"] = expiry - timedelta(seconds=1)
             assert accept("different-reply", "vendor@example.invalid", "Answer: 99.00")["status"] == "ignored"
     assert lifecycle.get_task(run_id) == executed
-    assert continuations == ([run_id] if delivery == "employee" else []), {
+    assert continuations == ([run_id] if delivery in ("employee", "typed") else []), {
         "status": executed["assignment"]["status"],
         "evidence": executor._unconsumed_evidence_key(executed),
         "marker": executed["assignment"].get("evidence_recovery"),

@@ -1391,6 +1391,24 @@ export function AssignmentPanel({
             </div>
           ) : null}
 
+          {step?.adapter === "assignment.wait" && step.status === "waiting"
+          && step.waiting.typed_binding === true
+          && detail.can_assign_question_recipient && detail.task_version ? (
+            <AssignmentReplySource
+              key={`${detail.run_id}:${step.step_id}:${String(step.waiting.correlation_id)}`}
+              runId={detail.run_id}
+              questionId={step.step_id}
+              taskVersion={detail.task_version}
+              replySourceBound={step.verified_reply_source_bound}
+              expectedAnswerKind={
+                ["price", "amount", "quantity"].includes(String(step.waiting.expected_answer_type))
+                  ? "number"
+                  : ["confirmation", "eligibility"].includes(String(step.waiting.expected_answer_type))
+                    ? "boolean" : "text"
+              }
+            />
+          ) : null}
+
           {invoiceCommitmentSteps.map((invoiceStep) => {
             const operation = (detail.operations || []).find(
               (item) =>

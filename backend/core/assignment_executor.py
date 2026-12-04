@@ -5888,6 +5888,12 @@ class AssignmentExecutor:
                         "identity was not used to resume work."),
                 })
 
+            if step.get("verified_source_binding") and source_claim is None:
+                raise _ExternalReplyStop({
+                    "status": "reply_scope_conflict",
+                    "message": "This wait requires a reply from its verified mailbox.",
+                })
+
             typed_binding = bool(waiting.get("typed_binding"))
             expected_type = str(
                 waiting.get("expected_answer_type") or "").strip()
