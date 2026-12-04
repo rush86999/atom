@@ -393,3 +393,20 @@ secrets manager. Webhook troubleshooting points to the registered health
 route and checks secret presence without printing its value. External URLs,
 section anchors, broader editorial accuracy and live webhook behavior
 remain outside this check.
+
+Verified clean previews against main `f60798a36`:
+
+| PR | Reviewed merge tree | Scope |
+|---|---|---|
+| #1165 | `47b38300e3927578d5979f1e77d42ec01a7cda73` | Tested backend bytes preserved. Preview delta is CI and Docker concurrency. |
+| #1166 | `27cf57b9b0e80e9996835d0595a3fc44ba5cbb5b` | Reviewed runtime and test bytes preserved. Preview delta is CI and Docker concurrency. |
+| #1167 | `2471371ef2e6e4fe9dee9aa6f36781a32a1f0dd0` | Graduation audit language only. |
+| #1168 | `cfd3ff8af677e36fd407a44a73f8f07b5dbc82bd` | Mutation inventory report prose generator only. |
+| #1169 | `6eb952eeec4c5e98db33a6d4e27fa08d032bf43b` | Ten reference docs. All 15 checked Markdown section links resolve. |
+
+The final #1169 head has [CI](https://github.com/rush86999/atom/actions/runs/47233981586)
+and [Docker](https://github.com/rush86999/atom/actions/runs/47233981687) runs.
+The isolated backend suite for #1163 passed its hosted information-wait and
+source-trigger controls. Its final backend and Quickstart gates remain queued.
+Re-resolve the current main and exact PR head before using any preview for
+a merge. Required check results and the review decision remain separate gates.
