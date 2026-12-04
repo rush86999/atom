@@ -18,7 +18,7 @@ jobs:
         ports:
           - 5432/tcp
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U atom_test -d atom_repeated_wait_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -58,6 +58,21 @@ jobs:
               schema_setup,
               '    assert engine.dialect.name == "postgresql", engine.dialect.name\n'
               + schema_setup,
+          )
+          model_import = "    from core.models import Base, User"
+          assert text.count(model_import) == 1
+          text = text.replace(model_import, "    from core.models import Base, Tenant, User, Workspace")
+          user_setup = '        user = db.get(User, "lead-1")'
+          assert text.count(user_setup) == 1
+          text = text.replace(
+              user_setup,
+              '        if db.get(Tenant, "tenant-1") is None:\n'
+              '            db.add(Tenant(id="tenant-1", name="Fixture", subdomain="fixture"))\n'
+              '            db.flush()\n'
+              '        if db.get(Workspace, "ws-1") is None:\n'
+              '            db.add(Workspace(id="ws-1", name="Fixture", tenant_id="tenant-1"))\n'
+              '            db.flush()\n'
+              + user_setup,
           )
           worker.write_text(f'__file__ = {str(source)!r}\nexec(compile({text!r}, __file__, "exec"))\n')
           proof.WORKER = worker
