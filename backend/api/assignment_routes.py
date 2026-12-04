@@ -3926,12 +3926,25 @@ async def record_assignment_response(
         # Deterministic discovery within an employee objective retains its
         # selected mode. An explicit plan answer does not authorize a model.
         if _answer_model_enabled(assignment):
-            llm = _employee_llm(current_user, db)
-            rounds = await _advance_employee_work(
-                executor, run_id, llm, max_rounds=1,
-                deadline_seconds=180.0,
-                provider_model=_employee_provider_model(),
-                allow_completed_evidence=True)
+            async def continue_work():
+                return await _advance_employee_work(
+                    executor, run_id, _employee_llm(current_user, db), max_rounds=1,
+                    deadline_seconds=180.0,
+                    provider_model=_employee_provider_model(),
+                    allow_completed_evidence=True)
+
+            from core.task_lifecycle import open_unresolved_questions
+
+            record = executor.lifecycle.get_task(run_id) or {}
+            if ((assignment.get("provenance") or {}).get("started_from")
+                    == "employee_objective"
+                    and assignment.get("status") != "completed"
+                    and not open_unresolved_questions(record)):
+                outcome = await executor._recover_accepted_evidence(
+                    run_id, continue_work=continue_work)
+                rounds = (outcome or {}).get("rounds", [])
+            else:
+                rounds = await continue_work()
             if rounds:
                 return {**resumed, "adaptive_rounds": rounds}
     return resumed
