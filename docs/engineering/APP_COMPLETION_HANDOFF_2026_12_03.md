@@ -360,3 +360,22 @@ configuration, database or credential files were copied by this method.
 
 All three used Python 3.14, scratch storage and controlled transport.
 Combined-source browser replay and actual provider operations remain open.
+
+### Profile and mutation inventory verification
+
+The controlled Python 3.14 Core profile and nested autonomy isolation
+selection passed 60 tests. Two frontend Jest suites passed six Learning
+and Audit Trail profile checks from the tracked main files with existing
+dependencies. These are release-surface controls. Full-profile browser
+journeys remain open. Local results:
+`/private/tmp/atom-core-profile-314.kafemO/result.log` and
+`/private/tmp/atom-frontend-profile.9NEBjg/final.log`.
+
+The static mutation inventory for main `f60798a36` counted 94 baseline
+registered actions, including 27 declared mutations of which 26 have
+registered verifiers, and 865 mutating HTTP routes. A registered verifier
+or a scanned route alone cannot establish runtime qualification.
+[PR #1168](https://github.com/rush86999/atom/pull/1168) corrects the
+report generator's old hardcoded prose count. The regenerated report
+agrees with its computed count of 94. Retained inventory:
+`/private/tmp/atom-mutation-inventory-current.Gb6B62/report/`.
