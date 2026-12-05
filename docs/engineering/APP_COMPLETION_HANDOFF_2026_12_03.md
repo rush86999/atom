@@ -1803,3 +1803,5 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3.11 -m pytest -c /dev/null --noconftest 
 ```
 
 Benchmark JSON SHA-256: `757f3e780ecf63fa8c0ec563a66353e496cd1f0a5233e8acba6ed69666e8ca41`. The larger list had a 278 ms maximum despite its 7 ms median. Hosted throughput, cold starts, concurrent browser users, provider latency and comparative performance remain unmeasured.
+
+The [scoped agent-list loopback baseline](../acceptance/evidence/goal17_scoped_agent_list_loopback_20261205/README.md) verifies the exact authorized result on all 288 measured HTTP responses. At one, four and eight concurrent clients, p95 increased from 3.96 to 13.95 to 33.47 ms. This is a local single-process baseline for Goal 17; general and comparative performance remain open.
