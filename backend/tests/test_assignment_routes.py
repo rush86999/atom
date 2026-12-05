@@ -5414,9 +5414,10 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert artifact.read_bytes() == original_bytes
         assert called == ["await_evidence", "await_evidence"] + ([] if restart else ["quote_calculation"])
 
+@pytest.mark.parametrize("model_available", [True, False])
 @pytest.mark.parametrize("value,expected", [("11.40", "120.50"), ("0", "106.25")])
 def test_quote_waits_for_owner_freight_and_resumes_original(
-        route_env, tmp_path, monkeypatch, value, expected):
+        route_env, tmp_path, monkeypatch, value, expected, model_available):
     from core.task_lifecycle import open_unresolved_questions
 
     _scotch_catalog(route_env, tmp_path, monkeypatch)
@@ -5427,6 +5428,7 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
         "gross_margin": {"value": "0.20"},
     }, context={"customer": "Acme"})
     calls = []
+    transport_available = model_available
 
     async def discovery(context, **kwargs):
         return {
@@ -5460,6 +5462,22 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
             },
         })
 
+    from api import assignment_routes as routes
+
+    original_adaptation = routes.propose_adaptation
+
+    async def adapt(*args, **kwargs):
+        if transport_available:
+            return await original_adaptation(*args, **kwargs)
+        calls.append("unavailable")
+        return {
+            "proposal": {"decision": "retain"},
+            "source": "deterministic",
+            "technical_fallback": True,
+            "errors": ["provider unavailable"],
+        }
+
+    monkeypatch.setattr(routes, "propose_adaptation", adapt)
     monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL", "ollama:fixture")
     monkeypatch.setattr("api.assignment_routes.propose_employee_work", discovery)
     monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *_: object())
@@ -5505,6 +5523,7 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
     assert len(calls) == calls_while_waiting
     assert open_unresolved_questions(lifecycle.get_task(run_id)) == [question]
 
+    transport_available = True
     accepted = client.post(url, json=answer)
     assert accepted.status_code == 200, accepted.text
     record = lifecycle.get_task(run_id)
