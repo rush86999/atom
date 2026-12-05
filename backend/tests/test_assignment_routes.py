@@ -799,8 +799,9 @@ def test_supervisor_assignment_rechecks_requester_source_grant(
         "user_id"] == "lead-1"
 
 
+@pytest.mark.parametrize("owned_launch", [False, True], ids=["legacy", "owned"])
 def test_bounded_taught_method_job_with_wait_and_draft(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, owned_launch):
     import docx
     from core.student_learning_service import (
         deliver_teacher_lesson, list_agent_lessons,
@@ -844,6 +845,7 @@ def test_bounded_taught_method_job_with_wait_and_draft(
 
     response = route_env["client"].post("/api/assignments", json={
         "objective": "Prepare the bounded review package using the taught method",
+        **({"idempotency_key": "bounded-review-draft"} if owned_launch else {}),
         "agent_id": agent_id,
         "sources": [
             {
@@ -915,6 +917,29 @@ def test_bounded_taught_method_job_with_wait_and_draft(
     assert "Regards" in draft["body"]
     assert "24" in draft["body"]
     assert draft["subject"].startswith("[Review]")
+
+    run_id = body["run_id"]
+    output, = (item for item in completed["deliverables"] if item["kind"] == "email_draft")
+    url = f"/api/assignments/{run_id}/deliverables/{output['deliverable_id']}/download"
+    saved = route_env["client"].get(url)
+    assert saved.status_code == (200 if owned_launch else 404), saved.text
+    if owned_launch:
+        assert saved.headers["cache-control"] == "no-store"
+        assert saved.headers["content-disposition"] == 'attachment; filename="email-draft.txt"'
+        assert saved.text == f"Subject: {draft['subject']}\n\n{draft['body']}"
+        from api.assignment_routes import _saved_email_draft_response
+        from fastapi import HTTPException
+
+        changed = copy.deepcopy(internal)
+        saved_step = next(step for step in changed["steps"] if step["adapter"] == "email.draft")
+        saved_step["result"]["draft"]["body"] = "Changed after the receipt"
+        with pytest.raises(HTTPException) as unverified:
+            _saved_email_draft_response(changed, output["deliverable_id"])
+        assert unverified.value.status_code == 409
+    with monkeypatch.context() as scoped:
+        scoped.setitem(route_env["current"], "user", route_env["users"]["member"])
+        assert route_env["client"].get(url).status_code == 404
+    assert route_env["calls"]["send"] == 0
 
     # Rebuild the executor from durable state only.
     rebuilt = AssignmentExecutor(TaskLifecycle(
@@ -5495,6 +5520,41 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert replayed_quote["result"] == quote["result"]
         assert artifact.read_bytes() == original_bytes
         assert called == ["await_evidence", "await_evidence"] + ([] if restart else ["quote_calculation"])
+
+
+def test_external_reply_returns_status_after_adaptive_round(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from api import assignment_routes as routes
+
+    before = {"run_id": "original", "assignment": {"status": "blocked"}}
+    after = {"run_id": "original", "assignment": {"status": "waiting"}}
+    rounds = [{"execution_status": "waiting"}]
+
+    async def resume(_):
+        return before
+
+    async def advance(*args, **kwargs):
+        return rounds
+
+    executor = SimpleNamespace(
+        record_external_response=lambda *args, **kwargs: {"status": "resumed"},
+        lifecycle=SimpleNamespace(get_task=lambda _: {"assignment": after["assignment"]}),
+        resume=resume,
+        status=lambda _: after,
+    )
+    monkeypatch.setattr(routes, "_scoped_run", lambda *args: {})
+    monkeypatch.setattr(routes, "_executor", lambda _: executor)
+    monkeypatch.setattr(routes, "_answer_model_enabled", lambda _: True)
+    monkeypatch.setattr(routes, "_employee_llm", lambda *args: None)
+    monkeypatch.setattr(routes, "_advance_employee_work", advance)
+    result = asyncio.run(routes.record_assignment_response(
+        "original", "response-scope",
+        routes.AssignmentExternalResponse(response="Confirmed"),
+        current_user=SimpleNamespace(id="owner"), db=None,
+    ))
+    assert result == {**after, "adaptive_rounds": rounds}
+
 
 @pytest.mark.parametrize("peer_change", [False, True])
 def test_route_marker_does_not_invalidate_next_evidence_read(

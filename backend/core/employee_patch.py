@@ -561,6 +561,7 @@ def apply_plan_patch(
     patch: Any,
     *,
     rationale: Optional[str] = None,
+    bind_employee_work: bool = False,
 ) -> Dict[str, Any]:
     """Adopt one patch atomically through the existing task lifecycle CAS."""
     record = lifecycle.get_task(run_id)
@@ -865,6 +866,10 @@ def apply_plan_patch(
         }
         new_plan["patch_registry"] = patch_registry
         new_plan["updated_at"] = _utc_now_iso()
+        if bind_employee_work:
+            from core.canvas_capability_service import bind_adopted_employee_work
+
+            bind_adopted_employee_work(new_plan)
         try:
             validate_assignment(new_plan)
         except Exception as exc:  # noqa: BLE001

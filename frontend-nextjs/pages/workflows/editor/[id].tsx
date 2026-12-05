@@ -28,6 +28,20 @@ const invoiceRequestStorageKey = async (invoiceNumber: string) => {
     return `atom.invoice-launch.pending.${fingerprint}`;
 };
 
+type InvoiceOwnerOption = { id: string; label: string };
+
+const invoiceLaunchRequest = (stored: string | null, owner: string | null) => {
+    if (!stored) return { key: crypto.randomUUID(), owner };
+    // Previous releases stored only the request UUID and used the current user.
+    const prior = /^[0-9a-f-]{36}$/i.test(stored)
+        ? { key: stored, owner: null }
+        : JSON.parse(stored);
+    if (typeof prior?.key !== 'string' || !prior.key || prior.owner !== owner) {
+        throw new Error('Retry the same invoice with its original account owner.');
+    }
+    return { key: prior.key, owner };
+};
+
 const mapStepTypeToNode = (stepType: string): string => {
     switch (stepType) {
         case 'agent_execution': return 'agent';
@@ -139,6 +153,10 @@ export default function WorkflowEditorPage() {
 
     // Run flow: parameter entry dialog generated from the template's inputs.
     const [templateInputs, setTemplateInputs] = useState<any[]>([]);
+    const [invoiceOwners, setInvoiceOwners] = useState<InvoiceOwnerOption[] | null>(null);
+    const [invoiceOwnerError, setInvoiceOwnerError] = useState(false);
+    const [invoiceOwner, setInvoiceOwner] = useState('');
+
     const [runOpen, setRunOpen] = useState(false);
     const [paramValues, setParamValues] = useState<Record<string, string>>({});
     const [isRunning, setIsRunning] = useState(false);
@@ -401,7 +419,32 @@ export default function WorkflowEditorPage() {
         }
     };
 
+    useEffect(() => {
+        if (!isStockInvoice || !runOpen) return;
+        const controller = new AbortController();
+        const token = localStorage.getItem('auth_token');
+        fetch(`/api/workflow-templates/${STOCK_INVOICE_TEMPLATE}/account-owner-options`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            signal: controller.signal,
+        }).then(async response => {
+            if (!response.ok) throw new Error('Owner options unavailable');
+            const options = await response.json();
+            if (!Array.isArray(options) || !options.every(option =>
+                typeof option?.id === 'string' && option.id
+                && typeof option.label === 'string' && option.label)) {
+                throw new Error('Owner options unavailable');
+            }
+            if (!controller.signal.aborted) setInvoiceOwners(options);
+        }).catch(() => {
+            if (!controller.signal.aborted) setInvoiceOwnerError(true);
+        });
+        return () => controller.abort();
+    }, [isStockInvoice, runOpen]);
+
     const openRunDialog = () => {
+        setInvoiceOwner('');
+        setInvoiceOwners(null);
+        setInvoiceOwnerError(false);
         setParamValues(
             Object.fromEntries(
                 templateInputs.map(i => [i.name, i.default_value != null ? String(i.default_value) : ''])
@@ -424,14 +467,21 @@ export default function WorkflowEditorPage() {
             return;
         }
 
+        if (isStockInvoice && (!invoiceOwners || (invoiceOwner
+                && !invoiceOwners.some(option => option.id === invoiceOwner)))) return;
+
         setIsRunning(true);
         try {
             let pendingInvoiceKey: string | undefined;
+            let pendingInvoiceValue: string | undefined;
             let requestKey: string | undefined;
             if (isStockInvoice) {
                 pendingInvoiceKey = await invoiceRequestStorageKey(paramValues.invoice_number ?? '');
-                requestKey = sessionStorage.getItem(pendingInvoiceKey) ?? crypto.randomUUID();
-                sessionStorage.setItem(pendingInvoiceKey, requestKey);
+                const pending = invoiceLaunchRequest(
+                    sessionStorage.getItem(pendingInvoiceKey), invoiceOwner || null);
+                requestKey = pending.key;
+                pendingInvoiceValue = JSON.stringify(pending);
+                sessionStorage.setItem(pendingInvoiceKey, pendingInvoiceValue);
             }
 
             const token = localStorage.getItem('auth_token');
@@ -442,7 +492,10 @@ export default function WorkflowEditorPage() {
                     ...(requestKey ? { 'Idempotency-Key': requestKey } : {}),
                     ...(token ? { 'Authorization': `Bearer ${token}` } : {})
                 },
-                body: JSON.stringify(paramValues)
+                body: JSON.stringify(isStockInvoice ? {
+                    ...paramValues,
+                    account_owner_user_id: invoiceOwner || null,
+                } : paramValues)
             });
             const data = await res.json().catch((): null => null);
 
@@ -454,7 +507,9 @@ export default function WorkflowEditorPage() {
                 if (data?.success !== true || !asNonEmptyString(data.execution_id)) {
                     throw new Error('Invoice launch could not be confirmed. Retry the same invoice.');
                 }
-                sessionStorage.removeItem(pendingInvoiceKey);
+                if (sessionStorage.getItem(pendingInvoiceKey) === pendingInvoiceValue) {
+                    sessionStorage.removeItem(pendingInvoiceKey);
+                }
             }
 
             toast(buildRunToast(data));
@@ -562,6 +617,31 @@ export default function WorkflowEditorPage() {
                                 This workflow has no inputs — run as-is.
                             </p>
                         )}
+                        {isStockInvoice && (
+                            <div className="space-y-1.5">
+                                <label className="text-sm font-medium" htmlFor="invoice-account-owner">
+                                    Account owner
+                                </label>
+                                <select
+                                    id="invoice-account-owner"
+                                    className="w-full h-9 rounded-md border bg-transparent px-3 text-sm"
+                                    value={invoiceOwner}
+                                    disabled={!invoiceOwners || isRunning}
+                                    onChange={event => setInvoiceOwner(event.target.value)}
+                                >
+                                    <option value="">Use my account</option>
+                                    {invoiceOwners?.map(option => (
+                                        <option key={option.id} value={option.id}>{option.label}</option>
+                                    ))}
+                                </select>
+                                {invoiceOwnerError && (
+                                    <p role="alert">Could not load account owners. Reopen the dialog to retry.</p>
+                                )}
+                                {!invoiceOwners && !invoiceOwnerError && (
+                                    <p role="status">Loading account owners…</p>
+                                )}
+                            </div>
+                        )}
                         {templateInputs.map(input => (
                             <div key={input.name} className="space-y-1.5">
                                 <label className="text-sm font-medium" htmlFor={`param-${input.name}`}>
@@ -597,7 +677,7 @@ export default function WorkflowEditorPage() {
 
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setRunOpen(false)}>Cancel</Button>
-                        <Button onClick={handleRunSubmit} disabled={isRunning}>
+                        <Button onClick={handleRunSubmit} disabled={isRunning || (isStockInvoice && !invoiceOwners)}>
                             {isRunning ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                             {isRunning ? 'Starting…' : 'Run workflow'}
                         </Button>

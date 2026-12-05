@@ -74,21 +74,38 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
                 f"/api/workflow-templates/executions/{execution_id}/{surface}",
             )
 
-    async def launch(invoice_number="INV-041"):
+    async def launch(invoice_number="INV-041", account_owner="member-1"):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://atom.test",
         ) as client:
             return await client.post(
                 f"/api/workflow-templates/{esm.INVOICE_LAUNCH_WORKFLOW_ID}/execute",
-                json={"invoice_number": invoice_number, "idempotency_key": "first"},
+                json={"invoice_number": invoice_number, "idempotency_key": "first",
+                      "account_owner_user_id": account_owner},
             )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://atom.test",
+    ) as client:
+        options_url = (
+            f"/api/workflow-templates/{esm.INVOICE_LAUNCH_WORKFLOW_ID}/account-owner-options"
+        )
+        options = await client.get(options_url)
+        assert options.status_code == 200, options.text
+        assert {"lead-1", "member-1"} <= {owner["id"] for owner in options.json()}
+        assert all(set(owner) == {"id", "label"} for owner in options.json())
+        with factory() as db:
+            assert db.query(WorkflowExecution).count() == 0
+            assert db.query(GoalRun).count() == 0
 
     manager = esm.get_state_manager()
     try:
         execution_id, _ = await manager.reserve_invoice_launch(
             "INV-041", identity=identity, idempotency_key="first",
+            account_owner_user_id="member-1",
         )
         snapshot = await manager.read_invoice_launch_snapshot(execution_id)
+        assert snapshot["account_owner_user_id"] == "member-1"
         pending_receipt = await read_receipt(execution_id)
         assert pending_receipt.status_code == 200, pending_receipt.text
         assert pending_receipt.json()["status"] == "PENDING"
@@ -129,6 +146,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert paused.json()["workflow_status"] == "paused"
             assert paused.json()["run_id"] is None
             assert (await launch("INV-099")).status_code == 409
+            assert (await launch(account_owner="lead-1")).status_code == 409
         with factory() as db:
             action = db.query(HITLAction).one()
             assert action.params["execution_id"] == execution_id
@@ -165,6 +183,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert replayed.json()["run_id"] == run_id
         latest = await manager.read_invoice_launch_snapshot(execution_id)
         assert latest["status"] == "ATTACHED"
+        assert latest["account_owner_user_id"] == "member-1"
         for surface in ("status", "results"):
             receipt = await read_receipt(execution_id, surface)
             assert receipt.status_code == 200, receipt.text
@@ -178,6 +197,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         assert replay["data"]["run_id"] == run_id
         with factory() as db:
             assert db.query(GoalRun).count() == 1
+            assert db.query(WorkflowExecution).count() == 1
             assert db.query(AuditLog).count() == 1
             row = db.get(WorkflowExecution, execution_id)
             assert json.loads(row.context)["_atom_stock_invoice_assignment"] == run_id
@@ -198,6 +218,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         assert broken_link["status"] not in ("verified", "already_applied")
         with factory() as db:
             assert db.query(GoalRun).count() == 1
+            assert db.query(WorkflowExecution).count() == 1
             assert db.query(AuditLog).count() == 1
     finally:
         await engine.dispose()

@@ -370,7 +370,13 @@ async def list_agents(
         query = db.query(AgentRegistry).filter(_agent_reader_condition(scope))
         if category:
             query = query.filter(AgentRegistry.category == category)
-        agents_db = query.all()
+        agents_db = query.with_entities(
+            AgentRegistry.id,
+            AgentRegistry.name,
+            AgentRegistry.description,
+            AgentRegistry.status,
+            AgentRegistry.category,
+        ).all()
 
         visible_ids = query.with_entities(AgentRegistry.id).statement
         last_runs = _scoped_last_run_times(

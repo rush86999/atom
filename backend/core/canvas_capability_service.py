@@ -262,9 +262,9 @@ def registered_workload_scope(
     """The server-owned canonical workload scope of a registered task.
 
     Assignment creation may only NAME a registered repeat task; the workload
-    identity itself is resolved here, from the server-controlled assessment
-    qualification registry — never from the request. Naming the task is not
-    enough to inherit it: when ``work`` is supplied (the caller's actual
+    identity comes from a server-controlled assessment or employee benchmark
+    registration. Naming the task is not enough to inherit it: when ``work``
+    is supplied (the caller's actual
     objective/work statement the server is about to execute), the canonical
     scope is returned only if that work restates the registered task's own
     policy (see ``_work_states_registered_task``). A valid registration ID
@@ -280,6 +280,16 @@ def registered_workload_scope(
     wanted = str(task_id or "").strip()
     if not wanted:
         return None
+    scope = _registered_assessment_workload(wanted)
+    if scope is None:
+        employee = _employee_assignment_workload(wanted)
+        scope = employee["scope"] if employee else None
+    if work is not None and not _work_states_registered_task(scope, work):
+        return None
+    return scope
+
+
+def _registered_assessment_workload(wanted: str) -> Optional[Dict[str, Any]]:
     registry = load_assessment_qualification_registry()
     for entry in registry.get("configurations") or []:
         if not isinstance(entry, dict):
@@ -292,10 +302,7 @@ def registered_workload_scope(
             return None
         from core.agent_graduation_service import _binding_scope
 
-        scope = _binding_scope(entry.get("scope"))
-        if work is not None and not _work_states_registered_task(scope, work):
-            return None
-        return scope
+        return _binding_scope(entry.get("scope"))
     return None
 
 
@@ -432,6 +439,25 @@ def compiled_work_binding(task_id: Any, plan: Any) -> Optional[Dict[str, Any]]:
     }
 
 
+def _employee_assignment_workload(task_id: str) -> Optional[Dict[str, Any]]:
+    from core.employee_benchmark_evidence import registered_employee_assignment_workload
+
+    return registered_employee_assignment_workload(task_id)
+
+
+def _matches_employee_compiled_work(workload, scope, plan) -> bool:
+    from core.agent_graduation_service import _binding_scope
+
+    if _binding_scope(scope) != _binding_scope(workload["scope"]):
+        return False
+    steps = plan.get("steps") or []
+    if not all(isinstance(step, Mapping) and step.get("effect") in ("read_only", "local")
+               for step in steps):
+        return False
+    required = {step.get("adapter") for step in steps if step.get("required", True)}
+    return all(required & group for group in workload["required_adapter_groups"])
+
+
 def compiled_work_contract(
     scope: Any,
     plan: Any,
@@ -460,6 +486,11 @@ def compiled_work_contract(
             if isinstance(binding, Mapping) else "")
         if not recorded or not fingerprint or fingerprint != recorded:
             reasons.append("compiled_work_changed")
+        if isinstance(binding, Mapping) and "employee_dataset_sha256" in binding:
+            employee = _employee_assignment_workload(str(binding.get("task_id") or ""))
+            if (not employee or employee["dataset_sha256"] != binding["employee_dataset_sha256"]
+                    or not _matches_employee_compiled_work(employee, scope, plan)):
+                reasons.append("employee_workload_registration_changed")
     return {"ok": not reasons, "reasons": reasons}
 
 
@@ -491,7 +522,52 @@ def bind_compiled_registered_work(plan: Any, task_id: Any) -> None:
             "contract (%s); workload scope stripped",
             task_id, ", ".join(contract.get("reasons") or []))
         return
+    wanted = str(task_id or "").strip()
+    assessment = _registered_assessment_workload(wanted)
+    if assessment is not None:
+        if scope != assessment:
+            plan["workload_scope"] = None
+            return
+    else:
+        employee = _employee_assignment_workload(wanted)
+        if not employee:
+            plan["workload_scope"] = None
+            return
+        if not _matches_employee_compiled_work(employee, scope, plan):
+            plan["workload_scope"] = None
+            return
+        binding["employee_dataset_sha256"] = employee["dataset_sha256"]
     plan["workload_work"] = binding
+
+
+def employee_workload_intent(task_id: Any, objective: str) -> Optional[Dict[str, Any]]:
+    """Capture verified registration material without granting execution authority."""
+    wanted = str(task_id or "").strip()
+    if not wanted or _registered_assessment_workload(wanted) is not None:
+        return None
+    workload = _employee_assignment_workload(wanted)
+    if not workload or not _work_states_registered_task(workload["scope"], objective):
+        return None
+    return {
+        "task_id": wanted,
+        "scope": workload["scope"],
+        "dataset_sha256": workload["dataset_sha256"],
+    }
+
+
+def bind_adopted_employee_work(plan: Dict[str, Any]) -> None:
+    """Bind a first complete workload inside trusted work-request adoption."""
+    if plan.get("workload_work") or plan.get("workload_scope"):
+        return
+    intent = (plan.get("provenance") or {}).get("registered_employee_work")
+    if not isinstance(intent, Mapping):
+        return
+    task_id = intent.get("task_id")
+    current = employee_workload_intent(task_id, str(plan.get("objective") or ""))
+    if current is None or current != intent:
+        return
+    plan["workload_scope"] = current["scope"]
+    bind_compiled_registered_work(plan, task_id)
 
 
 def assessment_review_policy() -> str:

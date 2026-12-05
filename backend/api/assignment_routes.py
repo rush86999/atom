@@ -48,6 +48,7 @@ from core.employee_proposal import (
 )
 from core.assignment_plan import (
     StepInputError,
+    canonical_sha256,
     new_teaching_snapshot,
     normalize_standing_authority,
 )
@@ -2174,7 +2175,7 @@ async def _advance_employee_work(
 
     deadline = time.monotonic() + max(0.0, float(deadline_seconds))
     rounds: List[Dict[str, Any]] = []
-    #: Repeat-task graduation route. Resolved once per advance from durable
+    #: Repeat-task graduation route. Resolved for each compiled revision from durable
     #: evidence; when a route is pinned it supersedes the caller/operator pin
     #: and dispatches strictly (exact route or failure). Otherwise the
     #: existing routing is untouched and the effect gate supervises.
@@ -2187,10 +2188,17 @@ async def _advance_employee_work(
     #: valid only for THIS advance's exact route and is never cached on the
     #: executor or consulted by a later/other request.
     route_authority: Any = None
+    route_plan_revision = None
+    operator_pin = provider_model
     for _ in range(max_rounds):
         record = executor.lifecycle.get_task(run_id) or {}
         assignment = record.get("assignment") or {}
-        if route_decision is None:
+        plan_revision = assignment.get("plan_revision")
+        if route_decision is None or plan_revision != route_plan_revision:
+            route_plan_revision = plan_revision
+            route_pin = None
+            route_authority = None
+            provider_model = operator_pin
             resolution = _resolve_assignment_graduation_route(
                 executor, run_id, record, llm)
             route_decision = resolution.get("decision")
@@ -2199,20 +2207,21 @@ async def _advance_employee_work(
                 route_authority = resolution.get(
                     "qualification_authority")
                 provider_model = route_pin
-            if route_decision is not None:
-                # Route resolution can write a durable safety marker. Bind
-                # the proposal to that new task version, while refusing any
-                # concurrent change to the work or its authorization.
-                refreshed = executor.lifecycle.get_task(run_id) or {}
-                latest = refreshed.get("assignment") or {}
-                if ({key: value for key, value in latest.items()
-                     if key != "repeat_task_route"} !=
-                    {key: value for key, value in assignment.items()
-                     if key != "repeat_task_route"}
-                    or refreshed.get("task_revision") != record.get("task_revision")
-                    or refreshed.get("operations") != record.get("operations")):
+            # Persisting the route marker advances the task version. Compile
+            # discovery against that post-marker version, while refusing to
+            # reuse a decision derived from changed evidence or plan material.
+            current = executor.lifecycle.get_task(run_id) or {}
+            if current.get("task_version") != record.get("task_version"):
+                current_plan = current.get("assignment") or {}
+                comparable = lambda plan: {
+                    key: value for key, value in plan.items()
+                    if key != "repeat_task_route"
+                }
+                if (comparable(current_plan) != comparable(assignment)
+                        or current.get("task_revision") != record.get("task_revision")
+                        or current.get("operations") != record.get("operations")):
                     break
-                record, assignment = refreshed, latest
+                record, assignment = current, current_plan
         status = str(assignment.get("status") or "")
         if status in ("failed", "cancelled"):
             break
@@ -2898,6 +2907,12 @@ async def _prepare_employee_objective(body, current_user, db):
         workload_scope=_registered_workload_scope(
             body.registered_task_id, body.objective),
     )
+    if body.registered_task_id and plan.get("workload_scope"):
+        from core.canvas_capability_service import employee_workload_intent
+
+        intent = employee_workload_intent(body.registered_task_id, body.objective)
+        if intent:
+            plan["provenance"]["registered_employee_work"] = intent
     # Server-owned compiled-work hold on the model-compiled plan (same
     # contract as the direct creation path).
     _bind_compiled_workload(plan, body.registered_task_id)
@@ -3179,6 +3194,42 @@ async def list_assignment_sources(
     return rows
 
 
+def _saved_email_draft_response(
+    assignment: Dict[str, Any], deliverable_id: str,
+) -> Response:
+    """Read the applied draft from the current durable assignment snapshot."""
+    output = next((
+        item for item in assignment.get("deliverables") or []
+        if item.get("deliverable_id") == deliverable_id
+        and item.get("kind") == "email_draft"
+        and item.get("status") == "applied"
+    ), None)
+    if output is None:
+        raise HTTPException(status_code=404, detail="Email draft is unavailable")
+    step = next((
+        item for item in assignment.get("steps") or []
+        if item.get("step_id") == output.get("step_id")
+        and item.get("adapter") == "email.draft"
+        and item.get("status") == "applied"
+    ), {})
+    draft = (step.get("result") or {}).get("draft")
+    if (not isinstance(draft, dict)
+        or draft.get("draft_only") is not True
+        or draft.get("send_performed") is not False
+        or not output.get("artifact_revision")
+        or draft.get("draft_revision") != output["artifact_revision"]
+        or canonical_sha256(draft) != output.get("sha256")
+        or not isinstance(draft.get("subject"), str)
+        or not isinstance(draft.get("body"), str)):
+        raise HTTPException(status_code=409, detail="Saved email draft could not be verified")
+    return Response(
+        content=f"Subject: {draft['subject']}\n\n{draft['body']}",
+        media_type="text/plain",
+        headers={"Cache-Control": "no-store",
+                 "Content-Disposition": 'attachment; filename="email-draft.txt"'},
+    )
+
+
 @router.get("/{run_id}")
 async def assignment_status(
     run_id: str,
@@ -3191,6 +3242,7 @@ async def assignment_status(
     employee_routing = _latest_employee_routing(executor, run_id)
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
+    status["can_download_email_drafts"] = run.get("created_by") == current_user.id
     status["employee_routing"] = employee_routing
     status["employee_job"] = employee_job_view(
         record.get("assignment") or {},
@@ -3244,13 +3296,20 @@ async def download_assignment_deliverable(
 ):
     """Download an artifact this run owns, without exposing a local path."""
     run = _scoped_run(run_id, current_user)
-    detail = _executor(run).status(run_id)
+    executor = _executor(run)
+    detail = executor.status(run_id)
     assignment = detail.get("assignment") or {}
     deliverable = next((
         item for item in assignment.get("deliverables") or []
         if str(item.get("deliverable_id") or "") == deliverable_id), None)
     if deliverable is None:
         raise HTTPException(status_code=404, detail="Deliverable not found")
+    if deliverable.get("kind") == "email_draft":
+        if run.get("created_by") != current_user.id:
+            raise HTTPException(status_code=404, detail="Deliverable not found")
+        return _saved_email_draft_response(
+            executor.lifecycle.get_assignment(run_id) or {}, deliverable_id,
+        )
     raw_path = str(deliverable.get("artifact_path") or "").strip()
     if not raw_path:
         raise HTTPException(status_code=404, detail="Deliverable has no artifact")
@@ -4022,7 +4081,7 @@ async def record_assignment_response(
         rounds = await _continue_employee_after_answer(
             executor, run_id, current_user, db)
         if rounds:
-            return {**resumed, "adaptive_rounds": rounds}
+            return {**executor.status(run_id), "adaptive_rounds": rounds}
     return resumed
 
 

@@ -64,6 +64,7 @@ export interface AssignmentDetail {
   run_id: string;
   task_version?: number | null;
   can_assign_question_recipient?: boolean;
+  can_download_email_drafts?: boolean;
   assignment: {
     assignment_id: string;
     objective: string;
@@ -449,11 +450,17 @@ export async function downloadAssignmentDeliverable(
     { responseType: "blob" }
   );
   const disposition = String(response.headers?.["content-disposition"] || "");
-  const match = disposition.match(/filename=\"?([^\";]+)\"?/i);
-  return {
-    blob: response.data as Blob,
-    filename: match?.[1] || "assignment-artifact",
-  };
+  const plain = /(?:^|;)\s*filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+  const encoded = /(?:^|;)\s*filename\*\s*=\s*utf-8'[^']*'([^;]+)/i.exec(disposition);
+  let filename = plain?.[1].trim() || "assignment-artifact";
+  if (encoded) {
+    try {
+      filename = decodeURIComponent(encoded[1].trim()) || filename;
+    } catch {
+      // Keep the plain filename when the encoded alternative is malformed.
+    }
+  }
+  return { blob: response.data as Blob, filename };
 }
 
 export interface AssignmentReplySourceInput {
