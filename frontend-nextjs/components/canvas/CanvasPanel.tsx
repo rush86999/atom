@@ -266,7 +266,10 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
                     const binding = auditBindingRef.current;
                     if (binding?.canvasId === state.id && binding.guarded) {
                         if (!binding.auditId) throw new CanvasAuditSaveError();
-                        const receipt = await saveCanvasAuditReceipt(state.id, state.component, state.title, audit.content, { expectedPriorAuditId: binding.auditId });
+                        const receipt = await saveCanvasAuditReceipt(state.id, state.component, state.title, audit.content, {
+                            expectedPriorAuditId: binding.auditId,
+                            ...(state.component === "sheet" ? { recoverUnconfirmed: true } : {}),
+                        });
                         if (!receipt) throw new CanvasAuditSaveError({status:404});
                         if (auditBindingRef.current === binding) auditBindingRef.current = {...binding, auditId:receipt.auditId};
                         ok = true;

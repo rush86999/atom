@@ -1474,3 +1474,39 @@ def test_verified_update_broadcast_carries_its_exact_revision(client, db_session
     assert args[0] == f"user:{user.id}"
     assert args[1]["data"]["revision_audit_id"] == response.json()["audit_id"]
     assert args[1]["data"]["data"] == "After"
+
+
+def test_canvas_edit_receipt_recovers_without_dispatch_and_refuses_stale(
+        client, db_session, users, monkeypatch):
+    user = _make_user(db_session)
+    users["current"] = user
+    canvas = _make_canvas(db_session, user.id)
+    path = f"/api/canvas/{canvas.id}"
+    operation = "lost-canvas-acknowledgement"
+    saved = client.put(f"{path}?operation_id={operation}", json={"blocks": [{"t": "original"}]})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["verification"]["status"] == "verified"
+    receipt_path = f"{path}/update-operations/{operation}"
+
+    async def unexpected_write(*args, **kwargs):
+        pytest.fail("Looking up a receipt must not dispatch a save")
+
+    before = _audit_count(db_session, canvas.id)
+    with monkeypatch.context() as patch:
+        patch.setattr("core.canvas_write_service.update_canvas_content", unexpected_write)
+        recovered = client.get(receipt_path)
+        assert recovered.status_code == 200, recovered.text
+        assert recovered.headers["Cache-Control"] == "no-store"
+        assert recovered.json()["audit_id"] == saved.json()["audit_id"]
+        assert recovered.json()["operation_id"] == operation
+        assert recovered.json()["verification"]["status"] == "verified"
+        assert _audit_count(db_session, canvas.id) == before
+
+    newer = client.put(f"{path}?operation_id=newer-edit", json={"blocks": [{"t": "newer"}]})
+    assert newer.status_code == 200, newer.text
+    with monkeypatch.context() as patch:
+        patch.setattr("core.canvas_write_service.update_canvas_content", unexpected_write)
+        assert client.get(receipt_path).status_code == 404
+        assert client.get(f"{path}/update-operations/unknown").status_code == 404
+        assert _latest_audit(db_session, canvas.id).id == newer.json()["audit_id"]
+        assert _audit_count(db_session, canvas.id) == before + 1

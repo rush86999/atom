@@ -1,8 +1,9 @@
 import {saveCanvasAudit,saveCanvasAuditReceipt} from '@/lib/canvasAuditSave';
 import {apiClient} from '@/lib/api';
-jest.mock('@/lib/api',()=>({apiClient:{put:jest.fn()}}));
+jest.mock('@/lib/api',()=>({apiClient:{put:jest.fn(),get:jest.fn()}}));
 const put=apiClient.put as jest.Mock;
-beforeEach(()=>put.mockReset());
+const get=apiClient.get as jest.Mock;
+beforeEach(()=>{put.mockReset();get.mockReset();});
 const verified={success:true,canvas_id:'exact-canvas',audit_id:'audit-exact',operation_id:'op-exact',verification:{status:'verified',effect:'committed'}};
 it('accepts an exact verified receipt and disables generic transport retries',async()=>{
  put.mockResolvedValue({data:verified});expect(await saveCanvasAudit('exact-canvas','document','Title',{content:'Body'})).toBe(true);
@@ -67,4 +68,28 @@ it.each([undefined,'',71,{}])('refuses a receipt with missing or malformed audit
 it.each(['',17,null])('refuses invalid explicit prior identity before dispatch %#',async(expectedPriorAuditId)=>{
  await expect(saveCanvasAuditReceipt('exact-canvas','document','Title','Body',{expectedPriorAuditId:expectedPriorAuditId as any})).rejects.toMatchObject({retryable:false});
  expect(put).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("uses one read to recover a sheet save after a lost reply (%s)", async (matches) => {
+ const options = { expectedPriorAuditId: "prior-audit", recoverUnconfirmed: true };
+ put.mockRejectedValue(new Error("transport interrupted"));
+ get.mockImplementation(async (url: string) => {
+  const original = new URL(put.mock.calls[0][0], "http://localhost");
+  const id = original.searchParams.get("operation_id");
+  expect(id).toMatch(/^web-canvas-[0-9a-f]{32}$/);
+  expect(url).toBe(`/api/canvas/exact-canvas/update-operations/${id}`);
+  expect(original.searchParams.get("expected_prior_audit_id")).toBe("prior-audit");
+  return {status: 200, data: {...verified, operation_id: matches ? id : "different-operation"}};
+ });
+
+ const save = saveCanvasAuditReceipt("exact-canvas", "sheet", "Title", [["value"]], options);
+ if (matches) {
+  await expect(save).resolves.toMatchObject({auditId: "audit-exact"});
+ } else {
+  await expect(save).rejects.toMatchObject({retryable: false});
+ }
+ expect(put).toHaveBeenCalledTimes(1);
+ expect(put.mock.calls[0][2].retry).toBe(false);
+ expect(get).toHaveBeenCalledTimes(1);
+ expect(get.mock.calls[0][1]).toEqual({retry: false});
 });
