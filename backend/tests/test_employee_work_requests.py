@@ -10,7 +10,7 @@ import pytest
 import core.assignment_invoice  # noqa: F401,E402
 import core.assignment_quote  # noqa: F401,E402
 import core.quote_rows  # noqa: F401,E402
-from core.assignment_executor import NeedsContext
+from core.assignment_executor import NeedsContext, _workbook_read
 from core.assignment_quote import _quote_calculate
 from core.assignment_plan import (
     new_assignment, new_step, new_teaching_snapshot, step_by_id,
@@ -103,12 +103,37 @@ def _quote_request():
         reason="compute the exact quote from accepted rows and terms")
 
 
-@pytest.mark.parametrize("margin", [None, "0.20"])
+@pytest.mark.parametrize("margin, mixed_register", [
+    (None, False), ("0.20", False), (None, True),
+])
 def test_quote_request_compiles_and_executes_from_full_evidence(
-        env, source_authority, tmp_path, monkeypatch, margin):
+        env, source_authority, tmp_path, monkeypatch, margin, mixed_register):
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
-    read = bind_applied_read(
-        _verified_quote_evidence(), source_authority, "heldout-prices.json")
+    read = _verified_quote_evidence()
+    objective = "Quote the held-out request"
+    if mixed_register:
+        objective = "Quote item ITEM-7 from supplier SUP-7 at the active price."
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Prices"
+        sheet.append(["Item", "Supplier", "Status", "Qty", "Price", "Currency"])
+        sheet.append(["ITEM-70", "SUP-7", "active", 2, 100, "CAD"])
+        sheet.append(["ITEM-7", "SUP-7", "superseded", 2, 170, "USD"])
+        sheet.append([None] * 6)
+        sheet.append(["ITEM-7", "SUP-7", "active", 2, 100, "USD"])
+        price_path = tmp_path / "prices.xlsx"
+        workbook.save(price_path)
+        read["result"] = _run(_workbook_read({
+            "path": str(price_path), "sheet": "Prices",
+            "resource_binding": {"resource_id": "heldout-prices"},
+        }, {}))
+        assert read["result"]["row_numbers"] == [2, 3, 5]
+        read = source_authority.bind_path(
+            read, price_path, resource_id="heldout-prices")
+    else:
+        read = bind_applied_read(read, source_authority, "heldout-prices.json")
     teaching = _terms_teaching()
     request = _quote_request()
     if margin is not None:
@@ -122,7 +147,7 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
         "requested_output_deliverable_id": "customer-quote",
     } if margin is not None else {})
     plan = new_assignment(
-        objective="Quote the held-out request",
+        objective=objective,
         employee_id="employee-1", workspace_id="ws_assign",
         tenant_id="tenant_assign", steps=[read],
         teaching_snapshot=teaching,
@@ -154,6 +179,17 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
     calc = step_by_id(assignment, patch["add_steps"][1]["step_id"])
     assert calc["status"] == "applied"
     expected = "462.50" if margin is not None else "370.00"
+    if mixed_register:
+        expected = "220.00"
+        mapper = step_by_id(assignment, patch["add_steps"][0]["step_id"])
+        line, = mapper["result"]["line_items"]
+        assert line["source_ref"] == {
+            "resource_id": "heldout-prices",
+            "version": read["result"]["verification"]["version"],
+            "sha256": read["result"]["sha256"],
+            "sheet": "Prices",
+            "row": 5,
+        }
     assert Decimal(str(calc["result"]["value"])) == Decimal(expected)
     if margin is not None:
         assert calc["result"]["calculation_receipt"]["landed_cost"] == "370.00"
@@ -239,6 +275,42 @@ def test_requested_artifact_waits_for_the_open_business_fact():
         step for step in later["add_steps"]
         if step.get("adapter") == "quote.calculate")
     assert artifact["depends_on"] == [calculation["step_id"]]
+
+
+def test_registered_document_requires_both_business_results(monkeypatch):
+    from core.canvas_capability_service import employee_workload_intent
+    from core.employee_benchmark_evidence import registered_employee_assignment_workload
+
+    monkeypatch.delenv("ATOM_EMPLOYEE_BENCHMARK_FILE", raising=False)
+    task_id = "employee-heldout-two-domain-2026-11-02"
+    workload = registered_employee_assignment_workload(task_id)
+    objective = workload["scope"]["task_policy"]
+    plan = new_assignment(
+        objective=objective,
+        steps=[_verified_quote_evidence(), *_verified_invoice_evidence()],
+        teaching_snapshot=_terms_teaching(),
+        authorized_actions=["retrieve", "calculate", "present"],
+        provenance={
+            "registered_employee_work": employee_workload_intent(task_id, objective),
+            "requested_output": "document",
+            "requested_output_path": "/tmp/requested-output.docx",
+            "requested_output_deliverable_id": "del-requested-output",
+        },
+    )
+    quote = compile_work_request_patch(_quote_request(), plan)
+    assert not any(step["adapter"] == "artifact.document" for step in quote["add_steps"])
+    calculation = next(
+        step for step in quote["add_steps"] if step["adapter"] == "quote.calculate")
+    plan["steps"].append({**calculation, "status": "applied"})
+
+    reconciliation = compile_work_request_patch(_invoice_request(), plan)
+    artifact = next(
+        step for step in reconciliation["add_steps"] if step["adapter"] == "artifact.document")
+    invoice = next(
+        step for step in reconciliation["add_steps"] if step["adapter"] == "invoice.reconcile")
+    assert set(artifact["inputs"]["result_step_ids"]) == {
+        calculation["step_id"], invoice["step_id"],
+    }
 
 
 def test_quote_mapping_rejects_unknown_column_and_bad_terms():
@@ -610,6 +682,129 @@ def test_invoice_request_can_compile_one_approved_bill_action(
     assert calls[0]["vendor_id"] == "V-9"
 
 
+def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority):
+    from core.employee_work_requests import AwaitEvidenceRequest
+
+    po, invoice, _ = _verified_invoice_evidence(sources={
+        "po": (source_authority, "po.json"),
+        "invoice": (source_authority, "invoice.json"),
+    })
+    plan = new_assignment(
+        objective="Reconcile invoice INV-1 against purchase order PO-1",
+        employee_id="employee-1", workspace_id="ws_assign",
+        tenant_id="tenant_assign", steps=[po, invoice],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[{"kind": "required_work_complete"}],
+    )
+    executor = env["executor"]
+    lifecycle = env["lifecycle"]
+    run_id = executor.create_assignment(
+        "conv-receiving", plan["objective"], assignment=plan)["run_id"]
+    wait = AwaitEvidenceRequest(
+        operation="await_evidence", fact="receiving quantity",
+        subject="purchase order PO-1", expected_from="warehouse",
+        expected_answer_type="text", blocks="invoice reconciliation",
+        blocks_operation="invoice_reconciliation",
+    )
+    proposal = AdaptationProposal(
+        decision="replan", reason="wait for warehouse receiving quantity",
+        observation_ids=["receiving-required"], work_request=wait)
+    assert adopt_adaptation(lifecycle, run_id, proposal)["status"] == "applied"
+    _run(executor.execute(run_id))
+    saved = lifecycle.get_assignment(run_id)
+    wait_step, = [step for step in saved["steps"]
+                  if step["adapter"] == "assignment.wait"]
+    correlation = wait_step["waiting"]["correlation_id"]
+    from core.employee_job_runner import receiving_wait_covers_prerequisites
+    from core.employee_proposal import operation_capabilities
+
+    missing = [capability for capability in operation_capabilities(saved)
+               if capability["status"] == "missing"]
+    assert receiving_wait_covers_prerequisites(saved, missing)
+    from core.employee_proposal import context_from_record
+
+    narrowed = context_from_record(lifecycle.get_task(run_id))
+    assert not narrowed["ready_operations"]
+    assert receiving_wait_covers_prerequisites(
+        saved, narrowed["missing_prerequisites"])
+
+    assert not receiving_wait_covers_prerequisites(saved, [
+        {**missing[0], "missing": ["receiving", "invoice"]},
+    ])
+    assert not receiving_wait_covers_prerequisites(saved, [
+        {**missing[0], "known_identities": {"purchase_order.po_id": "PO-10"}},
+    ])
+
+
+    rejection = executor.record_external_response(
+        run_id, correlation, response="no quantity yet", source="warehouse",
+        reply_id="non-numeric")
+    assert rejection["status"] == "conflict"
+    assert rejection["conflict"]["reason"] == "invalid_answer_type"
+
+    reply = {"response": "Received two units", "source": "warehouse",
+             "value": "2", "reply_id": "accepted-warehouse-receiving"}
+    assert executor.record_external_response(
+        run_id, correlation, **reply)["status"] == "resumed"
+    _run(executor.execute(run_id))
+    accepted = lifecycle.get_assignment(run_id)
+    data = step_by_id(accepted, wait_step["step_id"])["result"]["data"]
+    assert data["po_id"] == "PO-1"
+    assert data["received_quantity"] == "2"
+    saved_reply = step_by_id(accepted, wait_step["step_id"])["external_response"]
+    assert data["version"] == saved_reply["material_sha256"]
+    assert executor.record_external_response(
+        run_id, correlation, **reply)["replayed"] is True
+
+    from core.employee_job_runner import evidence_observations
+
+    observations = evidence_observations({"assignment": accepted})
+    observed, = [entry for entry in observations
+                 if entry["step_id"] == wait_step["step_id"]]
+    assert observed["source_refs"] == [{
+        "resource_id": f"external-reply:{correlation}", "version": data["version"],
+    }]
+    altered = deepcopy(accepted)
+    step_by_id(altered, wait_step["step_id"])["result"]["data"]["received_quantity"] = "3"
+    assert all(entry["step_id"] != wait_step["step_id"]
+               for entry in evidence_observations({"assignment": altered}))
+
+    capability, = [item for item in operation_capabilities(accepted)
+                   if item["operation"] == "invoice_reconciliation"]
+    assert capability["status"] == "ready"
+    assert capability["roles"]["receiving"] == [wait_step["step_id"]]
+    unbound = deepcopy(accepted)
+    step_by_id(unbound, wait_step["step_id"])["external_response"].pop("receiving_record")
+    capability, = [item for item in operation_capabilities(unbound)
+                   if item["operation"] == "invoice_reconciliation"]
+    assert "receiving" in capability["missing"]
+
+    request = _invoice_request()
+    proposal = AdaptationProposal(
+        decision="replan", reason="reconcile using the recorded receiving reply",
+        observation_ids=["receiving-accepted"], work_request=request)
+    adopted = adopt_adaptation(lifecycle, run_id, proposal)
+    assert adopted["status"] == "applied", adopted
+    _run(executor.execute(run_id))
+    final = lifecycle.get_assignment(run_id)
+    reconcile, = [step for step in final["steps"]
+                  if step["adapter"] == "invoice.reconcile"]
+    assert final["status"] == "completed"
+    assert reconcile["result"]["value"] == "270.00"
+
+
+@pytest.mark.parametrize("subject", ["purchase order PO-10", "purchase order po-1", "INV-1"])
+def test_receiving_reply_does_not_bind_a_different_po(subject):
+    from core.employee_business_outcomes import receiving_wait_purchase_order
+
+    assert receiving_wait_purchase_order([{
+        "operation": "invoice_reconciliation",
+        "correlation_id": "await-exact",
+        "fact": "receiving quantity",
+        "subject_identity": {"po_id": "PO-1", "invoice_id": "INV-1"},
+    }], correlation_id="await-exact", fact="receiving quantity",
+       subject=subject) == ""
+
 def test_invoice_role_bindings_resolve_from_evidence_shape():
     """The model names the operation; the compiler resolves mechanical roles.
 
@@ -735,6 +930,23 @@ def test_quote_currency_preserves_observed_values_and_refuses_conflicts():
     assert cad["add_steps"][1]["inputs"]["currency"] == "CAD"
 
 
+def test_quote_omitted_currency_still_requires_authorized_currency():
+    payload = _quote_request().model_dump(exclude={"currency"})
+    request = QuoteCalculationRequest.model_validate(payload)
+    assert request.currency is None
+    teaching = _terms_teaching()
+    patch = compile_work_request_patch(request, _quote_assignment(teaching))
+    assert patch["add_steps"][1]["inputs"]["currency"] == "USD"
+
+    wrong = QuoteCalculationRequest.model_validate({**payload, "currency": "CAD"})
+    with pytest.raises(WorkRequestCompileError, match="accepted teaching currency"):
+        compile_work_request_patch(wrong, _quote_assignment(teaching))
+
+    del teaching["terms"]["currency"]
+    with pytest.raises(WorkRequestCompileError, match="currency"):
+        compile_work_request_patch(request, _quote_assignment(teaching))
+
+
 def test_quote_missing_currency_column_inherits_only_explicit_job_default():
     read = _verified_quote_evidence()
     read["result"]["rows"] = [
@@ -839,3 +1051,100 @@ def test_valid_cad_twin_executes_without_relabelling(env, source_authority):
     assert calculate["result"]["value"] == "370.00"
     assert (calculate["result"].get("currency")
             or calculate["result"].get("unit")) == "CAD"
+
+
+@pytest.mark.parametrize("active_count", [0, 1, 2])
+@pytest.mark.parametrize("item_field, quantity_field, price_field", [
+    ("Item", "Qty", "Price"), ("ITEM-7", "3", "$10.99"),
+])
+def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count, item_field, quantity_field, price_field):
+    request = _quote_request()
+    request = request.model_copy(update={
+        "source_step_id": "stale",
+        "columns": request.columns.model_copy(update={
+            "item_id": item_field, "quantity": quantity_field, "unit_price": price_field,
+        }),
+    })
+
+    def register(step_id, item, status):
+        step = _verified_quote_evidence()
+        step["step_id"] = step_id
+        step["result"]["rows"] = [{
+            "Item": item, "Qty": 1, "Price": 50, "Currency": "USD",
+            "Supplier": "SUP-7", "Status": status,
+        }]
+        return step
+
+    assignment = _quote_assignment(_terms_teaching(), read=register(
+        "stale", "ITEM-7", "superseded"))
+    assignment["objective"] = (
+        "Quote exact item ITEM-7 from supplier SUP-7. Use the active approved entry."
+    )
+    assignment["steps"].append(register("similar", "ITEM-70", "active"))
+    assignment["steps"].extend(
+        register(f"current-{i}", "ITEM-7", "active") for i in range(active_count)
+    )
+    if active_count != 1:
+        with pytest.raises(WorkRequestCompileError, match="exactly one verified source"):
+            compile_work_request_patch(request, assignment)
+    else:
+        patch = compile_work_request_patch(request, assignment)
+        mapper = next(step for step in patch["add_steps"]
+                      if step["adapter"] == "quote.lines_from_rows")
+        assert mapper["depends_on"] == ["current-0"]
+        assert mapper["inputs"]["columns"] == {
+            "item_id": "Item", "quantity": "Qty", "unit_price": "Price",
+            "currency": "Currency",
+        }
+
+
+@pytest.mark.parametrize("extra", [
+    None, {"Status": "active"}, {"Status": ""}, {"Price Status": "superseded"},
+    {"Vendor": "SUP-8"},
+])
+def test_current_quote_mixed_register_retains_only_the_exact_active_row(extra):
+    import asyncio
+
+    read = _verified_quote_evidence()
+    active = {
+        "Item": "ITEM-7", "Supplier": "SUP-7", "Status": "active",
+        "Qty": 1, "Price": 50, "Currency": "USD", "__row": 4,
+    }
+    read["result"]["rows"] = [
+        {**active, "Item": "ITEM-70", "Currency": "CAD", "__row": 2},
+        {**active, "Status": "superseded", "Price": 99, "__row": 3},
+        active,
+        {**active, "Supplier": "SUP-8", "Price": 101, "__row": 5},
+    ]
+    if extra is not None:
+        read["result"]["rows"].append({**active, **extra, "__row": 6})
+    assignment = _quote_assignment(_terms_teaching(), read=read)
+    assignment["objective"] = (
+        "Quote item ITEM-7 from supplier SUP-7 at the active approved price."
+    )
+    request = _quote_request()
+    if extra is not None:
+        reason = ("exactly one verified source" if extra == {"Status": "active"}
+                  else "missing or conflicting status or supplier")
+        with pytest.raises(WorkRequestCompileError, match=reason):
+            compile_work_request_patch(request, assignment)
+        return
+
+    patch = compile_work_request_patch(request, assignment)
+    mapper = next(step for step in patch["add_steps"]
+                  if step["adapter"] == "quote.lines_from_rows")
+    inputs = {**mapper["inputs"], "rows": read["result"]["rows"]}
+    mapped = asyncio.run(core.quote_rows._lines_from_rows(inputs, {}))
+    assert mapped["selected_count"] == 1
+    line, = mapped["line_items"]
+    assert line["unit_price"] == "50"
+    assert line["source_ref"]["row"] == 4
+    for rows in (
+        inputs["rows"] + [active],
+        inputs["rows"] + [{**active, "Status": ""}],
+        inputs["rows"] + [{**active, "Price Status": "superseded"}],
+        inputs["rows"][:2],
+    ):
+        with pytest.raises(NeedsContext):
+            asyncio.run(core.quote_rows._lines_from_rows(
+                {**inputs, "rows": rows}, {}))
