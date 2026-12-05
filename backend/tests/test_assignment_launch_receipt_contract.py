@@ -18,7 +18,9 @@ def _request(tmp_path):
     return body
 
 
-def test_one_goal_run_and_receipt_are_retained_on_replay(route_env, tmp_path):
+@pytest.mark.parametrize("autoflush", [True, False])
+def test_one_goal_run_and_receipt_are_retained_on_replay(route_env, tmp_path, autoflush):
+    route_env["db"].autoflush = autoflush
     body = _request(tmp_path); first = _post(route_env, body)
     assert _counts(route_env) == (1, 1, 1)
     second = _post(route_env, deepcopy(body))
