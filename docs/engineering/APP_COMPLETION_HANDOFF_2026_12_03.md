@@ -1686,3 +1686,9 @@ The next independent transfer case covers training coordination. A venue must co
 4. Verify the internal plan and its source links. Confirm zero bookings, external messages or other effects. The controlled test may inject replies through the authorized input route and report that seam as such.
 
 The scenario was reviewed using one source-free OpenCode Go DeepSeek Flash request with tool access denied. The reviewer suggested observable checks only. This is a prepared acceptance case. It adds no runtime evidence or acceptance to the goal map. The earlier repeated-wait elapsed trial remains on its existing clock.
+
+### Training coordination controlled process result
+
+Five independent Python 3.11 processes ran the training coordination case on assignment runtime `a083685cd` against the same isolated SQLite store. The first process completed the accessibility checklist and left the venue question waiting. Venue confirmation resumed the original assignment and opened the instructor wait. Replaying the venue response invoked no adapter. Reusing that reply identity with a superseded record containing the same capacity and a different date returned `reply_conflict` and left all four operation records intact. The instructor response completed the original assignment with five operations and both exact source IDs in the durable step results. Independent arithmetic over those results found an 18-person limit on January 12.
+
+The test used controlled adapters and direct executor response delivery. Its plan calculation is a readback in the test runner. The production plan artifact, independent source validation, public transport and elapsed days still need their own verification. The local `training-coordination-world` locator retains the hashed runner, frozen material, database and five captures. No provider, outbound action or model was used during execution.
