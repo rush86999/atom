@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import sys
@@ -39,6 +40,16 @@ import requests
 API = "http://127.0.0.1:8085"
 PASSWORD = "G5Browser-2026!"
 FIXTURES = Path("/private/tmp/atom-g5-heldout")
+PRICE_WORKBOOK = "price-book-heldout.xlsx"
+# Raw upload source version from the recorded November 2 Prices sheet.
+PRICE_WORKBOOK_SHA1 = "8914d294ce8ca3811f4a55f1c374c273b50c481b"
+PRICE_DATASET = "upload_price_book_heldout__prices"
+START_FIXTURES = (
+    (PRICE_WORKBOOK, "workbook"),
+    ("purchase-order-heldout.json", "document"),
+    ("invoice-heldout.json", "document"),
+)
+RECEIVING_FIXTURE = "receiving-records-heldout.json"
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
@@ -98,18 +109,39 @@ def durable(db: str, run_id: str) -> Dict[str, Any]:
     return lifecycle.get("assignment") or {}
 
 
-def _benchmark_enabled(explicit: Optional[bool]) -> bool:
-    """Opt-in only: an unchanged campaign does no benchmark work by default."""
-    try:
-        from core.employee_campaign_intake import benchmark_intake_enabled
+def _has_original_workbook(assignment: Dict[str, Any]) -> bool:
+    """The assigned Prices dataset must have exactly one retained revision."""
+    matches = []
+    for source in assignment.get("sources") or []:
+        if not isinstance(source, dict) or source.get("kind") != "workbook":
+            continue
+        binding = source.get("binding")
+        if isinstance(binding, dict) and binding.get("dataset_name") == PRICE_DATASET:
+            matches.append(binding)
+    return (len(matches) == 1 and matches[0].get("sheet") == "Prices"
+            and matches[0].get("source_version") == PRICE_WORKBOOK_SHA1)
 
-        return benchmark_intake_enabled(explicit)
-    except Exception:  # noqa: BLE001 — intake is additive
-        return False
+
+def _benchmark_enabled(explicit: Optional[bool]) -> bool:
+    """Read benchmark intent even when the optional evidence producer fails."""
+    if explicit is not None:
+        return explicit
+    return os.getenv("ATOM_EMPLOYEE_BENCHMARK_EVIDENCE", "").strip().casefold() in {
+        "1", "true", "yes", "on", "enabled",
+    }
 
 
 def _benchmark_execution_id(run_id: str) -> str:
     return f"employee-campaign-{run_id}"
+
+
+def _durable_result_currency(result: Dict[str, Any]) -> Any:
+    """Calculators persist their currency as the result unit."""
+    stated = result.get("currency")
+    unit = result.get("unit")
+    if stated and unit and stated != unit:
+        return None
+    return unit or stated
 
 
 def _benchmark_observation(
@@ -153,14 +185,14 @@ def _benchmark_observation(
                 **common,
                 "steps": {"calculate": {
                     "value": quote_result.get("value"),
-                    "currency": quote_result.get("currency"),
+                    "currency": _durable_result_currency(quote_result),
                 }},
             },
             "heldout-reconcile": {
                 **common,
                 "steps": {"reconcile": {
                     "value": reconcile_result.get("value"),
-                    "currency": reconcile_result.get("currency"),
+                    "currency": _durable_result_currency(reconcile_result),
                 }},
             },
         },
@@ -192,6 +224,11 @@ def _record_benchmark_evidence(
     if state.get("benchmark_refused"):
         state["benchmark_evidence"] = state["benchmark_refused"]
         return state["benchmark_refused"]
+    if not _has_original_workbook(assignment):
+        refusal = {"status": "refused", "reason": "benchmark_original_workbook_required"}
+        state["benchmark_refused"] = refusal
+        state["benchmark_evidence"] = refusal
+        return refusal
     try:
         from core.employee_campaign_intake import (
             CampaignAttributionError,
@@ -261,20 +298,37 @@ def _record_benchmark_evidence(
     return result
 
 
-def _served_providers(value, found=None):
-    """Collect actually served provider identities from captured rounds."""
-    if found is None:
-        found = set()
-    if isinstance(value, dict):
-        route = value.get("served_route")
+def _local_served_routes(db_path: str, run_id: str) -> tuple[list[str], bool]:
+    """Read route evidence from the durable decision log for this run."""
+    try:
+        from core.employee_campaign_intake import (
+            accepted_calls_missing_identity,
+            accepted_transport_calls,
+            route_decisions,
+        )
+    except ImportError:
+        return [], False
+
+    decisions = route_decisions(db_path, run_id)
+    calls = accepted_transport_calls(decisions)
+    providers = set()
+    for decision in decisions:
+        if decision.get("kind") != "employee_route":
+            continue
+        route = decision.get("served_route")
         if isinstance(route, dict) and route.get("provider"):
-            found.add(str(route["provider"]))
-        for item in value.values():
-            _served_providers(item, found)
-    elif isinstance(value, list):
-        for item in value:
-            _served_providers(item, found)
-    return found
+            providers.add(str(route["provider"]))
+    providers = sorted(providers)
+    complete = bool(calls) and not accepted_calls_missing_identity(decisions)
+    for call in calls:
+        served = call["served_route"] or {}
+        identity = call["response_identity"]
+        if any(served.get(field) != identity[field] for field in ("provider", "model")):
+            complete = False
+    return providers, complete and all(
+        provider == "ollama" or provider.startswith("local")
+        for provider in providers
+    )
 
 
 def artifact_text(deliverable: Dict[str, Any]) -> str:
@@ -310,6 +364,10 @@ def main() -> int:
     parser.add_argument("--db", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument(
+        "--fixtures", type=Path, default=FIXTURES,
+        help="Directory containing the original campaign input files.",
+    )
+    parser.add_argument(
         "--benchmark-evidence", action="store_true", default=None,
         help=(
             "Record accepted provider evidence for the frozen employee "
@@ -340,18 +398,48 @@ def main() -> int:
                 "model/name"),
         }))
         return 2
+    required_fixtures = (
+        [name for name, _ in START_FIXTURES]
+        if args.phase == "start" else [RECEIVING_FIXTURE]
+    )
+    missing = [name for name in required_fixtures
+               if not (args.fixtures / name).is_file()]
+    if missing:
+        print(json.dumps({
+            "error": "campaign_fixtures_missing",
+            "phase": args.phase,
+            "missing_files": missing,
+        }))
+        return 2
+
+    state_path = Path(args.state)
+    state = None
+    workbook_bytes = None
+    if args.phase == "finish":
+        state = json.loads(state_path.read_text())
+    if benchmark:
+        if args.phase == "start":
+            workbook_bytes = (args.fixtures / PRICE_WORKBOOK).read_bytes()
+            original = hashlib.sha1(workbook_bytes).hexdigest() == PRICE_WORKBOOK_SHA1
+        else:
+            original = _has_original_workbook(durable(args.db, state["run_id"]))
+        if not original:
+            print(json.dumps({
+                "error": "benchmark_original_workbook_required",
+                "phase": args.phase,
+            }))
+            return 2
+
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    state_path = Path(args.state)
     headers = {"Authorization": f"Bearer {token()}"}
 
     if args.phase == "start":
         uploads = {}
-        for name, kind in (
-                ("price-book-heldout.xlsx", "workbook"),
-                ("purchase-order-heldout.json", "document"),
-                ("invoice-heldout.json", "document")):
-            with (FIXTURES / name).open("rb") as handle:
+        for name, _ in START_FIXTURES:
+            content = workbook_bytes if name == PRICE_WORKBOOK else None
+            handle = io.BytesIO(content) if content is not None else (args.fixtures / name).open("rb")
+            with handle:
                 response = requests.post(
                     API + "/api/documents/upload", headers=headers,
                     files={"file": (name, handle, "application/octet-stream")},
@@ -363,7 +451,8 @@ def main() -> int:
             params={"query": "price-book-heldout"}, timeout=60).json()
         price = next(
             item for item in sources
-            if item.get("dataset_name") == "upload_price_book_heldout__prices")
+            if item.get("dataset_name") == PRICE_DATASET
+            and (not benchmark or item.get("source_version") == PRICE_WORKBOOK_SHA1))
         payload = {
             "objective": OBJECTIVE,
             "sources": [{
@@ -426,7 +515,14 @@ def main() -> int:
                 plan_agent = str(
                     ((durable_start or {}).get("provenance") or {}).get(
                         "agent_id") or "").strip()
-                if plan_agent != agent_id:
+                if not _has_original_workbook(durable_start):
+                    refusal = {
+                        "status": "refused",
+                        "reason": "benchmark_original_workbook_required",
+                    }
+                    state["benchmark_refused"] = refusal
+                    state["benchmark_evidence"] = refusal
+                elif plan_agent != agent_id:
                     # The route did not retain the explicit agent: refuse
                     # before creating any agent-qualifying row.
                     refusal = {
@@ -467,7 +563,6 @@ def main() -> int:
         }, indent=1))
         return 0 if (state["status"] == "waiting" and state["wait"]) else 1
 
-    state = json.loads(state_path.read_text())
     run_id = state["run_id"]
     correlation = str(state["wait"]["correlation_id"])
     assignment = record(detail(headers, run_id))
@@ -500,7 +595,7 @@ def main() -> int:
     if (quote_durable.get("result") or {}).get("value"):
         state["quote_after_restart"] = True
     # Authorized receiving record and exact same-job reply.
-    with (FIXTURES / "receiving-records-heldout.json").open("rb") as handle:
+    with (args.fixtures / RECEIVING_FIXTURE).open("rb") as handle:
         uploaded = requests.post(
             API + "/api/documents/upload", headers=headers,
             files={"file": ("receiving-records-heldout.json", handle,
@@ -559,11 +654,7 @@ def main() -> int:
         item for item in durable_assignment.get("steps") or []
         if str(item.get("effect") or "") == "external"
         and str(item.get("status") or "") == "applied"]
-    served_providers = sorted(
-        _served_providers(state) | _served_providers(body))
-    local_only = all(
-        provider == "ollama" or provider.startswith("local")
-        for provider in served_providers)
+    served_providers, local_only = _local_served_routes(args.db, run_id)
     checks = {
         "wait_survived_restart": (
             state["restart"]["same_wait"] is True
@@ -601,7 +692,6 @@ def main() -> int:
         "deliverable": deliverable,
         "artifact_text": text,
         "checks": checks,
-        "all_checks_passed": all(checks.values()),
     }
     if benchmark:
         completed_at = (
@@ -614,7 +704,7 @@ def main() -> int:
             artifact_text=text,
             external_effects=external_effects,
         )
-        _record_benchmark_evidence(
+        receipt = _record_benchmark_evidence(
             db=args.db,
             run_id=run_id,
             state=state,
@@ -623,6 +713,12 @@ def main() -> int:
             observation=observation,
             agent_id=agent_id,
         )
+        checks["benchmark_evidence_qualified"] = (
+            isinstance(receipt, dict)
+            and receipt.get("status") in {"recorded", "already_recorded"}
+            and receipt.get("passed") is True
+        )
+    state["finish"]["all_checks_passed"] = all(checks.values())
     state_path.write_text(json.dumps(state, indent=1, default=str) + "\n")
     print(json.dumps(checks, indent=1))
     return 0 if all(checks.values()) else 1
