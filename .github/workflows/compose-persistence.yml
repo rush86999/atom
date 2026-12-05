@@ -1,0 +1,35 @@
+name: Compose persistence
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/compose-persistence.yml
+      - scripts/verify_compose_persistence.sh
+      - docker-compose.yml
+      - docker-compose-personal.yml
+      - backend/Dockerfile
+      - frontend-nextjs/Dockerfile.production
+      - frontend-nextjs/pages/api/product/profile.ts
+      - frontend-nextjs/lib/web-auth-config.ts
+
+permissions:
+  contents: read
+
+jobs:
+  compose-persistence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, personal]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify startup and account persistence
+        env:
+          SECRET_KEY: compose-persistence-test-secret
+          JWT_SECRET_KEY: compose-persistence-test-jwt
+          NEXTAUTH_SECRET: compose-persistence-test-auth
+        run: bash scripts/verify_compose_persistence.sh "${{ matrix.variant }}"

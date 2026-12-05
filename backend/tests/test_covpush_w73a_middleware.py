@@ -377,11 +377,12 @@ class TestDomainRoutingExemptPaths:
     @pytest.mark.parametrize(
         "path",
         ["/", "/health", "/alive", "/api/health",
-         "/api/v1/openapi.json", "/api/v1/docs", "/api/v1/redoc"],
+         "/api/v1/openapi.json", "/api/v1/docs", "/api/v1/redoc", "/api/product/profile"],
     )
     async def test_exempt_path_passthrough(self, path):
         mw = drmod.DomainRoutingMiddleware(app=MagicMock())
         req = make_domain_request(path=path, host="customer.example.com")
+        req.method = "GET"
         resp = make_response()
         calls = []
 

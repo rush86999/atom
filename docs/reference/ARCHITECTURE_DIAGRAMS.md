@@ -768,7 +768,7 @@ flowchart LR
     ScheduleData[("scheduler_data: scheduler SQLite job store")]
     Browser --> Frontend
     Browser --> Backend
-    Frontend -. waits for backend health .-> Backend
+    Frontend -->|API proxy, waits for backend health| Backend
     Backend --> AppData
     Backend --> ScheduleData
 ```
@@ -785,19 +785,24 @@ flowchart LR
     Backend["Backend API, host 8001 to container 8000"]
     Postgres["PostgreSQL, internal port 5432"]
     PostgresData[("postgres_data: application SQL state")]
+    AppData[("app_data: local files and retrieval data")]
     ScheduleData[("scheduler_data: scheduler SQLite job store")]
     Pieces["Piece engine, host 3003 to container 3003"]
     BrowserNode["Browser service, host 3001 to container 3000"]
     Browser --> Frontend
     Browser --> Backend
+    Frontend -->|API proxy, waits for backend health| Backend
     Backend -->|SQL, waits for health| Postgres
     Postgres --> PostgresData
+    Backend --> AppData
     Backend --> ScheduleData
 ```
 
 Both stacks default to the scheduler volume when
-`SCHEDULER_JOB_STORE_URL` is unset. The application database and scheduler
-store are separate, so plan for both when backing up. See the
+`SCHEDULER_JOB_STORE_URL` is unset. Back up the scheduler store, the application database,
+and the local application data. Personal keeps SQLite and local application
+data in one volume. Standard uses separate PostgreSQL and application-data
+volumes. See the
 [deployment guide](../deployment/DOCKER_DEPLOYMENT.md) and
 [Personal Edition operator guide](../operations/personal-edition.md).
 
