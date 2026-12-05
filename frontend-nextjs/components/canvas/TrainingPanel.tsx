@@ -553,7 +553,7 @@ export function TrainingPanel({
   };
 
   const handlePromote = async () => {
-    if (!agent || !nextTier) return;
+    if (!agent || !nextTier || !promotionReady || promoteBusy) return;
     if (!window.confirm(`Promote ${agent.name} to ${nextTier.toUpperCase()}? This unlocks the next action band.`)) return;
     setPromoteBusy(true);
     setError(null);
@@ -579,6 +579,9 @@ export function TrainingPanel({
       message: "Qualification status unavailable; promotion is blocked until it can be read.",
     };
   const qualificationAllowed = assessment.allowed === true;
+  const promotionReady = readiness?.ready === true
+    && !readiness.gaps?.length
+    && qualificationAllowed;
   const reviewPending = isQualificationReviewPending(assessment);
   const evidenceBundles = readiness?.assessment_evidence || [];
   const selectedEvidenceRefs = evidenceBundles
@@ -1285,8 +1288,7 @@ export function TrainingPanel({
                     variant="outline"
                     className="h-7 text-xs"
                     onClick={handlePromote}
-                    disabled={promoteBusy
-                      || (assessment?.required === true && !qualificationAllowed)}
+                    disabled={promoteBusy || !promotionReady}
                     data-testid="promote-agent-button"
                   >
                     {promoteBusy ? "Promoting…" : `Promote to ${nextTier.toUpperCase()}`}
