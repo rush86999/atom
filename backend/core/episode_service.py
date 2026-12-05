@@ -936,12 +936,15 @@ class EpisodeService:
         if not target_level:
             target_level = self._get_next_level(current_level)
 
-        # Get recent episodes
+        # Explicitly scoped observations belong to the agent's current
+        # workspace. Keep the legacy unscoped episodic history readable.
         episodes = self.db.query(AgentEpisode).filter(
-            and_(
-                AgentEpisode.agent_id == agent_id,
-                AgentEpisode.tenant_id == tenant_id
-            )
+            AgentEpisode.agent_id == agent_id,
+            AgentEpisode.tenant_id == tenant_id,
+            or_(
+                AgentEpisode.workspace_id == resolve_workspace_id(agent),
+                AgentEpisode.workspace_id.is_(None),
+            ),
         ).order_by(AgentEpisode.started_at.desc()).limit(episode_count).all()
 
         if not episodes:

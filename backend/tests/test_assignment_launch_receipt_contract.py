@@ -303,6 +303,14 @@ def test_assignment_run_preserves_agent_owner(route_env, tmp_path, original, ass
                 agent_id, run.tenant_id, run.workspace_id)
             assert episode.success and episode.status == "completed"
             assert episode.constitutional_score is None
+            assert episode.step_efficiency is None
+            from core.episode_service import EpisodeService
+
+            readiness = EpisodeService(db).get_graduation_readiness(
+                agent_id=agent_id, tenant_id=run.tenant_id, target_level="supervised",
+            )
+            assert readiness.episodes_analyzed == 1
+            assert not readiness.threshold_met
         else:
             assert not episodes
 
