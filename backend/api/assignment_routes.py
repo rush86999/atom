@@ -3151,29 +3151,6 @@ async def list_assignment_sources(
     return rows
 
 
-@router.get("/{run_id}")
-async def assignment_status(
-    run_id: str,
-    current_user: User = Depends(get_current_user),
-) -> Dict[str, Any]:
-    run = _scoped_run(run_id, current_user)
-    executor = _executor(run)
-    status = executor.status(run_id)
-    record = executor.lifecycle.get_task(run_id) or {}
-    employee_routing = _latest_employee_routing(executor, run_id)
-    status["task_version"] = record.get("task_version")
-    status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
-    status["can_download_email_drafts"] = run.get("created_by") == current_user.id
-    status["employee_routing"] = employee_routing
-    status["employee_job"] = employee_job_view(
-        record.get("assignment") or {},
-        record=record,
-        open_obligations=status.get("open_gaps") or [],
-        routing=employee_routing,
-    )
-    return status
-
-
 def _saved_email_draft_response(
     assignment: Dict[str, Any], deliverable_id: str,
 ) -> Response:
@@ -3208,6 +3185,29 @@ def _saved_email_draft_response(
         headers={"Cache-Control": "no-store",
                  "Content-Disposition": 'attachment; filename="email-draft.txt"'},
     )
+
+
+@router.get("/{run_id}")
+async def assignment_status(
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    run = _scoped_run(run_id, current_user)
+    executor = _executor(run)
+    status = executor.status(run_id)
+    record = executor.lifecycle.get_task(run_id) or {}
+    employee_routing = _latest_employee_routing(executor, run_id)
+    status["task_version"] = record.get("task_version")
+    status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
+    status["can_download_email_drafts"] = run.get("created_by") == current_user.id
+    status["employee_routing"] = employee_routing
+    status["employee_job"] = employee_job_view(
+        record.get("assignment") or {},
+        record=record,
+        open_obligations=status.get("open_gaps") or [],
+        routing=employee_routing,
+    )
+    return status
 
 
 @router.get("/{run_id}/deliverables/{deliverable_id}/download")
