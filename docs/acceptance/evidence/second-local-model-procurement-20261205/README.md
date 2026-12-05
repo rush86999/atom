@@ -55,3 +55,7 @@ A fresh isolated copy at `deea31296` first attached a readable, authorized synth
 ## Replay after a second backend process starts
 
 After the wrong-order/correct-order trial completed at `deea31296`, its backend stopped. A fresh backend process opened the same database and office directory. The ordinary document download matched the digest captured before shutdown. Reattaching the same warehouse record returned already present. The document bytes, original assignment, all steps, and resolved questions matched the prior state. Model dispatch count was zero in the fresh process. [Restart readback](warehouse-restart-replay-readback.json)
+
+## Abrupt exit while the original evidence question is pending
+
+On `deea31296`, an isolated backend served the saved quote and original open receiving question. The harness killed that owned process before any warehouse attachment. The replacement process served the original assignment, and the entire durable record matched both before and after restart. A synthetic warehouse record then resolved the exact question, caused one model dispatch and completed one reconciliation and document. Replay preserved the steps and document bytes. This uses the same isolated output-path relocation as the previous local tests. [Abrupt-exit readback](warehouse-pending-abrupt-readback.json)
