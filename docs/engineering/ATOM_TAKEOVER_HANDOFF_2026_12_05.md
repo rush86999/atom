@@ -38,6 +38,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - The #1222 stock-invoice correction passed a real-browser check with controlled responses. The original key survived a lost response and editor reload, a changed owner was stopped before submission, and a late success preserved the newer stored intent while linking the original assignment. [Browser result](../acceptance/evidence/stock-invoice-late-receipt-browser-dec5/readback.json)
 
+- The same retained synthetic freight assignment was continued by two verified local served routes, `llama3.1:8b` and `llama3:8b`, on the same integration source. Each used one model dispatch and produced USD 89.00 from the identical source row. These single runs establish matched task outcomes and served identities. [Two-model readback](../acceptance/evidence/live-freight-owner-dec5/two-local-model-readback.json)
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.

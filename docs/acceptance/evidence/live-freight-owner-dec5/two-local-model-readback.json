@@ -1,0 +1,32 @@
+{
+  "scope": "One controlled continuation per installed local model. Both use fresh SQLite backups of the same waiting synthetic assignment and the same source row. Timing is observational; cold/warm state, throughput, tokens, energy and general quality were not measured.",
+  "approved_freight": "11.40",
+  "quote_expression": "4 * 19.40 + 11.40",
+  "same_source_binding": true,
+  "results": [
+    {
+      "source": "daf08c37cca4ee0897374742c18f1293dafff286",
+      "served_route": {
+        "provider": "ollama",
+        "model": "llama3.1:8b"
+      },
+      "quote_total": "89.00",
+      "currency": "USD",
+      "dispatches": 1,
+      "seconds_dispatch_to_parse": 101.79,
+      "replay_unchanged": true
+    },
+    {
+      "source": "daf08c37cca4ee0897374742c18f1293dafff286",
+      "served_route": {
+        "provider": "ollama",
+        "model": "llama3:8b"
+      },
+      "quote_total": "89.00",
+      "currency": "USD",
+      "dispatches": 1,
+      "seconds_dispatch_to_parse": 52.31,
+      "replay_unchanged": true
+    }
+  ]
+}
