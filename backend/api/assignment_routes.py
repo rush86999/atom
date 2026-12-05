@@ -2216,8 +2216,7 @@ async def _advance_employee_work(
                 if (comparable(current_plan) != comparable(assignment)
                         or current.get("task_revision") != record.get("task_revision")
                         or current.get("operations") != record.get("operations")):
-                    route_decision = None
-                    continue
+                    break
                 record, assignment = current, current_plan
         status = str(assignment.get("status") or "")
         if status in ("failed", "cancelled"):

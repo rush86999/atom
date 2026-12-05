@@ -386,6 +386,12 @@ def test_compact_context_allows_the_independent_quote_while_waiting():
 
     before_wait = {**context, "waiting": []}
     observations = [{"observation_id": "evidence-1", "kind": "evidence_result"}]
+    unbound = {
+        **before_wait,
+        "missing_prerequisites": [
+            {**before_wait["missing_prerequisites"][0], "known_identities": {}}],
+    }
+    assert _compact_wait_choice_context(unbound, observations) is None
     wait_choice = _compact_wait_choice_context(before_wait, observations)
     assert wait_choice is not None
     assert "fact" in wait_choice["response_model"].model_fields
