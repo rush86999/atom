@@ -21,6 +21,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - Held-out preflight #1204 integrates cleanly with the three-way branch at tree `bbbba32fe331763c20fd7caeb775e2dc6935f30a`. All 83 intake and graduation routing tests passed. A direct CLI run refused an empty fixture directory and refused the retained same-name negative workbook in `/private/tmp/atom-original-fixture-gate.8VtQyb/fixtures` before creating output or starting authentication. Its digest is different from the canonical registered workbook. The original remains needed.
 
+- The previously unverified live freight continuation passed on the [three-way integration source](https://github.com/rush86999/atom/tree/daf08c37cca4ee0897374742c18f1293dafff286) when the primary loopback Ollama service became available again. A copy of the original waiting SQLite world rejected EUR, accepted USD 11.40, received one structured result from served `llama3.1:8b`, and completed the same assignment with exactly one USD 89.00 quote (4 × 19.40 + 11.40). Replay changed no durable state and dispatched no additional model request. The original waiting world and prior timeouts remain retained. [Sanitized readback](../acceptance/evidence/live-freight-owner-dec5/readback.json)
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.

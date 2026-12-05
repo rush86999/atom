@@ -1,0 +1,31 @@
+{
+  "source": "daf08c37cca4ee0897374742c18f1293dafff286",
+  "original_quote_steps": 0,
+  "question_concept": "quote_freight",
+  "wrong_currency_refused": true,
+  "answer_status": 200,
+  "same_assignment": true,
+  "final_status": "completed",
+  "idempotent_replay": true,
+  "scope": "Synthetic retained assignment copied to a new SQLite world. Local Ollama and controlled request identity.",
+  "quantity": "4",
+  "unit_price": "19.40",
+  "subtotal": "77.60",
+  "freight": "11.40",
+  "total": "89.00",
+  "currency": "USD",
+  "quote_count": 1,
+  "model_rounds": 1,
+  "requested_route": {
+    "provider": "ollama",
+    "model": "llama3.1:8b"
+  },
+  "served_route": {
+    "provider": "ollama",
+    "model": "llama3.1:8b"
+  },
+  "transport_accepted": true,
+  "technical_fallback": false,
+  "model_action": "model_compact",
+  "replay_no_new_model_dispatch": true
+}
