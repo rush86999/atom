@@ -1,0 +1,13 @@
+{
+  "experientially_ready": true,
+  "episodes": 25,
+  "qualification_state": "unresolved_stale",
+  "qualification_allowed": false,
+  "next_action": {
+    "state": "unresolved_stale",
+    "code": "unresolved_stale",
+    "message": "The held-out evidence source changed after the receipt.",
+    "next_action": "Request a human qualification review for this exact agent, tier and evidence scope."
+  },
+  "reviewable_evidence_bundles": 0
+}
