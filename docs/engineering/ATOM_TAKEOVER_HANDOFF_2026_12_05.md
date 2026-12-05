@@ -8,6 +8,9 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 - #1196 now points to `c3843fe84`. The merge preserves both the current receiving prerequisite check and the freight authority check. The assignment-route and adaptation suites passed 99 tests on Python 3.11. Fresh hosted checks and live freight answer-to-quote evidence are still due. Local test log is `/private/tmp/atom-freight-reconcile-dec5-tests.log`.
 - #1214 still had 16/17 checks with backend pending. The recomputed tree against `ebf837be3` only changes README and preserves the previously reviewed README bytes. Updated guard is `/private/tmp/atom-agent-cli/pr1214-b31a98e4f-on-ebf837be3.zsh`.
 
+- [#1221](https://github.com/rush86999/atom/pull/1221) starts the independent Standard and Personal Compose account-persistence trials on [run 47526794960](https://github.com/rush86999/atom/actions/runs/47526794960), exact source `00b0a5ce7`. Both jobs are queued. The local shell fixture passed with the exact same account after recreation and failed with a substituted account ID. It used simulated Docker and HTTP commands. Full container execution remains due.
+- The final README check is [job 145689837622](https://github.com/rush86999/atom/actions/runs/47504891556/job/145689837622). Its six dependency lanes succeeded and the summary job remains queued.
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.
