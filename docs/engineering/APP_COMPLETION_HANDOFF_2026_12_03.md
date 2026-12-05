@@ -1491,3 +1491,7 @@ On main 07551cf4c, all 23 local Markdown fragment links across the seven canonic
 PR #1186 merged as 3187c6986 after 17 exact-head required checks. The resulting tree 1c3c89d05ba7780e8b14c369ae736a71d4b70ac9 matched the reviewed preview. PR #1199 now targets main at head 3c1c5952c. Its two-file process-restart test patch is byte-identical to its original patch against #1186. Its fresh main-target CI 47459433609 and Docker 47459433906 both bind that exact head. Post-merge main CI and those PR runs remain pending.
 
 The supplier merge overlapped the assignment route fixture in #1191. Resolution head 600aa2427 retains main's supplier controls and applies only the test schema cache to current main. Fresh CI on that exact head is required.
+
+### Continuation integration after the supplier merge
+
+The exact #1193 integration tree on main 3187c6986 is 98ecc0bab08aa30a8d7b0588d780042b627d2b76. The supplier change alters diff offsets and blob identities only; #1193's full textual hunks match the preceding preview. On the archived integration tree, Python 3.11 passed all 10 selected tests covering process recovery and the supplier quote controls. The first attempt hit pytest's local socket restriction before collection; the loopback-enabled rerun finished. Full hosted gates are still required. The #1196 freight conflict resolution at 13a2a0872 retains the merged supplier assertions and its original freight tests, with fresh hosted CI queued.
