@@ -103,12 +103,26 @@ def _quote_request():
         reason="compute the exact quote from accepted rows and terms")
 
 
-@pytest.mark.parametrize("margin", [None, "0.20"])
+@pytest.mark.parametrize("margin, mixed_register", [
+    (None, False), ("0.20", False), (None, True),
+])
 def test_quote_request_compiles_and_executes_from_full_evidence(
-        env, source_authority, tmp_path, monkeypatch, margin):
+        env, source_authority, tmp_path, monkeypatch, margin, mixed_register):
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
-    read = bind_applied_read(
-        _verified_quote_evidence(), source_authority, "heldout-prices.json")
+    read = _verified_quote_evidence()
+    objective = "Quote the held-out request"
+    if mixed_register:
+        objective = "Quote item ITEM-7 from supplier SUP-7 at the active price."
+        active = {
+            "Item": "ITEM-7", "Supplier": "SUP-7", "Status": "active",
+            "Qty": 2, "Price": 100, "Currency": "USD", "__row": 4,
+        }
+        read["result"]["rows"] = [
+            {**active, "Item": "ITEM-70", "Currency": "CAD", "__row": 2},
+            {**active, "Price": 170, "Status": "superseded", "__row": 3},
+            active,
+        ]
+    read = bind_applied_read(read, source_authority, "heldout-prices.json")
     teaching = _terms_teaching()
     request = _quote_request()
     if margin is not None:
@@ -122,7 +136,7 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
         "requested_output_deliverable_id": "customer-quote",
     } if margin is not None else {})
     plan = new_assignment(
-        objective="Quote the held-out request",
+        objective=objective,
         employee_id="employee-1", workspace_id="ws_assign",
         tenant_id="tenant_assign", steps=[read],
         teaching_snapshot=teaching,
@@ -154,6 +168,11 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
     calc = step_by_id(assignment, patch["add_steps"][1]["step_id"])
     assert calc["status"] == "applied"
     expected = "462.50" if margin is not None else "370.00"
+    if mixed_register:
+        expected = "220.00"
+        mapper = step_by_id(assignment, patch["add_steps"][0]["step_id"])
+        line, = mapper["result"]["line_items"]
+        assert line["source_ref"]["row"] == 4
     assert Decimal(str(calc["result"]["value"])) == Decimal(expected)
     if margin is not None:
         assert calc["result"]["calculation_receipt"]["landed_cost"] == "370.00"
