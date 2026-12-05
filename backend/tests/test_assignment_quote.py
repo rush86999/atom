@@ -536,7 +536,7 @@ def test_stale_answer_triggers_reassessment_not_transfer(change, reason):
         _line("B", quantity="1", qualification=""), rules)
     gap = _quote_gap(inputs, _quote_context())
     stale_inputs = _quote_inputs(
-        _line("B", qualification=""),
+        _line("B", quantity="1", qualification=""),
         rules,
         source_version=change.get("source_version", "v1"))
     context = _quote_context(
