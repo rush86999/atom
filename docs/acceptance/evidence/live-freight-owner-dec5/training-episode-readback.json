@@ -28,5 +28,19 @@
     "constitutional_score": null,
     "step_efficiency": null,
     "success": true
+  },
+  "public_graduation_readback": {
+    "scope": "Fresh application process with the actual episode routes, a disposable backup of the completed freight database, and controlled current-user identity.",
+    "http": 200,
+    "current_maturity": "intern",
+    "target_maturity": "SUPERVISED",
+    "episode_count": 1,
+    "human_interventions": 1,
+    "episode_gap": "Insufficient episodes (1/25 required)",
+    "ready": false,
+    "promotion_http": 200,
+    "promoted": false,
+    "maturity_unchanged": true,
+    "foreign_workspace_http": 404
   }
 }
