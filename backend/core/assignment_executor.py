@@ -985,6 +985,17 @@ def _collect_evidence(
                 "unit": result.get("unit") or "",
                 "required": False,
             })
+        if result.get("measure") == "quote_total":
+            receipt = result.get("calculation_receipt") or {}
+            for term in receipt.get("confirmed_supplier_lead_times") or []:
+                lead_time = term["lead_time"]
+                facts.append({
+                    "step_id": step_id,
+                    "label": f"Lead time for {term['item_id']}: {lead_time}",
+                    "value": lead_time,
+                    "unit": "",
+                    "required": True,
+                })
         rows = _evidence_rows(result)
         if not rows:
             text = str(result.get("text") or "")
@@ -3586,6 +3597,14 @@ class AssignmentExecutor:
         """Resume eligible pending/waiting work without asserting loss."""
         return await self.execute(run_id, max_steps=max_steps)
 
+    async def resume_from_verified_evidence(self, run_id: str) -> Dict[str, Any]:
+        """Resume the wait and let the durable evidence owner adapt off-request."""
+        result = await self.resume(run_id)
+        record = self.lifecycle.get_task(run_id)
+        if record is not None and self._unconsumed_evidence_key(record) is not None:
+            self._schedule_evidence_recovery_wake(run_id, 0)
+        return result
+
     async def recover_after_restart(
         self,
         run_id: str,
@@ -4195,7 +4214,7 @@ class AssignmentExecutor:
     def _schedule_evidence_recovery_wake(
         self, run_id: str, delay: float,
     ) -> bool:
-        """Schedule one bounded re-entry after a claim lease expires.
+        """Schedule one bounded evidence continuation or lease-expiry re-entry.
 
         Reuses the existing recovery owner; it is not a polling daemon and it
         never invents an advance/new task. The durable marker stays the only
@@ -5878,6 +5897,12 @@ class AssignmentExecutor:
                         "identity was not used to resume work."),
                 })
 
+            if step.get("verified_source_binding") and source_claim is None:
+                raise _ExternalReplyStop({
+                    "status": "reply_scope_conflict",
+                    "message": "This wait requires a reply from its verified mailbox.",
+                })
+
             typed_binding = bool(waiting.get("typed_binding"))
             expected_type = str(
                 waiting.get("expected_answer_type") or "").strip()
@@ -5960,6 +5985,16 @@ class AssignmentExecutor:
                         expected=expected_type)
                     return record_non_resolving(
                         "conflict", "invalid_answer_value", message, conflict)
+
+            if typed_binding and expected_type == "lead_time":
+                from core.employee_business_outcomes import confirmed_lead_time
+
+                if confirmed_lead_time(reply_value) is None:
+                    message = "Confirm lead time in explicit business or calendar days."
+                    conflict = conflict_entry("invalid_answer_type", message,
+                                              expected=expected_type)
+                    return record_non_resolving(
+                        "conflict", "invalid_answer_type", message, conflict)
 
             expected_party = _normalized_fact_name(waiting.get("party"))
             actual_party = _normalized_fact_name(source)

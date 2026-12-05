@@ -17,6 +17,7 @@ from core.auth import User, get_current_user
 from core.base_routes import BaseAPIRouter
 from core.conversation_learning import (
     SOURCE_KIND_EMAIL,
+    SOURCE_KIND_NATIVE_CHAT,
     ConversationEvidence,
     LearningCandidate,
     LearningAuthorityChanged,
@@ -230,19 +231,29 @@ def _require_candidate_access(user: User,
 
 def _revalidate_source(db: Session, user: User,
                        candidate: LearningCandidate, *, authority=None) -> LearningCandidate:
-    """Native source freshness: edit/delete/reorder invalidates review."""
+    """Refuse approval when the native source or screened statement changed."""
     _require_candidate_access(user, candidate)
-    if candidate.source_kind != "native_chat":
+    native = candidate.source_kind == SOURCE_KIND_NATIVE_CHAT
+    if not native and not candidate.exact_authority_revision:
         return candidate
     evidence = collect_thread_evidence(
         db, user, candidate.thread_id, candidate.source_kind)
     coverage = evidence.coverage
-    if (coverage.source_access != "available"
-            or not coverage.messages_known
-            or coverage.messages_truncated
-            or evidence.source_revision != candidate.source_revision):
-        reason = ("source_missing" if coverage.source_access != "available"
-                  else "source_changed")
+    source_available = coverage.source_access == "available"
+    source_changed = not coverage.messages_known or coverage.messages_truncated
+    if native:
+        source_changed = (source_changed
+                          or evidence.source_revision != candidate.source_revision)
+    else:
+        source_changed = source_changed or not any(
+            message.message_id == candidate.authority_message_id
+            and message.source_access_status == "available"
+            and message.revision == candidate.exact_authority_revision
+            and message.authored_text == candidate.authority_excerpt
+            for message in evidence.messages
+        )
+    if not source_available or source_changed:
+        reason = "source_changed" if source_available else "source_missing"
         return _learning_write(authority, revalidate_source_candidate, db, candidate, reason=reason)
     return candidate
 

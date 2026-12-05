@@ -674,6 +674,7 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -698,7 +699,16 @@ database.get_db_session = sessions
 
 class Guest:
     async def execute_python(self, *args, **kwargs):
-        assert phase == "commit", "Replay entered the guest"
+        assert phase == "commit", "Another worker entered the guest"
+        peer = subprocess.run(
+            [sys.executable, __file__, "overlap", canvas_id, with_asset],
+            capture_output=True, text=True, timeout=45,
+        )
+        assert peer.returncode == 0, peer.stderr[-3000:]
+        line = next(line for line in peer.stdout.splitlines() if line.startswith("MINI_APP_PROCESS "))
+        result = json.loads(line.removeprefix("MINI_APP_PROCESS "))
+        assert result["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED", result
+        print("MINI_APP_OVERLAP_REFUSED", flush=True)
         return SimpleNamespace(
             stdout="", stderr="", exit_code=0,
             metadata={"state_envelope": {
@@ -728,6 +738,8 @@ result = asyncio.run(mini_app_run(
 print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 '''
         scratch = world.tmp_path
+        child_path = scratch / "operation_worker.py"
+        child_path.write_text(child, encoding="utf-8")
         env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR") if key in os.environ}
         env.update(
             TESTING="1", PYTHONDONTWRITEBYTECODE="1",
@@ -739,14 +751,15 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         )
         asset_arg = "yes" if with_asset else "no"
         first = subprocess.run(
-            [sys.executable, "-c", child, "commit", canvas_id, asset_arg],
+            [sys.executable, str(child_path), "commit", canvas_id, asset_arg],
             cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
         )
         assert first.returncode == 73, first.stderr[-3000:]
         assert "MINI_APP_PROCESS " not in first.stdout
+        assert first.stdout.count("MINI_APP_OVERLAP_REFUSED") == 1
 
         second = subprocess.run(
-            [sys.executable, "-c", child, "replay", canvas_id, asset_arg],
+            [sys.executable, str(child_path), "replay", canvas_id, asset_arg],
             cwd=scratch, env=env, capture_output=True, text=True, timeout=90,
         )
         assert second.returncode == 0, second.stderr[-3000:]
@@ -1142,48 +1155,133 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ["guest", "route"])
-    async def test_unconfirmed_cloud_delete_preserves_metadata(self, world, monkeypatch, entry_point):
-        from api import mini_app_routes
-        from core import mini_app_storage
-        from fastapi import HTTPException
+    @pytest.mark.parametrize("asset_kind", ["unpublished", "legacy", "generation"])
+    async def test_delete_requires_published_asset(self, world, entry_point, asset_kind):
+        from io import BytesIO
+
+        from api.mini_app_routes import (
+            delete_instance_asset,
+            download_instance_asset,
+            upload_instance_asset,
+        )
+        from core.mini_app_service import _execute_storage_op
+        from core.mini_app_storage import get_mini_app_storage
+        from fastapi import HTTPException, UploadFile
 
         world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
         app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
-        canvas_id = world.instance(app_id=app_id, installer="alice",
-                                   tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(
+            app_id=app_id, installer="alice", tenant_id="tenant-a", workspace_id="ws-a",
+        )
+        storage = get_mini_app_storage("tenant-a", canvas_id)
+        key = "asset.txt"
+        data = b"retained bytes"
+        published = asset_kind != "unpublished"
+
+        with world.Session() as db:
+            actor = db.get(User, "alice")
+            if asset_kind == "generation":
+                await upload_instance_asset(canvas_id, key, UploadFile(file=BytesIO(data)), actor, db)
+                physical_key = db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).one().storage_key
+                assert physical_key != key
+                assert (await download_instance_asset(canvas_id, key, actor, db)).body == data
+            else:
+                physical_key = key
+                uri = storage.store(key, data)
+                if asset_kind == "legacy":
+                    db.add(MiniAppAsset(
+                        canvas_id=canvas_id, tenant_id="tenant-a", key=key,
+                        uri=uri, size=len(data), created_by="alice",
+                    ))
+                    db.commit()
+                    assert (await download_instance_asset(canvas_id, key, actor, db)).body == data
+
+            if entry_point == "route":
+                outcome = await delete_instance_asset(canvas_id, key, actor, db)
+                assert outcome["deleted"] is published
+            else:
+                outcome = _execute_storage_op(
+                    {"op": "delete", "key": key}, storage, db,
+                    db.get(Canvas, canvas_id), db.get(MiniApp, app_id),
+                )
+                assert outcome["ok"] is published
+                if not published:
+                    assert outcome["error"] == "not_found"
+
+            with pytest.raises(HTTPException) as missing:
+                await download_instance_asset(canvas_id, key, actor, db)
+            assert missing.value.status_code == 404
+            assert storage.retrieve(physical_key) == data
+            assert db.query(MiniAppAsset).filter_by(canvas_id=canvas_id).count() == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ["guest", "route"])
+    @pytest.mark.parametrize("committed", [False, True])
+    async def test_unconfirmed_legacy_asset_delete_preserves_bytes(
+        self, world, monkeypatch, entry_point, committed
+    ):
+        from api import mini_app_routes
+        from core import mini_app_storage
+        from fastapi import HTTPException
+        from sqlalchemy.exc import SQLAlchemyError
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        canvas_id = world.instance(
+            app_id=app_id, installer="alice", tenant_id="tenant-a", workspace_id="ws-a",
+        )
+        storage = mini_app_storage.get_mini_app_storage("tenant-a", canvas_id)
+        key = "run.txt"
+        data = b"legacy content"
+        uri = storage.store(key, data)
         with world.Session() as db:
             db.add(MiniAppAsset(
-                canvas_id=canvas_id, tenant_id="tenant-a", key="run.txt",
-                uri="s3://test/run.txt", size=5, created_by="alice",
+                canvas_id=canvas_id, tenant_id="tenant-a", key=key,
+                uri=uri, size=len(data), created_by="alice",
             ))
             db.commit()
 
-        provider = SimpleNamespace(delete_object=MagicMock(return_value=False))
-        storage = mini_app_storage.MiniAppStorage(
-            mini_app_storage.S3StorageBackend(provider, "mini-apps"), "tenant-a", canvas_id,
-        )
+        original_commit = world.Session.class_.commit
+
+        def unconfirmed_commit(db):
+            if not any(isinstance(row, MiniAppAsset) for row in db.deleted):
+                return original_commit(db)
+            if committed:
+                original_commit(db)
+            raise SQLAlchemyError("controlled asset commit failure")
+
+        monkeypatch.setattr(world.Session.class_, "commit", unconfirmed_commit)
         if entry_point == "guest":
             execute = world.runtime.execute_python
 
             async def delete_asset(*args, **kwargs):
                 response = await execute(*args, **kwargs)
-                response.metadata["state_envelope"]["storage_ops"] = [{"op": "delete", "key": "run.txt"}]
+                response.metadata["state_envelope"]["storage_ops"] = [{"op": "delete", "key": key}]
                 return response
 
             monkeypatch.setattr(world.runtime, "execute_python", delete_asset)
-            monkeypatch.setattr(mini_app_storage, "get_mini_app_storage", lambda *_: storage)
             result = await _tool().mini_app_run({"canvas_id": canvas_id}, {"user_id": "alice"})
             assert result["success"] is False
             assert result["error_code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
             assert result["op_results"][0]["effect"] == "unknown"
         else:
-            monkeypatch.setattr(mini_app_routes, "get_mini_app_storage", lambda *_: storage)
             with world.Session() as db, pytest.raises(HTTPException) as exc:
-                await mini_app_routes.delete_instance_asset(canvas_id, "run.txt", db.get(User, "alice"), db)
+                await mini_app_routes.delete_instance_asset(canvas_id, key, db.get(User, "alice"), db)
             assert exc.value.status_code == 503
+            assert exc.value.detail["code"] == "MINI_APP_STORAGE_EFFECT_UNKNOWN"
+            assert exc.value.detail["effect"] == "unknown"
 
-        provider.delete_object.assert_called_once_with(f"mini-apps/tenant-a/{canvas_id}/run.txt")
-        assert world.counts(canvas_id)["assets"] == 1
+        assert storage.retrieve(key) == data
+        with world.Session() as db:
+            actor = db.get(User, "alice")
+            if committed:
+                with pytest.raises(HTTPException) as missing:
+                    await mini_app_routes.download_instance_asset(canvas_id, key, actor, db)
+                assert missing.value.status_code == 404
+            else:
+                response = await mini_app_routes.download_instance_asset(canvas_id, key, actor, db)
+                assert response.body == data
+        assert world.counts(canvas_id)["assets"] == (0 if committed else 1)
         assert world.counts(canvas_id)["records"] == 0
         assert world.state(canvas_id).version == 1
         world.broadcast_state.assert_not_awaited()
@@ -1408,7 +1506,7 @@ def _move_workspace(world, canvas_id, workspace_id):
 def _dispatch_spies(monkeypatch):
     from core import mini_app_integration_dispatch as dispatch_mod
 
-    resolve = AsyncMock(return_value=("native", None))
+    resolve = AsyncMock(return_value=("native", None, None))
     dispatch = AsyncMock(return_value={"ok": True, "data": {"v": 1},
                                        "backend": "native"})
     monkeypatch.setattr(dispatch_mod, "resolve_backend", resolve)
@@ -1438,7 +1536,12 @@ class TestCompoundRunReconciliation:
         args = {"canvas_id": canvas_id}
         ctx = {"user_id": "alice", "operation_id": "unattributed"}
         original = await _tool().mini_app_run(args, ctx)
-        assert original["success"] is True, original
+        if effect == "callback":
+            assert original["success"] is False
+            assert original["action_result"] == "uncertain"
+            assert original["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
+        else:
+            assert original["success"] is True, original
         expected = build_request_expectations(
             "mini_app_run", args, operation_id="unattributed", tenant_id="tenant-a",
             workspace_id="ws-a", actor_id="alice",
@@ -1582,6 +1685,31 @@ class TestInRunDispatchReauthorized:
         assert world.counts(instance) == before_counts
 
     @pytest.mark.asyncio
+    async def test_callback_revoked_during_resolution_does_not_dispatch(self, world, monkeypatch):
+        from core import mini_app_integration_dispatch as dispatcher
+        from core.mini_app_service import run_stateful
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a", workspace_id="ws-a")
+        instance = world.instance(app_id=app_id, installer="alice",
+                                  tenant_id="tenant-a", workspace_id="ws-a")
+        world.runtime = MutatingRuntime(world, lambda: None)
+
+        async def resolve(service, action):
+            with world.Session() as db:
+                db.get(User, "alice").is_active = False
+                db.commit()
+            return "native", None, None
+
+        dispatch = AsyncMock()
+        monkeypatch.setattr(dispatcher, "resolve_backend", resolve)
+        monkeypatch.setattr(dispatcher, "dispatch", dispatch)
+        await run_stateful(instance, user_id="alice", persist=False, scopes=("integrations.notion",))
+
+        assert world.runtime.callback_result == {"ok": False, "error": "authority_denied"}
+        dispatch.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_callback_dispatches_while_authority_holds(self, world, monkeypatch):
         """Positive control: the recheck must not block a legitimate dispatch."""
         from core.mini_app_service import run_stateful
@@ -1591,16 +1719,24 @@ class TestInRunDispatchReauthorized:
                               workspace_id="ws-a")
         instance = world.instance(app_id=app_id, installer="alice",
                                   tenant_id="tenant-a", workspace_id="ws-a")
-        resolve, dispatch = _dispatch_spies(monkeypatch)
+        from core import mini_app_integration_dispatch as dispatcher
+
+        resolve = AsyncMock(side_effect=[("native", None, None), ("mcp", "unapproved-server", "search")])
+        native = AsyncMock(return_value={"ok": True, "data": {"v": 1}, "backend": "native"})
+        mcp = AsyncMock()
+        monkeypatch.setattr(dispatcher, "resolve_backend", resolve)
+        monkeypatch.setattr(dispatcher, "execute_native", native)
+        monkeypatch.setattr(dispatcher, "execute_mcp", mcp)
         world.runtime = MutatingRuntime(world, lambda: None)
 
         result = await run_stateful(
-            instance, user_id="alice", persist=False, scopes=("*",))
+            instance, user_id="alice", persist=False, scopes=("integrations.notion",))
 
         assert world.runtime.callback_result == {
             "ok": True, "data": {"v": 1}, "backend": "native"}
         resolve.assert_awaited_once()
-        dispatch.assert_awaited_once()
+        native.assert_awaited_once()
+        mcp.assert_not_awaited()
         assert result["success"] is True
 
 
@@ -1753,7 +1889,7 @@ class TestPrefetchPerDispatch:
         before_counts = world.counts(instance)
         calls = []
 
-        async def _dispatch(service, action, params, tenant_id=None, db=None):
+        async def _dispatch(service, action, params, tenant_id=None, db=None, resolved_backend=None):
             calls.append(service)
             if service == "svc-one":
                 with world.Session() as db2:
@@ -1763,9 +1899,12 @@ class TestPrefetchPerDispatch:
 
         monkeypatch.setattr(dispatch_mod, "dispatch", _dispatch)
         monkeypatch.setattr(dispatch_mod, "resolve_backend",
-                            AsyncMock(return_value=("native", None)))
+                            AsyncMock(return_value=("native", None, None)))
 
-        result = await run_stateful(instance, user_id="alice", persist=True)
+        result = await run_stateful(
+            instance, user_id="alice", persist=True,
+            scopes=("integrations.svc-one", "integrations.svc-two"),
+        )
 
         assert calls == ["svc-one"], calls  # second source never dispatched
         assert world.runtime.calls == []    # guest never started
@@ -1779,7 +1918,8 @@ class TestPrefetchPerDispatch:
         world.broadcast_db.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_each_prefetch_dispatches_while_authority_holds(self, world, monkeypatch):
+    @pytest.mark.parametrize("limited", [False, True])
+    async def test_each_prefetch_dispatches_while_authority_holds(self, world, monkeypatch, limited):
         from core import mini_app_integration_dispatch as dispatch_mod
         from core.mini_app_service import run_stateful
 
@@ -1794,22 +1934,23 @@ class TestPrefetchPerDispatch:
                                   tenant_id="tenant-a", workspace_id="ws-a")
         calls = []
 
-        async def _dispatch(service, action, params, tenant_id=None, db=None):
+        async def _dispatch(service, action, params, tenant_id=None, db=None, resolved_backend=None):
             calls.append((service, tenant_id))
             return {"ok": True, "data": {"v": service}, "backend": "native"}
 
         monkeypatch.setattr(dispatch_mod, "dispatch", _dispatch)
         monkeypatch.setattr(dispatch_mod, "resolve_backend",
-                            AsyncMock(return_value=("native", None)))
+                            AsyncMock(return_value=("native", None, None)))
 
-        result = await run_stateful(instance, user_id="alice", persist=True)
+        scopes = ("integrations.svc-one",) if limited else ("*",)
+        result = await run_stateful(instance, user_id="alice", persist=True, scopes=scopes)
 
-        assert calls == [("svc-one", "tenant-a"), ("svc-two", "tenant-a")]
+        expected_services = ["svc-one"] if limited else ["svc-one", "svc-two"]
+        assert calls == [(service, "tenant-a") for service in expected_services]
         assert result["success"] is True
         assert len(world.runtime.calls) == 1
         injected = world.runtime.calls[0]["inputs"]["data_sources"]
-        assert injected == {"svc-one": {"v": "svc-one"},
-                            "svc-two": {"v": "svc-two"}}
+        assert injected == {service: {"v": service} for service in expected_services}
 
     @pytest.mark.asyncio
     async def test_data_source_prefetch_boundary_stops_later_dispatch(self, world, monkeypatch):

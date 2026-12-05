@@ -28,6 +28,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, Field, model_validator
@@ -538,6 +539,7 @@ class LearningCandidate(BaseModel):
     evidence_coverage: Dict[str, Any] = Field(default_factory=dict)
     authority_message_id: str = ""
     authority_excerpt: str = ""
+    exact_authority_revision: str = ""
     status: str = "draft"
     revision: int = 1
     digest: str = ""
@@ -1311,12 +1313,42 @@ def derive_dependencies(candidate: LearningCandidate) -> List[LearningDependency
     return deps
 
 
+_EXACT_MONEY_ASSERTION = re.compile(
+    r"Approved (?P<term>freight|tax amount) for (?P<customer>[^:\r\n]+): "
+    r"(?P<currency>[A-Z]{3}) (?P<value>[0-9]{1,16}(?:\.[0-9]{1,2})?)\."
+)
+
+
+def _screen_commercial_terms(candidate: LearningCandidate) -> Dict[str, str]:
+    """Compare only a whole, versioned assertion with the same typed scope."""
+    verdicts = dict.fromkeys(candidate.commercial_terms, "unresolved")
+    if (not candidate.exact_authority_revision
+            or candidate.status == "invalidated"):
+        return verdicts
+    match = _EXACT_MONEY_ASSERTION.fullmatch(candidate.authority_excerpt)
+    if not match or match["customer"] != candidate.context.get("customer"):
+        return verdicts
+    key = match["term"].replace(" ", "_")
+    term = candidate.commercial_terms.get(key)
+    if not term or not term.get("currency") or not term.get("value"):
+        return verdicts
+    verdicts[key] = (
+        "matches_source"
+        if term["currency"].upper() == match["currency"]
+        and Decimal(term["value"]) == Decimal(match["value"])
+        else "conflicts_with_source"
+    )
+    return verdicts
+
+
 def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
     dependencies = derive_dependencies(candidate)
     blocking = [
         dep for dep in dependencies
         if dep.required and dep.status not in ("resolved", "not_applicable")
     ]
+    evidence_screen = _screen_commercial_terms(candidate)
+    source_conflict = "conflicts_with_source" in evidence_screen.values()
     source_ready = True
     if candidate.source_kind == SOURCE_KIND_NATIVE_CHAT:
         coverage = candidate.evidence_coverage if isinstance(
@@ -1330,6 +1362,7 @@ def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
     review_ready = (
         source_ready
         and not blocking
+        and not source_conflict
         and _effective_method_status(candidate) in (
             "explicit", "not_applicable")
         and bool(candidate.proposed_lesson.strip())
@@ -1340,7 +1373,7 @@ def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
         status = candidate.status
     elif review_ready:
         status = "review_ready"
-    elif blocking:
+    elif blocking or source_conflict:
         status = "needs_clarification"
     else:
         status = "draft"
@@ -1349,6 +1382,7 @@ def candidate_readiness(candidate: LearningCandidate) -> Dict[str, Any]:
         "status": status,
         "dependencies": dependencies,
         "blocking": blocking,
+        "evidence_screen": evidence_screen,
     }
 
 
@@ -1429,6 +1463,8 @@ def _candidate_digest(candidate: LearningCandidate) -> str:
         payload["decision_options"] = list(candidate.decision_options)
     if candidate.commercial_terms:
         payload["commercial_terms"] = candidate.commercial_terms
+    if candidate.exact_authority_revision:
+        payload["exact_authority_revision"] = candidate.exact_authority_revision
     return canonical_sha256(payload)
 
 
@@ -1531,6 +1567,7 @@ def build_candidate(
         authority_message_id = next(
             (message.message_id for message in reversed(evidence.messages)
              if message.authored_text), "")
+    exact_authority_revision = ""
     if evidence is not None and authority_message_id:
         authority_message = validate_authority(
             evidence, message_id=authority_message_id,
@@ -1543,6 +1580,18 @@ def build_candidate(
         # same length policy as a caller-supplied excerpt.
         if automatic_excerpt:
             authority_excerpt = _bounded(authority_message.authored_text, 500)
+        if (
+            authority_excerpt == authority_message.authored_text
+            and len(authority_excerpt) <= 500
+            and _EXACT_MONEY_ASSERTION.fullmatch(authority_excerpt)
+            and evidence.coverage.source_access == "available"
+            and evidence.coverage.messages_known
+            and not evidence.coverage.messages_truncated
+            and evidence.workspace_id == workspace_id
+            and (evidence.tenant_id or evidence.workspace_id) == tenant_id
+            and evidence.thread_id == thread_id
+        ):
+            exact_authority_revision = authority_message.revision
     method_model = (
         method if isinstance(method, MethodSpec)
         else MethodSpec.model_validate(method or {}))
@@ -1600,6 +1649,7 @@ def build_candidate(
             evidence.coverage.model_dump(mode="json") if evidence else {}),
         authority_message_id=str(authority_message_id or ""),
         authority_excerpt=_bounded(authority_excerpt, 500),
+        exact_authority_revision=exact_authority_revision,
         created_by=str(created_by or ""),
     )
     return refresh_candidate(candidate)
@@ -2644,6 +2694,13 @@ def promote_candidate(
     if candidate.commercial_terms:
         details["conversation_learning"]["commercial_terms"] = dict(
             candidate.commercial_terms)
+    if candidate.source_kind == SOURCE_KIND_EMAIL and candidate.exact_authority_revision:
+        details["conversation_learning"]["screened_email_statement"] = {
+            "message_id": candidate.authority_message_id,
+            "revision": candidate.exact_authority_revision,
+            "authored_sha256": hashlib.sha256(
+                candidate.authority_excerpt.encode("utf-8")).hexdigest(),
+        }
     entry = journal_standing_lesson_entry(
         db,
         candidate.agent_id,
@@ -2885,7 +2942,7 @@ def revalidate_source_candidate(
     reason: str,
     authority=None,
 ) -> LearningCandidate:
-    """Native source changed/deleted: invalidate review and mark lesson stale.
+    """Bound source changed or disappeared: invalidate review and mark lesson stale.
 
     The promoted human-reviewed lesson remains in the journal with provenance;
     the normal get_agent_lessons consumer skips it while revalidation is
@@ -2940,6 +2997,7 @@ def review_payload(candidate: LearningCandidate) -> Dict[str, Any]:
         "revision": candidate.revision,
         "digest": _candidate_digest(candidate),
         "review_ready": readiness["review_ready"],
+        "evidence_screen": readiness["evidence_screen"],
         "source_kind": candidate.source_kind,
         "source_scope": candidate.source_scope,
         "source_owner_id": candidate.source_owner_id,
@@ -3405,7 +3463,7 @@ def collect_email_thread_evidence(
             ),
         )
     audits = (
-        db.query(CanvasAudit)
+        db.query(CanvasAudit.details_json)
         .filter(
             CanvasAudit.canvas_type == "email",
             CanvasAudit.tenant_id == tenant_id,
@@ -3569,6 +3627,44 @@ def list_native_chat_threads(
             "last_at": last_at,
         })
     return out
+
+
+def screened_email_statement_is_current(
+    db: Session, *, owner_id: str, thread_id: str, workspace_id: str,
+    tenant_id: str, message_id: str, revision: str, authored_sha256: str,
+) -> bool:
+    """Read the persisted statement without changing either journal or caller."""
+    from core.models import User, UserRole
+    from core.security.rbac import role_level
+
+    if not all((owner_id, thread_id, workspace_id, tenant_id,
+                message_id, revision, authored_sha256)):
+        return False
+    with db.no_autoflush:
+        owner = db.query(
+            User.workspace_id, User.tenant_id, User.status, User.is_active, User.role,
+        ).filter(User.id == owner_id).first()
+        if (owner is None or not owner.is_active
+                or str(owner.status or "").strip().lower() != "active"
+                or role_level(owner.role) < role_level(UserRole.MEMBER)
+                or str(owner.workspace_id or "default") != workspace_id
+                or str(owner.tenant_id or "default") != tenant_id):
+            return False
+        evidence = collect_email_thread_evidence(
+            db, SimpleNamespace(id=owner_id, workspace_id=workspace_id,
+                                tenant_id=tenant_id), thread_id, catalog_limit=0)
+    coverage = evidence.coverage
+    return (
+        coverage.source_access == "available" and coverage.messages_known
+        and not coverage.messages_truncated and any(
+            message.message_id == message_id
+            and message.source_access_status == "available"
+            and message.revision == revision
+            and hashlib.sha256(message.authored_text.encode("utf-8")).hexdigest()
+            == authored_sha256
+            for message in evidence.messages
+        )
+    )
 
 
 def native_chat_source_is_current(

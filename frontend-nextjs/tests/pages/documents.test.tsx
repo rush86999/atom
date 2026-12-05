@@ -194,6 +194,19 @@ describe("DocumentsPage", () => {
     expect(mockPost).toHaveBeenCalledWith("/api/documents/upload", expect.any(FormData), expect.anything());
   });
 
+  test("offline text keeps its read and export status visible after the list refreshes", async () => {
+    const offline = { ...DOCS[0], metadata: { embedding_status: "unavailable" } };
+    apiImpl(mockGet, () => ({ status: 200, data: { success: true, data: [offline] } }));
+    apiImpl(mockPost, () => ({ status: 200, data: { metadata: offline.metadata } }));
+    render(<DocumentsPage />);
+    expect(await screen.findByText("Text available · Semantic search unavailable")).toBeInTheDocument();
+
+    fireEvent.change(uploadInput(document.body), { target: { files: [makeFile("offline.txt")] } });
+    expect(await screen.findByText(/Saved "offline.txt". You can open and export its text/)).toBeInTheDocument();
+    expect(await screen.findByText("Text available · Semantic search unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/It is now available to your agent/)).not.toBeInTheDocument();
+  });
+
   test("upload failure surfaces backend detail and error toast", async () => {
     apiImpl(mockPost, () => ({ status: 422, data: { detail: "Unsupported file type" } }));
     render(<DocumentsPage />);

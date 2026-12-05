@@ -1319,3 +1319,80 @@ def test_history_export_reads_beyond_one_page_and_reports_scope_and_scan_limits(
     assert limited.json()["coverage"]["scan_truncated"] is True
     assert limited.json()["coverage"]["history_complete"] is False
     assert db.query(ConversationEvent).count() == original_count
+
+
+@pytest.mark.parametrize("change_source", [False, True])
+def test_exact_source_conflict_blocks_confirmation_and_stale_source_blocks_promotion(
+    route_env, change_source,
+):
+    from core.student_learning_service import _workspace_lessons, get_agent_lessons
+
+    db = route_env["db"]
+    client = route_env["client"]
+    audit = db.get(CanvasAudit, "audit-1")
+    assertion = "Approved freight for Customer A: USD 12.50."
+    message = {**audit.details_json["messages"][0], "body": assertion, "attachments": []}
+    audit.details_json = {**audit.details_json, "messages": [message]}
+    db.commit()
+
+    created = client.post("/api/conversation-learning/candidates", json={
+        "thread_id": "thread-1", "agent_id": "agent-1",
+        "proposed_lesson": "Use the reviewed freight.",
+        "context": {"customer": "Customer A"},
+        "commercial_terms": {"freight": {"value": "91.00", "currency": "USD"}},
+        "authority_message_id": "m1", "authority_excerpt": assertion,
+    })
+    assert created.status_code == 200, created.text
+    payload = created.json()
+    assert payload["review"]["evidence_screen"] == {"freight": "conflicts_with_source"}
+    path = f"/api/conversation-learning/candidates/{payload['candidate']['candidate_id']}"
+    request = {"thread_id": "thread-1", "reviewer": "owner", "expected_revision": 1}
+    blocked = client.post(f"{path}/confirm", json=request)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["detail"] == "candidate_not_review_ready"
+    assert get_agent_lessons(db, "agent-1", include_context_bound=True) == []
+
+    corrected = client.post(f"{path}/revise", json={
+        **request, "commercial_terms": {"freight": {"value": "12.50", "currency": "USD"}},
+    })
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()["review"]["evidence_screen"] == {"freight": "matches_source"}
+    request["expected_revision"] = 2
+    confirmed = client.post(f"{path}/confirm", json=request)
+    assert confirmed.status_code == 200, confirmed.text
+
+    if change_source:
+        amended = {**message, "body": "Approved freight for Customer A: USD 15.00."}
+        audit.details_json = {**audit.details_json, "messages": [amended]}
+        db.commit()
+    promoted = client.post(f"{path}/promote", json={
+        **request, "expected_digest": confirmed.json()["review"]["digest"],
+    })
+    lessons = get_agent_lessons(db, "agent-1", include_context_bound=True)
+    assert promoted.status_code == (409 if change_source else 200), promoted.text
+    if change_source:
+        assert lessons == []
+    else:
+        lesson_id = promoted.json()["lesson_id"]
+        assert [lesson["id"] for lesson in lessons] == [lesson_id]
+        db.add(AgentRegistry(
+            id="agent-sibling", name="Sibling", category="sales",
+            role="sales_assistant", type="worker", capabilities=[],
+            module_path="x", class_name="X", status="supervised",
+            workspace_id="ws-1", tenant_id="t-1",
+        ))
+        db.commit()
+        assert [lesson["id"] for lesson in _workspace_lessons(
+            db, "agent-sibling")] == [lesson_id]
+        audit.details_json = {
+            **audit.details_json,
+            "messages": [{
+                **message, "body": "Approved freight for Customer A: USD 15.00.",
+            }],
+        }
+        db.commit()
+        with sessionmaker(bind=db.get_bind())() as fresh_db:
+            assert get_agent_lessons(
+                fresh_db, "agent-1", include_context_bound=True,
+            ) == []
+            assert _workspace_lessons(fresh_db, "agent-sibling") == []
