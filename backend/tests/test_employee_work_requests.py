@@ -643,6 +643,19 @@ def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority)
     wait_step, = [step for step in saved["steps"]
                   if step["adapter"] == "assignment.wait"]
     correlation = wait_step["waiting"]["correlation_id"]
+    from core.employee_job_runner import receiving_wait_covers_prerequisites
+    from core.employee_proposal import operation_capabilities
+
+    missing = [capability for capability in operation_capabilities(saved)
+               if capability["status"] == "missing"]
+    assert receiving_wait_covers_prerequisites(saved, missing)
+    assert not receiving_wait_covers_prerequisites(saved, [
+        {**missing[0], "missing": ["receiving", "invoice"]},
+    ])
+    assert not receiving_wait_covers_prerequisites(saved, [
+        {**missing[0], "known_identities": {"purchase_order.po_id": "PO-10"}},
+    ])
+
 
     rejection = executor.record_external_response(
         run_id, correlation, response="no quantity yet", source="warehouse",
@@ -676,8 +689,6 @@ def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority)
     step_by_id(altered, wait_step["step_id"])["result"]["data"]["received_quantity"] = "3"
     assert all(entry["step_id"] != wait_step["step_id"]
                for entry in evidence_observations({"assignment": altered}))
-
-    from core.employee_proposal import operation_capabilities
 
     capability, = [item for item in operation_capabilities(accepted)
                    if item["operation"] == "invoice_reconciliation"]
