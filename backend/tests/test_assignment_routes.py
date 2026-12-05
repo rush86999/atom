@@ -5631,6 +5631,40 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
     assert lifecycle.get_assignment(run_id) == completed
 
 
+def test_external_reply_returns_status_after_adaptive_round(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from api import assignment_routes as routes
+
+    before = {"run_id": "original", "assignment": {"status": "blocked"}}
+    after = {"run_id": "original", "assignment": {"status": "waiting"}}
+    rounds = [{"execution_status": "waiting"}]
+
+    async def resume(_):
+        return before
+
+    async def advance(*args, **kwargs):
+        return rounds
+
+    executor = SimpleNamespace(
+        record_external_response=lambda *args, **kwargs: {"status": "resumed"},
+        lifecycle=SimpleNamespace(get_task=lambda _: {"assignment": after["assignment"]}),
+        resume=resume,
+        status=lambda _: after,
+    )
+    monkeypatch.setattr(routes, "_scoped_run", lambda *args: {})
+    monkeypatch.setattr(routes, "_executor", lambda _: executor)
+    monkeypatch.setattr(routes, "_answer_model_enabled", lambda _: True)
+    monkeypatch.setattr(routes, "_employee_llm", lambda *args: None)
+    monkeypatch.setattr(routes, "_advance_employee_work", advance)
+    result = asyncio.run(routes.record_assignment_response(
+        "original", "response-scope",
+        routes.AssignmentExternalResponse(response="Confirmed"),
+        current_user=SimpleNamespace(id="owner"), db=None,
+    ))
+    assert result == {**after, "adaptive_rounds": rounds}
+
+
 @pytest.mark.parametrize("peer_change", [False, True])
 def test_route_marker_does_not_invalidate_next_evidence_read(
         route_env, tmp_path, monkeypatch, peer_change):

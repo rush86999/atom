@@ -90,6 +90,13 @@ def _install(monkeypatch, *, independent=True, await_first=True):
                 tax=TaxTerm(basis="none", authority_ref="tax_basis"))
         elif roles.get("receiving") and roles.get("invoice") \
                 and roles.get("purchase_order"):
+            if not any(
+                item.get("operation") == "invoice_reconciliation"
+                and item.get("status") in ("ready", "ambiguous")
+                for item in context.get("available_business_operations") or []
+            ):
+                return {"proposal": {"decision": "retain", "reason": "Missing eligible evidence"},
+                        "source": "model", "technical_fallback": False, "errors": []}
             request = InvoiceReconciliationRequest(
                 operation="invoice_reconciliation",
                 invoice_step_id=str(roles["invoice"]),
@@ -447,8 +454,9 @@ def test_wait_independent_review_is_bounded_no_hot_polling(
 
 
 
+@pytest.mark.parametrize("supply_record", [True, False])
 def test_requested_artifact_renders_after_wait_and_reconciliation(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, supply_record):
     artifact_root = tmp_path / "artifacts"
     monkeypatch.setenv("ATOM_ASSIGNMENT_OUTPUT_DIR", str(artifact_root))
     run_id = _start(
@@ -463,12 +471,22 @@ def test_requested_artifact_renders_after_wait_and_reconciliation(
         step["adapter"].startswith("artifact.")
         for step in assignment["steps"])
 
-    receiving = tmp_path / "receiving.json"
-    added = route_env["client"].post(
-        f"/api/assignments/{run_id}/sources",
-        json={"source": {"path": str(receiving)},
-              "reason": "warehouse supplied the receiving record"})
-    assert added.status_code == 200, added.text
+    if supply_record:
+        receiving = tmp_path / "receiving.json"
+        added = route_env["client"].post(
+            f"/api/assignments/{run_id}/sources",
+            json={"source": {"path": str(receiving)},
+                  "reason": "warehouse supplied the receiving record"})
+        assert added.status_code == 200, added.text
+    if not supply_record:
+        invalid = route_env["client"].post(
+            f"/api/assignments/{run_id}/responses/{correlation}",
+            json={"response": "received some items",
+                  "source": "warehouse receiving", "value": "unknown"})
+        assert invalid.status_code == 200, invalid.text
+        assert invalid.json()["status"] == "conflict"
+        assert _wait_step(route_env["lifecycle"].get_assignment(run_id))["status"] == "waiting"
+
     reply = route_env["client"].post(
         f"/api/assignments/{run_id}/responses/{correlation}",
         json={"response": "received 2 units",
@@ -476,7 +494,30 @@ def test_requested_artifact_renders_after_wait_and_reconciliation(
     assert reply.status_code == 200, reply.text
 
     final = route_env["lifecycle"].get_assignment(run_id)
-    assert final["status"] == "completed", final["status"]
+    assert final["status"] == "completed", json.dumps({
+        "steps": [(step["adapter"], step["status"]) for step in final["steps"]],
+        "reply_keys": list(reply.json()),
+        "rounds": reply.json().get("adaptive_rounds"),
+        "requirements": final["business_requirements"],
+    })
+    if not supply_record:
+        from copy import deepcopy
+        from core.employee_proposal import operation_capabilities
+
+        for corrupt in ("purchase_order", "receipt_version"):
+            changed = deepcopy(final)
+            settled = next(
+                step for step in changed["steps"]
+                if step["adapter"] == "assignment.wait")
+            if corrupt == "purchase_order":
+                settled["result"]["data"]["po_id"] = "PO-OTHER"
+            else:
+                settled["result"]["verification"]["version"] = "unrelated-reply"
+            eligibility = next(
+                capability for capability in operation_capabilities(changed)
+                if capability["operation"] == "invoice_reconciliation")
+            assert eligibility["status"] == "missing"
+            assert eligibility["missing"] == ["receiving"]
     reconcile = next(
         step for step in final["steps"]
         if step["adapter"] == "invoice.reconcile")
