@@ -1,0 +1,36 @@
+{
+  "same_assignment": true,
+  "original_question_status": "resolved",
+  "open_questions": 0,
+  "results": {
+    "quote.calculate": [
+      "102.70"
+    ],
+    "invoice.reconcile": [
+      "176.40"
+    ]
+  },
+  "assignment_status": "completed",
+  "download_bytes": 37628,
+  "document_contains_both_totals": true,
+  "replay_preserves_steps_and_download": true,
+  "output_path_rehomed_in_scratch_before_boot": true,
+  "source_attachment": {
+    "status": "applied",
+    "continuation_rounds": 1
+  },
+  "source_replay": {
+    "status": "already_present",
+    "continuation_rounds": 0
+  },
+  "download_sha256_groups": [
+    "2a88699f",
+    "ba467d74",
+    "ce70daef",
+    "63002a5c",
+    "7baca65b",
+    "a6eb1bbf",
+    "91cb4a47",
+    "40979c2e"
+  ]
+}
