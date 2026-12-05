@@ -1,0 +1,9 @@
+{
+  "authenticated_canvas": true,
+  "prepared_with_public_api": true,
+  "backend_session_seeded_in_browser": true,
+  "training_resolved_sample_agent": true,
+  "visible_episode_progress": "Verified episodes 1/10",
+  "promote_buttons": 0,
+  "enabled_promote_buttons": 0
+}

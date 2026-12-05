@@ -31,3 +31,9 @@ A fresh Chromium context on `239103435` signed in through the normal web form, o
 At [350725059](https://github.com/rush86999/atom/commit/350725059), the real public Canvas APIs created an owned Canvas and attached the sample agent. The Training context confirmed the viewer was a supervisor and resolved the same agent. Both the Student progress and graduation readiness APIs counted the original single episode, with ten required. Review readiness, graduation readiness, and qualification allowance were all false. The [attached Training readback](attached-training-state-readback.json) retains those values.
 
 Chromium opened the authenticated Canvas using a genuine backend session initialized for the isolated browser. It made successful Training context, graduation-progress and Student progress requests. The browser trace timed out waiting for the separate graduation-readiness response, so it does not certify the rendered promotion control. The same readiness API was checked directly in a fresh process.
+
+## Rendered Student training card
+
+The browser check on [350725059](https://github.com/rush86999/atom/commit/350725059) completed with the same source and persisted sample-agent episode. The harness created and attached the Canvas through the public APIs, then initialized the isolated browser with a real backend session and NextAuth session. Chromium resolved **Sample Quote Analyst** in the actual Training panel and rendered **Verified episodes 1/10**. The card offered zero promotion buttons. The backend returned HTTP 200 for the browser's Intern readiness request. [Rendered-state readback](training-browser-readback.json)
+
+This capture covers the actual Training display after direct Canvas navigation. The fixture intentionally prepared the Canvas and browser session through public API calls. It does not qualify the separate Agents-to-Teach click path or a successful promotion.
