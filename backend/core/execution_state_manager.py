@@ -259,6 +259,56 @@ def _is_matching_invoice_reservation(
     return stored_owner == account_owner_user_id
 
 
+def _active_invoice_account_owner_scope(tenant_id: str):
+    from core.models import User
+
+    return (
+        User.tenant_id == tenant_id,
+        User.is_active.is_(True),
+        func.lower(User.status) == "active",
+    )
+
+
+def read_invoice_account_owner_options(db: Session, identity: Dict[str, str]):
+    """List currently eligible owners without making a launch reservation."""
+    from core.models import User, Workspace, user_workspaces
+    from core.workflow_event_worker import _actor_has_run_permission, _actor_is_active
+
+    user_id = identity.get("user_id")
+    workspace_id = identity.get("workspace_id")
+    tenant_id = identity.get("tenant_id")
+    if not all((user_id, workspace_id, tenant_id)):
+        raise PermissionError("Invoice launch scope is required")
+    with db.no_autoflush:
+        actor = db.get(User, user_id, populate_existing=True)
+        if (actor is None or actor.tenant_id != tenant_id
+                or actor.workspace_id != workspace_id or not _actor_is_active(actor)
+                or not _actor_has_run_permission(actor)):
+            raise PermissionError("Invoice launch caller authority changed")
+        workspace = db.scalar(select(Workspace.id).where(
+            Workspace.id == workspace_id,
+            Workspace.tenant_id == tenant_id,
+            func.lower(func.trim(func.coalesce(Workspace.status, ""))).in_(
+                ("", "active", "trial")),
+        ))
+        if workspace is None:
+            raise PermissionError("Invoice launch workspace is unavailable")
+        membership = select(user_workspaces.c.user_id).where(
+            user_workspaces.c.user_id == User.id,
+            user_workspaces.c.workspace_id == workspace_id,
+        ).exists()
+        rows = db.execute(select(User.id, User.first_name, User.last_name).where(
+            *_active_invoice_account_owner_scope(tenant_id),
+            (User.workspace_id == workspace_id) | membership,
+        ).order_by(User.first_name, User.last_name, User.id)).all()
+    return [
+        {"id": row.id, "label": " ".join(
+            name for name in (row.first_name, row.last_name) if name
+        ).strip() or row.id}
+        for row in rows
+    ]
+
+
 def _claim_invoice_launch_authority(
     db: Session, identity: Dict[str, str], account_owner: Optional[str],
 ) -> None:
@@ -300,9 +350,7 @@ def _claim_invoice_launch_authority(
         return
     result = db.execute(select(User.workspace_id).where(
         User.id == account_owner,
-        User.tenant_id == tenant_id,
-        User.is_active.is_(True),
-        func.lower(User.status) == "active",
+        *_active_invoice_account_owner_scope(tenant_id),
     ))
     owner = result.one_or_none()
     if owner is None:
