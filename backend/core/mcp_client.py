@@ -318,11 +318,15 @@ class MCPClient:
                 t["parameters"] = t["inputSchema"]
         return tools
 
-    async def call_tool(self, name: str, arguments: Dict[str, Any]) -> str:
-        """Invoke a tool by name. Returns the textual content of the result."""
+    async def call_tool(
+        self, name: str, arguments: Dict[str, Any], *, raise_on_tool_error: bool = False,
+    ) -> str:
+        """Return text, optionally raising when the server marks the result as an error."""
         result = await self._rpc("tools/call", {"name": name, "arguments": arguments})
         result = result or {}
         is_error = bool(result.get("isError"))
+        if is_error and raise_on_tool_error:
+            raise MCPClientError("External MCP tool reported failure")
         # Flatten content blocks to text.
         blocks = result.get("content", [])
         text_parts: List[str] = []

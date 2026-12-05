@@ -916,7 +916,7 @@ class TestCallbackHandler:
         from core.mini_app_service import _DEFAULT_DATA_SOURCE_CAP, _make_callback_handler
         import core.mini_app_integration_dispatch as dispatch_mod
 
-        async def fake_dispatch(service, action, params, tenant_id=None, db=None):
+        async def fake_dispatch(service, action, params, tenant_id=None, db=None, resolved_backend=None):
             return {"ok": True, "data": {"ok": 1}, "service": service, "action": action}
 
         monkeypatch.setattr(dispatch_mod, "dispatch", fake_dispatch)
@@ -925,7 +925,7 @@ class TestCallbackHandler:
         assert res.get("ok") is True
         assert res.get("data") == {"ok": 1}
 
-        async def big_dispatch(service, action, params, tenant_id=None, db=None):
+        async def big_dispatch(service, action, params, tenant_id=None, db=None, resolved_backend=None):
             return {"ok": True, "data": {"pad": "x" * (_DEFAULT_DATA_SOURCE_CAP + 1)}, "service": service, "action": action}
 
         monkeypatch.setattr(dispatch_mod, "dispatch", big_dispatch)
@@ -937,7 +937,7 @@ class TestCallbackHandler:
         from core.mini_app_service import _make_callback_handler
         import core.mini_app_integration_dispatch as dispatch_mod
 
-        async def boom_dispatch(service, action, params, tenant_id=None, db=None):
+        async def boom_dispatch(service, action, params, tenant_id=None, db=None, resolved_backend=None):
             raise RuntimeError("down")
 
         monkeypatch.setattr(dispatch_mod, "dispatch", boom_dispatch)

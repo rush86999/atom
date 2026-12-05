@@ -141,3 +141,24 @@ async def test_batch_generation_shares_loaded_client(fake_fastembed):
 
     assert [v == _RecordingEmbedder._vec for v in vectors] == [True, True]
     assert len(fake_fastembed.constructed) == 1
+
+
+@pytest.mark.parametrize("offline_flag", [None, "HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"])
+async def test_fastembed_respects_explicit_offline_flags(monkeypatch, fake_fastembed, offline_flag):
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
+    if offline_flag:
+        monkeypatch.setenv(offline_flag, "1")
+    calls = []
+
+    def embedder(**options):
+        calls.append(options)
+        return fake_fastembed(model_name=options["model_name"])
+
+    monkeypatch.setattr(sys.modules["fastembed"], "TextEmbedding", embedder)
+    service = EmbeddingService(provider="fastembed", model="test/model")
+    assert await service.generate_embedding("example") == fake_fastembed._vec
+    expected = {"model_name": "test/model"}
+    if offline_flag:
+        expected["local_files_only"] = True
+    assert calls == [expected]

@@ -1372,7 +1372,7 @@ jobs:
           SECRET_KEY: ci-test-secret-key
           ENVIRONMENT: development
         run: |
-          python -m pytest tests/test_mini_app_run_authority.py tests/test_mini_app_instance_privacy.py -q --tb=short --timeout=300 --timeout-method=thread
+          python -m pytest tests/test_mini_app_run_authority.py tests/test_mini_app_instance_privacy.py tests/test_mini_app_integration_dispatch.py tests/test_mini_app_callback_channel.py -q --tb=short --timeout=300 --timeout-method=thread
 
       - name: Run mini-app storage controls on minimum cloud SDK
         env:
