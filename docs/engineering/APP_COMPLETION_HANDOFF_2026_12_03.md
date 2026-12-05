@@ -1267,3 +1267,20 @@ side effect or production worker qualification was exercised.
 
 Local logs are `/private/tmp/atom-main-mini-app-callback-regression-314.log`
 and `/private/tmp/atom-main-mini-app-callback-unix-socket-314.log`.
+
+### Combined employee continuation check
+
+Diagnostic branch `codex/diagnostic-employee-continuation-combined-20261205`
+at `abc63cb12` joins #1186, #1193, #1194, #1196 and #1199. The only
+manual conflict resolution retained both independent appended route
+test groups. Eleven tests passed on each of Python 3.11 and 3.14.
+They cover supplier price and lead-time receipts, the fresh-process
+quote and final reply replay, owner-confirmed freight including zero,
+and one continuation when source or human reply handling overlaps
+startup recovery. No live transport or service models were used.
+
+On main `0dcdeb554` the preview tree is
+`b9e70fca7e152a74b455995a3d9400faf52822fd`. Its application patch
+equals the binary patch exercised from `ddb606810`. This is a
+combined regression checkpoint, with the existing PR order and exact
+required checks still governing each delivery.
