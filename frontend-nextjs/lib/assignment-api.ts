@@ -64,6 +64,7 @@ export interface AssignmentDetail {
   run_id: string;
   task_version?: number | null;
   can_assign_question_recipient?: boolean;
+  can_download_email_drafts?: boolean;
   assignment: {
     assignment_id: string;
     objective: string;
