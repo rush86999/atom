@@ -1,0 +1,23 @@
+--- a/backend/tests/test_assignment_routes.py
++++ b/backend/tests/test_assignment_routes.py
+@@ -929,0 +930,20 @@
++
++        from playwright.sync_api import expect
++        from tests.test_assignment_launch_browser_recovery import (
++            _actual_panel_recovers_original,
++        )
++
++        def verify_download(page, origin, _open_context):
++            page.goto(f"{origin}/assignments?run={run_id}", wait_until="domcontentloaded")
++            detail = page.get_by_test_id("assignment-detail")
++            expect(detail).to_be_visible(timeout=60_000)
++            download = detail.get_by_role("button", name="Download draft", exact=True)
++            with page.expect_download() as event:
++                download.click()
++            artifact = tmp_path / "browser-email-draft.txt"
++            event.value.save_as(artifact)
++            assert artifact.read_bytes() == saved.content
++            page.reload(wait_until="domcontentloaded")
++            expect(download).to_have_count(1)
++
++        _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, recipient_request=verify_download)
