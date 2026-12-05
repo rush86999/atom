@@ -683,6 +683,34 @@ def _compact_evidence(item: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _has_owner_freight_answer(
+    assignment: Mapping[str, Any], context: Mapping[str, Any],
+) -> bool:
+    """Recognize the accepted freight fact from this assignment's owner."""
+    requester = (assignment.get("provenance") or {}).get("requester_id")
+    questions = {
+        item.get("question_id") for item in context.get("resolved_obligations") or []
+        if item.get("concept") == "quote_freight" and item.get("question_id")
+    }
+    if not requester or not questions:
+        return False
+
+    from core.employee_money_terms import (
+        ROLE_FREIGHT_AMOUNT, TermContractError, resolve_accepted_term,
+    )
+
+    try:
+        term = resolve_accepted_term("freight", assignment=assignment)
+    except TermContractError:
+        return False
+    return (term.get("source") == "fact" and term.get("role") == ROLE_FREIGHT_AMOUNT
+            and any(ref.get("kind") == "owner_gap_answer"
+                    and ref.get("actor_id") == requester
+                    and ref.get("id") in questions
+                    for ref in term.get("source_refs") or []
+                    if isinstance(ref, Mapping)))
+
+
 def _has_matching_source_answer(
     operation: str,
     entry: Mapping[str, Any],
@@ -719,6 +747,7 @@ def _compact_single_request_context(
     *,
     require_unresolved_requirement: bool = False,
     allow_waiting_quote: bool = True,
+    assignment: Optional[Mapping[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Narrow typed continuation when exactly one operation is ready.
 
@@ -760,6 +789,11 @@ def _compact_single_request_context(
         if isinstance(item, Mapping)
         and str(item.get("operation") or "") == operation
         and str(item.get("status") or "") != "satisfied"), None)
+    owner_freight_answered = (
+        operation == "quote_calculation"
+        and not context.get("missing_prerequisites")
+        and _has_owner_freight_answer(assignment or {}, context)
+    )
     if require_unresolved_requirement and requirement is None:
         # Compact-first is primarily for the continuation of an unresolved
         # scoped requirement. The independent quote is the other legitimate
@@ -773,8 +807,9 @@ def _compact_single_request_context(
             and has_open_wait
             and str(entry.get("status") or "") == "ready"
         )
-        if not independent_quote and not _has_matching_source_answer(
-                operation, entry, context, observations):
+        if (not independent_quote and not owner_freight_answered
+                and not _has_matching_source_answer(
+                    operation, entry, context, observations)):
             return None
     relevant_ids = {
         str(item.get("step_id"))
@@ -840,6 +875,7 @@ def _compact_single_request_context(
         "allowed_step_ids": sorted(relevant_ids),
         "known_identities": entry.get("known_identities") or {},
         "teaching_terms": _scalar_teaching_terms(context),
+        "owner_freight_answered": owner_freight_answered,
         "resolved_obligations": list(
             context.get("resolved_obligations") or [])[-20:],
         "decisions": ["replan", "retain", "clarify"],
@@ -862,11 +898,17 @@ def _compact_single_request_context(
             "column, set category to its exact name so scoped commercial "
             "rules can be resolved. Bind the taught terms by name with "
             "freight_ref='freight' and tax_ref='tax_basis'; do not copy "
-            "numeric term values. The compiler resolves the taught freight, "
+            "numeric term values. If owner_freight_answered is true, the "
+            "accepted freight fact is available under the freight reference. "
+            "The compiler resolves approved freight, "
             "tax and currency and computes the total. Omit currency when "
             "a taught currency is available. If supplied, use a currency "
-            "code, separate from the worksheet column name. Do not invent rows, "
-            "prices, totals, discount rates or discount conditions.\n"
+            "code, separate from the worksheet column name. If there is no "
+            "applicable freight term, choose clarify with work_request=null "
+            "and ask for the freight amount and currency, including an "
+            "explicit zero if freight does not apply. Never assume zero "
+            "or return an empty freight value. Do not invent rows, prices, "
+            "totals, discount rates or discount conditions.\n"
         )
     scope_rule = (
         "A question already open for other work remains open. Judge whether "
@@ -1664,6 +1706,8 @@ async def propose_adaptation(
         # has validated the payload.
         return AdaptationProposal.model_validate(normalized).model_dump()
 
+    missing_quote_freight = False
+
     def _expand_compact_payload(
         payload: Dict[str, Any],
     ) -> Dict[str, Any]:
@@ -1676,6 +1720,7 @@ async def propose_adaptation(
         ``value`` is copied into the typed field, while the record's authority
         metadata stays on the durable teaching snapshot.
         """
+        nonlocal missing_quote_freight
         work_request = payload.get("work_request")
         if not isinstance(work_request, Mapping):
             return payload
@@ -1689,6 +1734,14 @@ async def propose_adaptation(
             terms, [freight_ref, "freight", "freight_amount", "shipping",
                     "shipping_amount", "delivery_amount"],
             default_key=freight_ref)
+        if freight_value in (None, ""):
+            from core.employee_money_terms import TermContractError, resolve_accepted_term
+
+            try:
+                freight = resolve_accepted_term(freight_ref, assignment=assignment)
+                freight_value = freight["value"]
+            except TermContractError:
+                missing_quote_freight = True
         if tax_basis == "rate":
             tax_keys = (
                 [tax_ref] if tax_ref != "tax_basis" else []
@@ -1734,7 +1787,7 @@ async def propose_adaptation(
             },
             "currency": currency or currency_value or "USD",
             "freight": {
-                "value": str(freight_value or ""),
+                "value": "" if freight_value is None else str(freight_value),
                 "authority_ref": freight_key,
             },
             "tax": {
@@ -1785,7 +1838,7 @@ async def propose_adaptation(
             # a model choice, not a deterministic work selection.
             compact = _compact_single_request_context(
                 context, observations,
-                require_unresolved_requirement=True)
+                require_unresolved_requirement=True, assignment=assignment)
             if compact is not None:
                 checked_errors: List[str] = []
                 failure_stage = None
@@ -1928,6 +1981,7 @@ async def propose_adaptation(
                     "proposal": fallback,
                     "source": "deterministic",
                     "technical_fallback": bool(llm_service and observations),
+                    "missing_quote_freight": missing_quote_freight,
                     "errors": checked_errors,
                     "failure_stage": failure_stage,
                     "attempt_id": getattr(journal, "attempt_id", None),
@@ -2266,6 +2320,7 @@ async def propose_adaptation(
         "proposal": fallback,
         "source": "deterministic",
         "technical_fallback": bool(llm_service and observations),
+        "missing_quote_freight": missing_quote_freight,
         "errors": checked_errors,
         "failure_stage": failure_stage,
         "attempt_id": getattr(journal, "attempt_id", None),

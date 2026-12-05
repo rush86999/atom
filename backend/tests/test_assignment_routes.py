@@ -5567,6 +5567,141 @@ def test_external_reply_returns_status_after_adaptive_round(monkeypatch):
     assert result == {**after, "adaptive_rounds": rounds}
 
 
+@pytest.mark.parametrize("model_available", [True, False])
+@pytest.mark.parametrize("value,expected", [("11.40", "120.50"), ("0", "106.25")])
+def test_quote_waits_for_owner_freight_and_resumes_original(
+        route_env, tmp_path, monkeypatch, value, expected, model_available):
+    from core.task_lifecycle import open_unresolved_questions
+
+    _scotch_catalog(route_env, tmp_path, monkeypatch)
+    agent_id = _commercial_terms_agent(route_env)
+    _journal_commercial_terms(route_env, agent_id, {
+        "currency": {"value": "USD"},
+        "tax_basis": {"value": "none"},
+        "gross_margin": {"value": "0.20"},
+    }, context={"customer": "Acme"})
+    calls = []
+    wire_models = []
+    transport_available = model_available
+
+    async def discovery(context, **kwargs):
+        return {
+            "proposal": {
+                "proposal_kind": "evidence_read",
+                "reason": "Read the authorized price list.",
+                "evidence_reads": [{
+                    "step_id": "evidence-1",
+                    "title": "Read the price list",
+                    "source_id": context["sources"][0]["source_id"],
+                }],
+            },
+            "source": "model",
+            "technical_fallback": False,
+            "errors": [],
+        }
+
+    async def compact(_llm, *, response_model, **kwargs):
+        calls.append(1)
+        wire_models.append(response_model.__name__)
+        return response_model.model_validate({
+            "decision": "replan",
+            "work_request": {
+                "operation": "quote_calculation",
+                "source_step_id": "source-1",
+                "item_id": "Item Number",
+                "quantity": "Quantity",
+                "unit_price": "Unit Price",
+                "currency": "USD",
+                "freight_ref": "freight",
+                "tax_basis": "none",
+            },
+        })
+
+    from api import assignment_routes as routes
+
+    original_adaptation = routes.propose_adaptation
+
+    async def adapt(*args, **kwargs):
+        if transport_available:
+            return await original_adaptation(*args, **kwargs)
+        calls.append("unavailable")
+        return {
+            "proposal": {"decision": "retain"},
+            "source": "deterministic",
+            "technical_fallback": True,
+            "errors": ["provider unavailable"],
+        }
+
+    monkeypatch.setattr(routes, "propose_adaptation", adapt)
+    monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL", "ollama:fixture")
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", discovery)
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *_: object())
+    monkeypatch.setattr("core.llm.pinned_planning.pinned_structured_call", compact)
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+    started = client.post("/api/assignments/from-objective", json={
+        "objective": "Quote the reviewed customer request",
+        "agent_id": agent_id,
+        "sources": [{
+            "kind": "workbook",
+            "dataset_name": "scotch_parts_price_list",
+            "sheet": "US$ SCOTCH PARTS",
+        }],
+        "task_context": {"customer": "Acme"},
+        "authorized_actions": ["retrieve", "calculate"],
+        "use_model": True,
+    })
+    assert started.status_code == 200, started.text
+    run_id = started.json()["run_id"]
+    waiting = lifecycle.get_task(run_id)
+    original = waiting["assignment"]["assignment_id"]
+    question, = open_unresolved_questions(waiting)
+    assert question["concept"] == "quote_freight"
+    assert waiting["assignment"]["status"] == "blocked"
+    assert waiting["assignment"]["budget"]["idle_open"]["reason"] == (
+        "waiting for an information answer")
+    assert not any(s["adapter"] == "quote.calculate"
+                   for s in waiting["assignment"]["steps"])
+    calls_while_waiting = len(calls)
+    assert calls_while_waiting == 0
+
+    url = f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve"
+    answer = {"resolution": f"{value} USD"}
+    invalid = client.post(url, json={"resolution": "about eleven dollars"})
+    assert invalid.status_code == 409, invalid.text
+    wrong_currency = client.post(url, json={"resolution": f"{value} EUR"})
+    assert wrong_currency.status_code == 409, wrong_currency.text
+    with monkeypatch.context() as scoped:
+        scoped.setitem(route_env["current"], "user", route_env["users"]["member"])
+        peer = client.post(url, json=answer)
+        assert peer.status_code == 404, peer.text
+    assert len(calls) == calls_while_waiting
+    assert open_unresolved_questions(lifecycle.get_task(run_id)) == [question]
+
+    transport_available = True
+    wire_models.clear()
+    accepted = client.post(url, json=answer)
+    assert accepted.status_code == 200, accepted.text
+    assert wire_models[0] == "CompactEmployeeWorkProposal"
+    record = lifecycle.get_task(run_id)
+    assert open_unresolved_questions(record) == []
+    completed = record["assignment"]
+    assert completed["assignment_id"] == original
+    assert completed["status"] == "completed"
+    quote, = [step for step in completed["steps"] if step["adapter"] == "quote.calculate"]
+    assert quote["result"]["value"] == expected
+    freight = quote["inputs"]["term_receipt"]["freight"]
+    assert freight["source"] == "fact"
+    assert freight["source_refs"][0]["id"] == question["question_id"]
+    calls_after_answer = len(calls)
+    assert calls_after_answer > calls_while_waiting
+    replay = client.post(url, json=answer)
+    assert replay.status_code == 200 and replay.json()["status"] == "already_resolved"
+    assert client.post(url, json={"resolution": "12.00 USD"}).status_code == 409
+    assert len(calls) == calls_after_answer
+    assert lifecycle.get_assignment(run_id) == completed
+
+
 @pytest.mark.parametrize("peer_change", [False, True])
 def test_route_marker_does_not_invalidate_next_evidence_read(
         route_env, tmp_path, monkeypatch, peer_change):
