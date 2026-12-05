@@ -394,6 +394,22 @@ with a model route the recorded evidence still supports, without a new review fo
   an effect or bypasses a review. The owner's autonomy gate still decides execute vs
   propose on mutating steps, and no routing outcome removes a required human approval.
 
+### When qualification needs a refresh
+
+A change to the assessment policy or held-out evidence can make an earlier
+receipt stale. The agent retains its experience history. In Training, check
+**Capability qualification** for the reason and the available task/output
+bundles. Select eligible work for the same agent and target tier and request a
+fresh supervisor review.
+
+If Training lists no reviewable work, complete the applicable held-out task
+under the current policy and retain both its task context and actual output.
+Continue at the current tier while the review is pending. In a local
+verification, an Intern reached the 25-episode experience floor while the
+changed held-out evidence invalidated its prior receipt. The review queue had
+zero eligible bundles and the promotion request left the agent at Intern.
+[Verification record](https://github.com/rush86999/atom/blob/8d0e5ffca/docs/acceptance/evidence/native-episode-deliverable-join-20261205/README.md)
+
 ## Owner assessment policy
 
 The owner policy is the strict runtime setting
