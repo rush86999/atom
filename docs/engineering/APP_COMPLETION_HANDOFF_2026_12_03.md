@@ -1308,3 +1308,26 @@ qualifying that write, identify the ordinary producer and exercise the
 existing policy for exact operation identity, stale material and durable
 readback. Preserve legitimate distinct charts with identical contents.
 Whole-app ORACLE remains open.
+
+### Typed spreadsheet chart recovery
+
+[PR #1201](https://github.com/rush86999/atom/pull/1201) at `5b209f898`
+repairs the mounted, authenticated chart append route. The client may
+provide an `operation_id`. The existing Canvas authority claim and
+Canvas audit table bind that operation to the original actor, scope,
+chart material and receipt. A replay returns the verified chart from
+the current spreadsheet; changed material conflicts. A distinct ID still
+creates an intentional duplicate. Legacy calls without an ID remain
+independent chart additions.
+
+The prior source created two chart IDs on an identical operation replay.
+At the exact submitted source, the route selection passed 20 tests on
+both Python 3.11 and 3.14, including a failure raised after commit and
+recovery from a fresh authenticated client. An independent SQLite
+two-request probe produced one chart and one receipt for the same
+operation pair, and one chart and receipt for each distinct operation
+in the second pair. The final store held three charts and three
+receipts. Probe code and output are retained at the path in
+`/private/tmp/atom-agent-cli/chart-concurrency-path`. The existing CI
+step includes the tracked chart test file. Hosted checks and browser
+producer integration remain separate.
