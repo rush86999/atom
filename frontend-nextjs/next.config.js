@@ -111,6 +111,10 @@ const nextConfig = {
     const backendUrl = (process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || nextPublicApiUrl || "http://127.0.0.1:8000").replace(/\/$/, "");
     const rawRewrites = [
       {
+        source: "/api/product/profile",
+        destination: "http://127.0.0.1:8000/api/product/profile",
+      },
+      {
         source: "/api/sales/:path*",
         destination: "http://127.0.0.1:8000/api/sales/:path*",
       },
