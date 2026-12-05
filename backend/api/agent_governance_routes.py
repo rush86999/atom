@@ -1121,9 +1121,14 @@ async def enforce_action(request: ActionEnforceRequest, current_user: User = Dep
 
     """
 
-    try:
+    from core.agent_access import agent_reader_condition, agent_reader_scope
 
-        agent = db.query(AgentRegistry).filter(AgentRegistry.id == request.agent_id).first()
+    try:
+        scope = agent_reader_scope(current_user)
+        agent = db.query(AgentRegistry).filter(
+            AgentRegistry.id == request.agent_id,
+            agent_reader_condition(scope),
+        ).first()
 
         if not agent:
 
@@ -1143,7 +1148,10 @@ async def enforce_action(request: ActionEnforceRequest, current_user: User = Dep
 
         with get_db_session() as gov_db:
 
-            governance = AgentGovernanceService(gov_db)
+            governance = AgentGovernanceService(
+                gov_db, workspace_id=scope["workspace_id"],
+                tenant_id=scope["tenant_id"], action_registry_scope=scope,
+            )
 
             result = governance.enforce_action(
 

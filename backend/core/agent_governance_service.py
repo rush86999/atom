@@ -356,12 +356,15 @@ class AgentGovernanceService:
         db: Session,
         workspace_id: str = "default",
         tenant_id: Optional[str] = None,
-        activity_publisher: Optional[ActivityPublisher] = None
+        activity_publisher: Optional[ActivityPublisher] = None,
+        *,
+        action_registry_scope: Optional[Dict[str, Any]] = None,
     ):
         self.db = db
         self.workspace_id = workspace_id
         self.tenant_id = tenant_id
         self.activity_publisher = activity_publisher
+        self._action_registry_scope = action_registry_scope
         self.continuous_learning = ContinuousLearningService(db)
 
     def _workspace_scope_condition(self):
@@ -401,6 +404,11 @@ class AgentGovernanceService:
         bound, tier = admitted_action_tier(self.db, agent_id=agent_id,
             workspace_id=self.workspace_id, tenant_id=self.tenant_id)
         if not bound:
+            if self._action_registry_scope is not None:
+                from core.agent_access import scoped_agent_for_scope
+
+                return scoped_agent_for_scope(
+                    self.db, self._action_registry_scope, agent_id), False, None
             agent = self.db.query(AgentRegistry).filter(AgentRegistry.id == agent_id,
                 self._agent_scope_condition(include_global_agent_id)).first()
             return agent, False, None

@@ -153,9 +153,9 @@ class TestAPILatency:
         benchmark(get_agent)
 
     @pytest.mark.benchmark(group="api-latency")
-    @pytest.mark.parametrize("scoped_agent_benchmark", ["default"], indirect=True)
+    @pytest.mark.parametrize("scoped_agent_benchmark", ["default", "benchmark-ws"], indirect=True)
     def test_governance_check_latency(self, benchmark, scoped_agent_benchmark):
-        """Time real, successful governance decisions in the Personal Edition default workspace."""
+        """Time real, successful governance decisions in the default and named workspaces."""
         client, _, _ = scoped_agent_benchmark
         agent_id = "benchmark-agent-000"
 
@@ -173,6 +173,8 @@ class TestAPILatency:
         missing = decide("search", "benchmark-missing-agent")
         assert missing["proceed"] is False
         assert "agent_status" not in missing
+        peer = decide("search", "benchmark-peer-agent")
+        assert peer == {**missing, "reason": "Agent benchmark-peer-agent not found"}
 
         def allowed_read():
             outcome = decide("search")
