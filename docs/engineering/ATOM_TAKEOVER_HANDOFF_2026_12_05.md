@@ -16,6 +16,9 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - Freight and procurement now have a tested union at [80ec6a39](https://github.com/rush86999/atom/tree/80ec6a390bbca97032be9914587eef234914acac), tree `7fd29c710ed6e424a56fba45e7f471ec0b04a538`, on top of `ebf837be3`. It keeps the owner freight answer and matching warehouse-source answer as distinct compact-continuation triggers. The combined backend gate passed 151 tests. On the same commit, five process tests passed for restart, crash recovery, sequential source waits and overlapping delivery. Use the resolution after whichever parent PR merges first, and recompute the integration against the actual squash. Both parent PR heads stayed fixed.
 
+- The [three-way integration](https://github.com/rush86999/atom/tree/daf08c37cca4ee0897374742c18f1293dafff286) adds registered repeat work #1213 to the freight and procurement union. It uses the same explicit-wait selection for prompt and proposal validation while respecting already-open questions, and it preserves both conflicting tests. On tree `18a12faec5526743fed756729771ad7ee9e8a191`, 239 focused tests and five separate process-restart tests passed. Use the resolution as a reference after the first parent merges. Live qualified dispatch and the elapsed campaign remain separate.
+- The #1211 documentation preview on `ebf837be3` produced tree `a1e437e0eba9e720b9dfc6876aead5d0ec12b605`. All 21 new relative links and both local heading anchors resolved against that tree.
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.
