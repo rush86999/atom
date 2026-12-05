@@ -1245,3 +1245,25 @@ This readback follows the 18-goal order in the [original audit](APP_COMPLETION_R
 | Profile breadth | Verified core behavior governs published claims. Full-profile breadth, hosted expansion and mobile are separate from current core acceptance. |
 
 Current web priorities are exact-head integration, repeated elapsed continuation, held-out agent competence and closure of remaining high-risk mutation families. Mobile stays behind web completion.
+
+### Mini-app source-bound regression after #1178
+
+Verified on `0dcdeb554` that `mini_app_run` forwards the reserved
+operation ID and has a registered Oracle verifier. The verifier reads the
+original result, state revision, current controller, record digest and
+published assets as applicable. Its blob is
+`fc8de1c655cd033018b735dc7db62f7feb463a5b`. The earlier pre-implementation
+note about a missing verifier is historical.
+
+The mini-app callback, dispatch, authority and recovery files exercised
+from `24114ab78` match their main Git objects. In Python 3.14, 101
+of 103 selected tests passed in the restricted run. The two Unix socket
+twins were refused by the host environment before the callback exchange.
+Both passed when rerun with local socket access. The selected suite
+includes process exit after commit with state and records, with and
+without assets, and original-receipt replay. The guest is controlled and
+the process-recovery harness denies internet sockets. No live provider
+side effect or production worker qualification was exercised.
+
+Local logs are `/private/tmp/atom-main-mini-app-callback-regression-314.log`
+and `/private/tmp/atom-main-mini-app-callback-unix-socket-314.log`.
