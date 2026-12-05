@@ -424,7 +424,8 @@ def _evidence_source_ref(result: Mapping[str, Any]) -> Dict[str, Any]:
         result.get("source"), Mapping) else {}
     return {
         "resource_id": str(
-            result.get("resource_id") or source.get("resource_id") or ""),
+            verification.get("resource_id") or result.get("resource_id")
+            or source.get("resource_id") or ""),
         "dataset_name": str(
             result.get("dataset_name") or source.get("dataset_name") or ""),
         "source_version": str(
@@ -435,7 +436,9 @@ def _evidence_source_ref(result: Mapping[str, Any]) -> Dict[str, Any]:
             or source.get("sha256") or source.get("content_sha256")
             or result.get("content_hash")
             or result.get("source_version") or ""),
-        "sheet": str(result.get("sheet") or source.get("sheet") or ""),
+        "sheet": str(
+            verification.get("sheet") or result.get("sheet")
+            or source.get("sheet") or ""),
     }
 
 
@@ -828,6 +831,17 @@ def _quote_patch(
         "columns": columns,
         "defaults": {"currency": quote_currency},
     }
+    source_ref = _evidence_source_ref(result)
+    map_inputs["source_identity"] = {
+        key: value for key, value in {
+            "resource_id": source_ref["resource_id"],
+            "version": source_ref["source_version"],
+            "sha256": source_ref["sha256"],
+            "sheet": source_ref["sheet"],
+        }.items() if value
+    }
+    if result.get("row_numbers") is not None:
+        map_inputs["row_numbers"] = f"${{{request.source_step_id}.row_numbers}}"
     if current_price_scope is not None:
         map_inputs["current_price_scope"] = current_price_scope
     if discount_rules:

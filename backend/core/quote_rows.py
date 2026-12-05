@@ -255,6 +255,21 @@ async def _lines_from_rows(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> Dict[str, Any]:
     rows = inputs.get("rows") or []
+    row_numbers = inputs.get("row_numbers")
+    if row_numbers is not None:
+        if (not isinstance(row_numbers, list) or len(row_numbers) != len(rows)
+                or any(type(number) is not int or number < 1 for number in row_numbers)
+                or row_numbers != sorted(set(row_numbers))):
+            raise NeedsContext({
+                "concept": "source_row_location",
+                "reason": "the workbook row positions do not match the verified rows",
+                "question": "Can the verified workbook range be read again?",
+                "kind": "missing_evidence",
+            })
+        rows = [
+            {**row, "__row": row_number} if isinstance(row, dict) else row
+            for row_number, row in zip(row_numbers, rows)
+        ]
     scope = inputs.get("current_price_scope")
     if scope is not None:
         rows = current_quote_rows(

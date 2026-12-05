@@ -10,7 +10,7 @@ import pytest
 import core.assignment_invoice  # noqa: F401,E402
 import core.assignment_quote  # noqa: F401,E402
 import core.quote_rows  # noqa: F401,E402
-from core.assignment_executor import NeedsContext
+from core.assignment_executor import NeedsContext, _workbook_read
 from core.assignment_quote import _quote_calculate
 from core.assignment_plan import (
     new_assignment, new_step, new_teaching_snapshot, step_by_id,
@@ -113,16 +113,27 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
     objective = "Quote the held-out request"
     if mixed_register:
         objective = "Quote item ITEM-7 from supplier SUP-7 at the active price."
-        active = {
-            "Item": "ITEM-7", "Supplier": "SUP-7", "Status": "active",
-            "Qty": 2, "Price": 100, "Currency": "USD", "__row": 4,
-        }
-        read["result"]["rows"] = [
-            {**active, "Item": "ITEM-70", "Currency": "CAD", "__row": 2},
-            {**active, "Price": 170, "Status": "superseded", "__row": 3},
-            active,
-        ]
-    read = bind_applied_read(read, source_authority, "heldout-prices.json")
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Prices"
+        sheet.append(["Item", "Supplier", "Status", "Qty", "Price", "Currency"])
+        sheet.append(["ITEM-70", "SUP-7", "active", 2, 100, "CAD"])
+        sheet.append(["ITEM-7", "SUP-7", "superseded", 2, 170, "USD"])
+        sheet.append([None] * 6)
+        sheet.append(["ITEM-7", "SUP-7", "active", 2, 100, "USD"])
+        price_path = tmp_path / "prices.xlsx"
+        workbook.save(price_path)
+        read["result"] = _run(_workbook_read({
+            "path": str(price_path), "sheet": "Prices",
+            "resource_binding": {"resource_id": "heldout-prices"},
+        }, {}))
+        assert read["result"]["row_numbers"] == [2, 3, 5]
+        read = source_authority.bind_path(
+            read, price_path, resource_id="heldout-prices")
+    else:
+        read = bind_applied_read(read, source_authority, "heldout-prices.json")
     teaching = _terms_teaching()
     request = _quote_request()
     if margin is not None:
@@ -172,7 +183,13 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
         expected = "220.00"
         mapper = step_by_id(assignment, patch["add_steps"][0]["step_id"])
         line, = mapper["result"]["line_items"]
-        assert line["source_ref"]["row"] == 4
+        assert line["source_ref"] == {
+            "resource_id": "heldout-prices",
+            "version": read["result"]["verification"]["version"],
+            "sha256": read["result"]["sha256"],
+            "sheet": "Prices",
+            "row": 5,
+        }
     assert Decimal(str(calc["result"]["value"])) == Decimal(expected)
     if margin is not None:
         assert calc["result"]["calculation_receipt"]["landed_cost"] == "370.00"
