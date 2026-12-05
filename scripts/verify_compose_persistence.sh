@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Run only on a disposable runner. The published ports belong to this trial.
+set -euo pipefail
+
+case "${1:-}" in
+  standard) compose_file=docker-compose.yml; frontend_port=3000 ;;
+  personal) compose_file=docker-compose-personal.yml; frontend_port=3001 ;;
+  *) echo 'Usage: verify_compose_persistence.sh standard|personal' >&2; exit 2 ;;
+esac
+
+project="atom-persistence-$1-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+compose=(docker compose --env-file /dev/null -p "$project" -f "$compose_file")
+cleanup() {
+  if [ "$?" -ne 0 ]; then
+    "${compose[@]}" ps -a >&2 || true
+  fi
+  "${compose[@]}" down --volumes --remove-orphans >/dev/null
+}
+trap cleanup EXIT
+
+backend=http://127.0.0.1:8001
+frontend=http://127.0.0.1:$frontend_port
+email=compose-persistence@example.com
+password=$(openssl rand -hex 24)Aa1!
+payload=$(jq -cn --arg email "$email" --arg password "$password"   '{email:$email, username:$email, password:$password, first_name:"Compose", last_name:"Persistence"}')
+
+check_web() {
+  local backend_profile frontend_profile
+  for _ in $(seq 1 60); do
+    if backend_profile=$(curl -fsS --max-time 4 "$backend/api/product/profile" 2>/dev/null) &&
+      frontend_profile=$(curl -fsS --max-time 4 "$frontend/api/product/profile" 2>/dev/null); then
+      jq -en --argjson backend "$backend_profile" --argjson frontend "$frontend_profile"         '$backend == $frontend' >/dev/null
+      return
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+login_id() {
+  curl -fsS --max-time 20 -H 'Content-Type: application/json' -d "$payload"     "$backend/api/auth/login" | jq -er --arg email "$email"     'select(.email == $email and (.access_token | length > 0)) | .user_id | select(type == "string" and length > 0)'
+}
+
+"${compose[@]}" up --build --detach --wait --wait-timeout 240
+check_web
+registered_id=$(curl -fsS --max-time 20 -H 'Content-Type: application/json' -d "$payload"   "$backend/api/auth/register" | jq -er --arg email "$email"   '.data | select(.email == $email) | .user_id | select(type == "string" and length > 0)')
+test "$(login_id)" = "$registered_id"
+
+first_backend=$("${compose[@]}" ps -q atom-backend)
+test -n "$first_backend"
+# Remove the containers but retain the Compose volumes.
+"${compose[@]}" down
+"${compose[@]}" up --no-build --detach --wait --wait-timeout 240
+second_backend=$("${compose[@]}" ps -q atom-backend)
+test -n "$second_backend"
+test "$first_backend" != "$second_backend"
+check_web
+test "$(login_id)" = "$registered_id"
+echo "$1 Compose forwarding and account persistence verified across container recreation"
