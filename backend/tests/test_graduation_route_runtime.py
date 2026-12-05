@@ -3795,3 +3795,107 @@ def test_entry_point_marker_write_failure_keeps_log_applicability(
             _gate_assignment(), _gate_step(), run_id="run-route-1")
     assert denial is not None
     assert denial["outcome"] == ap.OUTCOME_PROPOSE
+
+
+def test_employee_benchmark_requires_compiled_local_assignment(monkeypatch):
+    from core.canvas_capability_service import (
+        bind_adopted_employee_work,
+        bind_compiled_registered_work,
+        employee_workload_intent,
+        registered_workload_scope,
+    )
+    from core.employee_benchmark_evidence import registered_employee_assignment_workload
+    from core.llm.graduation_route import assignment_workload_identity
+
+    monkeypatch.delenv("ATOM_EMPLOYEE_BENCHMARK_FILE", raising=False)
+    task_id = "employee-heldout-two-domain-2026-11-02"
+    workload = registered_employee_assignment_workload(task_id)
+    assert workload is not None
+    scope = workload["scope"]
+    assert registered_workload_scope(task_id, scope["task_policy"]) == scope
+    assert registered_workload_scope(task_id, "Open the annual report") is None
+    assert registered_workload_scope("unknown-workload", scope["task_policy"]) is None
+    steps = [
+        {"step_id": adapter, "adapter": adapter, "effect": "local", "inputs": {}}
+        for adapter in ("workbook.read", "document.read", "quote.calculate",
+                        "invoice.reconcile", "artifact.document")
+    ]
+    intent = employee_workload_intent(task_id, scope["task_policy"])
+    assert intent
+    staged = {
+        "objective": scope["task_policy"],
+        "steps": steps[:2],
+        "provenance": {"registered_employee_work": intent},
+    }
+    bind_adopted_employee_work(staged)
+    assert assignment_workload_identity(staged) is None
+    assert not staged.get("workload_work")
+
+    staged["steps"] = steps
+    stale = {
+        **staged,
+        "provenance": {
+            "registered_employee_work": {**intent, "dataset_sha256": "old"},
+        },
+    }
+    bind_adopted_employee_work(stale)
+    assert assignment_workload_identity(stale) is None
+
+    bind_adopted_employee_work(staged)
+    assert assignment_workload_identity(staged) == scope
+    staged["steps"] = [*steps[:-1], {**steps[-1], "inputs": {"title": "Changed"}}]
+    bind_adopted_employee_work(staged)
+    assert assignment_workload_identity(staged) is None
+
+    plan = {"workload_scope": scope, "steps": steps}
+    missing = {**plan, "steps": steps[:-1]}
+    bind_compiled_registered_work(missing, task_id)
+    assert missing["workload_scope"] is None
+    outbound = {**plan, "steps": [*steps, {"adapter": "email.send", "effect": "external"}]}
+    bind_compiled_registered_work(outbound, task_id)
+    assert outbound["workload_scope"] is None
+
+    bind_compiled_registered_work(plan, task_id)
+    assert plan["workload_work"]["employee_dataset_sha256"] == workload["dataset_sha256"]
+    assert assignment_workload_identity(plan) == scope
+
+    changed = {**plan, "steps": [*steps[:-1], {**steps[-1], "inputs": {"title": "Changed"}}]}
+    assert assignment_workload_identity(changed) is None
+    monkeypatch.setenv("ATOM_EMPLOYEE_BENCHMARK_FILE", "/missing-benchmark-registry.json")
+    assert assignment_workload_identity(plan) is None
+
+
+def test_public_employee_discovery_records_intent_without_routing_authority(
+        route_env, tmp_path, monkeypatch):
+    from core.employee_benchmark_evidence import registered_employee_assignment_workload
+    from core.llm.graduation_route import assignment_workload_identity
+
+    monkeypatch.delenv("ATOM_EMPLOYEE_BENCHMARK_FILE", raising=False)
+    task_id = "employee-heldout-two-domain-2026-11-02"
+    workload = registered_employee_assignment_workload(task_id)
+    source = tmp_path / "internal-records.json"
+    source.write_text('{"records":[]}')
+    for objective, registered in (
+        (workload["scope"]["task_policy"], True),
+        ("Read the annual report", False),
+    ):
+        response = route_env["client"].post("/api/assignments/from-objective", json={
+            "objective": objective,
+            "sources": [{"path": str(source)}],
+            "authorized_actions": ["retrieve"],
+            "registered_task_id": task_id,
+            "use_model": False,
+        })
+        assert response.status_code == 200, response.text
+        plan = route_env["lifecycle"].get_assignment(response.json()["run_id"])
+        intent = plan["provenance"].get("registered_employee_work")
+        assert assignment_workload_identity(plan) is None
+        assert not plan.get("workload_work")
+        if registered:
+            assert intent == {
+                "task_id": task_id,
+                "scope": workload["scope"],
+                "dataset_sha256": workload["dataset_sha256"],
+            }
+        else:
+            assert intent is None

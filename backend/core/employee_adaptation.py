@@ -423,6 +423,21 @@ def _wait_policy_fallback(
     }
 
 
+def _required_wait_role(context: Mapping[str, Any]) -> Optional[str]:
+    """Identify an explicit missing prerequisite before independent work."""
+    if context.get("waiting"):
+        return None
+    objective_tokens = set(str(context.get("objective") or "").lower().replace("_", " ").split())
+    for item in context.get("missing_prerequisites") or []:
+        if not isinstance(item, Mapping):
+            continue
+        for role in item.get("missing") or []:
+            role_tokens = set(str(role or "").lower().replace("_", " ").split())
+            if role_tokens & objective_tokens:
+                return str(role)
+    return None
+
+
 def _adaptation_errors(
     normalized: AdaptationProposal,
     assignment: Mapping[str, Any],
@@ -477,27 +492,12 @@ def _adaptation_errors(
     if normalized.work_request is not None:
         operation = str(getattr(
             normalized.work_request, "operation", "") or "")
-        if operation and operation != "await_evidence" and not context.get(
-                "waiting"):
-            # A missing external record the OBJECTIVE explicitly names must
-            # become a durable wait before unrelated work, or the job could
-            # silently complete a partial objective. The model still chooses
-            # the fact/subject/source; only the ordering is policy.
-            objective_tokens = set(
-                " ".join(str(context.get("objective") or "").lower()
-                         .replace("_", " ").split()).split())
-            for item in context.get("missing_prerequisites") or []:
-                if not isinstance(item, Mapping):
-                    continue
-                for role in item.get("missing") or []:
-                    role_tokens = set(
-                        " ".join(str(role or "").lower().replace("_", " ")
-                                 .split()).split())
-                    if role_tokens & objective_tokens:
-                        return [
-                            "the objective explicitly requires the missing "
-                            f"'{role}' evidence; choose await_evidence for "
-                            "that external fact before unrelated work"]
+        required_role = _required_wait_role(context)
+        if operation and operation != "await_evidence" and required_role:
+            return [
+                "the objective explicitly requires the missing "
+                f"'{required_role}' evidence; choose await_evidence for "
+                "that external fact before unrelated work"]
         if normalized.new_steps or normalized.update_steps or normalized.facts:
             return [
                 "work_request cannot be combined with model-authored steps "
@@ -691,6 +691,8 @@ def _compact_single_request_context(
     completed-branch details before the first call, not after the budget is
     already exhausted.
     """
+    if _required_wait_role(context):
+        return None
     rules = context.get("rules") or {}
     allowed = [
         str(item) for item in rules.get("allowed_work_requests") or []
@@ -1225,7 +1227,10 @@ def _adaptation_prompt(
             "free-form label; the compiler resolves and compares it.\n"
             "- For invoice_reconciliation, bind invoice/purchase order/"
             "receiving step IDs to context.evidence_results entries whose "
-            "business_role is invoice/purchase_order/receiving. Never bind "
+            "business_role is invoice/purchase_order/receiving. Put those "
+            "IDs only in invoice_step_id, purchase_order_step_id and "
+            "receiving_step_id. Omit the optional evidence array; the "
+            "compiler binds proof from those role IDs. Never bind "
             "by numeric step order alone. If a role lists several accepted "
             "candidates, choose the exact step whose identity fields match "
             "the objective's named invoice and purchase order; do not ask "
@@ -2297,6 +2302,7 @@ def adopt_adaptation(
         patch["patch_id"] = f"{patch.get('patch_id')}-{observation_digest}"
         result = apply_plan_patch(
             lifecycle, run_id, patch,
+            bind_employee_work=True,
             rationale=rationale or (
                 f"adapted work {request_id}: {normalized.reason[:300]}"))
         return {
