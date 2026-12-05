@@ -11,6 +11,7 @@ from core.assignment_plan import new_assignment
 from core.employee_adaptation import (
     AdaptationProposal,
     WorkAdaptationProposal,
+    _compact_wait_choice_context,
     propose_adaptation,
 )
 from core.employee_attempt_journal import AttemptJournal
@@ -341,3 +342,30 @@ def test_typed_work_request_rejects_a_reconcile_decision():
     errors = _adaptation_errors(proposal, _assignment(), _context())
     assert any("work_request requires decision 'replan'" in error
                for error in errors)
+
+
+def test_combined_wait_preserves_independent_work_and_source_boundaries():
+    missing = {
+        "operation": "invoice_reconciliation",
+        "status": "missing",
+        "missing": ["receiving"],
+        "known_identities": {"purchase_order.po_id": "PO-1"},
+    }
+    context = {
+        "missing_prerequisites": [missing],
+        "available_business_operations": [
+            missing, {"operation": "quote_calculation", "status": "ready"},
+        ],
+        "sources": [{"source_id": "po", "read": True}],
+        "rules": {"allowed_work_requests": ["quote_calculation", "await_evidence"]},
+    }
+    observations = [{"observation_id": "evidence-po"}]
+    compact = _compact_wait_choice_context(context, observations)
+    assert compact is not None
+    assert '"ready_operations": ["quote_calculation"]' in compact["prompt"]
+
+    context["sources"][0]["read"] = False
+    assert _compact_wait_choice_context(context, observations) is None
+    context["sources"][0]["read"] = True
+    context["waiting"] = [{"fact": "The receiving quantity is already awaited"}]
+    assert _compact_wait_choice_context(context, observations) is None
