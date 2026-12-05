@@ -585,9 +585,26 @@ def _select_scoped_quote_source(
             "Current quote requires exactly one verified source for the "
             "requested item and supplier; confirm the active price register.")
     (step_id, scope), = eligible
+    available = _columns(_step_result(assignment, step_id))
+    columns = request.columns.model_dump(exclude_none=True)
+    columns["item_id"] = scope["item_column"]
+    semantic_headers = {
+        "quantity": {"quantity", "qty", "units"},
+        "unit_price": {"unit price", "price", "approved price", "approved cost"},
+        "currency": {"currency", "currency code"},
+    }
+    for role, names in semantic_headers.items():
+        if columns.get(role) in available:
+            continue
+        candidates = [column for column in available if _await_key(column) in names]
+        if len(candidates) == 1:
+            columns[role] = candidates[0]
+        elif len(candidates) > 1:
+            raise WorkRequestCompileError(
+                f"current quote has ambiguous {role!r} columns in verified evidence")
     return request.model_copy(update={
         "source_step_id": step_id,
-        "columns": request.columns.model_copy(update={"item_id": scope["item_column"]}),
+        "columns": request.columns.model_copy(update=columns),
     }), scope
 
 
