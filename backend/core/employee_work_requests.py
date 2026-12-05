@@ -76,7 +76,9 @@ class QuoteCalculationRequest(BaseModel):
     operation: Literal["quote_calculation"]
     source_step_id: str = Field(min_length=1, max_length=80)
     columns: QuoteColumns
-    currency: str = Field(min_length=1, max_length=20)
+    # The compiler always resolves authorized currency. An explicit model
+    # value is only a consistency assertion against that authority.
+    currency: Optional[str] = Field(default=None, min_length=1, max_length=20)
     freight: MoneyTerm
     tax: TaxTerm = Field(default_factory=lambda: TaxTerm(basis="none"))
     gross_margin: Optional[GrossMarginTerm] = None

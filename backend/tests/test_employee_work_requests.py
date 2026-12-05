@@ -771,6 +771,23 @@ def test_quote_currency_preserves_observed_values_and_refuses_conflicts():
     assert cad["add_steps"][1]["inputs"]["currency"] == "CAD"
 
 
+def test_quote_omitted_currency_still_requires_authorized_currency():
+    payload = _quote_request().model_dump(exclude={"currency"})
+    request = QuoteCalculationRequest.model_validate(payload)
+    assert request.currency is None
+    teaching = _terms_teaching()
+    patch = compile_work_request_patch(request, _quote_assignment(teaching))
+    assert patch["add_steps"][1]["inputs"]["currency"] == "USD"
+
+    wrong = QuoteCalculationRequest.model_validate({**payload, "currency": "CAD"})
+    with pytest.raises(WorkRequestCompileError, match="accepted teaching currency"):
+        compile_work_request_patch(wrong, _quote_assignment(teaching))
+
+    del teaching["terms"]["currency"]
+    with pytest.raises(WorkRequestCompileError, match="currency"):
+        compile_work_request_patch(request, _quote_assignment(teaching))
+
+
 def test_quote_missing_currency_column_inherits_only_explicit_job_default():
     read = _verified_quote_evidence()
     read["result"]["rows"] = [
