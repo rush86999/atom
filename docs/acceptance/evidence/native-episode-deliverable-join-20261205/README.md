@@ -13,3 +13,9 @@ Main `c5c59390d` independently reproduced all three failures using the same inte
 This composition check does not replace hosted PR checks or the individual browser and multi-process probes.
 
 The same composed tree also passed 32 controlled source-continuation tests in `test_task_wait_source_trigger_contract.py`, `test_external_fact_recovery_identity.py`, and `test_assignment_external_reply_identity.py` on Python 3.11. These checks cover changed material under a repeated reply identity, replay, cancellation and workspace refusal, and rechecking exact identity after a competing write. The inputs come from controlled sources. Live third-party transport and genuine elapsed-time completion remain separate acceptance requirements.
+
+## Current-main composition and real first-use episode
+
+The updated preview [ba7fcd7aa](https://github.com/rush86999/atom/commit/ba7fcd7aa) incorporates the registered benchmark and procurement source-trigger branch, scoped episodes (#1210), and saved draft downloads (#1219) above main 4f0f2e6dd. The assignment launch, graduation evidence and scope, durable wait, source trigger and assignment route selection passed **156** tests on Python 3.11.
+
+Adding the current sample loader produced the exact preview [239103435](https://github.com/rush86999/atom/commit/239103435). With a prepared local embedding cache and loopback networking, the ordinary sample command returned 232990.00 and a checksum-verified document. The same durable terminal assignment produced one episode for its exact agent, workspace and tenant. The episode names the original run and assignment and leaves compliance and efficiency scores unmeasured. [First-use episode readback](first-use-episode-readback.json)

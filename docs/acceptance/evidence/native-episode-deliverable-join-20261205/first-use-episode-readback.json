@@ -1,0 +1,18 @@
+{
+  "source": "239103435",
+  "document": {
+    "assignment_status": "completed",
+    "value": "232990.00",
+    "download_status": 200,
+    "download_bytes": 37464,
+    "artifact_digest_matches": true
+  },
+  "episode": {
+    "completed_assignment": true,
+    "scoped_episode_count": 1,
+    "exact_run_and_assignment": true,
+    "governance_score_recorded": false,
+    "efficiency_score_recorded": false,
+    "human_intervention_count": 0
+  }
+}
