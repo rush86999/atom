@@ -2902,3 +2902,60 @@ def test_invalidated_review_appears_in_history_with_its_recorded_reason(db):
     # Earlier reviewed state is preserved as it was recorded.
     assert confirmed["status"] == "confirmed"
     assert confirmed["actor"] == "owner"
+
+
+@pytest.mark.parametrize(("body", "customer", "value", "currency", "verdict", "ready"), [
+    ("Approved freight for Customer A: USD 12.50.", "Customer A",
+     "12.50", "USD", "matches_source", True),
+    ("Approved freight for Customer A: USD 12.50.", "Customer A",
+     "91.00", "USD", "conflicts_with_source", False),
+    ("Approved freight for Customer A: USD 12.50.", "Customer A",
+     "12.50", "EUR", "conflicts_with_source", False),
+    ("Approved freight for Customer A: USD 12.50.", "Customer B",
+     "91.00", "USD", "unresolved", True),
+    ("Do not use this example: Approved freight for Customer A: USD 12.50.",
+     "Customer A", "91.00", "USD", "unresolved", False),
+])
+def test_exact_authored_commercial_value_screen(body, customer, value, currency, verdict, ready):
+    excerpt = "Approved freight for Customer A: USD 12.50."
+    evidence = _evidence([_message("m-auth", body)], [])
+    candidate = build_candidate(
+        workspace_id="ws-1", tenant_id="t-1", agent_id="agent-1",
+        thread_id="thread-1", proposed_lesson="Use the reviewed freight.",
+        context={"customer": customer},
+        commercial_terms={"freight": {"value": value, "currency": currency}},
+        evidence=evidence, authority_message_id="m-auth",
+        authority_excerpt=excerpt,
+    )
+    reloaded = LearningCandidate.model_validate(candidate.model_dump(mode="json"))
+    review = reloaded.review_payload()
+    assert review["evidence_screen"] == {"freight": verdict}
+    assert review["review_ready"] is ready
+    assert reloaded.digest == candidate.digest
+
+    if verdict == "conflicts_with_source":
+        reloaded.commercial_terms = {"freight": {"value": "12.50", "currency": "USD"}}
+        corrected = reloaded.review_payload()
+        assert corrected["evidence_screen"] == {"freight": "matches_source"}
+        assert corrected["review_ready"] is True
+        assert corrected["digest"] != review["digest"]
+
+
+@pytest.mark.parametrize(("body", "evidence_tenant"), [
+    ("Store this note for later.\n\n> Approved freight for Customer A: USD 12.50.", "t-1"),
+    ("Approved freight for Customer A: USD 12.50.", "another-tenant"),
+    ("Approved freight for Customer A: USD 15.00.\n"
+     "Prior revision: Approved freight for Customer A: USD 12.50.", "t-1"),
+    ("I think Customer A usually pays around USD 12.50 in freight.", "t-1"),
+])
+def test_source_value_screen_does_not_infer_from_unbound_text(body, evidence_tenant):
+    evidence = _evidence([_message("m-auth", body)], [], tenant=evidence_tenant)
+    candidate = build_candidate(
+        workspace_id="ws-1", tenant_id="t-1", agent_id="agent-1",
+        thread_id="thread-1", proposed_lesson="Use the reviewed freight.",
+        context={"customer": "Customer A"},
+        commercial_terms={"freight": {"value": "12.50", "currency": "USD"}},
+        evidence=evidence, authority_message_id="m-auth",
+    )
+
+    assert candidate.review_payload()["evidence_screen"] == {"freight": "unresolved"}
