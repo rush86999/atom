@@ -61,6 +61,8 @@ def _runner_module():
 
 
 def _durable_assignment(artifact: Path):
+    from core.assignment_resources import resource_binding
+
     return {
         "run_id": RUN_ID,
         "assignment_id": "asg-heldout-scratch",
@@ -75,9 +77,12 @@ def _durable_assignment(artifact: Path):
         # Model the durable source metadata emitted by the verified start
         # phase. This transport fixture does not supply a live workbook.
         "sources": [{
-            "dataset_name": "upload_price_book_heldout__prices",
-            "sheet": "Prices",
-            "source_version": "8914d294ce8ca3811f4a55f1c374c273b50c481b",
+            "kind": "workbook",
+            "binding": resource_binding({
+                "dataset_name": "upload_price_book_heldout__prices",
+                "sheet": "Prices",
+                "source_version": "8914d294ce8ca3811f4a55f1c374c273b50c481b",
+            }),
         }],
         "steps": [
             {
@@ -301,6 +306,21 @@ def test_accepted_transport_identity_is_recorded_not_requested():
     assert entry["served_route"] == SERVED
     assert entry["requested_route"] == REQUESTED
     clear_route_attribution()
+
+
+@pytest.mark.parametrize("change", ["different-version", "duplicate", "flat"])
+def test_finish_refuses_noncanonical_workbook_source(tmp_path, change):
+    artifact = tmp_path / "fixture.docx"
+    artifact.write_bytes(b"synthetic document")
+    assignment = _durable_assignment(artifact)
+    source, = assignment["sources"]
+    if change == "different-version":
+        source["binding"]["source_version"] = "different-revision"
+    elif change == "duplicate":
+        assignment["sources"].append(source)
+    else:
+        assignment["sources"] = [source["binding"]]
+    assert not _runner_module()._has_original_workbook(assignment)
 
 
 def test_heldout_runner_finish_records_durable_evidence(

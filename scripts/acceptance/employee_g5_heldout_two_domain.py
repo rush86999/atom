@@ -111,10 +111,13 @@ def durable(db: str, run_id: str) -> Dict[str, Any]:
 
 def _has_original_workbook(assignment: Dict[str, Any]) -> bool:
     """The assigned Prices dataset must have exactly one retained revision."""
-    matches = [
-        source for source in assignment.get("sources") or []
-        if isinstance(source, dict) and source.get("dataset_name") == PRICE_DATASET
-    ]
+    matches = []
+    for source in assignment.get("sources") or []:
+        if not isinstance(source, dict) or source.get("kind") != "workbook":
+            continue
+        binding = source.get("binding")
+        if isinstance(binding, dict) and binding.get("dataset_name") == PRICE_DATASET:
+            matches.append(binding)
     return (len(matches) == 1 and matches[0].get("sheet") == "Prices"
             and matches[0].get("source_version") == PRICE_WORKBOOK_SHA1)
 
