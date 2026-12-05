@@ -1,0 +1,92 @@
+{
+  "base_source": "26737dbd9",
+  "head_source": "c5c59390d",
+  "base_counts": {
+    "routes": 860,
+    "high_risk": 379,
+    "provider_writes": 313
+  },
+  "head_counts": {
+    "routes": 866,
+    "high_risk": 383,
+    "provider_writes": 313
+  },
+  "routes_added": [
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "assign_question_recipient",
+      "lineno": 3959,
+      "method": "POST",
+      "route": "/{run_id}/gaps/{question_id}/recipient"
+    },
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "bind_assignment_reply_source",
+      "lineno": 3845,
+      "method": "POST",
+      "route": "/{run_id}/questions/{question_id}/reply-source"
+    },
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "cancel_assignment_launch_request",
+      "lineno": 1427,
+      "method": "POST",
+      "route": "/cancel-launch"
+    },
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "cancel_employee_launch",
+      "lineno": 2630,
+      "method": "POST",
+      "route": "/from-objective/cancel-launch"
+    },
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "reconcile_assignment_launch",
+      "lineno": 1415,
+      "method": "POST",
+      "route": "/reconcile-launch"
+    },
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "reconcile_employee_launch",
+      "lineno": 2624,
+      "method": "POST",
+      "route": "/from-objective/reconcile-launch"
+    }
+  ],
+  "routes_removed": [],
+  "high_risk_added": [
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "assign_question_recipient",
+      "lineno": 3959,
+      "method": "POST",
+      "route": "/{run_id}/gaps/{question_id}/recipient"
+    },
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "bind_assignment_reply_source",
+      "lineno": 3845,
+      "method": "POST",
+      "route": "/{run_id}/questions/{question_id}/reply-source"
+    },
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "cancel_assignment_launch_request",
+      "lineno": 1427,
+      "method": "POST",
+      "route": "/cancel-launch"
+    },
+    {
+      "file": "backend/api/assignment_routes.py",
+      "function": "cancel_employee_launch",
+      "lineno": 2630,
+      "method": "POST",
+      "route": "/from-objective/cancel-launch"
+    }
+  ],
+  "high_risk_removed": [],
+  "provider_writes_added": [],
+  "provider_writes_removed": []
+}
