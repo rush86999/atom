@@ -1,5 +1,11 @@
 # Public repeat-assignment verification
 
+## Current integration status
+
+[PR #1213](https://github.com/rush86999/atom/pull/1213) passed all 17 required checks and merged as `fdd41b650`. The integration notes below record the checks and open items at their original checkpoints. Eligible live dispatch through the ordinary public API and terminal readback for the original registered held-out workload remain open.
+
+## Verification history
+
 The receipt-backed route served a structured response in a controlled local handler test. The ordinary public assignment launch and advance still need an end-to-end proof.
 
 The employee objective begins with evidence discovery and its initial plan has neither calculation nor deliverable steps. The current compiled-work check correctly clears the workload scope there. Typed adaptation later applies a validated plan revision but does not reconsider registration. Direct launch supports quotes and deliverables, while arbitrary executable steps are disabled by default and cannot qualify the normal launch path.
