@@ -40,6 +40,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - The same retained synthetic freight assignment was continued by two verified local served routes, `llama3.1:8b` and `llama3:8b`, on the same integration source. Each used one model dispatch and produced USD 89.00 from the identical source row. These single runs establish matched task outcomes and served identities. [Two-model readback](../acceptance/evidence/live-freight-owner-dec5/two-local-model-readback.json)
 
+- The [Training and continuation integration](https://github.com/rush86999/atom/tree/5833dd2b11b939d02ce7726607ed8193c7ca4d2a) passed 231 backend tests. Its real local-model freight run used a scoped synthetic agent. The waiting assignment had zero episodes. The owner’s answer and USD 89.00 quote added one completed episode for the same assignment, with one human intervention recorded. Replaying the answer left the count at one. No constitutional or efficiency scores were filled in. [Episode readback](../acceptance/evidence/live-freight-owner-dec5/training-episode-readback.json)
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.

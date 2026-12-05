@@ -1,0 +1,32 @@
+{
+  "source": "5833dd2b11b939d02ce7726607ed8193c7ca4d2a",
+  "scope": "Synthetic ordinary public objective route with a scoped fixture agent, real local model and backend restart while waiting.",
+  "served_route": {
+    "provider": "ollama",
+    "model": "llama3.1:8b"
+  },
+  "journey": {
+    "initial_status": "blocked",
+    "quote_before_approved_freight": null,
+    "gap_concepts": [
+      "quote_freight"
+    ],
+    "same_assignment": true,
+    "quote_after_approved_freight": "89.00",
+    "final_status": "completed",
+    "wrong_currency_refused": true,
+    "replay_already_resolved": true
+  },
+  "episode": {
+    "same_assignment": true,
+    "quote_total": "89.00",
+    "workspace_matched": true,
+    "tenant_matched": true,
+    "episodes_before_answer": 0,
+    "episodes_after_answer_and_replay": 1,
+    "human_interventions": 1,
+    "constitutional_score": null,
+    "step_efficiency": null,
+    "success": true
+  }
+}
