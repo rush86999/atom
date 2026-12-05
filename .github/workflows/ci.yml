@@ -794,6 +794,22 @@ jobs:
             python -m pytest tests/test_assignment_routes.py \
             -q --tb=short --timeout=300 --timeout-method=thread --durations=20
 
+      - name: Run assignment quote source revision controls
+        env:
+          TESTING: "1"
+          PYTEST_VERSION: "ci"
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/atom-assignment-quote/quote.db"
+          ATOM_DATA_DIR: "${{ runner.temp }}/atom-assignment-quote/data"
+          ATOM_OFFICE_DIR: "${{ runner.temp }}/atom-assignment-quote/office"
+          PYTHON_DOTENV_DISABLED: "1"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "development"
+        run: |
+          quote_root=$(mktemp -d "${RUNNER_TEMP}/assignment-quote-XXXXXX")
+          DATABASE_URL="sqlite:///${quote_root}/quote.db" \
+            python -m pytest tests/test_assignment_quote.py \
+            -q --tb=short --timeout=300 --timeout-method=thread --durations=20
+
       # Never-autonomous task baskets (additive): all six complete backend
       # files are gated together — rules/matching, task-level scope and
       # clearance, durable rule-write fences, reviewer authority, entry
