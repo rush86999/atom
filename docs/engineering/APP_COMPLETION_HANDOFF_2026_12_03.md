@@ -1485,3 +1485,9 @@ Against main 07551cf4c, simulated each verified parent squash and checked its su
 ### Canonical documentation fragment verification
 
 On main 07551cf4c, all 23 local Markdown fragment links across the seven canonical entry documents resolve to heading IDs or explicit named anchors emitted by GitHub's Markdown renderer. This includes the README entry points, worked-example teaching link, long-running-task goal link, and graduation navigation. The exact-target record is /private/tmp/atom-agent-cli/canonical-fragment-links-07551cf4c.json. This check covers internal anchors. External link availability and the remaining technical-claim review are separate documentation acceptance work.
+
+### Supplier continuation on main and follow-up CI
+
+PR #1186 merged as 3187c6986 after 17 exact-head required checks. The resulting tree 1c3c89d05ba7780e8b14c369ae736a71d4b70ac9 matched the reviewed preview. PR #1199 now targets main at head 3c1c5952c. Its two-file process-restart test patch is byte-identical to its original patch against #1186. Its fresh main-target CI 47459433609 and Docker 47459433906 both bind that exact head. Post-merge main CI and those PR runs remain pending.
+
+The supplier merge overlapped the assignment route fixture in #1191. Resolution head 600aa2427 retains main's supplier controls and applies only the test schema cache to current main. Fresh CI on that exact head is required.
