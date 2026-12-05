@@ -72,10 +72,22 @@ def current_quote_rows(
                 suppliers.add(text)
             if text and field in ("status", "price status", "price state"):
                 statuses.add(text.casefold())
-        if suppliers == {supplier} and statuses and statuses <= {
-            "active", "current", "approved",
-        }:
-            selected.append(row)
+        if supplier not in suppliers:
+            continue
+        if suppliers == {supplier}:
+            if statuses and statuses <= {"active", "current", "approved"}:
+                selected.append(row)
+                continue
+            if statuses and statuses <= {
+                "superseded", "inactive", "expired", "retired",
+            }:
+                continue
+        raise NeedsContext({
+            "concept": "current_price",
+            "reason": "a matching price row has missing or conflicting status or supplier",
+            "question": "Which verified price row is active for this item and supplier?",
+            "kind": "missing_evidence",
+        })
     return selected
 
 

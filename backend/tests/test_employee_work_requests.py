@@ -892,8 +892,11 @@ def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count
         assert mapper["depends_on"] == ["current-0"]
 
 
-@pytest.mark.parametrize("duplicates", [False, True])
-def test_current_quote_mixed_register_retains_only_the_exact_active_row(duplicates):
+@pytest.mark.parametrize("extra", [
+    None, {"Status": "active"}, {"Status": ""}, {"Price Status": "superseded"},
+    {"Vendor": "SUP-8"},
+])
+def test_current_quote_mixed_register_retains_only_the_exact_active_row(extra):
     import asyncio
 
     read = _verified_quote_evidence()
@@ -907,15 +910,17 @@ def test_current_quote_mixed_register_retains_only_the_exact_active_row(duplicat
         active,
         {**active, "Supplier": "SUP-8", "Price": 101, "__row": 5},
     ]
-    if duplicates:
-        read["result"]["rows"].append({**active, "__row": 6})
+    if extra is not None:
+        read["result"]["rows"].append({**active, **extra, "__row": 6})
     assignment = _quote_assignment(_terms_teaching(), read=read)
     assignment["objective"] = (
         "Quote item ITEM-7 from supplier SUP-7 at the active approved price."
     )
     request = _quote_request()
-    if duplicates:
-        with pytest.raises(WorkRequestCompileError, match="exactly one verified source"):
+    if extra is not None:
+        reason = ("exactly one verified source" if extra == {"Status": "active"}
+                  else "missing or conflicting status or supplier")
+        with pytest.raises(WorkRequestCompileError, match=reason):
             compile_work_request_patch(request, assignment)
         return
 
@@ -928,7 +933,12 @@ def test_current_quote_mixed_register_retains_only_the_exact_active_row(duplicat
     line, = mapped["line_items"]
     assert line["unit_price"] == "50"
     assert line["source_ref"]["row"] == 4
-    for rows in (inputs["rows"] + [active], inputs["rows"][:2]):
+    for rows in (
+        inputs["rows"] + [active],
+        inputs["rows"] + [{**active, "Status": ""}],
+        inputs["rows"] + [{**active, "Price Status": "superseded"}],
+        inputs["rows"][:2],
+    ):
         with pytest.raises(NeedsContext):
             asyncio.run(core.quote_rows._lines_from_rows(
                 {**inputs, "rows": rows}, {}))

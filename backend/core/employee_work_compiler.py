@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
+from core.assignment_executor import NeedsContext
 from core.assignment_plan import canonical_sha256, step_by_id
 from core.assignment_readiness import evaluate_step_readiness
 from core.employee_money_terms import (
@@ -44,11 +45,11 @@ from core.employee_work_requests import (
     InvoiceReconciliationRequest,
     QuoteCalculationRequest,
 )
-from core.quote_rows import current_quote_rows
 from core.quote_discount import (
     discount_rules_from_text,
     discount_source_ref,
 )
+from core.quote_rows import current_quote_rows
 
 _DOCUMENT_READ_ADAPTERS = frozenset({"document.read", "document.text"})
 
@@ -562,7 +563,12 @@ def _select_scoped_quote_source(
             _require_verified(assignment, step_id)
         except WorkRequestCompileError:
             continue
-        eligible.extend(step_id for _ in current_quote_rows(rows, **scope))
+        try:
+            selected = current_quote_rows(rows, **scope)
+        except NeedsContext as exc:
+            raise WorkRequestCompileError(
+                str(exc.gap["reason"]) + "; " + str(exc.gap["question"])) from exc
+        eligible.extend(step_id for _ in selected)
     if len(eligible) != 1:
         raise WorkRequestCompileError(
             "Current quote requires exactly one verified source for the "
