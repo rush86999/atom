@@ -46,7 +46,8 @@ from tests.test_assignment_routes import route_env  # noqa: E402,F401
 
 @pytest.mark.parametrize(
     "target,expected",
-    [("owned", 200), ("verified", 200), ("changed", 409),
+    [("owned", 200), ("verified", 200), ("verified-range", 206),
+     ("changed", 409), ("changed-range", 409),
      ("outside", 403), ("foreign", 404)],
 )
 def test_allocated_artifact_and_download_use_same_owned_root(
@@ -66,9 +67,9 @@ def test_allocated_artifact_and_download_use_same_owned_root(
         path = tmp_path / "foreign-artifact.docx"
         path.write_bytes(b"not authorized by the configured artifact root")
     artifact = {"deliverable_id": "result-1", "kind": "document", "artifact_path": str(path)}
-    if target in ("verified", "changed"):
+    if target.startswith(("verified", "changed")):
         artifact["sha256"] = hashlib.sha256(contents).hexdigest()
-    if target == "changed":
+    if target.startswith("changed"):
         path.write_bytes(b"updated local artifact")
     plan = new_assignment(
         objective="Download an owned artifact", workspace_id="ws-1", tenant_id="tenant-1",
@@ -80,11 +81,23 @@ def test_allocated_artifact_and_download_use_same_owned_root(
         "path-contract-conversation", "Download an owned artifact", assignment=plan)
     if target == "foreign":
         route_env["current"]["user"] = route_env["users"]["other"]
+    headers = {"Range": "bytes=2-6"} if target.endswith("-range") else {}
     response = route_env["client"].get(
-        f"/api/assignments/{record['run_id']}/deliverables/result-1/download")
+        f"/api/assignments/{record['run_id']}/deliverables/result-1/download",
+        headers=headers,
+    )
     assert response.status_code == expected, response.text
     if expected == 200:
         assert response.content == contents
+    if expected == 206:
+        assert response.content == contents[2:7]
+        assert response.headers["Content-Range"] == f"bytes 2-6/{len(contents)}"
+        resumed = route_env["client"].get(
+            f"/api/assignments/{record['run_id']}/deliverables/result-1/download",
+            headers={"Range": "bytes=7-", "If-Range": response.headers["ETag"]},
+        )
+        assert resumed.status_code == 206
+        assert resumed.content == contents[7:]
 
 
 def test_blank_storage_roots_do_not_authorize_the_launch_directory(tmp_path, monkeypatch):

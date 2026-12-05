@@ -16,13 +16,13 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from tempfile import SpooledTemporaryFile
+from tempfile import TemporaryDirectory
 from typing import Any, Dict, List, Mapping, Optional
 
 from core.local_paths import resolve_local_path
 
 from fastapi import Depends, HTTPException, Response
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -3175,22 +3175,38 @@ async def assignment_status(
     return status
 
 
-def _snapshot_verified_deliverable(path: Path, expected: str):
-    """Hash the same bounded-memory snapshot that will be sent."""
-    snapshot = SpooledTemporaryFile(max_size=1024 * 1024)
+class _VerifiedDeliverableResponse(FileResponse):
+    def __init__(
+        self, directory: TemporaryDirectory, *, media_type: str, filename: str, digest: str,
+    ):
+        self.directory = directory
+        super().__init__(
+            Path(directory.name) / "snapshot",
+            media_type=media_type, filename=filename,
+            headers={"Cache-Control": "no-store", "ETag": f'"{digest}"'},
+        )
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.directory.cleanup()
+
+
+def _snapshot_verified_deliverable(path: Path, expected: str) -> TemporaryDirectory:
+    """Verify a private snapshot before the response can send any bytes."""
+    directory = TemporaryDirectory(prefix="assignment-download-")
     try:
         digest = hashlib.sha256()
-        with path.open("rb") as source:
+        with path.open("rb") as source, (Path(directory.name) / "snapshot").open("wb") as snapshot:
             while chunk := source.read(1024 * 1024):
                 digest.update(chunk)
                 snapshot.write(chunk)
         if digest.hexdigest() != expected:
             raise HTTPException(status_code=409, detail="Artifact changed since verification")
-        size = snapshot.tell()
-        snapshot.seek(0)
-        return snapshot, size
+        return directory
     except BaseException:
-        snapshot.close()
+        directory.cleanup()
         raise
 
 
@@ -3224,33 +3240,18 @@ async def download_assignment_deliverable(
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Artifact file is missing")
     media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    file_response = FileResponse(
-        str(path),
-        media_type=media,
-        filename=path.name,
-        headers={"Cache-Control": "no-store"},
-    )
     expected = deliverable.get("sha256")
-    if not expected:
-        return file_response
-    try:
-        snapshot, size = await run_in_threadpool(
-            _snapshot_verified_deliverable, path, expected)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Artifact file is missing") from exc
-
-    def contents():
-        with snapshot:
-            while chunk := snapshot.read(1024 * 1024):
-                yield chunk
-
-    return StreamingResponse(
-        contents(), media_type=media,
-        headers={
-            "Cache-Control": "no-store",
-            "Content-Disposition": file_response.headers["content-disposition"],
-            "Content-Length": str(size),
-        },
+    if expected:
+        try:
+            snapshot = await run_in_threadpool(_snapshot_verified_deliverable, path, expected)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Artifact file is missing") from exc
+        return _VerifiedDeliverableResponse(
+            snapshot, media_type=media, filename=path.name, digest=expected,
+        )
+    return FileResponse(
+        str(path), media_type=media, filename=path.name,
+        headers={"Cache-Control": "no-store"},
     )
 
 
