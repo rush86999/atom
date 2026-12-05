@@ -27,7 +27,7 @@ Teach agents how your team works, review and correct their output, and set
 which actions require approval. Atom is an open-source, self-hosted platform
 for business automation with AI governance.
 
-[Run the sample without a model or cloud key](#try-atom-locally) ·
+[Run the sample without a cloud account or API key](#try-atom-locally) ·
 [See a task resume after a controlled 48-hour wait](docs/acceptance/evidence/task_wait_real_48hour_original_d6d9b82a8/README.md)
 
 **Teach your rules. Review the work. Keep the context.**
@@ -121,7 +121,9 @@ before relying on a broader capability in production.
 ## Try Atom locally
 
 **Prerequisites:** Git, Make, Python **3.11–3.13** (3.11 recommended), Node.js
-**20.9+** and npm. Python 3.14 is not supported by this dependency set.
+**20.9+** and npm. Python 3.14 is not supported by this dependency set. An internet
+connection is needed for setup and the first CSV upload if the local FastEmbed
+files are missing. Atom downloads those files once to index documents locally.
 
 ~~~bash
 git clone https://github.com/rush86999/atom.git
@@ -144,8 +146,8 @@ generated password in `backend/logs/bootstrap_admin_password.txt`. Open
 [`sample-workspace/sample_quote.csv`](sample-workspace/sample_quote.csv),
 calculates **232990.00**, and creates a DOCX. Its lessons are editable under
 **Agents → Sample Quote Analyst → Training**. The sample uploads local data
-and creates local records/artifacts; it sends no email and needs no connected
-account or cloud credential.
+and creates local records/artifacts. It sends no email, uses no generative model,
+and needs no connected account or cloud credential.
 
 ![Completed sample assignment](docs/demo/evidence/first-use-assignments.png)
 
