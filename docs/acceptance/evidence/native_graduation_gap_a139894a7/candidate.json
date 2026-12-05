@@ -1,0 +1,9 @@
+{
+  "ready": false,
+  "score": 88.46,
+  "episode_count": 50,
+  "gaps": [
+    "Readiness score 88.46 below required 95.00"
+  ],
+  "qualification": "unresolved_scope"
+}
