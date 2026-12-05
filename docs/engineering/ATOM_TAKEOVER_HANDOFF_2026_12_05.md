@@ -225,3 +225,15 @@ Draft #1179 preserves required checks, but its documented comparison was slower 
 ### Hosted Compose persistence on the repaired head
 
 Both Personal and Standard passed on #1221 at `b344650906d4c3295ebef6e4ca725bf980afc344`. Verified the explicit forwarding, account and app-data persistence marker in both completed job logs. The exact script checks frontend and backend profile agreement, recreates the containers with volumes retained, logs in directly through the backend as the original account, and reads back the same app-data marker. [Personal job](https://github.com/rush86999/atom/actions/runs/47558390101/job/145793776483) · [Standard job](https://github.com/rush86999/atom/actions/runs/47558390101/job/145793776773). The ordinary required CI gate and a full Compose browser sign-in journey remain open.
+
+### Merge guards after procurement
+
+Refreshed local guards in `/private/tmp/atom-agent-cli/`. Their filenames end in `-on-3b679b863.zsh`. All five prospective trees integrate cleanly on that exact main. Compared the full binary patch across the two bases for the four unchanged heads. Freight matches the 190-test combined tree. The Compose guard independently checks that the full two-profile persistence run succeeded on the exact PR head. Use the guards only while the base and head match.
+
+| PR | Head prefix | Expected integration tree |
+| --- | --- | --- |
+| #1196 | abcc01081 | `33f6edd0cec7882b5cfdb1cdb776aeb435f805a7` |
+| #1221 | b34465090 | `10935228507e9c16f5acad127c35beeb0c185aef` |
+| #1225 | e0ec3f3a1 | `9b86d84c06ecbfe31a5fff60996a1b6cd1405d4d` |
+| #1226 | 2b91869a9 | `b31937ae79cc56e9b0af15bafbb7ed691fda7560` |
+| #1227 | 45575f41c | `6aa9982c8f792544b6a9fb7273a931c592366eeb` |
