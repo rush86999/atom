@@ -1,5 +1,44 @@
 # App completion handoff — December 3, 2026 (UTC)
 
+## December 5 integration checkpoint at 10:30 UTC
+
+Main is `c5c59390d`. The acceptance audit still tracks the original 143 claims
+and 18 goals. The historical result remains 111/123 and `app_complete: false`.
+The web app stays first in the delivery order.
+
+- [#1205](https://github.com/rush86999/atom/pull/1205) and
+  [#1209](https://github.com/rush86999/atom/pull/1209) have 16 successful
+  checks each. The backend summary jobs are queued. The #1205 preview against
+  this main passed 728 local tests. Keep #1209 until the marker behavior and
+  controls have a merged successor. [Merge previews](../acceptance/evidence/pending_pr_merge_previews_c5c59390d/README.md).
+- [#1212](https://github.com/rush86999/atom/pull/1212) and
+  [#1219](https://github.com/rush86999/atom/pull/1219) combine cleanly at their
+  current heads. The combined preview passed 14 download tests. The owner
+  can obtain the saved draft subject and body without an outbound send.
+  Hosted checks are pending. [Draft browser proof](../acceptance/evidence/assignment_draft_download_db86412f8/README.md).
+- The main-based first-use sample passes through sign-in, onboarding and
+  verified DOCX download with cached local embeddings. [#1214](https://github.com/rush86999/atom/pull/1214)
+  discloses the one-time file fetch, and [#1218](https://github.com/rush86999/atom/pull/1218)
+  keeps a failed upload from creating or teaching a sample agent.
+  [First-use evidence](../acceptance/evidence/readme_fresh_sample_c5c59390d/README.md).
+- The combined procurement branch passed [77 regression controls](https://github.com/rush86999/atom/commit/44ba36215).
+  Separate served-browser proofs cover [freight](../acceptance/evidence/freight_reply_browser_d2f7d2d5d/README.md),
+  [purchase-order receiving](../acceptance/evidence/receiving_reply_browser_7445f31ec/README.md),
+  [named question recipients](../acceptance/evidence/named_recipient_current_main_c5c59390d/README.md)
+  and [presentation delivery](../acceptance/evidence/assignment_presentation_browser_c5c59390d/README.md).
+  Live delivery and held-out work remain open.
+- [Docker forwarding](../acceptance/evidence/docker_dual_origin_http_5fbfca0c2/README.md)
+  passes on loopback. [#1217](https://github.com/rush86999/atom/pull/1217) still
+  needs the hosted container smoke. Docker Desktop currently reports that it
+  cannot start.
+- The first eligible reply on the preserved repeat-wait world is December 5
+  at **19:07:13 UTC**. The training coordination world's first eligible reply
+  is December 6 at **05:31:22 UTC**. Use the retained identities and original
+  clocks. The original held-out price-book bytes are still missing.
+- OpenCode Go DeepSeek Flash returned the bounded design review. The latest
+  isolated ZCode GLM Flash check failed project-token authentication before
+  producing a response. It did not hit a quota limit. No paid fallback was used.
+
 ## December 5 PostgreSQL assignment episode verification
 
 The [source-pinned probe](https://github.com/rush86999/atom/commit/74f4b97ad) ran locally on PostgreSQL 16.16 with pgvector in an isolated Colima container. Sequential public assignment launch and replay yielded the same run and one successful, correctly scoped episode. A second fresh database used four simultaneous HTTP launch requests with the same original identity, followed by replay. All four returned 200, every response named the same run, and SQL readback showed one run and one episode. The application runtime matches [PR #1210](https://github.com/rush86999/atom/pull/1210). The identity dependency supplied a synthetic user, and no external model or action participated. This covers concurrent requests inside one application process and leaves independent-process recovery, soak and production operation open.
