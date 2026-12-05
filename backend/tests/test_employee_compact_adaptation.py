@@ -246,6 +246,28 @@ def _context():
     }
 
 
+@pytest.mark.parametrize("operation,po,step,expected", [
+    ("invoice_reconciliation", "PO-7302", "receiving", True),
+    ("invoice_reconciliation", "PO-other", "receiving", False),
+    ("invoice_reconciliation", "PO-7302", "invoice", False),
+    ("quote_calculation", "PO-7302", "receiving", False),
+])
+def test_compact_reconciliation_after_matching_source_answer(
+        operation, po, step, expected):
+    context = _context()
+    context["business_requirements"] = []
+    context["resolved_obligations"] = [{
+        "kind": "missing_evidence",
+        "operation": operation,
+        "missing": ["receiving"],
+        "known_identities": {"purchase_order.po_id": po},
+    }]
+    compact = _compact_single_request_context(
+        context, [{"kind": "evidence_result", "step_id": step}],
+        require_unresolved_requirement=True)
+    assert (compact is not None) == expected
+
+
 def test_compact_context_is_single_operation_and_keeps_scope():
     compact = _compact_single_request_context(
         _context(), [{
@@ -410,6 +432,54 @@ def test_compact_context_allows_the_independent_quote_while_waiting():
     assert "column NAMES" in compact["prompt"]
     assert "quote_calculation" in compact["prompt"]
     assert "invoice_reconciliation" not in compact["prompt"]
+
+
+def test_compact_quote_rejects_an_item_value_instead_of_a_column():
+    from pydantic import ValidationError
+
+    context = _quote_context({"currency": "USD", "freight": "9", "tax_basis": "none"})
+    compact = _compact_single_request_context(
+        context, [], require_unresolved_requirement=True)
+    model = compact["response_model"]
+    payload = {
+        "decision": "replan",
+        "work_request": {"source_step_id": "price-rows", "item_id": "Item",
+                         "quantity": "Qty", "unit_price": "Price"},
+    }
+    assert model.model_validate(payload).work_request.item_id == "Item"
+    payload["work_request"]["item_id"] = "FILTER-2842"
+    with pytest.raises(ValidationError, match="work_request.item_id"):
+        model.model_validate(payload)
+
+
+@pytest.mark.parametrize("open_operations,allowed", [
+    ([], False),
+    (["another_operation"], False),
+    (["invoice_reconciliation"], True),
+])
+def test_quote_after_exact_receiving_question_is_recorded(open_operations, allowed):
+    from core.employee_adaptation import AdaptationProposal, _adaptation_errors
+
+    terms = {"currency": "USD", "freight": "9", "tax_basis": "none"}
+    context = _quote_context(terms)
+    context["waiting"] = []
+    context["open_missing_operations"] = open_operations
+    proposal = AdaptationProposal.model_validate({
+        "decision": "replan",
+        "work_request": {
+            "operation": "quote_calculation",
+            "source_step_id": "price-rows",
+            "columns": {"item_id": "Item", "quantity": "Qty", "unit_price": "Price"},
+            "currency": "USD",
+            "freight": {"value": "9", "authority_ref": "freight"},
+            "tax": {"basis": "none", "authority_ref": "tax_basis"},
+        },
+    })
+    errors = _adaptation_errors(proposal, _quote_assignment(terms), context)
+    if allowed:
+        assert errors == []
+    else:
+        assert errors and "before unrelated work" in errors[0]
 
 
 def test_compact_quote_expands_to_the_existing_typed_request(monkeypatch):
