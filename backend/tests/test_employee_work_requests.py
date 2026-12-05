@@ -895,6 +895,18 @@ def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority)
     assert executor.record_external_response(
         run_id, correlation, **reply)["replayed"] is True
 
+    from core.employee_proposal import operation_capabilities
+
+    capability, = [item for item in operation_capabilities(accepted)
+                   if item["operation"] == "invoice_reconciliation"]
+    assert capability["status"] == "ready"
+    assert capability["roles"]["receiving"] == [wait_step["step_id"]]
+    unbound = deepcopy(accepted)
+    step_by_id(unbound, wait_step["step_id"])["external_response"].pop("receiving_record")
+    capability, = [item for item in operation_capabilities(unbound)
+                   if item["operation"] == "invoice_reconciliation"]
+    assert "receiving" in capability["missing"]
+
     request = _invoice_request()
     proposal = AdaptationProposal(
         decision="replan", reason="reconcile using the recorded receiving reply",
