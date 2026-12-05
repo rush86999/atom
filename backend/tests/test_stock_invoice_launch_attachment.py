@@ -157,6 +157,29 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert action.params["execution_id"] == execution_id
             assert action.user_id == identity["user_id"]
             action_id = action.id
+            original_bindings = action.params["rule_bindings"]
+            if not startup:
+                rule = db.query(ActionAutonomyRule).one()
+                rule.revision += 1
+                revised_revision = rule.revision
+                db.commit()
+
+        if not startup:
+            for _ in range(2):
+                revised = await launch()
+                assert revised.status_code == 200, revised.text
+                assert revised.json()["execution_id"] == execution_id
+                assert revised.json()["workflow_status"] == "paused"
+                assert revised.json()["run_id"] is None
+            with factory() as db:
+                stale = db.get(HITLAction, action_id)
+                assert stale.params["rule_bindings"] == original_bindings
+                current = db.query(HITLAction).filter(HITLAction.id != action_id).one()
+                assert current.params["rule_bindings"] == [
+                    {**original_bindings[0], "revision": revised_revision},
+                ]
+                assert db.query(GoalRun).count() == 0
+                action_id = current.id
 
         monkeypatch.setattr("core.intervention_service.get_db_session", factory)
         approved = await intervention_service._approve_intervention_decision(
