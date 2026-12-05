@@ -1354,6 +1354,12 @@ async def _inject_data_sources(
     return out
 
 
+def _integration_scope(service: str, backend: Optional[str], server_id: Optional[str]) -> str:
+    if backend == "mcp" and server_id:
+        return f"mcp.{server_id}"
+    return f"integrations.{service}"
+
+
 async def _inject_integration_sources(
     manifest: Dict[str, Any],
     tenant_id: str,
@@ -1362,6 +1368,7 @@ async def _inject_integration_sources(
     db: Optional[Session] = None,
     *,
     authority_check: Optional[Any] = None,
+    scopes: Optional[Tuple[str, ...]] = None,
 ) -> Dict[str, Any]:
     """Pre-fetch integration data into ``inputs["data_sources"]``.
 
@@ -1378,7 +1385,7 @@ async def _inject_integration_sources(
     skip-on-failure catch) and stops the remaining sources.
     """
     from core.canvas_authority import CanvasAuthorityError
-    from core.mini_app_integration_dispatch import dispatch
+    from core.mini_app_integration_dispatch import dispatch, resolve_backend
 
     integrations = manifest.get("integrations")
     if integrations is None:
@@ -1394,9 +1401,18 @@ async def _inject_integration_sources(
             # credentials and reach an external system.
             if authority_check is not None:
                 authority_check()
+            dispatch_options = {}
+            if scopes is not None:
+                resolved_backend = await resolve_backend(service, action)
+                backend, server_id, _ = resolved_backend
+                if "*" not in scopes and _integration_scope(service, backend, server_id) not in scopes:
+                    continue
+                if authority_check is not None:
+                    authority_check()
+                dispatch_options["resolved_backend"] = resolved_backend
             result = await dispatch(
                 service, action, ms.get("params") or {},
-                tenant_id=tenant_id, db=db,
+                tenant_id=tenant_id, db=db, **dispatch_options,
             )
             if not result.get("ok"):
                 continue
@@ -1602,24 +1618,24 @@ def _make_callback_handler(
     integration call).
     """
 
-    async def handler(request: Dict[str, Any]) -> Dict[str, Any]:
-        # Authority first: even a malformed request must not be processed on
-        # behalf of a grant that no longer holds.
-        if authority_check is not None:
-            from core.canvas_authority import CanvasAuthorityError
+    def authority_holds(kind: Any) -> bool:
+        if authority_check is None:
+            return True
+        from core.canvas_authority import CanvasAuthorityError
 
-            try:
-                authority_check()
-            except CanvasAuthorityError as exc:
-                logger.warning(
-                    "callback %s denied by canvas authority: %s",
-                    request.get("kind"), exc.code)
-                return {"ok": False, "error": "authority_denied"}
-            except Exception as exc:  # noqa: BLE001 - unreadable is not a grant
-                logger.warning(
-                    "callback %s authority recheck failed: %s",
-                    request.get("kind"), type(exc).__name__)
-                return {"ok": False, "error": "authority_denied"}
+        try:
+            authority_check()
+        except CanvasAuthorityError as exc:
+            logger.warning("callback %s denied by canvas authority: %s", kind, exc.code)
+            return False
+        except Exception as exc:  # noqa: BLE001 - unreadable is not a grant
+            logger.warning("callback %s authority recheck failed: %s", kind, type(exc).__name__)
+            return False
+        return True
+
+    async def handler(request: Dict[str, Any]) -> Dict[str, Any]:
+        if not authority_holds(request.get("kind")):
+            return {"ok": False, "error": "authority_denied"}
         kind = request.get("kind")
         if kind != "fetch_integration":
             return {"ok": False, "error": f"unknown callback kind: {kind}"}
@@ -1630,26 +1646,25 @@ def _make_callback_handler(
         # different scope namespace than native/piece).
         from core.mini_app_integration_dispatch import resolve_backend, dispatch
 
-        backend, server_id = await resolve_backend(service, action)
-        # Scope gate: '*' permits everything. native+piece need
-        # 'integrations.<service>'; mcp needs 'mcp.<server_id>'.
-        if "*" in scopes:
-            allowed = True
-        elif backend == "mcp" and server_id:
-            allowed = f"mcp.{server_id}" in scopes
-        else:
-            allowed = f"integrations.{service}" in scopes
-        if not allowed:
-            needed = f"mcp.{server_id}" if backend == "mcp" else f"integrations.{service}"
+        resolved_backend = await resolve_backend(service, action)
+        backend, server_id, _ = resolved_backend
+        needed = _integration_scope(service, backend, server_id)
+        if "*" not in scopes and needed not in scopes:
             logger.warning("callback %s denied by scope gate (need %s)", service, needed)
             return {"ok": False, "error": "scope_denied"}
+        if not authority_holds(kind):
+            return {"ok": False, "error": "authority_denied"}
         try:
-            result = await dispatch(service, action, params, tenant_id=tenant_id, db=db)
+            result = await dispatch(
+                service, action, params, tenant_id=tenant_id, db=db,
+                resolved_backend=resolved_backend,
+            )
+            if not result.get("ok"):
+                return {"ok": False, "error": result.get("error") or "failed"}
             payload = result.get("data")
             if _json_bytes(payload) > _DEFAULT_DATA_SOURCE_CAP:
                 return {"ok": False, "error": "result_too_large"}
-            return {"ok": result.get("ok", True), "data": payload,
-                    "backend": result.get("backend")}
+            return {"ok": True, "data": payload, "backend": result.get("backend")}
         except Exception as e:  # noqa: BLE001
             logger.warning("callback fetch_integration %s.%s failed: %s", service, action, e)
             return {"ok": False, "error": "failed"}
@@ -1877,6 +1892,7 @@ async def run_stateful(
                 manifest, canvas.tenant_id, getattr(canvas, "workspace_id", None), agent_id,
                 db=db,
                 authority_check=_authority_check,
+                scopes=scopes,
             )
             data_source_inputs.update(mcp_inputs)
 
@@ -2013,6 +2029,7 @@ async def run_stateful(
                 }
 
             new_state = current_state
+            receipt_written = False
             op_results: List[Dict[str, Any]] = []
             record_results: List[Dict[str, Any]] = []
 
@@ -2265,6 +2282,7 @@ async def run_stateful(
                     if updated != 1:
                         db.rollback()
                         return unknown_effect("state")
+                    receipt_written = True
                 try:
                     db.commit()
                 except Exception as exc:  # the database may have committed
@@ -2281,7 +2299,7 @@ async def run_stateful(
                     await _broadcast_db(user_id, canvas_id, record_results)
 
             return {
-                "success": True,
+                **(reconciliation_required if claim_id and not receipt_written else {"success": True}),
                 "stdout": stdout,
                 "stderr": stderr,
                 "exit_code": exit_code,
@@ -2393,9 +2411,11 @@ def _execute_storage_op(
             else:
                 db.commit()
             return outcome
+        if row is None and op in {"get", "delete"}:
+            return {"op": op, "key": key, "ok": False, "error": "not_found"}
         physical_key = asset_storage_key(key, row)
         if op == "get":
-            data = storage.retrieve(physical_key) if row is not None else None
+            data = storage.retrieve(physical_key)
             if data is None:
                 return {"op": "get", "key": key, "ok": False, "error": "not_found"}
             # Base64 so binary assets (xlsx/images/pdf) round-trip losslessly
@@ -2410,11 +2430,10 @@ def _execute_storage_op(
                 "size": len(data),
             }
         if op == "delete":
-            ok = physical_key != key or storage.delete(key)
-            if ok and row is not None:
-                db.delete(row)
-                db.commit()
-            return {"op": "delete", "key": key, "ok": ok}
+            # Unpublish in SQL. Physical bytes remain readable if the row survives.
+            db.delete(row)
+            db.commit()
+            return {"op": "delete", "key": key, "ok": True}
     except Exception as e:  # noqa: BLE001
         logger.warning("storage_op %s %s failed: %s", op, key, e)
         outcome = {"op": op, "key": key, "ok": False, "error": "failed"}

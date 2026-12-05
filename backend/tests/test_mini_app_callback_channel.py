@@ -113,104 +113,72 @@ class TestGuestFetchIntegration:
 # Host runner: _exchange callback loop
 # ---------------------------------------------------------------------------
 class TestHostExchangeLoop:
-    def test_services_callback_then_final(self, monkeypatch, tmp_path):
-        """_exchange sends exec, services a callback request, receives final."""
-        from core import sandbox_config
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("enabled", [True, False])
+    async def test_guest_connects_and_receives_callback_verdict(self, enabled):
+        """The guest connects to the host listener and receives the callback reply."""
+        import socket
+        import tempfile
+        from pathlib import Path
+
         from core.sandbox_runtime import firecracker_runner as fr
-
-        # Build a UDS server that: reads exec line, sends a callback line,
-        # reads the callback_result, sends a final line.
-        import socket, threading, os, tempfile
-
-        # AF_UNIX paths are capped at ~104 chars on macOS; pytest's tmp_path
-        # exceeds that. Use /tmp directly.
-        sock_path = tempfile.mkdtemp(dir="/tmp", prefix="cb-") + "/cb.sock"
-
-        def server():
-            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            srv.bind(sock_path)
-            srv.listen(1)
-            conn, _ = srv.accept()
-            f = conn.makefile("rw")
-            f.readline()  # read exec
-            f.write(json.dumps({"type": "callback", "kind": "fetch_integration",
-                                "service": "notion", "action": "search", "params": {}}) + "\n")
-            f.flush()
-            f.readline()  # read callback_result
-            f.write(json.dumps({"type": "final", "stdout": "", "stderr": "", "exit_code": 0,
-                                "state_envelope": {"state": {}, "storage_ops": [], "record_ops": []}}) + "\n")
-            f.flush()
-            conn.close()
-            srv.close()
-
-        t = threading.Thread(target=server, daemon=True)
-        t.start()
-
-        # Wait for the socket to exist (simulate the boot-poll)
-        import time
-        for _ in range(100):
-            if os.path.exists(sock_path):
-                break
-            time.sleep(0.01)
-
-        monkeypatch.setattr(sandbox_config, "get_sandbox_vm_boot_timeout_seconds", lambda: 5)
-        runtime = fr.FirecrackerRuntime()
 
         served = []
 
-        async def cb_handler(req):
-            served.append(req)
+        async def handle_callback(request):
+            served.append(request)
             return {"ok": True, "data": {"pages": [1, 2]}}
 
-        loop = asyncio.new_event_loop()
-        stdout, stderr, exit_code, envelope, callbacks = loop.run_until_complete(
-            runtime._exchange("x=1", {}, sock_path, cb_handler)
-        )
-        loop.close()
+        async def guest(path):
+            reader, writer = await asyncio.open_unix_connection(path)
+            try:
+                assert json.loads(await reader.readline())["type"] == "exec"
+                request = {
+                    "type": "callback",
+                    "kind": "fetch_integration",
+                    "service": "notion",
+                    "action": "search",
+                    "params": {},
+                }
+                writer.write((json.dumps(request) + "\n").encode())
+                await writer.drain()
+                reply = json.loads(await reader.readline())
+                writer.write(b'{"type":"final","stdout":"","stderr":"","exit_code":0}\n')
+                await writer.drain()
+                return reply
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="miniapp-cb-") as directory:
+            path = str(Path(directory) / "guest.sock")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+                listener.bind(path)
+                listener.listen(1)
+                listener.setblocking(False)
+                handler = handle_callback if enabled else None
+                (_, _, exit_code, _, callbacks), reply = await asyncio.wait_for(
+                    asyncio.gather(
+                        fr.FirecrackerRuntime()._exchange("x=1", {}, listener, handler),
+                        guest(path),
+                    ),
+                    timeout=5,
+                )
+
         assert exit_code == 0
-        assert served[0]["service"] == "notion"
-        assert len(callbacks) == 1 and callbacks[0]["ok"] is True
-        assert callbacks[0]["service"] == "notion"
-
-    def test_no_handler_returns_callbacks_disabled(self, monkeypatch, tmp_path):
-        """When no callback_handler is configured, the guest gets callbacks_disabled."""
-        from core import sandbox_config
-        from core.sandbox_runtime import firecracker_runner as fr
-        import socket, threading, os, time, tempfile
-
-        sock_path = tempfile.mkdtemp(dir="/tmp", prefix="ncb-") + "/nocb.sock"
-
-        def server():
-            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            srv.bind(sock_path)
-            srv.listen(1)
-            conn, _ = srv.accept()
-            f = conn.makefile("rw")
-            f.readline()
-            f.write(json.dumps({"type": "callback", "kind": "fetch_integration",
-                                "service": "x", "action": "y", "params": {}}) + "\n")
-            f.flush()
-            f.readline()  # consume the disabled reply
-            f.write(json.dumps({"type": "final", "stdout": "", "stderr": "", "exit_code": 0}) + "\n")
-            f.flush()
-            conn.close()
-            srv.close()
-
-        threading.Thread(target=server, daemon=True).start()
-        for _ in range(100):
-            if os.path.exists(sock_path):
-                break
-            time.sleep(0.01)
-
-        monkeypatch.setattr(sandbox_config, "get_sandbox_vm_boot_timeout_seconds", lambda: 5)
-        runtime = fr.FirecrackerRuntime()
-        loop = asyncio.new_event_loop()
-        _, _, _, _, callbacks = loop.run_until_complete(
-            runtime._exchange("x=1", {}, sock_path, None)  # no handler
-        )
-        loop.close()
-        assert callbacks[0]["ok"] is False
-        assert callbacks[0]["error"] == "callbacks_disabled"
+        assert reply["type"] == "callback_result"
+        assert reply["ok"] is enabled
+        assert len(callbacks) == 1
+        assert callbacks[0]["ok"] is enabled
+        assert callbacks[0]["kind"] == "fetch_integration"
+        if enabled:
+            assert callbacks[0]["service"] == "notion"
+            assert served[0]["service"] == "notion"
+            assert reply["data"] == {"pages": [1, 2]}
+        else:
+            assert not served
+            assert reply["error"] == "callbacks_disabled"
+            assert callbacks[0]["error"] == "callbacks_disabled"
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +236,8 @@ class TestRunStatefulCallback:
         monkeypatch.setattr(svc, "get_miniapp_runtime", FakeRuntime)
 
         # Mock the unified dispatcher so no real integration is contacted.
-        async def fake_dispatch(service, action, params, *, tenant_id, db):
+        async def fake_dispatch(service, action, params, *, tenant_id, db, resolved_backend):
+            assert resolved_backend == ("native", None, None)
             return {"ok": True, "data": {"pages": [1]}, "backend": "native"}
         monkeypatch.setattr("core.mini_app_integration_dispatch.dispatch", fake_dispatch)
 
