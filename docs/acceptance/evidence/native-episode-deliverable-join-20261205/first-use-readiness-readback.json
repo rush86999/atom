@@ -1,0 +1,19 @@
+{
+  "episode_count": 1,
+  "current_maturity": "student",
+  "target_maturity": "INTERN",
+  "ready": false,
+  "threshold_met": false,
+  "gaps": [
+    "Insufficient episodes (1/10 required)"
+  ],
+  "assessment": {
+    "allowed": false,
+    "state": "unresolved_missing",
+    "required": true
+  },
+  "constitutional_evidence_count": 0,
+  "weights_excluded_without_evidence": [
+    "constitutional"
+  ]
+}
