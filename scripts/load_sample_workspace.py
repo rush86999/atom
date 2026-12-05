@@ -78,14 +78,21 @@ def find_source(session, base, name: str, revision: str) -> dict:
 
 def find_agent(session, base, name: str, workspace_id: str) -> str:
     status, rows = request(session, "GET", f"{base}/api/agents/")
-    if status == 200:
-        rows = rows if isinstance(rows, list) else rows.get("agents", [])
-        match = next((row for row in rows
-                      if str(row.get("name") or "") == name
-                      and str(row.get("workspace_id") or "") == workspace_id),
-                     None)
-        if match:
-            return str(match["id"])
+    if status != 200:
+        raise SystemExit(f"REFUSED: agent list returned {status}")
+    if isinstance(rows, dict):
+        rows = rows.get("data", rows.get("agents"))
+    if not isinstance(rows, list):
+        raise SystemExit("REFUSED: agent list returned an unexpected shape")
+    matches = [
+        row for row in rows
+        if str(row.get("name") or "") == name
+        and ("workspace_id" not in row or row["workspace_id"] == workspace_id)
+    ]
+    if len(matches) > 1:
+        raise SystemExit(f"REFUSED: multiple visible agents named {name!r}")
+    if matches:
+        return str(matches[0]["id"])
     status, body = request(session, "POST", f"{base}/api/agents/custom", json={
         "name": name,
         "description": "Sample quote analyst — deterministic local example.",
