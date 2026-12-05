@@ -1342,3 +1342,26 @@ save path. The next web recovery slice should bind that real save
 intent to the generic route's existing operation ID and exact prior
 audit, with a lost-confirmation readback test before expanding to other
 Canvas types. The latest main Docker run [47451830460](https://github.com/rush86999/atom/actions/runs/47451830460) passed; main CI remains queued.
+
+### Guarded spreadsheet save in the web editor
+
+[PR #1202](https://github.com/rush86999/atom/pull/1202) at
+`fc03340e2ffe1a6c0b4e5cefc2aa8ce95ef66e25` adds one read-only
+recovery of the original save. The mounted browser test used the
+ordinary Next Canvas sheet, a controlled authenticated identity, the
+real Canvas router and scratch SQLite. It edited a cell, let the
+guarded PUT complete successfully on the server, and discarded the
+successful response. The editor issued a GET with the submitted
+operation ID, received the same verified audit ID, and showed Saved.
+After reload the edited value remained in the UI, current Canvas and
+audit. There was one PUT and one appended update audit.
+
+The guarded save binds the original prior audit. A missing or stale
+receipt preserves the unconfirmed state. The mounted backend suite
+passed 49 tests on each Python interpreter and focused Jest passed
+31 cases. This browser run does not qualify other Canvas types, live
+authentication or hosted checks. The harness, database and logs remain
+in `/private/tmp/atom-web-canvas-browser.Yo2BXq`. Browser test SHA-256
+`f1d3e5a6c394df88db7a4b90dc927deeafbc3478ddfa8e61d1b14393b857b7ae`.
+Proof JSON SHA-256
+`b3fce817d71fee49b0ef7221d1aae57421cc5ddfb198677a4c78bb93b54bc21e`.
