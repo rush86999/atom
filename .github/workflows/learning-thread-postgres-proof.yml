@@ -1,0 +1,50 @@
+name: Learning thread PostgreSQL diagnostic
+on:
+  push:
+    branches: [codex/learning-thread-pg-proof-20261205]
+permissions:
+  contents: read
+jobs:
+  thread-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: atom_test
+          POSTGRES_DB: atom_learning_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U atom_test -d atom_learning_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Verify thread evidence and statement freshness
+        env:
+          TESTING: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONPATH: ${{ github.workspace }}/backend
+          LEARNING_PROOF_DATABASE_URL: postgresql://atom_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/atom_learning_test
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/learning-thread-proof"
+          git rev-parse HEAD > "$RUNNER_TEMP/learning-thread-proof/executed-source.txt"
+          python scripts/acceptance/learning_thread_postgres_probe.py 2>&1 | tee "$RUNNER_TEMP/learning-thread-proof/result.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: learning-thread-postgres-proof
+          path: ${{ runner.temp }}/learning-thread-proof/
+          retention-days: 14
