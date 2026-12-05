@@ -51,3 +51,7 @@ Integration preview [`deea31296`](https://github.com/rush86999/atom/commit/deea3
 ## Wrong purchase order followed by the correct record
 
 A fresh isolated copy at `deea31296` first attached a readable, authorized synthetic receiving record for a different purchase order. The route reported the mismatch against the original question, left the question unchanged, and compiled no reconciliation. The correct record then arrived on the same assignment, with the unrelated record still present. Atom resolved the original question and made one model call across both attachments. It completed the same quote and reconciliation and served one Word document. Replaying the correct record preserved its bytes and all steps. This test reused the isolated output-path relocation documented above. [Wrong-order and correct-order readback](warehouse-wrong-order-readback.json)
+
+## Replay after a second backend process starts
+
+After the wrong-order/correct-order trial completed at `deea31296`, its backend stopped. A fresh backend process opened the same database and office directory. The ordinary document download matched the digest captured before shutdown. Reattaching the same warehouse record returned already present. The document bytes, original assignment, all steps, and resolved questions matched the prior state. Model dispatch count was zero in the fresh process. [Restart readback](warehouse-restart-replay-readback.json)
