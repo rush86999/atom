@@ -21,7 +21,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 import core.models  # noqa: F401 - register the model graph
 import api.document_routes as dr
@@ -207,6 +207,76 @@ def test_normal_upload_open_export_matches_current_stored_content(exported, fmt)
     if fmt == "json":
         assert headers["x-document-export-sha256"] != (
             headers["x-document-stored-text-sha256"])
+
+
+def test_offline_text_upload_preserves_text_without_a_search_vector(exported, monkeypatch):
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setattr(exported.handler, "embed_text", lambda _text: None)
+    text = "Keep stored text available without an embedding.\nSupplier's quoted price."
+    reply = exported.client.post(
+        "/api/documents/upload",
+        files={"file": ("offline.txt", text.encode(), "text/plain")},
+    )
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["metadata"]["embedding_status"] == "unavailable"
+    doc_id = reply.json()["id"]
+    assert _read(exported, doc_id)["content"] == text
+    assert exported.client.get(f"/api/documents/{doc_id}/export").content == text.encode()
+
+    replay = exported.client.post(
+        "/api/documents/upload",
+        files={"file": ("offline.txt", text.encode(), "text/plain")},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["id"] == doc_id
+    assert replay.json()["metadata"]["embedding_status"] == "unavailable"
+
+    table = exported.handler.get_table("documents")
+    rows = table.to_arrow().to_pylist()
+    row, = [value for value in rows if value["id"] == doc_id]
+    assert row["vector"] is None
+    assert all(value["id"] != doc_id for value in
+               table.search([1.0] * 384).limit(5).to_list())
+
+    monkeypatch.setattr(exported.handler, "embed_text", lambda _text: [1.0] * 384)
+    indexed = exported.client.post(
+        "/api/documents/upload",
+        files={"file": ("offline.txt", text.encode(), "text/plain")},
+    )
+    assert indexed.status_code == 200, indexed.text
+    assert indexed.json()["id"] == doc_id
+    assert "embedding_status" not in indexed.json()["metadata"]
+    table = exported.handler.get_table("documents")
+    row, = [value for value in table.to_arrow().to_pylist() if value["id"] == doc_id]
+    assert row["vector"] == [1.0] * 384
+    result, = table.search([1.0] * 384).where(f"id = '{doc_id}'").limit(1).to_list()
+    assert result["id"] == doc_id
+    assert exported.client.get(f"/api/documents/{doc_id}/export").content == text.encode()
+
+
+def test_document_retired_during_reindex_stays_retired(exported, monkeypatch):
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setattr(exported.handler, "embed_text", lambda _text: None)
+    text = "A document retired while an embedding is being computed."
+    doc_id = _upload(exported, text)
+
+    def embed_after_removal(_text):
+        with Session(exported.engine) as db:
+            db.get(IngestedDocument, doc_id).freshness_status = "removed"
+            db.commit()
+        assert exported.handler.delete_documents_by_id("documents", doc_id)
+        return [1.0] * 384
+
+    monkeypatch.setattr(exported.handler, "embed_text", embed_after_removal)
+    replay = exported.client.post(
+        "/api/documents/upload",
+        files={"file": ("next03.txt", text.encode(), "text/plain")},
+    )
+    assert replay.status_code == 404, replay.text
+    assert exported.handler.get_document_by_id("documents", doc_id) is None
+    with Session(exported.engine) as db:
+        assert db.get(IngestedDocument, doc_id).freshness_status == "removed"
+    assert exported.client.get(f"/api/documents/{doc_id}/export").status_code == 404
 
 
 def test_document_ingestion_upload_uses_opaque_revision_and_canonical_id(exported):

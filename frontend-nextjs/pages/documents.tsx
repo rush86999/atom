@@ -105,9 +105,12 @@ export default function DocumentsPage() {
             });
 
             if (response.status < 300) {
+                const embeddingUnavailable = response.data?.metadata?.embedding_status === 'unavailable';
                 setUploadStatus({
                     type: 'success',
-                    message: `Successfully uploaded "${file.name}". It is now available to your agent.`
+                    message: embeddingUnavailable
+                        ? `Saved "${file.name}". You can open and export its text. Upload the same file again once an embedding model is available to enable semantic search.`
+                        : `Successfully uploaded "${file.name}". It is now available to your agent.`
                 });
                 toast.success("Document uploaded successfully");
                 // A new upload belongs on the first page of the newest-first
@@ -143,7 +146,7 @@ export default function DocumentsPage() {
         // The card itself opens the document; a delete must not navigate.
         event.stopPropagation();
         if (deletingId) return;
-        if (!window.confirm(`Delete "${doc.title}"? This removes its searchable text and cannot be undone.`)) {
+        if (!window.confirm(`Delete "${doc.title}"? This removes its stored text and cannot be undone.`)) {
             return;
         }
 
@@ -243,7 +246,7 @@ export default function DocumentsPage() {
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-foreground">Knowledge Base</h1>
                     <p className="text-muted-foreground mt-2">
-                        Upload documents to your knowledge base to make them searchable by Atom agents.
+                        Upload and open documents in your knowledge base.
                     </p>
                 </div>
 
@@ -316,7 +319,7 @@ export default function DocumentsPage() {
                             <CardTitle>{searchEnabled ? 'Search & Verify' : 'Search'}</CardTitle>
                             <CardDescription>
                                 {searchEnabled
-                                    ? 'Test your uploaded documents immediately.'
+                                    ? 'Search documents that have been indexed.'
                                     : 'Search is not part of this release.'}
                             </CardDescription>
                         </CardHeader>
@@ -330,9 +333,7 @@ export default function DocumentsPage() {
                                         </h4>
                                         <ul className="text-sm text-muted-foreground space-y-2 list-disc pl-5">
                                             <li>Documents are parsed and split into chunks.</li>
-                                            <li>Chunks are embedded using AI models.</li>
-                                            <li>They are stored in LanceDB for semantic search.</li>
-                                            <li>Agents can access this knowledge immediately.</li>
+                                            <li>Semantic search uses documents with an available embedding.</li>
                                         </ul>
                                     </div>
 
@@ -489,6 +490,11 @@ export default function DocumentsPage() {
                                             <div className="text-xs text-muted-foreground line-clamp-3 mb-4">
                                                 {doc.text_preview}
                                             </div>
+                                            {doc.metadata?.embedding_status === 'unavailable' && (
+                                                <p className="mb-2 text-xs text-muted-foreground">
+                                                    Text available · Semantic search unavailable
+                                                </p>
+                                            )}
                                             <p className="text-xs text-muted-foreground">
                                                 {new Date(doc.created_at).toLocaleDateString()}
                                             </p>
