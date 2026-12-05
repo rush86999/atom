@@ -31,6 +31,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - Follow-up `117553c5` on `codex/known-freight-wait-20261205` records the known missing freight prerequisite before another model adaptation when the quote is the only ready operation and the source evidence has been read. All 154 focused tests passed. In matched synthetic fresh-launch runs using the same local model, dispatches fell from seven to four and the final readback remained USD 89.00. This is one controlled comparison per source, not a general throughput estimate. The follow-up is separate from the parent PRs. [Before and after readback](../acceptance/evidence/live-freight-owner-dec5/known-freight-readback.json)
 
+- On the #1219 integration preview, a real browser downloaded the draft with the expected filename and bytes for its owner. A same-workspace peer could view the assignment but had no draft download button, and direct download returned 404 without the draft body. The first harness configuration omitted the CORS header exposure that the candidate main app already sets. That negative yielded the generic filename. [Browser result](../acceptance/evidence/assignment-draft-download-browser-dec5/readback.json)
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.

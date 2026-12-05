@@ -1,0 +1,21 @@
+{
+  "pr": 1219,
+  "candidate": "9c5c4da1614db02d322c624dc251d906a36ee6ba",
+  "main": "ebf837be35460503956e52d1fa888975bd8fb9e7",
+  "integration_tree": "dfa88e8122cc4a99999661d4cec66e250c8dcc2f",
+  "scope": "Actual browser and assignment routes with synthetic actors, one saved draft, and no send. Test harness configured the same Content-Disposition exposure as the application.",
+  "owner": {
+    "download_filename": "email-draft.txt",
+    "bytes_equal_backend_readback": true
+  },
+  "same_workspace_peer": {
+    "assignment_detail_visible": true,
+    "download_button_visible": false,
+    "direct_download_http": 404,
+    "response_contains_draft_body": false
+  },
+  "harness_negative": {
+    "without_content_disposition_exposure": "assignment-artifact.txt"
+  },
+  "browser_test_passed": true
+}
