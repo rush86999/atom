@@ -696,3 +696,28 @@ test("the task owner routes an open question by workspace account email", async 
   ));
   expect(await screen.findByText("Question routed to the member’s inbox.")).toBeInTheDocument();
 });
+
+test.each([true, false])("email draft download respects owner access (%s)", async (owner) => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    can_download_email_drafts: owner,
+    assignment: {
+      ...detail.assignment,
+      deliverables: [{
+        ...detail.assignment.deliverables[0],
+        deliverable_id: "email-1",
+        kind: "email_draft",
+        description: "Reviewer note",
+        artifact_path: null,
+      }],
+    },
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const artifacts = await screen.findByTestId("assignment-deliverables");
+  expect(within(artifacts).getByText("Reviewer note")).toBeVisible();
+  if (owner) {
+    expect(within(artifacts).getByRole("button", { name: "Download draft" })).toBeVisible();
+  } else {
+    expect(within(artifacts).queryByRole("button", { name: "Download draft" })).not.toBeInTheDocument();
+  }
+});

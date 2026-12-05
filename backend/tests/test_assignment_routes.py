@@ -799,8 +799,9 @@ def test_supervisor_assignment_rechecks_requester_source_grant(
         "user_id"] == "lead-1"
 
 
+@pytest.mark.parametrize("owned_launch", [False, True], ids=["legacy", "owned"])
 def test_bounded_taught_method_job_with_wait_and_draft(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, owned_launch):
     import docx
     from core.student_learning_service import (
         deliver_teacher_lesson, list_agent_lessons,
@@ -844,6 +845,7 @@ def test_bounded_taught_method_job_with_wait_and_draft(
 
     response = route_env["client"].post("/api/assignments", json={
         "objective": "Prepare the bounded review package using the taught method",
+        **({"idempotency_key": "bounded-review-draft"} if owned_launch else {}),
         "agent_id": agent_id,
         "sources": [
             {
@@ -915,6 +917,29 @@ def test_bounded_taught_method_job_with_wait_and_draft(
     assert "Regards" in draft["body"]
     assert "24" in draft["body"]
     assert draft["subject"].startswith("[Review]")
+
+    run_id = body["run_id"]
+    output, = (item for item in completed["deliverables"] if item["kind"] == "email_draft")
+    url = f"/api/assignments/{run_id}/deliverables/{output['deliverable_id']}/download"
+    saved = route_env["client"].get(url)
+    assert saved.status_code == (200 if owned_launch else 404), saved.text
+    if owned_launch:
+        assert saved.headers["cache-control"] == "no-store"
+        assert saved.headers["content-disposition"] == 'attachment; filename="email-draft.txt"'
+        assert saved.text == f"Subject: {draft['subject']}\n\n{draft['body']}"
+        from api.assignment_routes import _saved_email_draft_response
+        from fastapi import HTTPException
+
+        changed = copy.deepcopy(internal)
+        saved_step = next(step for step in changed["steps"] if step["adapter"] == "email.draft")
+        saved_step["result"]["draft"]["body"] = "Changed after the receipt"
+        with pytest.raises(HTTPException) as unverified:
+            _saved_email_draft_response(changed, output["deliverable_id"])
+        assert unverified.value.status_code == 409
+    with monkeypatch.context() as scoped:
+        scoped.setitem(route_env["current"], "user", route_env["users"]["member"])
+        assert route_env["client"].get(url).status_code == 404
+    assert route_env["calls"]["send"] == 0
 
     # Rebuild the executor from durable state only.
     rebuilt = AssignmentExecutor(TaskLifecycle(

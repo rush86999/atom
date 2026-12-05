@@ -1489,7 +1489,9 @@ export function AssignmentPanel({
                     <Badge variant="outline" className="text-[9px]">
                       {d.status}
                     </Badge>
-                    {d.artifact_path ? (
+                    {(d.kind === "email_draft"
+                      ? detail.can_download_email_drafts && d.status === "applied"
+                      : d.artifact_path) ? (
                       <button
                         type="button"
                         className="ml-auto inline-flex items-center gap-1 text-[10px] text-indigo-600 underline"
@@ -1497,7 +1499,7 @@ export function AssignmentPanel({
                         onClick={() => downloadArtifact(d.deliverable_id)}
                         data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
                       >
-                        <Download className="h-3 w-3" /> Download
+                        <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
                       </button>
                     ) : null}
                   </li>
