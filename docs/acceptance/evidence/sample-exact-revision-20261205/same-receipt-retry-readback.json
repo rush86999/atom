@@ -154,5 +154,63 @@
       "prepared_from_public_unauthenticated_download": true,
       "backend_external_network_during_trial": false
     }
+  },
+  "partial_upload_cold_then_warm_restart": {
+    "source": "89546f23c9b207a970b933748db78caa3b3c58ec",
+    "standalone_sample_successor": "9ac7957d697a605ffbd9eab6dee32faff1ecb69f",
+    "scope": "Fresh isolated SQLite and LanceDB per trial, loopback-only application processes, previously verified pinned public embedding cache for warm recovery. Cold trial used an empty isolated cache.",
+    "cold": {
+      "process_failed": true,
+      "reported_upload_500": true,
+      "actionable_guidance": true,
+      "counts": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ]
+    },
+    "warm_and_restart": {
+      "distinct_backend_processes": true,
+      "first_response_discarded": true,
+      "same_run_after_restart": true,
+      "verified_document": true,
+      "value": "232990.00",
+      "before": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "after_first": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "after_retry": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "count_order": [
+        "agents",
+        "assignments",
+        "episodes",
+        "sources",
+        "published_documents",
+        "teaching_records"
+      ]
+    },
+    "focused_tests_passed": 46
   }
 }
