@@ -1,0 +1,122 @@
+[
+  {
+    "trial": "baseline-first",
+    "source": "c5c59390dae133987f5c80b14c28b4896eb5a1bd",
+    "observations": [
+      {
+        "clients": 1,
+        "requests": 96,
+        "median_ms": 11.63,
+        "p95_ms": 13.48,
+        "max_ms": 14.3,
+        "requests_per_second": 84.1
+      },
+      {
+        "clients": 4,
+        "requests": 96,
+        "median_ms": 44.68,
+        "p95_ms": 49.55,
+        "max_ms": 53.59,
+        "requests_per_second": 88.56
+      },
+      {
+        "clients": 8,
+        "requests": 96,
+        "median_ms": 94.51,
+        "p95_ms": 102.63,
+        "max_ms": 109.05,
+        "requests_per_second": 84.58
+      }
+    ]
+  },
+  {
+    "trial": "candidate-first",
+    "source": "598bd2b18b543a136cc53187f7c85560e6e45925",
+    "observations": [
+      {
+        "clients": 1,
+        "requests": 96,
+        "median_ms": 4.87,
+        "p95_ms": 5.07,
+        "max_ms": 5.41,
+        "requests_per_second": 199.58
+      },
+      {
+        "clients": 4,
+        "requests": 96,
+        "median_ms": 18.07,
+        "p95_ms": 18.65,
+        "max_ms": 20.03,
+        "requests_per_second": 218.92
+      },
+      {
+        "clients": 8,
+        "requests": 96,
+        "median_ms": 37.54,
+        "p95_ms": 48.07,
+        "max_ms": 53.14,
+        "requests_per_second": 208.08
+      }
+    ]
+  },
+  {
+    "trial": "candidate-second",
+    "source": "598bd2b18b543a136cc53187f7c85560e6e45925",
+    "observations": [
+      {
+        "clients": 1,
+        "requests": 96,
+        "median_ms": 4.92,
+        "p95_ms": 5.19,
+        "max_ms": 5.84,
+        "requests_per_second": 197.54
+      },
+      {
+        "clients": 4,
+        "requests": 96,
+        "median_ms": 17.91,
+        "p95_ms": 18.75,
+        "max_ms": 20.33,
+        "requests_per_second": 221.13
+      },
+      {
+        "clients": 8,
+        "requests": 96,
+        "median_ms": 36.63,
+        "p95_ms": 41.69,
+        "max_ms": 43.95,
+        "requests_per_second": 217.1
+      }
+    ]
+  },
+  {
+    "trial": "baseline-second",
+    "source": "c5c59390dae133987f5c80b14c28b4896eb5a1bd",
+    "observations": [
+      {
+        "clients": 1,
+        "requests": 96,
+        "median_ms": 11.11,
+        "p95_ms": 11.67,
+        "max_ms": 12.33,
+        "requests_per_second": 88.73
+      },
+      {
+        "clients": 4,
+        "requests": 96,
+        "median_ms": 44.1,
+        "p95_ms": 48.2,
+        "max_ms": 52.24,
+        "requests_per_second": 89.57
+      },
+      {
+        "clients": 8,
+        "requests": 96,
+        "median_ms": 94.09,
+        "p95_ms": 104.52,
+        "max_ms": 119.32,
+        "requests_per_second": 84.52
+      }
+    ]
+  }
+]
