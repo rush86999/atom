@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import sys
@@ -39,8 +40,12 @@ import requests
 API = "http://127.0.0.1:8085"
 PASSWORD = "G5Browser-2026!"
 FIXTURES = Path("/private/tmp/atom-g5-heldout")
+PRICE_WORKBOOK = "price-book-heldout.xlsx"
+# Raw upload source version from the recorded November 2 Prices sheet.
+PRICE_WORKBOOK_SHA1 = "8914d294ce8ca3811f4a55f1c374c273b50c481b"
+PRICE_DATASET = "upload_price_book_heldout__prices"
 START_FIXTURES = (
-    ("price-book-heldout.xlsx", "workbook"),
+    (PRICE_WORKBOOK, "workbook"),
     ("purchase-order-heldout.json", "document"),
     ("invoice-heldout.json", "document"),
 )
@@ -389,15 +394,41 @@ def main() -> int:
         }))
         return 2
 
+    state_path = Path(args.state)
+    state = None
+    workbook_bytes = None
+    if args.phase == "finish":
+        state = json.loads(state_path.read_text())
+    if benchmark:
+        if args.phase == "start":
+            workbook_bytes = (args.fixtures / PRICE_WORKBOOK).read_bytes()
+            original = hashlib.sha1(workbook_bytes).hexdigest() == PRICE_WORKBOOK_SHA1
+        else:
+            plan = durable(args.db, state["run_id"])
+            original = any(
+                source.get("dataset_name") == PRICE_DATASET
+                and source.get("sheet") == "Prices"
+                and source.get("source_version") == PRICE_WORKBOOK_SHA1
+                for source in plan.get("sources") or []
+                if isinstance(source, dict)
+            )
+        if not original:
+            print(json.dumps({
+                "error": "benchmark_original_workbook_required",
+                "phase": args.phase,
+            }))
+            return 2
+
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    state_path = Path(args.state)
     headers = {"Authorization": f"Bearer {token()}"}
 
     if args.phase == "start":
         uploads = {}
-        for name, kind in START_FIXTURES:
-            with (args.fixtures / name).open("rb") as handle:
+        for name, _ in START_FIXTURES:
+            content = workbook_bytes if name == PRICE_WORKBOOK else None
+            handle = io.BytesIO(content) if content is not None else (args.fixtures / name).open("rb")
+            with handle:
                 response = requests.post(
                     API + "/api/documents/upload", headers=headers,
                     files={"file": (name, handle, "application/octet-stream")},
@@ -409,7 +440,8 @@ def main() -> int:
             params={"query": "price-book-heldout"}, timeout=60).json()
         price = next(
             item for item in sources
-            if item.get("dataset_name") == "upload_price_book_heldout__prices")
+            if item.get("dataset_name") == PRICE_DATASET
+            and (not benchmark or item.get("source_version") == PRICE_WORKBOOK_SHA1))
         payload = {
             "objective": OBJECTIVE,
             "sources": [{
@@ -513,7 +545,6 @@ def main() -> int:
         }, indent=1))
         return 0 if (state["status"] == "waiting" and state["wait"]) else 1
 
-    state = json.loads(state_path.read_text())
     run_id = state["run_id"]
     correlation = str(state["wait"]["correlation_id"])
     assignment = record(detail(headers, run_id))
