@@ -866,8 +866,12 @@ def _compact_single_request_context(
             "numeric term values. The compiler resolves the taught freight, "
             "tax and currency and computes the total. Omit currency when "
             "a taught currency is available. If supplied, use a currency "
-            "code, separate from the worksheet column name. Do not invent rows, "
-            "prices, totals, discount rates or discount conditions.\n"
+            "code, separate from the worksheet column name. If there is no "
+            "applicable freight term, choose clarify with work_request=null "
+            "and ask for the freight amount and currency, including an "
+            "explicit zero if freight does not apply. Never assume zero "
+            "or return an empty freight value. Do not invent rows, prices, "
+            "totals, discount rates or discount conditions.\n"
         )
     scope_rule = (
         "A question already open for other work remains open. Judge whether "
@@ -1665,6 +1669,8 @@ async def propose_adaptation(
         # has validated the payload.
         return AdaptationProposal.model_validate(normalized).model_dump()
 
+    missing_quote_freight = False
+
     def _expand_compact_payload(
         payload: Dict[str, Any],
     ) -> Dict[str, Any]:
@@ -1677,6 +1683,7 @@ async def propose_adaptation(
         ``value`` is copied into the typed field, while the record's authority
         metadata stays on the durable teaching snapshot.
         """
+        nonlocal missing_quote_freight
         work_request = payload.get("work_request")
         if not isinstance(work_request, Mapping):
             return payload
@@ -1690,6 +1697,14 @@ async def propose_adaptation(
             terms, [freight_ref, "freight", "freight_amount", "shipping",
                     "shipping_amount", "delivery_amount"],
             default_key=freight_ref)
+        if freight_value in (None, ""):
+            from core.employee_money_terms import TermContractError, resolve_accepted_term
+
+            try:
+                freight = resolve_accepted_term(freight_ref, assignment=assignment)
+                freight_value = freight["value"]
+            except TermContractError:
+                missing_quote_freight = True
         if tax_basis == "rate":
             tax_keys = (
                 [tax_ref] if tax_ref != "tax_basis" else []
@@ -1735,7 +1750,7 @@ async def propose_adaptation(
             },
             "currency": currency or currency_value or "USD",
             "freight": {
-                "value": str(freight_value or ""),
+                "value": "" if freight_value is None else str(freight_value),
                 "authority_ref": freight_key,
             },
             "tax": {
@@ -1929,6 +1944,7 @@ async def propose_adaptation(
                     "proposal": fallback,
                     "source": "deterministic",
                     "technical_fallback": bool(llm_service and observations),
+                    "missing_quote_freight": missing_quote_freight,
                     "errors": checked_errors,
                     "failure_stage": failure_stage,
                     "attempt_id": getattr(journal, "attempt_id", None),
@@ -2267,6 +2283,7 @@ async def propose_adaptation(
         "proposal": fallback,
         "source": "deterministic",
         "technical_fallback": bool(llm_service and observations),
+        "missing_quote_freight": missing_quote_freight,
         "errors": checked_errors,
         "failure_stage": failure_stage,
         "attempt_id": getattr(journal, "attempt_id", None),
