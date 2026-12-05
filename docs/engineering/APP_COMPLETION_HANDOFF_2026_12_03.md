@@ -1169,3 +1169,19 @@ through the direct or controlled Outlook path leaves the single quote
 result, delivery record and DOCX bytes unchanged. Six focused tests
 passed on Python 3.11 and 3.14. The test has no elapsed-time or live
 provider delivery claim. Retarget after #1186 and qualify exact-head CI.
+
+### Documents and mini-app merge readback
+
+[#1188](https://github.com/rush86999/atom/pull/1188) merged as
+`8f218f8059d2b2598f11ec35e0a58174d7741232` after all 17 required checks
+passed on `abd5150e6`. Its tree `91be47dd4f36d81d65ad8f2bc1ef57f1920c54b5`
+matches the reviewed integration preview. This brings the offline
+Documents delivery to main.
+
+[#1178](https://github.com/rush86999/atom/pull/1178) then merged as
+`0dcdeb554eea1a546bb7a37e0856b89940619fb5` after all 17 required checks
+passed on `24114ab78`. Recomputed the merge preview against
+`8f218f805` using the original common ancestor. The candidate binary
+patch was unchanged and the merged tree is
+`bf2c0b1887167613fdcd1ad47dafc064b87b5852`. Use this main for subsequent
+previews. Whole-product acceptance remains open.
