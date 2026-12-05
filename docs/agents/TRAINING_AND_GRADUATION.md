@@ -48,15 +48,17 @@ tracks which steps have been demonstrated and what still needs verification.
    budgets, required human checkpoints or execution boundaries.
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[Teach relevant context] --> B[Perform supported work]
     B --> C[Record results and interventions]
-    C --> D[Assess scoped readiness]
-    C --> E[Select actual task/output evidence]
+    C --> D[Verify scoped experience readiness]
+    C --> E[Select actual task and output evidence]
     E --> F[Authorized qualification review]
-    F --> G[Promotion gate: readiness + receipt]
-    D --> G
-    G --> H[Governed work at the new maturity]
+    F -->|Current passed receipt| G[Require readiness and receipt or exception]
+    O[Applicable explicit owner policy exception] --> G
+    D -->|Ready| G
+    G --> S[Supervisor-authorized promotion decision]
+    S -->|Promoted| H[Governed work at the new maturity]
     H --> C
 ```
 

@@ -102,6 +102,18 @@ class GoalRunService:
 
     # ------------------------------------------------------------------ CRUD
 
+    def scoped_assignment_agent(self, session, agent_id: Optional[str]) -> Optional[str]:
+        if agent_id is None:
+            return None
+        from core.models import AgentRegistry
+
+        bound_id = session.query(AgentRegistry.id).filter_by(
+            id=agent_id, tenant_id=self.tenant_id, workspace_id=self.workspace_id,
+        ).scalar()
+        if bound_id is None:
+            raise ValueError("Assignment agent is no longer in scope")
+        return bound_id
+
     def create_run(
         self,
         goal_id: str,
@@ -111,6 +123,8 @@ class GoalRunService:
         plan: Optional[List[Dict[str, Any]]] = None,
         parameters: Optional[Dict[str, Any]] = None,
         created_by: Optional[str] = None,
+        *,
+        assignment_agent_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         from core.models import GoalObjective, GoalRun
         if supervision_mode not in SUPERVISION_MODES:
@@ -141,7 +155,8 @@ class GoalRunService:
                 tenant_id=self.tenant_id,
                 workspace_id=self.workspace_id,
                 goal_id=goal_id,
-                agent_id=agent_id,
+                agent_id=(self.scoped_assignment_agent(session, assignment_agent_id)
+                          if assignment_agent_id is not None else agent_id),
                 role=role,
                 status="planning",
                 supervision_mode=supervision_mode,

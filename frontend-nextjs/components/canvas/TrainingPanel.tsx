@@ -507,7 +507,7 @@ export function TrainingPanel({
   };
 
   const handleSelfDirectedPromote = async () => {
-    if (!agent) return;
+    if (!agent || !promotionReady || !selfDirected?.ready_for_review || promoteBusy) return;
     if (!window.confirm(
       `Promote ${agent.name} to INTERN? The episode evidence above is what you are validating.`
     )) return;
@@ -553,7 +553,7 @@ export function TrainingPanel({
   };
 
   const handlePromote = async () => {
-    if (!agent || !nextTier) return;
+    if (!agent || !nextTier || !promotionReady || promoteBusy) return;
     if (!window.confirm(`Promote ${agent.name} to ${nextTier.toUpperCase()}? This unlocks the next action band.`)) return;
     setPromoteBusy(true);
     setError(null);
@@ -579,6 +579,9 @@ export function TrainingPanel({
       message: "Qualification status unavailable; promotion is blocked until it can be read.",
     };
   const qualificationAllowed = assessment.allowed === true;
+  const promotionReady = readiness?.ready === true
+    && !readiness.gaps?.length
+    && qualificationAllowed;
   const reviewPending = isQualificationReviewPending(assessment);
   const evidenceBundles = readiness?.assessment_evidence || [];
   const selectedEvidenceRefs = evidenceBundles
@@ -1255,9 +1258,14 @@ export function TrainingPanel({
                   <SelfDirectedPathwayCard
                     progress={selfDirected}
                     nextTierLabel={nextTier || "INTERN"}
-                    onPromote={qualificationAllowed ? handleSelfDirectedPromote : undefined}
+                    onPromote={promotionReady ? handleSelfDirectedPromote : undefined}
                     promoteBusy={promoteBusy}
                   />
+                  {selfDirected.ready_for_review && !!readiness?.gaps?.length && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Gaps: {readiness.gaps.slice(0, 3).join("; ")}
+                    </p>
+                  )}
                 </>
               ) : !nextTier ? (
                 <p className="text-[11px] text-muted-foreground">Top maturity tier reached.</p>
@@ -1285,8 +1293,7 @@ export function TrainingPanel({
                     variant="outline"
                     className="h-7 text-xs"
                     onClick={handlePromote}
-                    disabled={promoteBusy
-                      || (assessment?.required === true && !qualificationAllowed)}
+                    disabled={promoteBusy || !promotionReady}
                     data-testid="promote-agent-button"
                   >
                     {promoteBusy ? "Promoting…" : `Promote to ${nextTier.toUpperCase()}`}
