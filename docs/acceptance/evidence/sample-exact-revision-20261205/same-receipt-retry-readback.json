@@ -111,5 +111,48 @@
       "teaching_records"
     ],
     "scope": "The first sample launch completed in one backend process and the client discarded its success response. That process stopped before a second backend started with the same disposable database and artifact root. The second normal invocation verified the original DOCX."
+  },
+  "fresh_install_upload_and_restart": {
+    "distinct_backend_processes": true,
+    "first_response_discarded": true,
+    "same_run_after_restart": true,
+    "verified_document": true,
+    "value": "232990.00",
+    "before": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "after_first": [
+      1,
+      1,
+      1,
+      1,
+      2
+    ],
+    "after_retry": [
+      1,
+      1,
+      1,
+      1,
+      2
+    ],
+    "count_order": [
+      "agents",
+      "assignments",
+      "episodes",
+      "sources",
+      "teaching_records"
+    ],
+    "scope": "Empty disposable database, real upload and DOCX, client-discarded success response, then a second backend process using the same storage.",
+    "embedding_cache": {
+      "repository": "qdrant/bge-small-en-v1.5-onnx-q",
+      "revision": "aa8f8b060edb00e03bfdd08813a2949946c8ba55",
+      "files_verified_against_previous_blob_identities": 5,
+      "prepared_from_public_unauthenticated_download": true,
+      "backend_external_network_during_trial": false
+    }
   }
 }
