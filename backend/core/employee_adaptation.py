@@ -858,14 +858,13 @@ def _compact_wait_choice_context(
 ) -> Optional[Dict[str, Any]]:
     """One narrow wait/clarify choice for an unresolved prerequisite.
 
-    This is the bounded fallback for the wait-choice stage, not a new planner.
-    It is used only when the context has a supported missing prerequisite and
-    no ready operation: a ready independent operation keeps the existing
-    single-ready compact path. The model still chooses wait, clarify or retain;
-    the compiler owns the durable wait ids, blocked operation and arithmetic.
+    When one independent operation is ready, establish the separate wait
+    before executing that operation so both branches remain in the task.
+    The model still chooses the fact and channel. The compiler owns the
+    durable wait, blocked operation and arithmetic.
     """
     missing = _wait_choice_missing(context)
-    if not missing:
+    if not missing or context.get("waiting"):
         return None
     ready = [
         item for item in context.get("available_business_operations") or []
@@ -873,8 +872,16 @@ def _compact_wait_choice_context(
         and str(item.get("status") or "") == "ready"
     ]
     if ready:
-        # The existing single-ready compact path owns independent work.
-        return None
+        rules = context.get("rules") or {}
+        if (len(ready) != 1 or len(missing) != 1
+                or "await_evidence" not in (rules.get("allowed_work_requests") or [])
+                or missing[0]["status"] != "missing"
+                or len(missing[0]["missing"]) != 1
+                or not missing[0]["known_identities"]
+                or ready[0].get("operation") == missing[0]["operation"]
+                or any(not source.get("read") for source in context.get("sources") or []
+                       if isinstance(source, Mapping))):
+            return None
     response_model = create_model(
         "CompactWaitChoiceProposal",
         __config__=ConfigDict(extra="forbid"),
@@ -947,7 +954,7 @@ def _compact_wait_choice_context(
     payload = {
         "objective": str(context.get("objective") or "")[:1000],
         "missing_prerequisites": missing,
-        "ready_operations": [],
+        "ready_operations": [item.get("operation") for item in ready],
         "sources": sources[:10],
         "candidate_evidence": candidate_evidence[:8],
         "unread_sources": unread_sources[:10],
@@ -967,7 +974,8 @@ def _compact_wait_choice_context(
         "authorized source can supply, choose replan and fill fact, subject, "
         "expected_from and expected_answer_type. The compiler binds the "
         "blocked operation and the durable wait; never invent ids, authority "
-        "or a supported business operation.\n"
+        "or a supported business operation. A separately ready operation "
+        "can continue after the wait is recorded. Do not block it on this fact.\n"
         "If the missing item is a user choice, an ambiguity, or cannot be "
         "supplied by an authorized source, choose clarify with one specific "
         "question. If all authorized sources are already read, do not wait "
