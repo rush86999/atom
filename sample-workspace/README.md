@@ -15,7 +15,7 @@ make sample
 The loader uses only the public product API:
 
 1. sign in as the local admin;
-2. reuse the exact catalog revision of `sample_quote.csv` when present, or upload it;
+2. confirm the upload of `sample_quote.csv` and resolve its exact catalog revision;
 3. create or reuse **Sample Quote Analyst** in the authenticated scope;
 4. add any missing sample lessons — the quote method and the document format;
 5. start or reopen the same assignment: sum `Price`, cite the source, render a DOCX;

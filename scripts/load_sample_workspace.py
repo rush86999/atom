@@ -56,24 +56,22 @@ def password_from(args) -> str:
         f"REFUSED: no admin password. Pass --password or make sure {path} exists.")
 
 
-def lookup_source(session, base, name: str, revision: str):
-    status, rows = request(
-        session, "GET", f"{base}/api/assignments/sources",
-        params={"query": name, "limit": 20})
-    if status != 200 or not isinstance(rows, list):
-        return None
-    return next((row for row in rows if row.get("file_name") == name
-                 and row.get("source_version") == revision), None)
-
-
 def find_source(session, base, name: str, revision: str) -> dict:
     deadline = time.time() + 60
+    last = None
     while time.time() < deadline:
-        match = lookup_source(session, base, name, revision)
-        if match:
-            return match
+        status, rows = request(
+            session, "GET", f"{base}/api/assignments/sources",
+            params={"query": name, "limit": 20})
+        last = rows
+        if status == 200 and isinstance(rows, list):
+            match = next((row for row in rows
+                          if row.get("file_name") == name
+                          and row.get("source_version") == revision), None)
+            if match:
+                return match
         time.sleep(1)
-    raise SystemExit(f"REFUSED: uploaded source {name!r} at the uploaded revision did not appear")
+    raise SystemExit(f"REFUSED: uploaded source {name!r} at the uploaded revision did not appear: {last}")
 
 
 def find_agent(session, base, name: str, workspace_id: str) -> str:
@@ -242,24 +240,24 @@ def main() -> int:
     mime = mimetypes.guess_type(args.csv.name)[0] or "text/csv"
     uploaded_bytes = args.csv.read_bytes()
     revision = hashlib.sha1(uploaded_bytes).hexdigest()
-    source = lookup_source(session, base, args.csv.name, revision)
-    if source is None:
-        status, uploaded = request(
-            session, "POST", f"{base}/api/documents/upload",
-            files={"file": (args.csv.name, uploaded_bytes, mime)})
-        if status not in (200, 201):
-            message = f"REFUSED: upload returned {status}: {uploaded}"
-            if 500 <= status < 600:
-                message += (
-                    "\nCheck the Atom backend log for the upload error. If the first "
-                    "upload could not prepare the FastEmbed files, let the backend "
-                    "retrieve them or use a prepared local cache. After fixing the "
-                    "cause, rerun make sample. This attempt stopped before creating "
-                    "the sample agent or assignment."
-                )
-            raise SystemExit(message)
+    # A catalog row can exist after an upload fails later in ingestion.
+    # Confirm the content-addressed upload before trusting its workbook entry.
+    status, uploaded = request(
+        session, "POST", f"{base}/api/documents/upload",
+        files={"file": (args.csv.name, uploaded_bytes, mime)})
+    if status not in (200, 201):
+        message = f"REFUSED: upload returned {status}: {uploaded}"
+        if 500 <= status < 600:
+            message += (
+                "\nCheck the Atom backend log for the upload error. If the first "
+                "upload could not prepare the FastEmbed files, let the backend "
+                "retrieve them or use a prepared local cache. After fixing the "
+                "cause, rerun make sample. This attempt stopped before creating "
+                "the sample agent or assignment."
+            )
+        raise SystemExit(message)
 
-        source = find_source(session, base, args.csv.name, revision)
+    source = find_source(session, base, args.csv.name, revision)
     agent_id = find_agent(
         session, base, "Sample Quote Analyst", workspace_id)
     teach(session, base, agent_id)
