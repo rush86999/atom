@@ -20,3 +20,22 @@ See the [captured result](proof.json).
 [The README correction](https://github.com/rush86999/atom/pull/1214) distinguishes
 this one-time embedding prerequisite from cloud or generative model access.
 No live provider was called and no customer data or credentials were used.
+
+## Browser readback
+
+A fresh Chromium context opened the assignment deep link against the same
+app source, using a new SQLite copy of the completed sample. The real login
+returned to the original assignment. The first-run wizard completed without
+connecting a provider, and the copied database recorded onboarding as
+completed.
+
+The existing Download button returned HTTP 200 and a 37,468-byte Word
+document whose digest matched the original receipt. The ZIP container passed
+its integrity check. Reloading left exactly one Download action. See the
+[browser result](browser-proof.json).
+
+Earlier harness attempts identified the custom-port origin, the asynchronous
+first-run wizard, and the original artifact-store root as fixture prerequisites.
+The passing run used the origin configuration from `make dev`, completed the
+wizard normally and retained the original sample artifact root. It used local
+development processes and did not rebuild the Docker images.
