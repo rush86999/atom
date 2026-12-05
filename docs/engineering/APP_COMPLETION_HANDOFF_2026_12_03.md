@@ -1413,3 +1413,25 @@ The earlier browser hold is resolved at this head only.
 The two logs and proof JSONs remain under
 `/private/tmp/atom-web-canvas-stale-browser.6V0UdF` in
 `pytest-immutable-negative` and `pytest-immutable-positive`.
+
+### PostgreSQL qualification for #1203
+
+[#1203](https://github.com/rush86999/atom/pull/1203) at `731d9298e`
+applies the selected email thread before the evidence audit cap. Both
+local Python route suites passed with SQLite. A local isolated
+PostgreSQL 14.24 attempt stopped during `initdb`: the host refused the
+initial System V shared-memory segment. No database server or runtime
+test started, and no host settings were changed.
+
+The additional hosted [run 47457100241](https://github.com/rush86999/atom/actions/runs/47457100241)
+is executing `abf88fe4b` on PostgreSQL 16. The entire backend tree
+matches `731d9298e`. The diagnostic checks JSONB, 201 unrelated audits,
+exact-limit coverage, an actually truncated selected thread, and
+withholding after an authorized statement changes. Verify the artifact,
+executed source and terminal result before claiming PostgreSQL runtime.
+The diagnostic branch is separate from #1203 and does not deploy.
+
+Supplier continuation #1186 now has 16/17 required checks passing.
+The final [backend aggregate](https://github.com/rush86999/atom/actions/runs/47435219761/job/145471336983)
+is queued. The updated exact merge guard is
+`/private/tmp/atom-agent-cli/pr1186-on-0dcdeb554.zsh`.
