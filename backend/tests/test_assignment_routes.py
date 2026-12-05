@@ -5447,3 +5447,52 @@ def test_external_reply_returns_status_after_adaptive_round(monkeypatch):
         current_user=SimpleNamespace(id="owner"), db=None,
     ))
     assert result == {**after, "adaptive_rounds": rounds}
+
+
+@pytest.mark.parametrize("peer_change", [False, True])
+def test_route_marker_does_not_invalidate_next_evidence_read(
+        route_env, tmp_path, monkeypatch, peer_change):
+    from api import assignment_routes as routes
+
+    paths = [tmp_path / name for name in ("first.json", "second.json")]
+    for path in paths:
+        path.write_text(json.dumps({"name": path.stem}))
+    calls = []
+
+    async def select_evidence(context, **kwargs):
+        source = next(item for item in context["sources"] if not item.get("read"))
+        calls.append(source["source_id"])
+        return {"proposal": {"proposal_kind": "evidence_read",
+            "reason": "Read the next authorized source.",
+            "evidence_reads": [{"step_id": "evidence-next", "title": "Read source",
+                                "source_id": source["source_id"]}]},
+            "source": "model", "errors": []}
+
+    def resolve(executor, run_id, record, llm):
+        decision = {"route_state": "supervised", "agent_id": agent_id}
+        routes._record_route_marker(executor, run_id, decision)
+        if peer_change:
+            def revise_task(_, current):
+                return {**current, "objective": "An intervening edit"}, True
+
+            executor.lifecycle.mutate_assignment(run_id, revise_task)
+        return {"decision": decision, "pin": None}
+
+    agent_id = _commercial_terms_agent(route_env)
+    monkeypatch.setattr(routes, "propose_employee_work", select_evidence)
+    monkeypatch.setattr(routes, "_employee_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "_resolve_assignment_graduation_route", resolve)
+    response = route_env["client"].post("/api/assignments/from-objective", json={
+        "objective": "Read both authorized current procurement records",
+        "agent_id": agent_id,
+        "sources": [{"kind": "document", "path": str(path)} for path in paths],
+        "authorized_actions": ["retrieve"], "use_model": True,
+    })
+    assert response.status_code == 200, response.text
+    plan = route_env["lifecycle"].get_assignment(response.json()["run_id"])
+    assert plan["repeat_task_route"]["route_state"] == "supervised"
+    applied_reads = [step for step in plan["steps"]
+                     if step["adapter"] == "document.read" and step["status"] == "applied"]
+    expected_reads = 1 if peer_change else 2
+    assert len(applied_reads) == expected_reads
+    assert len(calls) == expected_reads
