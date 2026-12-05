@@ -1,0 +1,15 @@
+{
+  "authenticated_login": true,
+  "original_assignment_opened": true,
+  "download_bytes": 37467,
+  "artifact_digest_matches": true,
+  "download_actions_after_reload": 1,
+  "source": "2b91869a927ca6a21ef39e514baaa25a295cd988",
+  "nextauth_session_readiness": 200,
+  "nextauth_csrf_readiness": 200,
+  "onboarding_completed_through_ui": true,
+  "topology": "Next dev with webpack and Python Uvicorn on loopback",
+  "database_origin": "SQLite backup of the successful isolated cold-cache API first use",
+  "earlier_browser_failure_root_cause": "undetermined",
+  "compose_browser_sign_in_qualified": false
+}
