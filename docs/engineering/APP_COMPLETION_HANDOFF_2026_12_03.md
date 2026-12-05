@@ -1452,3 +1452,12 @@ The per-path result is
 Learning's PostgreSQL service started in run `47457100241`; dependencies
 were still installing. The supplier aggregate `145471336983` remained
 queued. Neither result was promoted from a partial green state.
+
+Learning diagnostic 47457100241 completed with a driver error before
+query execution. The generic PostgreSQL URL selected `psycopg`, while
+the project requirements install `psycopg2-binary`. Diagnostic
+`5fe83412a` explicitly selects `postgresql+psycopg2` and fetches enough
+commit history to verify the original backend tree. The unchanged
+product code remains at #1203 `731d9298e`. Follow the new exact hosted
+[run 47457633537](https://github.com/rush86999/atom/actions/runs/47457633537);
+PostgreSQL behavior is still unverified.
