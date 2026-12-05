@@ -4383,6 +4383,87 @@ def test_advance_route_accepts_model_wait_choice_source(
     assert calculate["result"]["value"] == "370.00"
 
 
+def test_rejected_wait_leaves_independent_quote_ready_to_advance(
+        route_env, tmp_path, monkeypatch):
+    from core.employee_adaptation import (
+        WorkAdaptationProposal, _compact_single_request_context,
+    )
+    from core.task_lifecycle import open_unresolved_questions
+    from tests.test_employee_work_requests import (
+        _quote_request, _terms_teaching, _verified_invoice_evidence,
+        _verified_quote_evidence,
+    )
+
+    authority = _route_source_authority(tmp_path)
+    quote = bind_applied_read(
+        _verified_quote_evidence(), authority, "prices.json")
+    po, invoice, _ = _verified_invoice_evidence(sources={
+        "po": (authority, "po.json"),
+        "invoice": (authority, "invoice.json"),
+    })
+    plan = new_assignment(
+        objective=("Prepare the independent customer quote. Reconcile invoice "
+                   "INV-1 against PO-1 after warehouse confirmation."),
+        employee_id="owner-1", workspace_id="ws-1", tenant_id="tenant-1",
+        teaching_snapshot=_terms_teaching(), steps=[quote, po, invoice],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[
+            {"kind": "required_work_complete", "required": True},
+            {"criterion_id": "employee_result:objective",
+             "kind": "employee_result", "required": True,
+             "verifier": "employee_result"},
+        ],
+    )
+    lifecycle = route_env["lifecycle"]
+    run_id = route_env["executor"].create_assignment(
+        "conv-rejected-wait", plan["objective"], assignment=plan)["run_id"]
+    proposals = []
+
+    async def proposal(context, observations, **_kwargs):
+        missing = next(item for item in context["missing_prerequisites"]
+                       if item["operation"] == "invoice_reconciliation")
+        assert "quote_calculation" in context["ready_operations"]
+        if not proposals:
+            proposals.append("rejected_wait")
+            return {
+                "proposal": {"decision": "clarify", "clarification": {
+                    "question": missing["question_hint"],
+                    "concept": "invoice reconciliation",
+                }},
+                "source": "deterministic", "failure_stage": "wait_choice_policy",
+                "errors": ["await_policy:already_ready: the quote is ready"],
+            }
+        questions = open_unresolved_questions(lifecycle.get_task(run_id))
+        assert len(questions) == 1
+        assert questions[0]["inputs"]["operation"] == "invoice_reconciliation"
+        compact = _compact_single_request_context(
+            context, observations, require_unresolved_requirement=True)
+        assert compact and compact["operation"] == "quote_calculation"
+        proposals.append("ready_quote")
+        return {
+            "proposal": WorkAdaptationProposal(
+                decision="replan", reason="quote from verified evidence",
+                observation_ids=[observations[0]["observation_id"]],
+                work_request=_quote_request()).model_dump(),
+            "source": "model",
+        }
+
+    monkeypatch.setattr("api.assignment_routes.propose_adaptation", proposal)
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/advance",
+        json={"use_model": True, "max_adaptations": 2, "deadline_seconds": 30},
+    )
+    assert response.status_code == 200, response.text
+    assert proposals == ["rejected_wait", "ready_quote"]
+    assignment = lifecycle.get_assignment(run_id)
+    calculated, = [step for step in assignment["steps"]
+                   if step["adapter"] == "quote.calculate"]
+    assert calculated["result"]["value"] == "370.00"
+    assert not any(step["adapter"] == "assignment.wait"
+                   for step in assignment["steps"])
+    assert len(open_unresolved_questions(lifecycle.get_task(run_id))) == 1
+
+
 def test_advance_route_does_not_adopt_a_policy_forbidden_wait(
         route_env, tmp_path, monkeypatch):
     from core.employee_adaptation import propose_adaptation as real_propose
@@ -4510,8 +4591,9 @@ def test_advance_route_does_not_adopt_a_policy_forbidden_wait(
     assert "invoice" in str(questions[0]).lower()
 
 
+@pytest.mark.parametrize("concept", ["invoice_reconciliation", "invoice reconciliation"])
 def test_source_addition_settles_missing_prerequisite_without_duplicates(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, concept):
     from core.task_lifecycle import (
         add_unresolved_questions, open_unresolved_questions,
     )
@@ -4557,7 +4639,7 @@ def test_source_addition_settles_missing_prerequisite_without_duplicates(
         "kind": "missing_evidence",
         "item": "invoice reconciliation",
         "question": "Which authorized source contains the invoice for PO-7?",
-        "concept": "invoice_reconciliation",
+        "concept": concept,
         "next_action": "Authorize the invoice source.",
         "inputs": {"operation": "invoice_reconciliation",
                    "missing": ["invoice"]},
