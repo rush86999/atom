@@ -20,7 +20,7 @@ The web app stays first in the delivery order.
   verified DOCX download with cached local embeddings. [#1214](https://github.com/rush86999/atom/pull/1214)
   discloses the one-time file fetch, and [#1218](https://github.com/rush86999/atom/pull/1218)
   keeps a failed upload from creating or teaching a sample agent.
-  [First-use evidence](../acceptance/evidence/readme_fresh_sample_c5c59390d/README.md).
+  [First-use evidence](https://github.com/rush86999/atom/commit/be1fab38e).
 - The combined procurement branch passed [77 regression controls](https://github.com/rush86999/atom/commit/44ba36215).
   Separate served-browser proofs cover [freight](../acceptance/evidence/freight_reply_browser_d2f7d2d5d/README.md),
   [purchase-order receiving](../acceptance/evidence/receiving_reply_browser_7445f31ec/README.md),
