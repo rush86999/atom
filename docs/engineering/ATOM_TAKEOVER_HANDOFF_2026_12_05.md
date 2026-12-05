@@ -33,6 +33,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - On the #1219 integration preview, a real browser downloaded the draft with the expected filename and bytes for its owner. A same-workspace peer could view the assignment but had no draft download button, and direct download returned 404 without the draft body. The first harness configuration omitted the CORS header exposure that the candidate main app already sets. That negative yielded the generic filename. [Browser result](../acceptance/evidence/assignment-draft-download-browser-dec5/readback.json)
 
+- The #1222 stock-invoice correction passed a real-browser check with controlled responses. The original key survived a lost response and editor reload, a changed owner was stopped before submission, and a late success preserved the newer stored intent while linking the original assignment. [Browser result](../acceptance/evidence/stock-invoice-late-receipt-browser-dec5/readback.json)
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.

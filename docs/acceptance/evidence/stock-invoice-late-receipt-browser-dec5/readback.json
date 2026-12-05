@@ -1,0 +1,18 @@
+{
+  "source": "ecdd6aa48",
+  "submit_count": 2,
+  "same_original_key": true,
+  "different_owner_refused_before_submit": true,
+  "newer_intent_preserved": true,
+  "original_assignment_link": "/goal-runs/original-assignment",
+  "scope": "Real workflow editor in Chromium with an isolated full-profile fixture and controlled API responses. No backend invoice submission or provider effect.",
+  "interaction": "Keyboard activation. The development overlay intercepted pointer clicks during setup.",
+  "sequence": [
+    "First launch response lost",
+    "Editor reloaded",
+    "Changed owner refused locally",
+    "Original owner retried with the original key",
+    "A newer intent was installed before the receipt arrived",
+    "The receipt preserved the newer intent and linked the original assignment"
+  ]
+}
