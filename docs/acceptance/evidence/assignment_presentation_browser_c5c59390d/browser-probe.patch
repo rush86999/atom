@@ -1,0 +1,35 @@
+diff --git a/backend/tests/test_assignment_routes.py b/backend/tests/test_assignment_routes.py
+index 5358331b7..43e12ed73 100644
+--- a/backend/tests/test_assignment_routes.py
++++ b/backend/tests/test_assignment_routes.py
+@@ -1102 +1102 @@ def test_client_cannot_choose_an_output_path(route_env, tmp_path, monkeypatch):
+-def test_start_second_domain_presentation_completes(route_env, tmp_path):
++def test_start_second_domain_presentation_completes(route_env, tmp_path, monkeypatch):
+@@ -1134,0 +1135,27 @@ def test_start_second_domain_presentation_completes(route_env, tmp_path):
++    from playwright.sync_api import expect
++    from tests.test_assignment_launch_browser_recovery import (
++        _actual_panel_recovers_original,
++    )
++
++    def verify_download(page, origin, _open_context):
++        page.goto(f"{origin}/assignments?run={body['run_id']}", wait_until="domcontentloaded")
++        detail = page.get_by_test_id("assignment-detail")
++        expect(detail).to_be_visible(timeout=60_000)
++        download = detail.get_by_role("button", name="Download", exact=True)
++        expect(download).to_have_count(1)
++        with page.expect_download() as receipt:
++            download.click()
++        saved = tmp_path / "browser-eligibility.pptx"
++        receipt.value.save_as(saved)
++        assert saved.read_bytes() == Path(presentation_path).read_bytes()
++        deck = pptx.Presentation(str(saved))
++        assert [slide.shapes.title.text for slide in deck.slides] == [
++            "Overview", "Findings", "Sources"]
++        text = " ".join(shape.text for slide in deck.slides for shape in slide.shapes
++                        if getattr(shape, "text", ""))
++        assert "qualification.txt" in text and "record-2" in text
++        page.reload(wait_until="domcontentloaded")
++        expect(download).to_have_count(1)
++
++    _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, recipient_request=verify_download)
++
