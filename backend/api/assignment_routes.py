@@ -48,6 +48,7 @@ from core.employee_proposal import (
 )
 from core.assignment_plan import (
     StepInputError,
+    canonical_sha256,
     new_teaching_snapshot,
     normalize_standing_authority,
 )
@@ -3193,6 +3194,42 @@ async def list_assignment_sources(
     return rows
 
 
+def _saved_email_draft_response(
+    assignment: Dict[str, Any], deliverable_id: str,
+) -> Response:
+    """Read the applied draft from the current durable assignment snapshot."""
+    output = next((
+        item for item in assignment.get("deliverables") or []
+        if item.get("deliverable_id") == deliverable_id
+        and item.get("kind") == "email_draft"
+        and item.get("status") == "applied"
+    ), None)
+    if output is None:
+        raise HTTPException(status_code=404, detail="Email draft is unavailable")
+    step = next((
+        item for item in assignment.get("steps") or []
+        if item.get("step_id") == output.get("step_id")
+        and item.get("adapter") == "email.draft"
+        and item.get("status") == "applied"
+    ), {})
+    draft = (step.get("result") or {}).get("draft")
+    if (not isinstance(draft, dict)
+        or draft.get("draft_only") is not True
+        or draft.get("send_performed") is not False
+        or not output.get("artifact_revision")
+        or draft.get("draft_revision") != output["artifact_revision"]
+        or canonical_sha256(draft) != output.get("sha256")
+        or not isinstance(draft.get("subject"), str)
+        or not isinstance(draft.get("body"), str)):
+        raise HTTPException(status_code=409, detail="Saved email draft could not be verified")
+    return Response(
+        content=f"Subject: {draft['subject']}\n\n{draft['body']}",
+        media_type="text/plain",
+        headers={"Cache-Control": "no-store",
+                 "Content-Disposition": 'attachment; filename="email-draft.txt"'},
+    )
+
+
 @router.get("/{run_id}")
 async def assignment_status(
     run_id: str,
@@ -3205,6 +3242,7 @@ async def assignment_status(
     employee_routing = _latest_employee_routing(executor, run_id)
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
+    status["can_download_email_drafts"] = run.get("created_by") == current_user.id
     status["employee_routing"] = employee_routing
     status["employee_job"] = employee_job_view(
         record.get("assignment") or {},
@@ -3258,13 +3296,20 @@ async def download_assignment_deliverable(
 ):
     """Download an artifact this run owns, without exposing a local path."""
     run = _scoped_run(run_id, current_user)
-    detail = _executor(run).status(run_id)
+    executor = _executor(run)
+    detail = executor.status(run_id)
     assignment = detail.get("assignment") or {}
     deliverable = next((
         item for item in assignment.get("deliverables") or []
         if str(item.get("deliverable_id") or "") == deliverable_id), None)
     if deliverable is None:
         raise HTTPException(status_code=404, detail="Deliverable not found")
+    if deliverable.get("kind") == "email_draft":
+        if run.get("created_by") != current_user.id:
+            raise HTTPException(status_code=404, detail="Deliverable not found")
+        return _saved_email_draft_response(
+            executor.lifecycle.get_assignment(run_id) or {}, deliverable_id,
+        )
     raw_path = str(deliverable.get("artifact_path") or "").strip()
     if not raw_path:
         raise HTTPException(status_code=404, detail="Deliverable has no artifact")
