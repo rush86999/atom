@@ -13,6 +13,7 @@ URL. No cloud credential, live send or direct database write is used.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import mimetypes
 import os
@@ -55,7 +56,7 @@ def password_from(args) -> str:
         f"REFUSED: no admin password. Pass --password or make sure {path} exists.")
 
 
-def find_source(session, base, name: str) -> dict:
+def find_source(session, base, name: str, revision: str) -> dict:
     deadline = time.time() + 60
     last = None
     while time.time() < deadline:
@@ -65,11 +66,12 @@ def find_source(session, base, name: str) -> dict:
         last = rows
         if status == 200 and isinstance(rows, list):
             match = next((row for row in rows
-                          if str(row.get("file_name") or "") == name), None)
+                          if row.get("file_name") == name
+                          and row.get("source_version") == revision), None)
             if match:
                 return match
         time.sleep(1)
-    raise SystemExit(f"REFUSED: uploaded source {name!r} did not appear: {last}")
+    raise SystemExit(f"REFUSED: uploaded source {name!r} at the uploaded revision did not appear: {last}")
 
 
 def find_agent(session, base, name: str, workspace_id: str) -> str:
@@ -171,6 +173,29 @@ def resolve_mapping_gaps(session, base, run_id: str, detail: dict) -> dict:
     return detail
 
 
+def verify_sample_document(session, base, run_id: str, assignment: dict):
+    artifacts = [
+        item for item in assignment.get("deliverables") or []
+        if item.get("kind") == "document" and item.get("status") == "applied"
+    ]
+    if len(artifacts) != 1:
+        return None
+    artifact, = artifacts
+    deliverable_id = artifact.get("deliverable_id")
+    digest = artifact.get("sha256")
+    if not deliverable_id or not digest:
+        return None
+    url = f"{base}/api/assignments/{run_id}/deliverables/{deliverable_id}/download"
+    try:
+        response = session.get(url, timeout=120)
+    except requests.RequestException:
+        return None
+    if (response.status_code != 200 or not response.content
+            or hashlib.sha256(response.content).hexdigest() != digest):
+        return None
+    return {"deliverable_id": deliverable_id, "sha256": digest, "download_url": url}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", default=os.getenv(
@@ -195,19 +220,29 @@ def main() -> int:
 
     _, me = request(session, "GET", f"{base}/api/auth/me")
     workspace_id = str(me.get("workspace_id") or "default")
+    mime = mimetypes.guess_type(args.csv.name)[0] or "text/csv"
+    uploaded_bytes = args.csv.read_bytes()
+    revision = hashlib.sha1(uploaded_bytes).hexdigest()
+    status, uploaded = request(
+        session, "POST", f"{base}/api/documents/upload",
+        files={"file": (args.csv.name, uploaded_bytes, mime)})
+    if status not in (200, 201):
+        message = f"REFUSED: upload returned {status}: {uploaded}"
+        if 500 <= status < 600:
+            message += (
+                "\nCheck the Atom backend log for the upload error. If the first "
+                "upload could not prepare the FastEmbed files, let the backend "
+                "retrieve them or use a prepared local cache. After fixing the "
+                "cause, rerun make sample. This attempt stopped before creating "
+                "the sample agent or assignment."
+            )
+        raise SystemExit(message)
+
+    source = find_source(session, base, args.csv.name, revision)
     agent_id = find_agent(
         session, base, "Sample Quote Analyst", workspace_id)
     teach(session, base, agent_id)
 
-    mime = mimetypes.guess_type(args.csv.name)[0] or "text/csv"
-    with args.csv.open("rb") as handle:
-        status, uploaded = request(
-            session, "POST", f"{base}/api/documents/upload",
-            files={"file": (args.csv.name, handle, mime)})
-    if status not in (200, 201):
-        raise SystemExit(f"REFUSED: upload returned {status}: {uploaded}")
-
-    source = find_source(session, base, args.csv.name)
     objective = "Sum Price for the sample quote sheet"
     payload = {
         "objective": objective,
@@ -246,11 +281,11 @@ def main() -> int:
         time.sleep(2)
 
     assignment = detail.get("assignment") or {}
-    artifacts = [item for item in assignment.get("deliverables") or []
-                 if item.get("artifact_path")]
+    completed = assignment.get("status") == "completed"
+    artifact = verify_sample_document(session, base, run_id, assignment) if completed else None
     result = {
         "schema": "atom-sample-workspace-1",
-        "status": "passed" if assignment.get("status") == "completed" else "failed",
+        "status": "passed" if artifact else "failed",
         "backend": base,
         "frontend": args.frontend,
         "agent_id": agent_id,
@@ -267,13 +302,9 @@ def main() -> int:
         "result_value": next((step.get("result_value")
                               for step in assignment.get("steps") or []
                               if step.get("step_id") == "source-1"), None),
-        "artifacts": [{
-            "deliverable_id": item.get("deliverable_id"),
-            "sha256": item.get("sha256"),
-            "download_url": (
-                f"{base}/api/assignments/{run_id}/deliverables/"
-                f"{item.get('deliverable_id')}/download"),
-        } for item in artifacts],
+        "artifacts": [artifact] if artifact else [],
+        **({"error": "The completed assignment has no verified document download."}
+           if completed and artifact is None else {}),
         "open_in_ui": f"{args.frontend}/assignments",
         "teaching": "editable in the employee's Training panel",
         "controlled_effects": "none (this sample is read + local document only)",
