@@ -1467,3 +1467,9 @@ PostgreSQL behavior is still unverified.
 GitHub listed 16 active PRs and 12 drafts. For each active PR, the paginated changed-path list (including previous paths for renames) was compared at the exact head and main using Git path, mode and object entries. No active delivery was already represented on main. No two active deliveries had the same changed-path set and final entries. The earlier 12-draft reconciliation at the same main checkpoint also found outstanding differences in every draft. No closure was warranted.
 
 The supplier reply replay aggregate job 145471336983 and the corrected PostgreSQL selected-thread proof run 47457633537 were both still queued at 00:56 UTC on December 5. Their product acceptance remains pending hosted evidence.
+
+### Scheduler storage and architecture documentation on main
+
+PR #1189 merged as b4f7b0e3a on 0dcdeb554. PR #1190 merged as 07551cf4c on b4f7b0e3a. Both ran all 17 trusted required checks on their exact submitted heads, had no unresolved review threads, and their resulting Git trees matched the reviewed previews. The scheduler repair advances fresh Compose persistence. The documentation update advances the architecture reference. Post-merge checks were queued at readback.
+
+On main 07551cf4c, the exact binary patches for #1186, #1191, #1192, #1193, #1195, #1196, #1197 and #1198 matched their reviewed previews on the previous main. Their new merge trees are recorded locally in /private/tmp/atom-agent-cli/verified-previews-07551cf4c.tsv. All eight remain subject to their own hosted gates. 
