@@ -1,0 +1,31 @@
+diff --git a/backend/tests/test_assignment_routes.py b/backend/tests/test_assignment_routes.py
+index 0d3ae2083..b93d5a299 100644
+--- a/backend/tests/test_assignment_routes.py
++++ b/backend/tests/test_assignment_routes.py
+@@ -5508,2 +5508,24 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
+-    accepted = client.post(url, json=answer)
+-    assert accepted.status_code == 200, accepted.text
++    if value == "0":
++        from playwright.sync_api import expect
++        from urllib.parse import urlencode
++        from tests.test_assignment_launch_browser_recovery import (
++            _actual_panel_recovers_original,
++        )
++
++        def qualify(page, origin, _open_context):
++            query = urlencode({"run": run_id, "question": question["question_id"]})
++            page.goto(f"{origin}/assignments?{query}", wait_until="domcontentloaded")
++            card = page.locator(f'[id="assignment-question-{question["question_id"]}"]')
++            card.get_by_label("Gap answer").fill(answer["resolution"], timeout=60_000)
++            with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(url)) as receipt:
++                card.get_by_role("button", name="Resolve gap:", exact=False).click()
++            assert receipt.value.status == 200
++            expect(card).to_have_count(0)
++            page.reload(wait_until="domcontentloaded")
++            expect(page.get_by_test_id("assignment-detail")).to_be_visible(timeout=30_000)
++            expect(card).to_have_count(0)
++
++        _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, recipient_request=qualify)
++    else:
++        accepted = client.post(url, json=answer)
++        assert accepted.status_code == 200, accepted.text
