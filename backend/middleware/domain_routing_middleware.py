@@ -26,7 +26,9 @@ class DomainRoutingMiddleware(BaseHTTPMiddleware):
             "/api/v1/docs",
             "/api/v1/redoc",
         ]
-        if request.url.path in exempt_paths:
+        # This public document is identical for every tenant.
+        public_profile = request.method == "GET" and request.url.path == "/api/product/profile"
+        if request.url.path in exempt_paths or public_profile:
             return await call_next(request)
 
         host = request.headers.get("host", "").split(":")[0]  # Remove port if present
