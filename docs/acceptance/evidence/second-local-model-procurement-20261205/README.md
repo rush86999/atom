@@ -5,3 +5,9 @@ Both runs used the procurement fixture and runtime source `6ff5cb36ccfe113402533
 The durable decision log recorded four accepted response identities for `ollama/llama3:8b`. It calculated the expected quote of USD 102.70 and stopped in waiting state. The receiving wait referenced PO-58429 but named the supplier `sup-4415` as the responding party. The stated task calls for warehouse confirmation. No reply was injected into that wait, the USD 176.40 reconciliation did not complete, and this model did not pass the full case. The prior `ollama/llama3.1:8b` run named the warehouse and completed the two-result workflow.
 
 The trial identifies a recipient-grounding failure to carry into the current-source work. It does not establish provider cost, general model quality, or graduation qualification. Both original scratch worlds are retained. No outbound send or payment occurred.
+
+## Live retest on the recipient repair
+
+Source `dd5c1854` used the same input and expectation files, a fresh scratch database, and the same `ollama/llama3:8b` pin. The decision log recorded three accepted transport identities. The model emitted a different invalid proposal this time: it asked supplier SUP-4415 about item FILTER-2842 and claimed that inquiry blocked quote calculation. Atom rejected the proposal because the quote was already ready and was not the operation that needed the missing fact. The run finished in durable `blocked` state with no receiving wait and neither completed result.
+
+The exact recipient repair remains covered by the controlled regression for the original `receiving quantity for PO-58429` proposal shape. The live retest did not reach that boundary. It exposed a separate need to keep ready independent work moving when a model proposes an unjustified wait. No reply, message, or payment was sent.
