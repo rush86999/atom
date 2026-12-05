@@ -473,13 +473,15 @@ export default function WorkflowEditorPage() {
         setIsRunning(true);
         try {
             let pendingInvoiceKey: string | undefined;
+            let pendingInvoiceValue: string | undefined;
             let requestKey: string | undefined;
             if (isStockInvoice) {
                 pendingInvoiceKey = await invoiceRequestStorageKey(paramValues.invoice_number ?? '');
                 const pending = invoiceLaunchRequest(
                     sessionStorage.getItem(pendingInvoiceKey), invoiceOwner || null);
                 requestKey = pending.key;
-                sessionStorage.setItem(pendingInvoiceKey, JSON.stringify(pending));
+                pendingInvoiceValue = JSON.stringify(pending);
+                sessionStorage.setItem(pendingInvoiceKey, pendingInvoiceValue);
             }
 
             const token = localStorage.getItem('auth_token');
@@ -505,7 +507,9 @@ export default function WorkflowEditorPage() {
                 if (data?.success !== true || !asNonEmptyString(data.execution_id)) {
                     throw new Error('Invoice launch could not be confirmed. Retry the same invoice.');
                 }
-                sessionStorage.removeItem(pendingInvoiceKey);
+                if (sessionStorage.getItem(pendingInvoiceKey) === pendingInvoiceValue) {
+                    sessionStorage.removeItem(pendingInvoiceKey);
+                }
             }
 
             toast(buildRunToast(data));

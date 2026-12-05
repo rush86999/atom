@@ -685,6 +685,33 @@ def _prepare_benchmark(
     return benchmark, registry, []
 
 
+def registered_employee_assignment_workload(task_id: str) -> Optional[Dict[str, Any]]:
+    """Resolve an explicitly enabled assignment workload from a pinned benchmark."""
+    if not task_id:
+        return None
+    registry = load_benchmark_registry()
+    entries = [entry for entry in registry.get("benchmarks") or []
+               if isinstance(entry, Mapping) and entry.get("id") == task_id]
+    if len(entries) != 1 or entries[0].get("revoked"):
+        return None
+    config = entries[0].get("assignment_workload")
+    groups = config.get("required_adapter_groups") if isinstance(config, Mapping) else None
+    if not isinstance(groups, list) or not groups:
+        return None
+    for group in groups:
+        if (not isinstance(group, list) or not group
+                or not all(isinstance(adapter, str) and adapter for adapter in group)):
+            return None
+    benchmark, _, reasons = _prepare_benchmark(task_id, registry=registry)
+    if reasons or not benchmark or benchmark["capability"] != "employee_assignment.delivery":
+        return None
+    return {
+        "scope": benchmark["task_scope"],
+        "dataset_sha256": benchmark["dataset_sha256"],
+        "required_adapter_groups": tuple(frozenset(group) for group in groups),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Deterministic scoring over the frozen checks
 # ---------------------------------------------------------------------------

@@ -1022,6 +1022,20 @@ def _requested_artifact_step(
     if calculation_step:
         latest_by_adapter[calculation_adapter or "_current"] = (
             calculation_step)
+    intent = provenance.get("registered_employee_work")
+    if isinstance(intent, Mapping):
+        from core.employee_benchmark_evidence import registered_employee_assignment_workload
+
+        workload = registered_employee_assignment_workload(
+            str(intent.get("task_id") or ""))
+        if (workload and workload["dataset_sha256"] == intent.get("dataset_sha256")
+                and workload["scope"] == intent.get("scope")):
+            for group in workload["required_adapter_groups"]:
+                if group <= result_adapters and not group.intersection(latest_by_adapter):
+                    # The requested document represents the whole registered
+                    # workload. Keep the artifact criterion open until every
+                    # required business result can be included.
+                    return None
     result_step_ids = list(latest_by_adapter.values())
     return {
         "step_id": _unique_id(assignment, "requested-artifact"),

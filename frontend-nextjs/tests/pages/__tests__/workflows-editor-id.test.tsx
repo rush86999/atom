@@ -725,7 +725,7 @@ describe("WorkflowEditorPage", () => {
 });
 });
 
-it("reuses the original invoice key after a lost response and editor reload", async () => {
+it.each([false, true])("reuses the original invoice key after reload (newer intent: %s)", async (newerIntent) => {
   jest.restoreAllMocks();
   sessionStorage.clear();
   const { webcrypto } = await import("node:crypto");
@@ -755,6 +755,12 @@ it("reuses the original invoice key after a lost response and editor reload", as
       owners.push(JSON.parse(options?.body as string).account_owner_user_id);
       keys.push((options?.headers as Record<string, string>)["Idempotency-Key"]);
       if (keys.length === 1) throw new Error("Lost response");
+      if (newerIntent) {
+        sessionStorage.setItem(sessionStorage.key(0)!, JSON.stringify({
+          key: "2bbbcab2-3e1f-44d5-9396-e5561a2dfcda",
+          owner: "owner-original",
+        }));
+      }
       return okResponse({
         success: true, workflow_status: "attached", execution_id: "invoice-execution",
         run_id: "original-assignment",
@@ -806,7 +812,15 @@ it("reuses the original invoice key after a lost response and editor reload", as
     expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
       title: "Invoice assignment ready",
     }));
-    expect(sessionStorage.length).toBe(0);
+    if (newerIntent) {
+      expect(sessionStorage.length).toBe(1);
+      expect(JSON.parse(sessionStorage.getItem(sessionStorage.key(0)!)!)).toEqual({
+        key: "2bbbcab2-3e1f-44d5-9396-e5561a2dfcda",
+        owner: "owner-original",
+      });
+    } else {
+      expect(sessionStorage.length).toBe(0);
+    }
   } finally {
     sessionStorage.clear();
     if (originalSubtle) Object.defineProperty(window.crypto, "subtle", originalSubtle);

@@ -2676,6 +2676,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=[
+        "Content-Disposition",
         "Retry-After",
         "X-RateLimit-Limit",
         "X-RateLimit-Remaining",
