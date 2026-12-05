@@ -77,8 +77,8 @@ async def _resolve_piece(service: str) -> bool:
         return False
 
 
-def _resolve_mcp(service: str, action: str) -> Optional[str]:
-    """Return the ``server_id`` hosting the matching MCP tool, or None."""
+def _resolve_mcp(service: str, action: str) -> Optional[Tuple[str, str]]:
+    """Return the server and exact advertised name of the matching MCP tool."""
     try:
         from core.mcp_service import mcp_service
 
@@ -87,26 +87,25 @@ def _resolve_mcp(service: str, action: str) -> Optional[str]:
             for tool in (tools or []):
                 name = getattr(tool, "name", None) or (tool.get("name") if isinstance(tool, dict) else None)
                 if name in candidates:
-                    return server_id
+                    return server_id, name
     except Exception:  # noqa: BLE001
         pass
     return None
 
 
-async def resolve_backend(service: str, action: str) -> Tuple[Optional[str], Optional[str]]:
-    """Resolve which backend serves ``(service, action)``.
+ResolvedBackend = Tuple[Optional[str], Optional[str], Optional[str]]
 
-    Returns ``(backend, server_id)`` where ``server_id`` is only meaningful for
-    the MCP backend. Order: native → piece → mcp → None.
-    """
+
+async def resolve_backend(service: str, action: str) -> ResolvedBackend:
+    """Return the backend, MCP server and exact advertised tool name."""
     if _resolve_native(service):
-        return NATIVE, None
+        return NATIVE, None, None
     if await _resolve_piece(service):
-        return PIECE, None
-    server_id = _resolve_mcp(service, action)
-    if server_id is not None:
-        return MCP, server_id
-    return None, None
+        return PIECE, None, None
+    target = _resolve_mcp(service, action)
+    if target is not None:
+        return MCP, *target
+    return None, None, None
 
 
 # ---------------------------------------------------------------------------
@@ -176,6 +175,10 @@ async def execute_native(service: str, action: str, params: Dict[str, Any],
         except TypeError:
             instance = service_cls(config=config)
         result = await instance.execute_operation(action, params, context={"tenant_id": tenant_id})
+        if isinstance(result, dict) and (
+            result.get("success") is False or result.get("status") == "error"
+        ):
+            return {"ok": False, "error": "failed", "backend": NATIVE, "service": service, "action": action}
         return {"ok": True, "data": result, "backend": NATIVE, "service": service, "action": action}
     except Exception as e:  # noqa: BLE001
         logger.warning("native %s.%s failed: %s", service, action, e)
@@ -212,7 +215,9 @@ async def execute_mcp(server_id: str, tool_name: str, args: Dict[str, Any]) -> D
     try:
         from core.mcp_service import mcp_service
 
-        result = await mcp_service.call_external_tool(server_id, tool_name, args)
+        result = await mcp_service.call_external_tool(
+            server_id, tool_name, args, raise_on_tool_error=True,
+        )
         return {"ok": True, "data": result, "backend": MCP, "service": server_id, "action": tool_name}
     except Exception as e:  # noqa: BLE001
         logger.warning("mcp %s.%s failed: %s", server_id, tool_name, e)
@@ -223,7 +228,8 @@ async def execute_mcp(server_id: str, tool_name: str, args: Dict[str, Any]) -> D
 # Dispatch
 # ---------------------------------------------------------------------------
 async def dispatch(service: str, action: str, params: Dict[str, Any],
-                   *, tenant_id: str, db: Any) -> Dict[str, Any]:
+                   *, tenant_id: str, db: Any,
+                   resolved_backend: Optional[ResolvedBackend] = None) -> Dict[str, Any]:
     """Resolve the backend and execute. Returns a uniform result dict.
 
     On ``not_found`` returns ``{ok: False, error: "not_found"}`` so callers can
@@ -232,14 +238,14 @@ async def dispatch(service: str, action: str, params: Dict[str, Any],
     entry point itself raises before its internal guard).
     """
     try:
-        backend, server_id = await resolve_backend(service, action)
+        if resolved_backend is None:
+            resolved_backend = await resolve_backend(service, action)
+        backend, server_id, tool_name = resolved_backend
         if backend == NATIVE:
             return await execute_native(service, action, params, tenant_id, db)
         if backend == PIECE:
             return await execute_piece(service, action, params, tenant_id, db)
-        if backend == MCP and server_id is not None:
-            # MCP tool name: use the first candidate that matched during resolution.
-            tool_name = _mcp_tool_candidates(service, action)[0]
+        if backend == MCP and server_id is not None and tool_name is not None:
             return await execute_mcp(server_id, tool_name, params)
         return {"ok": False, "error": "not_found", "service": service, "action": action}
     except Exception as e:  # noqa: BLE001

@@ -22,6 +22,24 @@ def observation_enrollment_digest(document):
     )})
 
 
+def typed_reply_step(assignment, step_id):
+    steps = [
+        step for step in (assignment or {}).get("steps") or []
+        if step.get("step_id") == step_id and step.get("adapter") == "assignment.wait"
+    ]
+    return steps[0] if len(steps) == 1 else None
+
+
+def typed_wait_matches(step, binding):
+    waiting = (step or {}).get("waiting") or {}
+    return (
+        bool(step) and step.get("status") == "waiting"
+        and waiting.get("typed_binding") is True
+        and waiting.get("correlation_id") == binding.get("wait_correlation_id")
+        and registrations._digest(waiting) == binding.get("wait_digest")
+    )
+
+
 def bind_question_source(
     lifecycle, run_id, question_id, *, actor_id, connection_id, registration_id,
     event_type, expected_sender, expires_at, expected_task_version, answer_kind="text",
@@ -78,6 +96,25 @@ def bind_question_source(
         "expires_at": expiry.astimezone(timezone.utc).isoformat(),
     }
 
+    direct = typed_reply_step(
+        (lifecycle.get_task(run_id) or {}).get("assignment"), question_id)
+    if direct is not None:
+        waiting = direct.get("waiting") or {}
+        party = str(waiting.get("party") or "").strip().casefold()
+        channel = str(document["source"]).strip().casefold()
+        expected_kind = {
+            "price": "number", "amount": "number", "quantity": "number",
+            "confirmation": "boolean", "eligibility": "boolean",
+        }.get(waiting.get("expected_answer_type"), "text")
+        if (party not in (sender, channel) or answer_kind != expected_kind
+                or not waiting.get("correlation_id")):
+            raise TaskLifecycleError("Source or answer kind does not match the typed wait")
+        requested.update(
+            step_id=question_id, wait_correlation_id=waiting["correlation_id"],
+            wait_digest=registrations._digest(waiting),
+            reply_source=sender if party == sender else document["source"],
+        )
+
     def claim_authority(db):
         actor, identity, connection = registrations._authority(
             db, actor_id, connection_id, document["source"], require_manage=False,
@@ -89,7 +126,8 @@ def bind_question_source(
 
     def validate_wait(run, binding):
         projected = (run.waiting_on or {}).get("assignment_wait") or {}
-        if (projected.get("question_id") != question_id
+        projected_question = None if direct is not None else question_id
+        if (projected.get("question_id") != projected_question
                 or projected.get("correlation_id") != binding["wait_correlation_id"]):
             raise TaskLifecycleError("The original question wait changed before binding")
 
@@ -101,12 +139,19 @@ def bind_question_source(
             ).with_for_update().one_or_none()
             if run is None:
                 raise TaskLifecycleError("The original assignment is no longer waiting")
-            revision = (run.parameters or {}).get("task_lifecycle", {}).get("task_revision", {})
-            questions = [item for item in revision.get("unresolved", ())
-                         if item.get("question_id") == question_id and item.get("status") == "open"]
-            if len(questions) != 1:
-                raise TaskLifecycleError("The original assignment question is no longer open")
-            binding = questions[0].get("verified_source_binding")
+            stored = (run.parameters or {}).get("task_lifecycle", {})
+            if direct is not None:
+                target = typed_reply_step(stored.get("assignment"), question_id)
+                if not typed_wait_matches(target, requested):
+                    raise TaskLifecycleError("The typed wait changed before binding")
+            else:
+                revision = stored.get("task_revision") or {}
+                questions = [item for item in revision.get("unresolved", ())
+                             if item.get("question_id") == question_id and item.get("status") == "open"]
+                if len(questions) != 1:
+                    raise TaskLifecycleError("The original assignment question is no longer open")
+                target = questions[0]
+            binding = target.get("verified_source_binding")
             if binding is None:
                 return None
             if any(binding.get(key) != value for key, value in requested.items()):
@@ -149,10 +194,26 @@ def bind_question_source(
             setting_key=token_key, setting_value=json.dumps({"binding": binding, "token_ciphertext": ciphertext}, sort_keys=True),
         ))
 
-    lifecycle.bind_question_observation(
-        run_id, question_id, binding=binding, expected_task_version=expected_task_version,
-        expected_wait_revision=original["material_revision"], before_commit=stage,
-    )
+    if direct is None:
+        lifecycle.bind_question_observation(
+            run_id, question_id, binding=binding, expected_task_version=expected_task_version,
+            expected_wait_revision=original["material_revision"], before_commit=stage,
+        )
+    else:
+        def bind_step(record, assignment):
+            step = typed_reply_step(assignment, question_id)
+            if (record.get("task_version") != expected_task_version
+                    or (record.get("task_revision") or {}).get("authorization") == "cancelled"
+                    or not typed_wait_matches(step, binding)
+                    or step.get("verified_source_binding")):
+                raise TaskLifecycleError("The typed wait changed before binding")
+            step["verified_source_binding"] = dict(binding)
+            return assignment, None
+
+        lifecycle.mutate_assignment_and_task(
+            run_id, bind_step, rationale="bind verified source to typed wait",
+            expected_wait_revision=original["material_revision"], before_commit=stage,
+        )
     result = recover()
     if result is None:
         raise TaskLifecycleError("Source binding recovery is unavailable")
@@ -165,6 +226,9 @@ def recover_question_source(lifecycle, run_id, question_id, *, actor_id):
     questions = (task.get("task_revision") or {}).get("unresolved") or []
     binding = next((item.get("verified_source_binding") for item in questions
                     if item.get("question_id") == question_id and item.get("status") == "open"), None)
+    if binding is None:
+        step = typed_reply_step(task.get("assignment"), question_id)
+        binding = (step or {}).get("verified_source_binding")
     if not isinstance(binding, dict) or type(binding.get("setup_task_version")) is not int:
         raise TaskLifecycleError("Source binding recovery is unavailable")
     result = bind_question_source(

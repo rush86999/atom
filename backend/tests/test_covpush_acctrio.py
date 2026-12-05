@@ -1015,9 +1015,9 @@ class TestMiniAppReadBridgeBranches:
         import core.mini_app_integration_dispatch as dispatch_mod
 
         async def fake_resolve(service, action):
-            return ("mcp", "srv-1")
+            return ("mcp", "srv-1", "search")
 
-        async def fake_dispatch(service, action, params, tenant_id=None, db=None):
+        async def fake_dispatch(service, action, params, tenant_id=None, db=None, resolved_backend=None):
             return {"ok": True, "data": {"ok": 1}}
 
         monkeypatch.setattr(dispatch_mod, "resolve_backend", fake_resolve)
