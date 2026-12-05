@@ -4,7 +4,7 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## Start here
 
-1. Read the goal map and recheck remote main, exact PR heads and trusted checks. The pull requests below are a snapshot. #1214 and #1215 are merged.
+1. Read the goal map and recheck remote main, exact PR heads and trusted checks. The pull requests below are a snapshot. #1214, #1215, #1219 and #1204 are merged.
 2. Preserve the two elapsed worlds and run each continuation only after its recorded UTC boundary. Recover the original registered held-out workbook through an authorized source. Its exact bytes remain a dependency for live qualification.
 3. Review #1223 independently, then submit the narrow sample successor once #1218 and #1223 have landed. The candidate branches and verified evidence are below. Let the existing Compose run finish.
 4. Continue freight, procurement, scoped Training and graduation against the actual merged trees. Use the tested integrations below for conflict resolution. Close duplicates only after their unique changes and evidence are accounted for.
@@ -15,7 +15,8 @@ An empty cache with isolated retrieval storage returned HTTP 500 and showed reco
 
 ## Follow-through after the snapshot
 
-- [README #1214](https://github.com/rush86999/atom/pull/1214) merged as `5f44f9e7d` after all 17 trusted required checks passed. The actual main tree matched the reviewed preview. #1219 and #1204 have 16/17 with only the backend summary queued. Their recomputed preview trees differ from their previously reviewed trees only in the main README. Current guards are `pr1219-9c5c4da16-on-5f44f9e7d.zsh` and `pr1204-451f012a3-on-5f44f9e7d.zsh`.
+- [#1219 draft downloads](https://github.com/rush86999/atom/pull/1219) merged as `38f83657e`. [#1204 held-out preflight](https://github.com/rush86999/atom/pull/1204) then merged as `ff36a6561`. Both passed 17 trusted checks on their exact heads. The actual squash trees and parents matched the verified previews. The held-out workbook remains needed for live qualification.
+- [README #1214](https://github.com/rush86999/atom/pull/1214) merged as `5f44f9e7d` after all 17 trusted required checks passed. The actual main tree matched the reviewed preview.
 - Rechecked the [PostgreSQL 16 episode run](https://github.com/rush86999/atom/actions/runs/47497553908): replay, simultaneous workers and precommit exit all passed. Its backend runtime is byte-identical to the current #1210 runtime outside two test files. A fresh native PostgreSQL 14 attempt stopped at the laptop’s shared-memory allocation before a cluster started, so there is no new PostgreSQL 14 result.
 
 - Latest #1196 head is `f0afbe896`, a fast-forward from `c3843fe84`. It ports exactly the patch from `117553c5` onto the standalone freight PR without the registered-repeat or procurement changes. The focused assignment and adaptation selection passed 99 tests on the standalone head. The standalone head also passed the fresh synthetic local-model journey through backend restart, same-assignment USD 89.00 quote, wrong-currency refusal, and replay. [Standalone live readback](../acceptance/evidence/live-freight-owner-dec5/standalone-pr1196-readback.json). Hosted checks still apply.
@@ -67,12 +68,10 @@ Snapshot counts are observations, not merge permission. The user authorized admi
 
 | PR | Head at handoff | State and next decision |
 | --- | --- | --- |
-| [#1219 Email draft downloads](https://github.com/rush86999/atom/pull/1219) | `9c5c4da16` | 13 successful checks at snapshot. Owner, provenance, checksum, and browser filename coverage available; hosted gates pending. |
 | [#1218 First use](https://github.com/rush86999/atom/pull/1218) | `9b32fb7b1` | First-upload failure leaves no agent or run and now gives recovery guidance. Exact 24-test quickstart selection passed, with local end-to-end success separately verified. |
 | [#1213 Registered repeat work](https://github.com/rush86999/atom/pull/1213) | `70c0d4dbf` | Reconciled exact receiving-reply implementation with then-current main; 279 local tests passed. Exact original held-out workbook and live qualified public dispatch are open. |
 | [#1211 Goal map and graduation guide](https://github.com/rush86999/atom/pull/1211) | `e8b326180` | Contains current product claims, graduation domain exceptions, and stale qualification recovery. Verify the original #1105 artifact links after merge before closing that draft. |
 | [#1210 Scoped native training episodes](https://github.com/rush86999/atom/pull/1210) | `3fdbacf8a` | Actual PR branch `codex/native-assignment-owner-20261205` was fast-forwarded from `e4765ea30` during this handoff. Earlier UI commits had gone to a sibling branch. The remote ref was checked at the new head. Require fresh CI. |
-| [#1204 Held-out preflight](https://github.com/rush86999/atom/pull/1204) | `451f012a3` | 11 successful checks at snapshot. Registry and served-route evidence checks are strict. The original registered workbook `price-book-heldout.xlsx` is still missing locally. Synthetic fixtures never substitute for the exact original. |
 | [#1196 Freight clarification](https://github.com/rush86999/atom/pull/1196) | `f0afbe896` | Standalone 99-test gate and live synthetic answer-to-quote restart passed. Recheck exact hosted gates and integration. |
 | [#1220 Procurement continuation](https://github.com/rush86999/atom/pull/1220) | `a5c3cf696` | Ready for review, hosted gates pending. Behavior verified with local model, restart, wrong-order record, durable document, and replay. |
 | [#1221 Compose persistence](https://github.com/rush86999/atom/pull/1221) | `8a7123c0` | Both Standard and Personal startup/persistence jobs in progress on run 47529123065. Collect results before making a persistence claim. |
