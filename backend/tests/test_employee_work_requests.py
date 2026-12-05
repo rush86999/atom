@@ -878,8 +878,13 @@ def test_valid_cad_twin_executes_without_relabelling(env, source_authority):
 
 
 @pytest.mark.parametrize("active_count", [0, 1, 2])
-def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count):
-    request = _quote_request().model_copy(update={"source_step_id": "stale"})
+@pytest.mark.parametrize("item_field", ["Item", "ITEM-7"])
+def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count, item_field):
+    request = _quote_request()
+    request = request.model_copy(update={
+        "source_step_id": "stale",
+        "columns": request.columns.model_copy(update={"item_id": item_field}),
+    })
 
     def register(step_id, item, status):
         step = _verified_quote_evidence()
@@ -907,6 +912,7 @@ def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count
         mapper = next(step for step in patch["add_steps"]
                       if step["adapter"] == "quote.lines_from_rows")
         assert mapper["depends_on"] == ["current-0"]
+        assert mapper["inputs"]["columns"]["item_id"] == "Item"
 
 
 @pytest.mark.parametrize("extra", [

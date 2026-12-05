@@ -549,34 +549,46 @@ def _select_scoped_quote_source(
     item, = items
     supplier, = suppliers
 
-    scope = {
-        "item_column": request.columns.item_id, "item": item,
-        "supplier": supplier,
-    }
-
     eligible = []
+    item_column = request.columns.item_id
     for step in assignment.get("steps") or []:
         step_id = str(step.get("step_id") or "")
         if not step_id or step.get("status") != "applied":
             continue
-        rows = (step.get("result") or {}).get("rows")
+        result = step.get("result") or {}
+        rows = result.get("rows")
         if not isinstance(rows, list):
             continue
         try:
             _require_verified(assignment, step_id)
         except WorkRequestCompileError:
             continue
-        try:
-            selected = current_quote_rows(rows, **scope)
-        except NeedsContext as exc:
-            raise WorkRequestCompileError(
-                str(exc.gap["reason"]) + "; " + str(exc.gap["question"])) from exc
-        eligible.extend(step_id for _ in selected)
+        candidates = [item_column]
+        available = _columns(result)
+        if item_column == item and item_column not in available:
+            # A model may repeat the exact objective identity instead of the
+            # header. Repair only from verified item-identity columns.
+            candidates = [
+                column for column in available
+                if _await_key(column) in {"item", "item id", "sku", "product", "product id"}
+            ]
+        for candidate in candidates:
+            scope = {"item_column": candidate, "item": item, "supplier": supplier}
+            try:
+                selected = current_quote_rows(rows, **scope)
+            except NeedsContext as exc:
+                raise WorkRequestCompileError(
+                    f'{exc.gap["reason"]}; {exc.gap["question"]}') from exc
+            eligible.extend((step_id, scope) for _ in selected)
     if len(eligible) != 1:
         raise WorkRequestCompileError(
             "Current quote requires exactly one verified source for the "
             "requested item and supplier; confirm the active price register.")
-    return request.model_copy(update={"source_step_id": eligible[0]}), scope
+    (step_id, scope), = eligible
+    return request.model_copy(update={
+        "source_step_id": step_id,
+        "columns": request.columns.model_copy(update={"item_id": scope["item_column"]}),
+    }), scope
 
 
 def _quote_patch(
