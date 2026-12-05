@@ -98,6 +98,17 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert db.query(WorkflowExecution).count() == 0
             assert db.query(GoalRun).count() == 0
 
+    with factory.begin() as db:
+        db.get(User, "member-1").workspace_id = "ws-2"
+    denied = await launch()
+    assert denied.status_code == 403, denied.text
+    with factory.begin() as db:
+        assert db.query(WorkflowExecution).count() == 0
+        assert db.query(GoalRun).count() == 0
+        assert db.query(HITLAction).count() == 0
+        assert db.query(AuditLog).count() == 0
+        db.get(User, "member-1").workspace_id = "ws-1"
+
     manager = esm.get_state_manager()
     try:
         execution_id, _ = await manager.reserve_invoice_launch(
