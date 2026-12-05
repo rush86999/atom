@@ -1,5 +1,7 @@
 # App completion handoff — December 3, 2026 (UTC)
 
+Current continuation: [December 5 takeover handoff](ATOM_TAKEOVER_HANDOFF_2026_12_05.md).
+
 ## December 5 integration checkpoint at 10:30 UTC
 
 Main is `c5c59390d`. The acceptance audit still tracks the original 143 claims
