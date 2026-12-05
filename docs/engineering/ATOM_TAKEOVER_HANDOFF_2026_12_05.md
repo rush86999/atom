@@ -11,6 +11,9 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 - [#1221](https://github.com/rush86999/atom/pull/1221) starts the independent Standard and Personal Compose account-persistence trials on [run 47526794960](https://github.com/rush86999/atom/actions/runs/47526794960), exact source `00b0a5ce7`. Both jobs are queued. The local shell fixture passed with the exact same account after recreation and failed with a substituted account ID. It used simulated Docker and HTTP commands. Full container execution remains due.
 - The final README check is [job 145689837622](https://github.com/rush86999/atom/actions/runs/47504891556/job/145689837622). Its six dependency lanes succeeded and the summary job remains queued.
 
+- [#1222](https://github.com/rush86999/atom/pull/1222) at `ecdd6aa4` ports a distinct retry safeguard from #1035. The new test rejects main's deletion of a newer browser intent while a receipt for an older request arrives. The amended editor passed 21 tests. Keep the predecessor draft until remaining behavior and evidence are reconciled.
+- Current-main integration previews on `ebf837be3`: #1210 tree `3cb0eff840c1bf39b64e2155854319ffe1a17bf7` passed 56 backend and 35 Training panel tests. #1219 tree `dfa88e8122cc4a99999661d4cec66e250c8dcc2f` passed three backend and 26 frontend tests. #1218 merged cleanly in a preview and passed ten focused tests on its candidate head. These are local results. Hosted gates remain independent.
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.
