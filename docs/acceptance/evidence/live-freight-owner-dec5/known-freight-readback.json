@@ -1,0 +1,34 @@
+{
+  "source": "117553c5010d803d8a60ca5bddc7915211e9090c",
+  "prior_source": "daf08c37cca4ee0897374742c18f1293dafff286",
+  "model": "ollama:llama3.1:8b",
+  "scope": "Matched synthetic fresh-launch runs, one per source, controlled identity and real loopback model.",
+  "prior_prompt_sizes": [
+    6993,
+    13540,
+    12974,
+    19030,
+    19030,
+    6087,
+    6389
+  ],
+  "candidate_prompt_sizes": [
+    6993,
+    13540,
+    12974,
+    6389
+  ],
+  "readback": {
+    "initial_status": "blocked",
+    "quote_before_approved_freight": null,
+    "gap_concepts": [
+      "quote_freight"
+    ],
+    "same_assignment": true,
+    "quote_after_approved_freight": "89.00",
+    "final_status": "completed",
+    "wrong_currency_refused": true,
+    "replay_already_resolved": true
+  },
+  "focused_tests_passed": 154
+}

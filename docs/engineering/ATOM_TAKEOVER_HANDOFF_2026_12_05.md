@@ -27,6 +27,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - A separate fresh freight launch on the same integration source read synthetic workbook evidence using local `llama3.1:8b`. Two long prompt attempts yielded no result. The application retained the missing-freight question through its deterministic fallback, with zero quote steps. A backend restart preserved that question, and the owner’s accepted USD answer led the served compact model path to complete the same assignment at USD 89.00. [Fresh launch readback](../acceptance/evidence/live-freight-owner-dec5/fresh-launch-readback.json)
 
+- Follow-up `117553c5` on `codex/known-freight-wait-20261205` records the known missing freight prerequisite before another model adaptation when the quote is the only ready operation and the source evidence has been read. All 154 focused tests passed. In matched synthetic fresh-launch runs using the same local model, dispatches fell from seven to four and the final readback remained USD 89.00. This is one controlled comparison per source, not a general throughput estimate. The follow-up is separate from the parent PRs. [Before and after readback](../acceptance/evidence/live-freight-owner-dec5/known-freight-readback.json)
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.
