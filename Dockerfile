@@ -7,8 +7,8 @@ COPY frontend-nextjs/package.json frontend-nextjs/package-lock.json* ./
 RUN npm install --legacy-peer-deps
 COPY frontend-nextjs/ .
 # NEXT_PUBLIC_* vars are baked into the Next.js build at compile time, so they
-# must be passed as build-args (not runtime env). Default to the in-container
-# backend on port 8000 (the dual-app image serves backend on 8000).
+# must be passed as build arguments. They describe the browser-facing origin.
+# Server-side rewrites reach the backend in the same container.
 # No loopback default — the next.config.js fail-fast guard demands a
 # conscious origin (or an explicit NEXT_PUBLIC_ALLOW_LOOPBACK=1 for
 # same-machine deployments) so images can't silently bake localhost.
@@ -18,6 +18,7 @@ ARG NEXT_PUBLIC_USE_BACKEND_API=true
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_ALLOW_LOOPBACK=$NEXT_PUBLIC_ALLOW_LOOPBACK
 ENV NEXT_PUBLIC_USE_BACKEND_API=$NEXT_PUBLIC_USE_BACKEND_API
+ENV BACKEND_URL=http://127.0.0.1:8000
 RUN npm run build
 
 # ==========================================
@@ -82,6 +83,8 @@ USER atomuser
 # Environment Variables
 ENV PORT=3000
 ENV NODE_ENV=production
+ENV BACKEND_URL=http://127.0.0.1:8000
+ENV PYTHON_API_SERVICE_BASE_URL=http://127.0.0.1:8000
 ENV PYTHONUNBUFFERED=1
 
 # Expose Frontend Port (Next.js)
