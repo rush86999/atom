@@ -4,6 +4,9 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 ## Follow-through after the snapshot
 
+- [README #1214](https://github.com/rush86999/atom/pull/1214) merged as `5f44f9e7d` after all 17 trusted required checks passed. The actual main tree matched the reviewed preview. #1219 and #1204 have 16/17 with only the backend summary queued. Their recomputed preview trees differ from their previously reviewed trees only in the main README. Current guards are `pr1219-9c5c4da16-on-5f44f9e7d.zsh` and `pr1204-451f012a3-on-5f44f9e7d.zsh`.
+- Rechecked the [PostgreSQL 16 episode run](https://github.com/rush86999/atom/actions/runs/47497553908): replay, simultaneous workers and precommit exit all passed. Its backend runtime is byte-identical to the current #1210 runtime outside two test files. A fresh native PostgreSQL 14 attempt stopped at the laptop’s shared-memory allocation before a cluster started, so there is no new PostgreSQL 14 result.
+
 - Latest #1196 head is `f0afbe896`, a fast-forward from `c3843fe84`. It ports exactly the patch from `117553c5` onto the standalone freight PR without the registered-repeat or procurement changes. The focused assignment and adaptation selection passed 99 tests on the standalone head. The standalone head also passed the fresh synthetic local-model journey through backend restart, same-assignment USD 89.00 quote, wrong-currency refusal, and replay. [Standalone live readback](../acceptance/evidence/live-freight-owner-dec5/standalone-pr1196-readback.json). Hosted checks still apply.
 
 - #1215 merged as `ebf837be3` after 17/17 trusted exact-head checks. The squash tree matched the independently reviewed integration. Keep #1035 open until its distinct work and qualification evidence are reconciled.
