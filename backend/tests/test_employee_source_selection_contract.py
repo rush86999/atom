@@ -183,3 +183,68 @@ def test_compiler_rejects_a_wrong_invoice_even_when_bound_explicitly():
     patch = compile_work_request_patch(valid, assignment, context={})
     assert patch["add_steps"][0]["adapter"] == "invoice.reconcile"
     assert patch["add_steps"][0]["inputs"]["invoice_fields"]
+
+
+def test_verified_reconciliation_settles_only_its_unclaimed_ambiguity(monkeypatch):
+    from types import SimpleNamespace
+    from core import assignment_executor
+
+    def question(key, *, invoice="INV-SEL-77", missing=(), claim=None):
+        return {
+            "question_id": key,
+            "status": "open",
+            "kind": "missing_evidence",
+            "concept": "invoice_reconciliation",
+            "exec_claim": claim,
+            "inputs": {
+                "operation": "invoice_reconciliation",
+                "missing": list(missing),
+                "known_identities": {
+                    "invoice.invoice_id": invoice,
+                    "purchase_order.po_id": "PO-SEL-520",
+                },
+            },
+        }
+
+    record = {
+        "task_revision": {
+            "authorization": "authorized",
+            "unresolved": [
+                question("matched"),
+                question("another-invoice", invoice="INV-SEL-88"),
+                question("missing-receipt", missing=("receiving",)),
+                question("claimed", claim={"by": "peer"}),
+            ],
+        },
+    }
+    assignment = {
+        "steps": [{
+            "adapter": "invoice.reconcile",
+            "status": "applied",
+            "effect": "local",
+            "operation_id": "receipt",
+            "result": {
+                "verification": {"status": "verified"},
+                "data": {"invoice_id": "INV-SEL-77", "po_id": "PO-SEL-520"},
+            },
+        }],
+    }
+    executor = assignment_executor.AssignmentExecutor.__new__(
+        assignment_executor.AssignmentExecutor)
+    answers = []
+
+    def mutate(run_id, compute, *, rationale):
+        assert run_id == "run"
+        _, settled, *transitions = compute(record, assignment)
+        for transition in transitions:
+            answers.extend(row["question_id"] for row in transition["resolutions"])
+        return settled
+
+    executor.lifecycle = SimpleNamespace(mutate_assignment_and_task=mutate)
+    monkeypatch.setattr(assignment_executor, "derive_state", lambda *a, **kw: "completed")
+    assert executor._settle_verified_invoice_ambiguity("run") is True
+    assert answers == ["matched"]
+
+    assignment["steps"][0]["result"]["verification"]["status"] = "unknown"
+    assert executor._settle_verified_invoice_ambiguity("run") is False
+    assert answers == ["matched"]
