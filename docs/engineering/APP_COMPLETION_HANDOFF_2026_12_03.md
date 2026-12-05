@@ -1389,3 +1389,27 @@ Original failure, fixed-seed control, instrumentation and frozen
 SQLite/logs remain in `/private/tmp/atom-web-canvas-stale-browser.6V0UdF`.
 The random-seed setup error preceded all browser work. Only inactive
 generated Next output was reclaimed. The PR head was not changed.
+
+### Superseded spreadsheet browser case repaired
+
+[#1202](https://github.com/rush86999/atom/pull/1202) advanced to
+`7aedacdd6cd89a6d861c395f0d36a94c369e784c`. The frame trace showed
+the same `original-sheet-audit` revision returning with the typed
+draft value because the editor shallow-copied the grid and changed a
+shared nested row. Both spreadsheet hosts now copy the edited row.
+The new Jest regression proves the authoritative frame stays unchanged
+and a repeated frame preserves the pending local edit.
+
+Both real Next browser controls passed at the new exact head. A current
+receipt returns the original audit and preserves one edit after reload.
+A superseded receipt returns 404 and the editor displays the unconfirmed
+status, retains the local edit until reload, then shows the newer saved
+value. The stale case sends one original browser PUT and its database
+contains exactly the original and newer audit rows. Focused Jest passed
+32 tests and TypeScript checking passed. The patch adds no backend
+changes over `fc03340e2`. Fresh hosted required checks are pending.
+The earlier browser hold is resolved at this head only.
+
+The two logs and proof JSONs remain under
+`/private/tmp/atom-web-canvas-stale-browser.6V0UdF` in
+`pytest-immutable-negative` and `pytest-immutable-positive`.
