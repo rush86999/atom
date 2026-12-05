@@ -40,5 +40,40 @@
     "scope": "The shared synchronous route fixture used autoflush=False to match production. The stock-invoice tests retained their ordinary separate asynchronous fixture.",
     "assignment_tests_passed": 117,
     "stock_invoice_tests_passed": 8
+  },
+  "discarded_client_response": {
+    "value": "232990.00",
+    "intentionally_discarded_first_http_response": true,
+    "same_run_after_retry": true,
+    "verified_document_download": true,
+    "before": [
+      1,
+      1,
+      0,
+      1,
+      2
+    ],
+    "after_first": [
+      1,
+      2,
+      1,
+      1,
+      2
+    ],
+    "after_retry": [
+      1,
+      2,
+      1,
+      1,
+      2
+    ],
+    "count_order": [
+      "agents",
+      "assignments",
+      "episodes",
+      "sources",
+      "teaching_records"
+    ],
+    "scope": "Test wrapper discarded the successful launch response before the loader could read it. The original full API had already completed the assignment. A normal second invocation recovered the original and checked the document digest."
   }
 }
