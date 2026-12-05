@@ -696,9 +696,11 @@ def _compact_single_request_context(
         str(item) for item in rules.get("allowed_work_requests") or []
         if str(item).strip()
     ]
-    if context.get("waiting"):
-        # A durable wait is already open. The full context may still list
-        # await_evidence as a legal request shape; it is not legal again in
+    has_open_wait = bool(
+        context.get("waiting") or context.get("open_missing_operations"))
+    if has_open_wait:
+        # A durable wait or scoped clarification is already open. The context
+        # may still list await_evidence as a legal shape; it is unavailable in
         # this state, and counting it would suppress the narrow independent
         # work path.
         allowed = [item for item in allowed if item != "await_evidence"]
@@ -730,7 +732,7 @@ def _compact_single_request_context(
         independent_quote = bool(
             allow_waiting_quote
             and operation == "quote_calculation"
-            and context.get("waiting")
+            and has_open_wait
             and str(entry.get("status") or "") == "ready"
         )
         if not independent_quote:
@@ -868,7 +870,9 @@ def _compact_wait_choice_context(
     The model still chooses the fact and channel. The compiler owns the
     durable wait, blocked operation and arithmetic.
     """
-    missing = _wait_choice_missing(context)
+    open_missing_operations = set(context.get("open_missing_operations") or [])
+    missing = [item for item in _wait_choice_missing(context)
+               if item["operation"] not in open_missing_operations]
     if not missing or context.get("waiting"):
         return None
     ready = [

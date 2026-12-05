@@ -1106,6 +1106,20 @@ def context_from_record(
         business_requirements=requirement_views,
     )
 
+    asked_requirements = [
+        question["inputs"] for question in obligations
+        if question.get("kind") == "missing_evidence"
+        and isinstance(question.get("inputs"), Mapping)
+    ]
+    open_missing_operations = [
+        item["operation"] for item in context["missing_prerequisites"]
+        if any(all(asked.get(key) == item.get(key) for key in (
+            "operation", "missing", "known_identities"))
+            for asked in asked_requirements)
+    ]
+    if open_missing_operations:
+        context["open_missing_operations"] = open_missing_operations
+
     # Answers remain task evidence, not teaching, authority or completed work.
     # Keep the bounded, server-settled value visible after the OPEN question
     # leaves the obligation view. Otherwise a same-job continuation loses the

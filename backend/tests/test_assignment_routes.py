@@ -4360,7 +4360,9 @@ def test_advance_route_accepts_model_wait_choice_source(
 
 def test_rejected_wait_leaves_independent_quote_ready_to_advance(
         route_env, tmp_path, monkeypatch):
-    from core.employee_adaptation import WorkAdaptationProposal
+    from core.employee_adaptation import (
+        WorkAdaptationProposal, _compact_single_request_context,
+    )
     from core.task_lifecycle import open_unresolved_questions
     from tests.test_employee_work_requests import (
         _quote_request, _terms_teaching, _verified_invoice_evidence,
@@ -4409,6 +4411,9 @@ def test_rejected_wait_leaves_independent_quote_ready_to_advance(
         questions = open_unresolved_questions(lifecycle.get_task(run_id))
         assert len(questions) == 1
         assert questions[0]["inputs"]["operation"] == "invoice_reconciliation"
+        compact = _compact_single_request_context(
+            context, observations, require_unresolved_requirement=True)
+        assert compact and compact["operation"] == "quote_calculation"
         proposals.append("ready_quote")
         return {
             "proposal": WorkAdaptationProposal(
