@@ -646,6 +646,129 @@ def test_invoice_request_can_compile_one_approved_bill_action(
     assert calls[0]["vendor_id"] == "V-9"
 
 
+def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority):
+    from core.employee_work_requests import AwaitEvidenceRequest
+
+    po, invoice, _ = _verified_invoice_evidence(sources={
+        "po": (source_authority, "po.json"),
+        "invoice": (source_authority, "invoice.json"),
+    })
+    plan = new_assignment(
+        objective="Reconcile invoice INV-1 against purchase order PO-1",
+        employee_id="employee-1", workspace_id="ws_assign",
+        tenant_id="tenant_assign", steps=[po, invoice],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[{"kind": "required_work_complete"}],
+    )
+    executor = env["executor"]
+    lifecycle = env["lifecycle"]
+    run_id = executor.create_assignment(
+        "conv-receiving", plan["objective"], assignment=plan)["run_id"]
+    wait = AwaitEvidenceRequest(
+        operation="await_evidence", fact="receiving quantity",
+        subject="purchase order PO-1", expected_from="warehouse",
+        expected_answer_type="text", blocks="invoice reconciliation",
+        blocks_operation="invoice_reconciliation",
+    )
+    proposal = AdaptationProposal(
+        decision="replan", reason="wait for warehouse receiving quantity",
+        observation_ids=["receiving-required"], work_request=wait)
+    assert adopt_adaptation(lifecycle, run_id, proposal)["status"] == "applied"
+    _run(executor.execute(run_id))
+    saved = lifecycle.get_assignment(run_id)
+    wait_step, = [step for step in saved["steps"]
+                  if step["adapter"] == "assignment.wait"]
+    correlation = wait_step["waiting"]["correlation_id"]
+    from core.employee_job_runner import receiving_wait_covers_prerequisites
+    from core.employee_proposal import operation_capabilities
+
+    missing = [capability for capability in operation_capabilities(saved)
+               if capability["status"] == "missing"]
+    assert receiving_wait_covers_prerequisites(saved, missing)
+    from core.employee_proposal import context_from_record
+
+    narrowed = context_from_record(lifecycle.get_task(run_id))
+    assert not narrowed["ready_operations"]
+    assert receiving_wait_covers_prerequisites(
+        saved, narrowed["missing_prerequisites"])
+
+    assert not receiving_wait_covers_prerequisites(saved, [
+        {**missing[0], "missing": ["receiving", "invoice"]},
+    ])
+    assert not receiving_wait_covers_prerequisites(saved, [
+        {**missing[0], "known_identities": {"purchase_order.po_id": "PO-10"}},
+    ])
+
+
+    rejection = executor.record_external_response(
+        run_id, correlation, response="no quantity yet", source="warehouse",
+        reply_id="non-numeric")
+    assert rejection["status"] == "conflict"
+    assert rejection["conflict"]["reason"] == "invalid_answer_type"
+
+    reply = {"response": "Received two units", "source": "warehouse",
+             "value": "2", "reply_id": "accepted-warehouse-receiving"}
+    assert executor.record_external_response(
+        run_id, correlation, **reply)["status"] == "resumed"
+    _run(executor.execute(run_id))
+    accepted = lifecycle.get_assignment(run_id)
+    data = step_by_id(accepted, wait_step["step_id"])["result"]["data"]
+    assert data["po_id"] == "PO-1"
+    assert data["received_quantity"] == "2"
+    saved_reply = step_by_id(accepted, wait_step["step_id"])["external_response"]
+    assert data["version"] == saved_reply["material_sha256"]
+    assert executor.record_external_response(
+        run_id, correlation, **reply)["replayed"] is True
+
+    from core.employee_job_runner import evidence_observations
+
+    observations = evidence_observations({"assignment": accepted})
+    observed, = [entry for entry in observations
+                 if entry["step_id"] == wait_step["step_id"]]
+    assert observed["source_refs"] == [{
+        "resource_id": f"external-reply:{correlation}", "version": data["version"],
+    }]
+    altered = deepcopy(accepted)
+    step_by_id(altered, wait_step["step_id"])["result"]["data"]["received_quantity"] = "3"
+    assert all(entry["step_id"] != wait_step["step_id"]
+               for entry in evidence_observations({"assignment": altered}))
+
+    capability, = [item for item in operation_capabilities(accepted)
+                   if item["operation"] == "invoice_reconciliation"]
+    assert capability["status"] == "ready"
+    assert capability["roles"]["receiving"] == [wait_step["step_id"]]
+    unbound = deepcopy(accepted)
+    step_by_id(unbound, wait_step["step_id"])["external_response"].pop("receiving_record")
+    capability, = [item for item in operation_capabilities(unbound)
+                   if item["operation"] == "invoice_reconciliation"]
+    assert "receiving" in capability["missing"]
+
+    request = _invoice_request()
+    proposal = AdaptationProposal(
+        decision="replan", reason="reconcile using the recorded receiving reply",
+        observation_ids=["receiving-accepted"], work_request=request)
+    adopted = adopt_adaptation(lifecycle, run_id, proposal)
+    assert adopted["status"] == "applied", adopted
+    _run(executor.execute(run_id))
+    final = lifecycle.get_assignment(run_id)
+    reconcile, = [step for step in final["steps"]
+                  if step["adapter"] == "invoice.reconcile"]
+    assert final["status"] == "completed"
+    assert reconcile["result"]["value"] == "270.00"
+
+
+@pytest.mark.parametrize("subject", ["purchase order PO-10", "purchase order po-1", "INV-1"])
+def test_receiving_reply_does_not_bind_a_different_po(subject):
+    from core.employee_business_outcomes import receiving_wait_purchase_order
+
+    assert receiving_wait_purchase_order([{
+        "operation": "invoice_reconciliation",
+        "correlation_id": "await-exact",
+        "fact": "receiving quantity",
+        "subject_identity": {"po_id": "PO-1", "invoice_id": "INV-1"},
+    }], correlation_id="await-exact", fact="receiving quantity",
+       subject=subject) == ""
+
 def test_invoice_role_bindings_resolve_from_evidence_shape():
     """The model names the operation; the compiler resolves mechanical roles.
 

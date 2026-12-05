@@ -21,7 +21,9 @@ from typing import Any, Dict, Iterable, List, Literal, Mapping, Optional, Sequen
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.assignment_resources import resource_binding
-from core.employee_business_outcomes import business_requirement_views
+from core.employee_business_outcomes import (
+    business_requirement_views, verified_receiving_reply_version,
+)
 from core.employee_work_requests import work_request_schemas
 
 PROPOSAL_SCHEMA = "atom-employee-work-proposal-1"
@@ -655,7 +657,10 @@ def _evidence_shapes(assignment: Mapping[str, Any]) -> Dict[str, List[Dict]]:
         if not isinstance(result, Mapping) or not result:
             continue
         adapter = str(step.get("adapter") or "")
-        if adapter.startswith((
+        if adapter == "assignment.wait":
+            if not verified_receiving_reply_version(step, result):
+                continue
+        elif adapter.startswith((
                 "quote.", "invoice.", "action.", "assignment.",
                 "deliverable.", "document.write", "presentation.",
                 "outbound.")):

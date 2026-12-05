@@ -125,6 +125,24 @@ def test_exact_identity_filters_wrong_po_and_obsolete_candidates():
         "source-invoice-wrong", "source-invoice-obsolete"}
 
 
+def test_invoice_and_receipt_vendor_fields_do_not_supply_purchase_order_evidence():
+    assignment = _assignment()
+    for step in assignment["steps"]:
+        if step["step_id"] in {"source-invoice-correct", "source-receiving"}:
+            step["result"]["data"]["vendor_id"] = "V-63"
+    capability = _invoice_capability(assignment)
+    assert capability["status"] == "ready"
+    assert capability["roles"]["purchase_order"] == ["source-po"]
+
+    assignment["steps"] = [
+        step for step in assignment["steps"] if step["step_id"] != "source-po"
+    ]
+    missing = _invoice_capability(assignment)
+    assert missing["status"] == "missing"
+    assert "purchase_order" in missing["missing"]
+    assert missing["roles"]["purchase_order"] == []
+
+
 def test_missing_required_invoice_is_a_targeted_obligation():
     capability = _invoice_capability(_assignment(include_correct_invoice=False))
     assert capability["status"] == "missing"
@@ -165,3 +183,108 @@ def test_compiler_rejects_a_wrong_invoice_even_when_bound_explicitly():
     patch = compile_work_request_patch(valid, assignment, context={})
     assert patch["add_steps"][0]["adapter"] == "invoice.reconcile"
     assert patch["add_steps"][0]["inputs"]["invoice_fields"]
+
+
+def test_verified_reconciliation_settles_only_its_unclaimed_ambiguity(monkeypatch):
+    from types import SimpleNamespace
+    from core import assignment_executor
+
+    def question(key, *, invoice="INV-SEL-77", missing=(), claim=None):
+        return {
+            "question_id": key,
+            "status": "open",
+            "kind": "missing_evidence",
+            "concept": "invoice_reconciliation",
+            "exec_claim": claim,
+            "inputs": {
+                "operation": "invoice_reconciliation",
+                "missing": list(missing),
+                "known_identities": {
+                    "invoice.invoice_id": invoice,
+                    "purchase_order.po_id": "PO-SEL-520",
+                },
+            },
+        }
+
+    record = {
+        "task_revision": {
+            "authorization": "authorized",
+            "unresolved": [
+                question("matched"),
+                question("another-invoice", invoice="INV-SEL-88"),
+                question("missing-receipt", missing=("receiving",)),
+                question("claimed", claim={"by": "peer"}),
+            ],
+        },
+    }
+    assignment = {
+        "steps": [{
+            "adapter": "invoice.reconcile",
+            "status": "applied",
+            "effect": "local",
+            "operation_id": "receipt",
+            "result": {
+                "verification": {"status": "verified"},
+                "data": {"invoice_id": "INV-SEL-77", "po_id": "PO-SEL-520"},
+            },
+        }],
+    }
+    executor = assignment_executor.AssignmentExecutor.__new__(
+        assignment_executor.AssignmentExecutor)
+    answers = []
+
+    def mutate(run_id, compute, *, rationale):
+        assert run_id == "run"
+        _, settled, *transitions = compute(record, assignment)
+        for transition in transitions:
+            answers.extend(row["question_id"] for row in transition["resolutions"])
+        return settled
+
+    executor.lifecycle = SimpleNamespace(mutate_assignment_and_task=mutate)
+    monkeypatch.setattr(assignment_executor, "derive_state", lambda *a, **kw: "completed")
+    assert executor._settle_verified_invoice_ambiguity("run") is True
+    assert answers == ["matched"]
+
+    reconcile = assignment["steps"][0]
+    reconcile["inputs"] = {"receiving": "${warehouse.data}"}
+    reconcile["depends_on"] = ["warehouse"]
+    reconcile["result"]["data"]["receiving_version"] = "receipt-version"
+    assignment["steps"].append({
+        "step_id": "warehouse",
+        "status": "applied",
+        "result": {
+            "verification": {"status": "verified", "version": "receipt-version"},
+            "data": {"po_id": "PO-SEL-520", "received_quantity": "6",
+                     "version": "different-version"},
+        },
+    })
+    assert executor._settle_verified_invoice_ambiguity("run") is True
+    assert answers == ["matched", "matched"]
+    assignment["steps"][1]["result"]["data"]["version"] = "receipt-version"
+    answers.clear()
+    assert executor._settle_verified_invoice_ambiguity("run") is True
+    assert answers == ["matched", "missing-receipt"]
+
+    reconcile["result"]["verification"]["status"] = "unknown"
+    assert executor._settle_verified_invoice_ambiguity("run") is False
+    assert answers == ["matched", "missing-receipt"]
+
+
+def test_invoice_receiving_wait_uses_quantity_despite_model_lead_time_hint():
+    from core.employee_work_requests import AwaitEvidenceRequest
+
+    assignment = _assignment()
+    assignment["steps"] = [
+        step for step in assignment["steps"] if step["step_id"] != "source-receiving"
+    ]
+    request = AwaitEvidenceRequest(
+        operation="await_evidence", fact="receiving", subject="PO-SEL-520",
+        expected_from="warehouse receiving", expected_answer_type="lead_time",
+        blocks="invoice reconciliation", blocks_operation="invoice_reconciliation",
+    )
+    patch = compile_work_request_patch(request, assignment, context={})
+    assert patch["add_steps"][0]["inputs"]["expected_answer_type"] == "quantity"
+    observation, = [
+        item for item in patch["observations"] if item["kind"] == "await_evidence"
+    ]
+    assert observation["expected_answer_type"] == "quantity"
