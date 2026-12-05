@@ -253,6 +253,13 @@ class AgentGraduationService:
             gaps.append(
                 f"Insufficient episodes ({episodes_analyzed}/{effective_min_episodes} required)"
             )
+        breakdown = result.get("breakdown")
+        threshold = breakdown.get("threshold") if isinstance(breakdown, dict) else None
+        if (not result["ready"] and type(threshold) in (int, float)
+                and raw_score < threshold):
+            gaps.append(
+                f"Readiness score {result['score']:.2f} below required {threshold * 100:.2f}"
+            )
         max_intervention = criteria.get("max_intervention_rate", 1.0)
         if result["intervention_rate"] > max_intervention:
             gaps.append(

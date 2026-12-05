@@ -26,7 +26,7 @@ from core.database import get_db
 from core.episode_lifecycle_service import EpisodeLifecycleService
 from core.episode_retrieval_service import EpisodeRetrievalService
 from core.episode_segmentation_service import EpisodeSegmentationService
-from core.models import AgentFeedback, Episode, User, UserRole
+from core.models import AgentFeedback, AgentRegistry, Episode, User, UserRole
 from core.personal_scope import resolve_tenant_id, resolve_workspace_id
 from core.promotion_policy_service import AssessmentPolicyError
 from core.security.rbac import user_meets_role
@@ -525,6 +525,23 @@ async def list_canvas_types(
     )
 
 
+def _require_feedback_episode(db: Session, actor: User, episode_id: str) -> Episode:
+    tenant_id = resolve_tenant_id(actor)
+    workspace_id = resolve_workspace_id(actor)
+    episode = db.query(Episode).filter(
+        Episode.id == episode_id, Episode.tenant_id == tenant_id,
+    ).first()
+    if episode is not None:
+        agent = db.get(AgentRegistry, episode.agent_id)
+        if (agent is not None and resolve_tenant_id(agent) == tenant_id
+                and resolve_workspace_id(agent) == workspace_id
+                and resolve_workspace_id(episode, agent) == workspace_id):
+            return episode
+    raise router.error_response(
+        error_code="EPISODE_NOT_FOUND", message="Episode not found", status_code=404,
+    )
+
+
 @router.post("/{episode_id}/feedback/submit")
 async def submit_episode_feedback(
     episode_id: str,
@@ -546,13 +563,7 @@ async def submit_episode_feedback(
     }
     """
     # Get episode
-    episode = db.query(Episode).filter(Episode.id == episode_id).first()
-    if not episode:
-        raise router.error_response(
-            error_code="EPISODE_NOT_FOUND",
-            message="Episode not found",
-            status_code=404
-        )
+    episode = _require_feedback_episode(db, current_user, episode_id)
 
     # Create feedback record (AgentFeedback is linked to the episode via the
     # episode's feedback_ids list; the model has no episode_id column).
@@ -573,7 +584,9 @@ async def submit_episode_feedback(
     # the linkage is the episode's feedback_ids list, so scope by that.
     linked_ids = list(episode.feedback_ids or []) + [feedback.id]
     all_feedback = db.query(AgentFeedback).filter(
-        AgentFeedback.id.in_(linked_ids)
+        AgentFeedback.id.in_(linked_ids),
+        AgentFeedback.agent_id == episode.agent_id,
+        AgentFeedback.tenant_id == episode.tenant_id,
     ).all()
 
     # Recalculate aggregate score
@@ -612,13 +625,7 @@ async def get_episode_feedback(
 
     GET /api/episodes/{episode_id}/feedback/list
     """
-    episode = db.query(Episode).filter(Episode.id == episode_id).first()
-    if not episode:
-        raise router.error_response(
-            error_code="EPISODE_NOT_FOUND",
-            message="Episode not found",
-            status_code=404
-        )
+    episode = _require_feedback_episode(db, current_user, episode_id)
 
     # AgentFeedback has no episode_id column — the linkage is the episode's
     # feedback_ids list (mirror of submit_episode_feedback). Querying
@@ -628,7 +635,9 @@ async def get_episode_feedback(
         return router.success_response(data={"feedbacks": [], "count": 0})
 
     feedbacks = db.query(AgentFeedback).filter(
-        AgentFeedback.id.in_(linked_ids)
+        AgentFeedback.id.in_(linked_ids),
+        AgentFeedback.agent_id == episode.agent_id,
+        AgentFeedback.tenant_id == episode.tenant_id,
     ).order_by(AgentFeedback.created_at.desc()).all()
 
     return router.success_response(

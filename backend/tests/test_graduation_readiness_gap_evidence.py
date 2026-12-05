@@ -41,7 +41,7 @@ def db_session(tmp_path):
         yield session
 
 
-def seed_intern(db, constitutional_score):
+def seed_intern(db, constitutional_score, count=12):
     """INTERN hire past the episode floor (10) with zero interventions."""
     agent = AgentRegistry(
         id=str(uuid.uuid4()),
@@ -54,7 +54,7 @@ def seed_intern(db, constitutional_score):
     )
     db.add(agent)
     base = datetime.now(timezone.utc)
-    for i in range(12):
+    for i in range(count):
         db.add(AgentEpisode(
             agent_id=agent.id,
             tenant_id="default",
@@ -73,14 +73,14 @@ def seed_intern(db, constitutional_score):
     return agent
 
 
-def readiness_for(db, agent):
+def readiness_for(db, agent, target="INTERN"):
     with patch("core.agent_graduation_service.get_lancedb_handler",
                return_value=Mock()), \
          patch("core.agent_graduation_service.POMDP_AVAILABLE", False):
         return asyncio.run(
             AgentGraduationService(db).calculate_readiness_score(
                 agent_id=agent.id,
-                target_maturity="INTERN",
+                target_maturity=target,
             )
         )
 
@@ -120,3 +120,11 @@ class TestConstitutionalGapEvidenceRule:
         result = readiness_for(db_session, seed_intern(db_session, 0.9))
 
         assert not any("Constitutional" in g for g in result["gaps"])
+
+    def test_overall_score_gap_is_visible_at_the_episode_floor(self, db_session):
+        agent = seed_intern(db_session, None, count=50)
+        result = readiness_for(db_session, agent, target="AUTONOMOUS")
+
+        assert result["episode_count"] == 50
+        assert not result["ready"]
+        assert result["gaps"] == ["Readiness score 90.77 below required 95.00"]

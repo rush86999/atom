@@ -268,6 +268,21 @@ class TestReadinessTenantScoping:
         # gap, not a silent pass — the supervisor reads these gaps.
         assert any("Insufficient episodes" in g for g in result["gaps"])
 
+    def test_other_workspace_history_does_not_count_after_agent_moves(self, db_session):
+        agent = make_agent(db_session, tenant_id="tenant-1", workspace_id="workspace-1")
+        make_episodes(db_session, agent, tenant_id="tenant-1", count=3)
+        legacy, current, former = db_session.query(AgentEpisode).all()
+        current.workspace_id = "workspace-1"
+        former.workspace_id = "workspace-2"
+        db_session.commit()
+
+        result = EpisodeService(db_session).get_graduation_readiness(
+            agent_id=agent.id, tenant_id="tenant-1", target_level="supervised",
+        )
+
+        assert legacy.workspace_id is None
+        assert result.episodes_analyzed == 2
+
     def test_service_readiness_rejects_foreign_tenant_and_workspace(self, db_session):
         agent = make_agent(
             db_session,
