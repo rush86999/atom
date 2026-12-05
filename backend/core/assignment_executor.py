@@ -3353,6 +3353,81 @@ class AssignmentExecutor:
         self._persist_assignment(
             run_id, assignment, "applied source needs reauthorization")
 
+    def _settle_verified_invoice_ambiguity(self, run_id: str) -> bool:
+        """Settle obsolete evidence questions for an exact verified invoice."""
+        def compute(record, assignment):
+            if derive_state(
+                assignment,
+                task_authorization=(record.get("task_revision") or {}).get(
+                    "authorization", "read_only"),
+            ) != "completed":
+                return assignment, False
+            verified = set()
+            verified_receiving = set()
+            for step in assignment.get("steps") or []:
+                if (step.get("adapter") != "invoice.reconcile"
+                        or step.get("status") != "applied"
+                        or step.get("effect") != "local"
+                        or not step.get("operation_id")):
+                    continue
+                result = step.get("result") or {}
+                if (result.get("verification") or {}).get("status") != "verified":
+                    continue
+                data = result.get("data") or {}
+                po_id, invoice_id = data.get("po_id"), data.get("invoice_id")
+                if not (po_id and invoice_id):
+                    continue
+                identity = (po_id, invoice_id)
+                verified.add(identity)
+                receiving_ref = (step.get("inputs") or {}).get("receiving")
+                receiving_version = data.get("receiving_version")
+                for dependency in step.get("depends_on") or []:
+                    if receiving_ref != f"${{{dependency}.data}}":
+                        continue
+                    receiving = step_by_id(assignment, dependency) or {}
+                    proof = receiving.get("result") or {}
+                    observation = proof.get("data") or {}
+                    verification = proof.get("verification") or {}
+                    if (receiving.get("status") == "applied"
+                            and verification.get("status") == "verified"
+                            and receiving_version
+                            and receiving_version == observation.get("version")
+                            == verification.get("version")
+                            and observation.get("po_id") == po_id
+                            and observation.get("received_quantity") not in (None, "")):
+                        verified_receiving.add(identity)
+            resolutions = []
+            for question in open_unresolved_questions(record):
+                inputs = question.get("inputs") or {}
+                identities = inputs.get("known_identities") or {}
+                identity = (identities.get("purchase_order.po_id"),
+                            identities.get("invoice.invoice_id"))
+                if (question.get("kind") == "missing_evidence"
+                        and question.get("concept") == "invoice_reconciliation"
+                        and question.get("question_id")
+                        and not question.get("exec_claim")
+                        and inputs.get("operation") == "invoice_reconciliation"
+                        and (
+                            (inputs.get("missing") == [] and identity in verified)
+                            or (inputs.get("missing") == ["receiving"]
+                                and identity in verified_receiving)
+                        )):
+                    resolutions.append({
+                        "question_id": question["question_id"],
+                        "resolution": "Reconciled the exact invoice and purchase order "
+                                      "against verified receiving evidence.",
+                    })
+            if not resolutions:
+                return assignment, False
+            return assignment, True, {
+                "kind": "record_unresolved",
+                "requested_change": "settle obsolete invoice-evidence question",
+                "resolutions": resolutions,
+            }
+
+        return self.lifecycle.mutate_assignment_and_task(
+            run_id, compute, rationale="settle verified invoice evidence")
+
     async def execute(
         self,
         run_id: str,
@@ -3433,6 +3508,11 @@ class AssignmentExecutor:
                 # has failed; only the branch is blocked.
                 state = "running"
             if state == "completed" and open_unresolved_questions(record):
+                if (any(step.get("adapter") == "invoice.reconcile"
+                        and step.get("status") == "applied"
+                        for step in assignment.get("steps") or [])
+                        and self._settle_verified_invoice_ambiguity(run_id)):
+                    continue
                 # A wait is not completion. An independent branch may have
                 # finished and retained its receipt, but the job still owes a
                 # targeted answer before its final deliverable can be called
@@ -5906,6 +5986,15 @@ class AssignmentExecutor:
             typed_binding = bool(waiting.get("typed_binding"))
             expected_type = str(
                 waiting.get("expected_answer_type") or "").strip()
+            receiving_order = ""
+            if typed_binding:
+                from core.employee_business_outcomes import receiving_wait_purchase_order
+
+                receiving_order = receiving_wait_purchase_order(
+                    current.get("business_requirements") or [],
+                    correlation_id=correlation_id, fact=fact, subject=subject)
+                if receiving_order:
+                    expected_type = "quantity"
             reply_value = value if value not in (None, "") else response
 
             def conflict_entry(reason, message, **extra):
@@ -6112,8 +6201,7 @@ class AssignmentExecutor:
                 "subject": subject,
                 "party": str(waiting.get("party") or ""),
                 "typed_binding": bool(waiting.get("typed_binding")),
-                "expected_answer_type": str(
-                    waiting.get("expected_answer_type") or ""),
+                "expected_answer_type": expected_type,
                 "response": _bounded(response, 2000),
                 "source": _bounded(source, 200),
                 "evidence": _bounded(evidence, 500),
@@ -6123,6 +6211,12 @@ class AssignmentExecutor:
                 "material_sha256": digest,
                 "at": accepted_at,
             }
+            if receiving_order:
+                item["external_response"]["receiving_record"] = {
+                    "po_id": receiving_order,
+                    "received_quantity": str(parsed),
+                    "version": digest,
+                }
             if fact_confirmation:
                 item["external_response"]["fact_confirmation"] = (
                     fact_confirmation)
@@ -9190,6 +9284,7 @@ class AssignmentExecutor:
             "provider_ref": result.get("provider_ref"),
             "remote_id": result.get("remote_id"),
             "rows": result.get("rows"),
+            "row_numbers": result.get("row_numbers"),
             "line_items": result.get("line_items"),
             "schema": result.get("schema"),
             "text": result.get("text"),
@@ -10036,7 +10131,9 @@ async def _assignment_wait(
     response = step.get("external_response")
     if isinstance(response, dict) and response:
         fact = str(inputs.get("fact") or "").strip()
-        value = response.get("value")
+        receiving = response.get("receiving_record")
+        receiving = receiving if isinstance(receiving, dict) else {}
+        value = receiving.get("received_quantity", response.get("value"))
         confirmation = response.get("fact_confirmation") if isinstance(
             response.get("fact_confirmation"), dict) else {}
         confirmed_values = confirmation.get("values") or []
@@ -10044,7 +10141,19 @@ async def _assignment_wait(
             value = confirmed_values[0]
         if value in (None, ""):
             value = response.get("response")
+        resource = str(response.get("source") or "")
+        version = str(response.get("correlation_id") or "")
+        source_proof = {}
+        if receiving:
+            resource = f"external-reply:{version}"
+            version = receiving["version"]
+            source_proof = {
+                "resource_id": resource,
+                "source_version": version,
+                "coverage": {"complete": True, "known": True, "truncated": False},
+            }
         return {
+            **source_proof,
             "status": "applied",
             "summary": f"received {fact or 'the awaited fact'}",
             "value": value,
@@ -10052,11 +10161,12 @@ async def _assignment_wait(
                 "fact": fact,
                 "subject": str(inputs.get("subject") or ""),
                 "value": value,
+                **receiving,
             },
             "verification": {
                 "status": "verified",
-                "resource_id": str(response.get("source") or ""),
-                "version": str(response.get("correlation_id") or ""),
+                "resource_id": resource,
+                "version": version,
             },
             "evidence": [{
                 "kind": "external_response",
@@ -11081,15 +11191,15 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
             "next_retrieval": "read the schema and confirm the mapping",
             "kind": "missing_evidence",
         })
-    records: List[Dict[str, Any]] = []
-    for values in rows[header_row:]:
+    records: List[tuple[int, Dict[str, Any]]] = []
+    for row_number, values in enumerate(rows[header_row:], start=header_row + 1):
         record = {
             header[index]: value
             for index, value in enumerate(values)
             if index < len(header) and header[index]
         }
         if any(value not in (None, "") for value in record.values()):
-            records.append(record)
+            records.append((row_number, record))
     filters = inputs.get("filters") or []
     for predicate in filters:
         if not isinstance(predicate, dict):
@@ -11122,7 +11232,7 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
                 return left <= right
             return False
 
-        records = [record for record in records
+        records = [(row_number, record) for row_number, record in records
                    if _matches(record.get(field))]
     limit = max(1, min(int(inputs.get("max_rows") or 500), 5000))
     content_hash = _sha256_file(path)
@@ -11147,18 +11257,21 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
         "summary": (
             f"read {min(len(records), limit)} of {len(records)} matching "
             f"record(s) from {sheet.title}"),
-        "rows": _json_safe(records[:limit]),
+        "rows": _json_safe([record for _, record in records[:limit]]),
+        "row_numbers": [row_number for row_number, _ in records[:limit]],
         "schema": [{"column": column} for column in header if column],
         "matched_count": len(records),
         "truncated": truncated,
         "source_version": source_version,
         "sha256": content_hash,
+        "content_sha256": content_hash,
         "resource_id": resource_id,
         "coverage": coverage,
         "verification": {
             "status": "verified",
             "resource_id": resource_id,
             "version": version,
+            "sheet": sheet.title,
             "coverage": coverage,
         },
         "evidence": [{
