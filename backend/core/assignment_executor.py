@@ -3353,6 +3353,58 @@ class AssignmentExecutor:
         self._persist_assignment(
             run_id, assignment, "applied source needs reauthorization")
 
+    def _settle_verified_invoice_ambiguity(self, run_id: str) -> bool:
+        """Settle obsolete evidence ambiguity for an exact verified invoice."""
+        def compute(record, assignment):
+            if derive_state(
+                assignment,
+                task_authorization=(record.get("task_revision") or {}).get(
+                    "authorization", "read_only"),
+            ) != "completed":
+                return assignment, False
+            verified = set()
+            for step in assignment.get("steps") or []:
+                if (step.get("adapter") != "invoice.reconcile"
+                        or step.get("status") != "applied"
+                        or step.get("effect") != "local"
+                        or not step.get("operation_id")):
+                    continue
+                result = step.get("result") or {}
+                if (result.get("verification") or {}).get("status") != "verified":
+                    continue
+                data = result.get("data") or {}
+                po_id, invoice_id = data.get("po_id"), data.get("invoice_id")
+                if po_id and invoice_id:
+                    verified.add((po_id, invoice_id))
+            resolutions = []
+            for question in open_unresolved_questions(record):
+                inputs = question.get("inputs") or {}
+                identities = inputs.get("known_identities") or {}
+                identity = (identities.get("purchase_order.po_id"),
+                            identities.get("invoice.invoice_id"))
+                if (question.get("kind") == "missing_evidence"
+                        and question.get("concept") == "invoice_reconciliation"
+                        and question.get("question_id")
+                        and not question.get("exec_claim")
+                        and inputs.get("operation") == "invoice_reconciliation"
+                        and inputs.get("missing") == []
+                        and identity in verified):
+                    resolutions.append({
+                        "question_id": question["question_id"],
+                        "resolution": "Reconciled the exact invoice and purchase order "
+                                      "against verified receiving evidence.",
+                    })
+            if not resolutions:
+                return assignment, False
+            return assignment, True, {
+                "kind": "record_unresolved",
+                "requested_change": "settle obsolete invoice-evidence ambiguity",
+                "resolutions": resolutions,
+            }
+
+        return self.lifecycle.mutate_assignment_and_task(
+            run_id, compute, rationale="settle verified invoice evidence")
+
     async def execute(
         self,
         run_id: str,
@@ -3433,6 +3485,11 @@ class AssignmentExecutor:
                 # has failed; only the branch is blocked.
                 state = "running"
             if state == "completed" and open_unresolved_questions(record):
+                if (any(step.get("adapter") == "invoice.reconcile"
+                        and step.get("status") == "applied"
+                        for step in assignment.get("steps") or [])
+                        and self._settle_verified_invoice_ambiguity(run_id)):
+                    continue
                 # A wait is not completion. An independent branch may have
                 # finished and retained its receipt, but the job still owes a
                 # targeted answer before its final deliverable can be called
