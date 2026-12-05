@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
+from core.assignment_executor import NeedsContext
 from core.assignment_plan import canonical_sha256, step_by_id
 from core.assignment_readiness import evaluate_step_readiness
 from core.employee_money_terms import (
@@ -47,6 +49,7 @@ from core.quote_discount import (
     discount_rules_from_text,
     discount_source_ref,
 )
+from core.quote_rows import current_quote_rows
 
 _DOCUMENT_READ_ADAPTERS = frozenset({"document.read", "document.text"})
 
@@ -421,7 +424,8 @@ def _evidence_source_ref(result: Mapping[str, Any]) -> Dict[str, Any]:
         result.get("source"), Mapping) else {}
     return {
         "resource_id": str(
-            result.get("resource_id") or source.get("resource_id") or ""),
+            verification.get("resource_id") or result.get("resource_id")
+            or source.get("resource_id") or ""),
         "dataset_name": str(
             result.get("dataset_name") or source.get("dataset_name") or ""),
         "source_version": str(
@@ -432,7 +436,9 @@ def _evidence_source_ref(result: Mapping[str, Any]) -> Dict[str, Any]:
             or source.get("sha256") or source.get("content_sha256")
             or result.get("content_hash")
             or result.get("source_version") or ""),
-        "sheet": str(result.get("sheet") or source.get("sheet") or ""),
+        "sheet": str(
+            verification.get("sheet") or result.get("sheet")
+            or source.get("sheet") or ""),
     }
 
 
@@ -517,12 +523,99 @@ def _document_discount_evidence(
     return rules, sources
 
 
+def _select_scoped_quote_source(
+    request: QuoteCalculationRequest, assignment: Mapping[str, Any],
+) -> tuple[QuoteCalculationRequest, dict[str, str] | None]:
+    """Bind a current exact-item quote to one verified eligible register."""
+    objective = str(assignment.get("objective") or "")
+    if not re.search(
+        r"\b(?:active|current) (?:approved )?(?:entry|price)\b"
+        r"|\bexclude superseded\b", objective, re.IGNORECASE,
+    ):
+        return request, None
+
+    def identifiers(label: str) -> set[str]:
+        return {
+            value for value in re.findall(
+                rf"\b(?:{label})\s*[:#]?\s+([A-Za-z0-9][A-Za-z0-9_-]*)",
+                objective, re.IGNORECASE)
+            if any(character.isdigit() for character in value)
+        }
+
+    items = identifiers(r"item(?: id)?|sku")
+    suppliers = identifiers(r"supplier(?: id)?|vendor(?: id)?")
+    if len(items) != 1 or len(suppliers) != 1:
+        return request, None
+    item, = items
+    supplier, = suppliers
+
+    eligible = []
+    item_column = request.columns.item_id
+    for step in assignment.get("steps") or []:
+        step_id = str(step.get("step_id") or "")
+        if not step_id or step.get("status") != "applied":
+            continue
+        result = step.get("result") or {}
+        rows = result.get("rows")
+        if not isinstance(rows, list):
+            continue
+        try:
+            _require_verified(assignment, step_id)
+        except WorkRequestCompileError:
+            continue
+        candidates = [item_column]
+        available = _columns(result)
+        if item_column == item and item_column not in available:
+            # A model may repeat the exact objective identity instead of the
+            # header. Repair only from verified item-identity columns.
+            candidates = [
+                column for column in available
+                if _await_key(column) in {"item", "item id", "sku", "product", "product id"}
+            ]
+        for candidate in candidates:
+            scope = {"item_column": candidate, "item": item, "supplier": supplier}
+            try:
+                selected = current_quote_rows(rows, **scope)
+            except NeedsContext as exc:
+                raise WorkRequestCompileError(
+                    f'{exc.gap["reason"]}; {exc.gap["question"]}') from exc
+            eligible.extend((step_id, scope) for _ in selected)
+    if len(eligible) != 1:
+        raise WorkRequestCompileError(
+            "Current quote requires exactly one verified source for the "
+            "requested item and supplier; confirm the active price register.")
+    (step_id, scope), = eligible
+    available = _columns(_step_result(assignment, step_id))
+    columns = request.columns.model_dump(exclude_none=True)
+    columns["item_id"] = scope["item_column"]
+    semantic_headers = {
+        "quantity": {"quantity", "qty", "units"},
+        "unit_price": {"unit price", "price", "approved price", "approved cost"},
+        "currency": {"currency", "currency code"},
+    }
+    for role, names in semantic_headers.items():
+        if columns.get(role) in available:
+            continue
+        candidates = [column for column in available if _await_key(column) in names]
+        if len(candidates) == 1:
+            columns[role] = candidates[0]
+        elif len(candidates) > 1:
+            raise WorkRequestCompileError(
+                f"current quote has ambiguous {role!r} columns in verified evidence")
+    return request.model_copy(update={
+        "source_step_id": step_id,
+        "columns": request.columns.model_copy(update=columns),
+    }), scope
+
+
 def _quote_patch(
 
     request: QuoteCalculationRequest,
     assignment: Mapping[str, Any],
     context: Mapping[str, Any],
 ) -> Dict[str, Any]:
+    request, current_price_scope = _select_scoped_quote_source(
+        request, assignment)
     result = _step_result(assignment, request.source_step_id)
     # Governed business operations always require verified evidence; this is
     # a server policy, not a model-selectable option.
@@ -583,6 +676,7 @@ def _quote_patch(
             continue
         inputs = step.get("inputs") or {}
         if (str(inputs.get("rows") or "") == rows_ref
+                and inputs.get("current_price_scope") == current_price_scope
                 and dict(inputs.get("columns") or {}) == dict(columns)
                 and _discount_signature(
                     inputs.get("discount_rules") or [])
@@ -604,8 +698,11 @@ def _quote_patch(
         raise WorkRequestCompileError(
             f"quote currency {request.currency!r} does not match the "
             f"accepted teaching currency {quote_currency!r}")
+    source_rows = result.get("rows") or []
+    if current_price_scope is not None:
+        source_rows = current_quote_rows(source_rows, **current_price_scope)
     sample_rows = [
-        row for row in (result.get("rows") or [])
+        row for row in source_rows
         if isinstance(row, Mapping)
     ][:25]
     resolved_columns = _resolve_quote_columns(
@@ -763,6 +860,19 @@ def _quote_patch(
         "columns": columns,
         "defaults": {"currency": quote_currency},
     }
+    source_ref = _evidence_source_ref(result)
+    map_inputs["source_identity"] = {
+        key: value for key, value in {
+            "resource_id": source_ref["resource_id"],
+            "version": source_ref["source_version"],
+            "sha256": source_ref["sha256"],
+            "sheet": source_ref["sheet"],
+        }.items() if value
+    }
+    if result.get("row_numbers") is not None:
+        map_inputs["row_numbers"] = f"${{{request.source_step_id}.row_numbers}}"
+    if current_price_scope is not None:
+        map_inputs["current_price_scope"] = current_price_scope
     if discount_rules:
         patch["observations"].append({
             "kind": "document_discount_evidence",

@@ -10,7 +10,7 @@ import pytest
 import core.assignment_invoice  # noqa: F401,E402
 import core.assignment_quote  # noqa: F401,E402
 import core.quote_rows  # noqa: F401,E402
-from core.assignment_executor import NeedsContext
+from core.assignment_executor import NeedsContext, _workbook_read
 from core.assignment_quote import _quote_calculate
 from core.assignment_plan import (
     new_assignment, new_step, new_teaching_snapshot, step_by_id,
@@ -103,12 +103,37 @@ def _quote_request():
         reason="compute the exact quote from accepted rows and terms")
 
 
-@pytest.mark.parametrize("margin", [None, "0.20"])
+@pytest.mark.parametrize("margin, mixed_register", [
+    (None, False), ("0.20", False), (None, True),
+])
 def test_quote_request_compiles_and_executes_from_full_evidence(
-        env, source_authority, tmp_path, monkeypatch, margin):
+        env, source_authority, tmp_path, monkeypatch, margin, mixed_register):
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
-    read = bind_applied_read(
-        _verified_quote_evidence(), source_authority, "heldout-prices.json")
+    read = _verified_quote_evidence()
+    objective = "Quote the held-out request"
+    if mixed_register:
+        objective = "Quote item ITEM-7 from supplier SUP-7 at the active price."
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Prices"
+        sheet.append(["Item", "Supplier", "Status", "Qty", "Price", "Currency"])
+        sheet.append(["ITEM-70", "SUP-7", "active", 2, 100, "CAD"])
+        sheet.append(["ITEM-7", "SUP-7", "superseded", 2, 170, "USD"])
+        sheet.append([None] * 6)
+        sheet.append(["ITEM-7", "SUP-7", "active", 2, 100, "USD"])
+        price_path = tmp_path / "prices.xlsx"
+        workbook.save(price_path)
+        read["result"] = _run(_workbook_read({
+            "path": str(price_path), "sheet": "Prices",
+            "resource_binding": {"resource_id": "heldout-prices"},
+        }, {}))
+        assert read["result"]["row_numbers"] == [2, 3, 5]
+        read = source_authority.bind_path(
+            read, price_path, resource_id="heldout-prices")
+    else:
+        read = bind_applied_read(read, source_authority, "heldout-prices.json")
     teaching = _terms_teaching()
     request = _quote_request()
     if margin is not None:
@@ -122,7 +147,7 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
         "requested_output_deliverable_id": "customer-quote",
     } if margin is not None else {})
     plan = new_assignment(
-        objective="Quote the held-out request",
+        objective=objective,
         employee_id="employee-1", workspace_id="ws_assign",
         tenant_id="tenant_assign", steps=[read],
         teaching_snapshot=teaching,
@@ -154,6 +179,17 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
     calc = step_by_id(assignment, patch["add_steps"][1]["step_id"])
     assert calc["status"] == "applied"
     expected = "462.50" if margin is not None else "370.00"
+    if mixed_register:
+        expected = "220.00"
+        mapper = step_by_id(assignment, patch["add_steps"][0]["step_id"])
+        line, = mapper["result"]["line_items"]
+        assert line["source_ref"] == {
+            "resource_id": "heldout-prices",
+            "version": read["result"]["verification"]["version"],
+            "sha256": read["result"]["sha256"],
+            "sheet": "Prices",
+            "row": 5,
+        }
     assert Decimal(str(calc["result"]["value"])) == Decimal(expected)
     if margin is not None:
         assert calc["result"]["calculation_receipt"]["landed_cost"] == "370.00"
@@ -839,3 +875,100 @@ def test_valid_cad_twin_executes_without_relabelling(env, source_authority):
     assert calculate["result"]["value"] == "370.00"
     assert (calculate["result"].get("currency")
             or calculate["result"].get("unit")) == "CAD"
+
+
+@pytest.mark.parametrize("active_count", [0, 1, 2])
+@pytest.mark.parametrize("item_field, quantity_field, price_field", [
+    ("Item", "Qty", "Price"), ("ITEM-7", "3", "$10.99"),
+])
+def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count, item_field, quantity_field, price_field):
+    request = _quote_request()
+    request = request.model_copy(update={
+        "source_step_id": "stale",
+        "columns": request.columns.model_copy(update={
+            "item_id": item_field, "quantity": quantity_field, "unit_price": price_field,
+        }),
+    })
+
+    def register(step_id, item, status):
+        step = _verified_quote_evidence()
+        step["step_id"] = step_id
+        step["result"]["rows"] = [{
+            "Item": item, "Qty": 1, "Price": 50, "Currency": "USD",
+            "Supplier": "SUP-7", "Status": status,
+        }]
+        return step
+
+    assignment = _quote_assignment(_terms_teaching(), read=register(
+        "stale", "ITEM-7", "superseded"))
+    assignment["objective"] = (
+        "Quote exact item ITEM-7 from supplier SUP-7. Use the active approved entry."
+    )
+    assignment["steps"].append(register("similar", "ITEM-70", "active"))
+    assignment["steps"].extend(
+        register(f"current-{i}", "ITEM-7", "active") for i in range(active_count)
+    )
+    if active_count != 1:
+        with pytest.raises(WorkRequestCompileError, match="exactly one verified source"):
+            compile_work_request_patch(request, assignment)
+    else:
+        patch = compile_work_request_patch(request, assignment)
+        mapper = next(step for step in patch["add_steps"]
+                      if step["adapter"] == "quote.lines_from_rows")
+        assert mapper["depends_on"] == ["current-0"]
+        assert mapper["inputs"]["columns"] == {
+            "item_id": "Item", "quantity": "Qty", "unit_price": "Price",
+            "currency": "Currency",
+        }
+
+
+@pytest.mark.parametrize("extra", [
+    None, {"Status": "active"}, {"Status": ""}, {"Price Status": "superseded"},
+    {"Vendor": "SUP-8"},
+])
+def test_current_quote_mixed_register_retains_only_the_exact_active_row(extra):
+    import asyncio
+
+    read = _verified_quote_evidence()
+    active = {
+        "Item": "ITEM-7", "Supplier": "SUP-7", "Status": "active",
+        "Qty": 1, "Price": 50, "Currency": "USD", "__row": 4,
+    }
+    read["result"]["rows"] = [
+        {**active, "Item": "ITEM-70", "Currency": "CAD", "__row": 2},
+        {**active, "Status": "superseded", "Price": 99, "__row": 3},
+        active,
+        {**active, "Supplier": "SUP-8", "Price": 101, "__row": 5},
+    ]
+    if extra is not None:
+        read["result"]["rows"].append({**active, **extra, "__row": 6})
+    assignment = _quote_assignment(_terms_teaching(), read=read)
+    assignment["objective"] = (
+        "Quote item ITEM-7 from supplier SUP-7 at the active approved price."
+    )
+    request = _quote_request()
+    if extra is not None:
+        reason = ("exactly one verified source" if extra == {"Status": "active"}
+                  else "missing or conflicting status or supplier")
+        with pytest.raises(WorkRequestCompileError, match=reason):
+            compile_work_request_patch(request, assignment)
+        return
+
+    patch = compile_work_request_patch(request, assignment)
+    mapper = next(step for step in patch["add_steps"]
+                  if step["adapter"] == "quote.lines_from_rows")
+    inputs = {**mapper["inputs"], "rows": read["result"]["rows"]}
+    mapped = asyncio.run(core.quote_rows._lines_from_rows(inputs, {}))
+    assert mapped["selected_count"] == 1
+    line, = mapped["line_items"]
+    assert line["unit_price"] == "50"
+    assert line["source_ref"]["row"] == 4
+    for rows in (
+        inputs["rows"] + [active],
+        inputs["rows"] + [{**active, "Status": ""}],
+        inputs["rows"] + [{**active, "Price Status": "superseded"}],
+        inputs["rows"][:2],
+    ):
+        with pytest.raises(NeedsContext):
+            asyncio.run(core.quote_rows._lines_from_rows(
+                {**inputs, "rows": rows}, {}))
