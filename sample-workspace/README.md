@@ -15,14 +15,14 @@ make sample
 The loader uses only the public product API:
 
 1. sign in as the local admin;
-2. create/reuse **Sample Quote Analyst** in the authenticated scope;
-3. upload `sample_quote.csv` through the normal document path;
+2. upload `sample_quote.csv` and resolve its exact catalog revision;
+3. create or reuse **Sample Quote Analyst** in the authenticated scope;
 4. record two editable lessons — the quote method and the document format;
 5. start one assignment: sum `Price`, cite the source, render a DOCX;
 6. resolve the single compatible `Price` mapping if the planner asks.
 
-It prints the completed run id, result (`232990.00`) and the artifact download
-URL. Open **Assignments** at http://localhost:3001 to inspect the run, or
+The loader verifies the downloaded DOCX against the saved digest before
+printing the completed run ID, result (`232990.00`) and download URL. Open **Assignments** at http://localhost:3001 to inspect the run, or
 **Agents → Sample Quote Analyst → Training** to edit the lessons and run new
 work.
 
