@@ -2,6 +2,12 @@
 
 Snapshot taken around **13:37 UTC**. The user requested this handoff with about 5% Codex usage remaining. Continue the active goal across chats and use this as an index into the evidence. The steady-state objective is to complete and verify all Atom product goals, keep verified work on the remote, and merge eligible pull requests. Use the configured ZCode CLI with GLM Flash and OpenCode Go with DeepSeek Flash when available. Keep usage conservative.
 
+## Follow-through after the snapshot
+
+- #1215 merged as `ebf837be3` after 17/17 trusted exact-head checks. The squash tree matched the independently reviewed integration. Keep #1035 open until its distinct work and qualification evidence are reconciled.
+- #1196 now points to `c3843fe84`. The merge preserves both the current receiving prerequisite check and the freight authority check. The assignment-route and adaptation suites passed 99 tests on Python 3.11. Fresh hosted checks and live freight answer-to-quote evidence are still due. Local test log is `/private/tmp/atom-freight-reconcile-dec5-tests.log`.
+- #1214 still had 16/17 checks with backend pending. The recomputed tree against `ebf837be3` only changes README and preserves the previously reviewed README bytes. Updated guard is `/private/tmp/atom-agent-cli/pr1214-b31a98e4f-on-ebf837be3.zsh`.
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.
