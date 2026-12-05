@@ -75,5 +75,41 @@
       "teaching_records"
     ],
     "scope": "Test wrapper discarded the successful launch response before the loader could read it. The original full API had already completed the assignment. A normal second invocation recovered the original and checked the document digest."
+  },
+  "discarded_response_and_backend_restart": {
+    "distinct_backend_processes": true,
+    "first_response_discarded": true,
+    "same_run_after_restart": true,
+    "verified_document": true,
+    "value": "232990.00",
+    "before": [
+      1,
+      1,
+      0,
+      1,
+      2
+    ],
+    "after_first": [
+      1,
+      2,
+      1,
+      1,
+      2
+    ],
+    "after_retry": [
+      1,
+      2,
+      1,
+      1,
+      2
+    ],
+    "count_order": [
+      "agents",
+      "assignments",
+      "episodes",
+      "sources",
+      "teaching_records"
+    ],
+    "scope": "The first sample launch completed in one backend process and the client discarded its success response. That process stopped before a second backend started with the same disposable database and artifact root. The second normal invocation verified the original DOCX."
   }
 }
