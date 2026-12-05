@@ -2574,9 +2574,16 @@ async def _advance_employee_work(
                     entry["next_retrieval"] = (
                         chosen.get("question_hint")
                         or entry["next_retrieval"])
-                await _record_information_wait(
+                added = await _record_information_wait(
                     executor, run_id, [entry])
-            round_record["clarification"] = clarification
+                round_record["clarification"] = clarification
+                if (added and chosen
+                        and proposal_result.get("failure_stage") == "wait_choice_policy"
+                        and any(item.get("operation") != chosen.get("operation")
+                                for item in ready_operations)):
+                    # Only a newly persisted scoped question permits a
+                    # subsequent round, within the original request budget.
+                    continue
             break
         if proposal.get("decision") not in ("replan", "work_request"):
             break
