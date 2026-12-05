@@ -46,3 +46,12 @@ test("reload recovers the marker through the read-only owner endpoint", async ()
   expect(await screen.findByText("[atom-reply:opaque-marker]")).toBeInTheDocument();
   expect(recover).toHaveBeenCalledWith("run-1", "q-1");
 });
+
+test("a bound lead-time reply shows the required day convention", async () => {
+  jest.mocked(recoverAssignmentReplySource).mockResolvedValueOnce({ ...response, answer_kind: "text" });
+  render(<AssignmentReplySource {...props} replySourceBound expectedAnswerKind="text"
+    answerExample="Answer: 7 business days" />);
+  fireEvent.click(screen.getByRole("button", { name: "Recover reply marker" }));
+  expect(await screen.findByText("Answer: 7 business days")).toBeInTheDocument();
+  expect(screen.getByText(/State business or calendar days explicitly/)).toBeInTheDocument();
+});

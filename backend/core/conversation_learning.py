@@ -39,6 +39,7 @@ from core.assignment_plan import canonical_sha256
 from core.employee_money_terms import (
     ROLE_CURRENCY,
     ROLE_FREIGHT_AMOUNT,
+    ROLE_GROSS_MARGIN,
     ROLE_TAX_AMOUNT,
     ROLE_TAX_EXEMPTION,
     ROLE_TAX_RATE,
@@ -176,6 +177,7 @@ def _norm(value: Any) -> str:
 _COMMERCIAL_TERM_ROLES = {
     "currency": ROLE_CURRENCY,
     "freight": ROLE_FREIGHT_AMOUNT,
+    "gross_margin": ROLE_GROSS_MARGIN,
     "tax_rate": ROLE_TAX_RATE,
     "tax_amount": ROLE_TAX_AMOUNT,
     "tax_basis": ROLE_TAX_EXEMPTION,
@@ -227,7 +229,7 @@ def normalize_commercial_terms(raw: Any) -> Dict[str, Dict[str, str]]:
         {"freight": {"value": "12.50", "currency": "USD"},
          "tax_rate": {"value": "0.20"}}
 
-    Only the five canonical keys are accepted, each term is a bounded record
+    Each canonical key accepts a bounded record
     whose only fields are ``value`` and (for money) ``currency``. Provenance,
     formulas, validity windows and role overrides are deliberately refused:
     the reviewed candidate, its source provenance and the existing

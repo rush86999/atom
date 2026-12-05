@@ -16,16 +16,22 @@ export function AssignmentReplySource({
   questionId,
   taskVersion,
   replySourceBound,
+  expectedAnswerKind,
+  answerExample,
+  onBound,
 }: {
   runId: string;
   questionId: string;
   taskVersion: number;
   replySourceBound?: boolean;
+  expectedAnswerKind?: "text" | "number" | "boolean";
+  answerExample?: string;
+  onBound?: () => void;
 }) {
   const [mailboxes, setMailboxes] = useState<Mailbox[] | null>(null);
   const [connection, setConnection] = useState("");
   const [sender, setSender] = useState("");
-  const [kind, setKind] = useState("text");
+  const [kind, setKind] = useState(expectedAnswerKind || "text");
   const [deadline, setDeadline] = useState("");
   const [pending, setPending] = useState<AssignmentReplySourceInput | null>(null);
   const [result, setResult] = useState<{ correlation_token: string; expires_at: string; answer_kind: string } | null>(null);
@@ -51,6 +57,7 @@ export function AssignmentReplySource({
     try {
       const saved = await bindAssignmentReplySource(runId, questionId, input);
       setResult({ ...saved, answer_kind: input.answer_kind });
+      onBound?.();
     } catch {
       setError("Reply setup could not be confirmed. Retry the same setup or reload the assignment.");
     } finally {
@@ -77,7 +84,11 @@ export function AssignmentReplySource({
         <>
           <p>Ask the sender to include this marker in the reply subject.</p>
           <code className="select-all break-all">[atom-reply:{result.correlation_token}]</code>
-          <p>Start the reply with <code>Answer: </code> followed by the {result.answer_kind} answer.</p>
+          {answerExample ? (
+            <p>State business or calendar days explicitly. For example, <code>{answerExample}</code>.</p>
+          ) : (
+            <p>Start the reply with <code>Answer: </code> followed by the {result.answer_kind} answer.</p>
+          )}
           <p>Reply deadline {new Date(result.expires_at).toLocaleString()}</p>
         </>
       ) : pending ? (
@@ -122,7 +133,7 @@ export function AssignmentReplySource({
             <input className={field} type="email" required value={sender} onChange={(event) => setSender(event.target.value)} />
           </label>
           <label>Answer type
-            <select className={field} value={kind} onChange={(event) => setKind(event.target.value)}>
+            <select className={field} value={kind} disabled={Boolean(expectedAnswerKind)} onChange={(event) => setKind(event.target.value as typeof kind)}>
               <option value="text">Text</option>
               <option value="number">Number</option>
               <option value="boolean">True or false</option>

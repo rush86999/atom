@@ -58,7 +58,7 @@ async def test_dispatch_native_backend_resolves_data(fake_async_service, monkeyp
         dispatch_mod, "_load_token_row", lambda tenant_id, service, db: None
     )
     async def fake_resolve(service, action, tenant_id=None, db=None):
-        return ("native", None)
+        return ("native", None, None)
 
     monkeypatch.setattr(dispatch_mod, "resolve_backend", fake_resolve)
 

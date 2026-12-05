@@ -12,6 +12,7 @@ export interface LearningReferenceCandidate {
 export type LearningCommercialTermKey =
   | "currency"
   | "freight"
+  | "gross_margin"
   | "tax_rate"
   | "tax_amount"
   | "tax_basis";
@@ -19,7 +20,8 @@ export type LearningCommercialTermKey =
 /**
  * One optional business term. Monetary terms (freight and tax_amount) may
  * carry their own currency. tax_rate is the canonical decimal fraction from 0
- * to 1, and tax_basis only records the no-tax decision ("no_tax").
+ * to 1. gross_margin is a decimal fraction below 1. tax_basis records a
+ * no-tax decision.
  */
 export interface LearningCommercialTerm {
   value: string;

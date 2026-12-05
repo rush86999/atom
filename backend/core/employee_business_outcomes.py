@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 
@@ -33,6 +34,29 @@ BUSINESS_RESULT_PROFILES: Dict[str, Dict[str, Any]] = {
         "primary_subject_field": "po_id",
     },
 }
+
+
+def confirmed_lead_time(value: Any) -> Optional[str]:
+    """Accept an explicit duration and preserve the supplier's day convention."""
+    match = re.fullmatch(r"(0|[1-9][0-9]{0,3}) (business|calendar) days?",
+                         str(value).strip(), flags=re.IGNORECASE)
+    if not match:
+        return None
+    count, basis = match.groups()
+    unit = "day" if count == "1" else "days"
+    return f"{count} {basis.lower()} {unit}"
+
+
+def quote_wait_steps(assignment: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """Return current typed supplier obligations bound to quote calculation."""
+    return [
+        step for step in assignment.get("steps") or []
+        if isinstance(step, Mapping)
+        and step.get("adapter") == "assignment.wait"
+        and step.get("status") not in {"cancelled", "superseded"}
+        and (step.get("inputs") or {}).get("blocks_operation") == "quote_calculation"
+        and (step.get("inputs") or {}).get("expected_answer_type") in {"price", "lead_time"}
+    ]
 
 
 def result_profile(operation: Any) -> Optional[Dict[str, Any]]:

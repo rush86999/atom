@@ -389,6 +389,7 @@ def _teaching_snapshot_for_start(
 _COMMERCIAL_TERM_KEY_BY_ROLE = {
     "currency": "currency",
     "freight_amount": "freight",
+    "gross_margin": "gross_margin",
     "tax_rate": "tax_rate",
     "tax_amount": "tax_amount",
     "tax_exemption": "tax_basis",

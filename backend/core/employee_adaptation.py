@@ -885,7 +885,7 @@ def _compact_wait_choice_context(
         subject=(Optional[str], None),
         expected_from=(Optional[str], None),
         expected_answer_type=(Literal[
-            "quantity", "amount", "price", "date", "text", "confirmation",
+            "quantity", "amount", "price", "lead_time", "date", "text", "confirmation",
             "eligibility",
         ], "text"),
         blocks_operation=(Optional[Literal[
@@ -987,8 +987,11 @@ def _compact_wait_choice_context(
         "For replan, fact is the exact missing business fact, subject is the "
         "business record or subject it belongs to, expected_from is the "
         "authorized source or channel expected to answer, expected_answer_type "
-        "is one of quantity, amount, price, date, text, confirmation or "
-        "eligibility, and blocks_operation is the exact supported operation "
+        "is one of quantity, amount, price, lead_time, date, text, confirmation "
+        "or eligibility. Use lead_time for a quote's missing supplier delivery "
+        "duration and use the exact item identifier as subject. A lead_time "
+        "reply must specify business or calendar days. "
+        "The blocks_operation is the exact supported operation "
         "from missing_prerequisites. Do not invent ids, rows, totals or "
         "authority. If candidate_evidence already contains the current record "
         "for the blocked operation, do not wait for that record again; choose "

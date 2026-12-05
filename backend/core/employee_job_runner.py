@@ -67,7 +67,20 @@ def _evidence_observation(
     Terms/policy reads still reach the model as evidence; they simply do not
     make a capability ready by themselves.
     """
-    if _is_business_step(step):
+    if step.get("adapter") == "assignment.wait":
+        # A settled wait is new input to the job, not a completed business
+        # calculation. Only the accepted reply for this exact wait can wake
+        # planning once; its durable observation identity handles replay.
+        response = step.get("external_response")
+        waiting_inputs = step.get("inputs") or {}
+        verification = result.get("verification") or {}
+        correlation = str(waiting_inputs.get("correlation_id") or "")
+        if (not correlation or not isinstance(response, Mapping)
+                or response.get("correlation_id") != correlation
+                or verification.get("status") != "verified"
+                or verification.get("version") != correlation):
+            return None
+    elif _is_business_step(step):
         return None
     rows = result.get("rows")
     data = result.get("data")
