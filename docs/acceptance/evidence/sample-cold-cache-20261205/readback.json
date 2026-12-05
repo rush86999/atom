@@ -1,0 +1,35 @@
+{
+  "cache_initially_empty": true,
+  "before": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "after": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    2
+  ],
+  "status": "passed",
+  "value": "232990.00",
+  "source": "2b91869a927ca6a21ef39e514baaa25a295cd988",
+  "tree": "74fad531337891b421d9fc703d9ee986014d8947",
+  "document_bytes": 37467,
+  "document_receipt_digest_matches": true,
+  "cache_files_after": 17,
+  "count_order": [
+    "agents",
+    "assignments",
+    "episodes",
+    "sources",
+    "published_documents",
+    "teaching_records"
+  ],
+  "execution_scope": "fresh local backend and synthetic workspace, public FastEmbed asset retrieval enabled, no account credentials or paid inference"
+}
