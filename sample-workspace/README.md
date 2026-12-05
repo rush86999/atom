@@ -15,10 +15,10 @@ make sample
 The loader uses only the public product API:
 
 1. sign in as the local admin;
-2. upload `sample_quote.csv` and resolve its exact catalog revision;
+2. confirm the upload of `sample_quote.csv` and resolve its exact catalog revision;
 3. create or reuse **Sample Quote Analyst** in the authenticated scope;
-4. record two editable lessons — the quote method and the document format;
-5. start one assignment: sum `Price`, cite the source, render a DOCX;
+4. add any missing sample lessons — the quote method and the document format;
+5. start or reopen the same assignment: sum `Price`, cite the source, render a DOCX;
 6. resolve the single compatible `Price` mapping if the planner asks.
 
 The loader verifies the downloaded DOCX against the saved digest before
@@ -33,6 +33,11 @@ The first document upload may need internet access to prepare the local FastEmbe
 files. After the files are available or you correct the reported error, run
 `make sample` again. An upload failure stops that attempt before sample agent
 creation, training, or assignment launch.
+
+Rerunning with the same source revision and sample agent reopens the
+assignment created by the current loader. A changed source revision starts a
+new assignment. Runs created by earlier versions without a launch receipt
+keep their original histories.
 
 ## What is intentionally limited
 
