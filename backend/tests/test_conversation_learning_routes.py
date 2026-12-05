@@ -1396,3 +1396,47 @@ def test_exact_source_conflict_blocks_confirmation_and_stale_source_blocks_promo
                 fresh_db, "agent-1", include_context_bound=True,
             ) == []
             assert _workspace_lessons(fresh_db, "agent-sibling") == []
+
+
+def test_email_evidence_budget_applies_to_the_requested_thread(route_env):
+    from datetime import datetime, timezone
+
+    from core.conversation_learning import collect_email_thread_evidence
+
+    db = route_env["db"]
+    db.add_all([
+        CanvasAudit(
+            id=f"other-thread-audit-{index}", canvas_id="canvas-1", tenant_id="t-1",
+            user_id="user-1", canvas_type="email", action_type="import_eml",
+            created_at=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            details_json={"thread_id": f"other-thread-{index}", "messages": [{
+                "message_id": f"other-message-{index}", "body": "Unrelated email",
+            }]},
+        )
+        for index in range(201)
+    ])
+    db.commit()
+
+    client = route_env["client"]
+    response = client.get("/api/conversation-learning/threads/thread-1/evidence")
+    assert response.status_code == 200, response.text
+    evidence = response.json()
+    assert evidence["coverage"]["source_access"] == "available", evidence
+    assert evidence["coverage"]["messages_truncated"] is False
+    assert [message["message_id"] for message in evidence["messages"]] == ["m1"]
+
+
+    user = db.get(User, "user-1")
+    exact_limit = collect_email_thread_evidence(db, user, "thread-1", audit_limit=1)
+    assert exact_limit.coverage.messages_truncated is False
+    db.add(CanvasAudit(
+        id="same-thread-old-audit", canvas_id="canvas-1", tenant_id="t-1",
+        user_id="user-1", canvas_type="email", action_type="import_eml",
+        created_at=datetime(2020, 1, 1, tzinfo=timezone.utc),
+        details_json={"thread_id": "thread-1", "messages": [{
+            "message_id": "old-message", "body": "Earlier related email",
+        }]},
+    ))
+    db.commit()
+    genuinely_truncated = collect_email_thread_evidence(db, user, "thread-1", audit_limit=1)
+    assert genuinely_truncated.coverage.messages_truncated is True

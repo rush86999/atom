@@ -3419,25 +3419,21 @@ def collect_email_thread_evidence(
     says so instead of silently returning an empty, authoritative-looking
     conversation.
     """
+    from sqlalchemy import JSON, cast
+
     from core.models import Canvas, CanvasAudit, DatasetEntry
+    from core.sql_json import is_postgres, json_field_equals
 
     workspace_id = str(getattr(user, "workspace_id", "") or "default")
     tenant_id = str(getattr(user, "tenant_id", "") or "default")
     user_id = str(getattr(user, "id", "") or "")
 
-    canvas_ids = {
-        str(row.id)
-        for row in (
-            db.query(Canvas.id)
-            .filter(
-                _scope_column(Canvas.workspace_id, workspace_id),
-                _scope_column(Canvas.tenant_id, tenant_id),
-            )
-            .limit(2000)
-            .all()
-        )
-    }
-    if not canvas_ids:
+    thread_id = str(thread_id or "")
+    scope = (
+        _scope_column(Canvas.workspace_id, workspace_id),
+        _scope_column(Canvas.tenant_id, tenant_id),
+    )
+    if db.query(Canvas.id).filter(*scope).first() is None:
         return ConversationEvidence(
             workspace_id=workspace_id,
             tenant_id=tenant_id,
@@ -3462,26 +3458,29 @@ def collect_email_thread_evidence(
                 ],
             ),
         )
+    # Apply the exact thread filter before the audit cap. Unrelated threads
+    # cannot consume the evidence window or supply an unbound statement.
+    details_column = CanvasAudit.details_json
+    if is_postgres(db):
+        details_column = cast(details_column, JSON)
     audits = (
         db.query(CanvasAudit.details_json)
+        .join(Canvas, Canvas.id == CanvasAudit.canvas_id)
         .filter(
+            *scope,
             CanvasAudit.canvas_type == "email",
             CanvasAudit.tenant_id == tenant_id,
-            CanvasAudit.canvas_id.in_(sorted(canvas_ids)),
+            json_field_equals(db, details_column, "$.thread_id", thread_id),
         )
-        .order_by(CanvasAudit.created_at.asc())
-        .limit(audit_limit)
+        .order_by(CanvasAudit.created_at.asc(), CanvasAudit.id.asc())
+        .limit(audit_limit + 1)
         .all()
     )
     messages_by_id: Dict[str, MessageEvidence] = {}
-    seen_thread = False
-    for audit in audits:
+    seen_thread = bool(audits)
+    for audit in audits[:audit_limit]:
         details = audit.details_json if isinstance(
             audit.details_json, dict) else {}
-        audit_thread = str(details.get("thread_id") or "")
-        if audit_thread and audit_thread != str(thread_id or ""):
-            continue
-        seen_thread = True
         raw_messages = list(details.get("messages") or [])
         imported = details.get("imported_message")
         if isinstance(imported, dict):
@@ -3508,7 +3507,7 @@ def collect_email_thread_evidence(
 
     coverage = EvidenceCoverage(
         messages_known=bool(messages_by_id),
-        messages_truncated=len(audits) >= audit_limit,
+        messages_truncated=len(audits) > audit_limit,
         attachments_complete=all(
             attachment.ingestion_status not in ("error", "unknown")
             for message in messages_by_id.values()
