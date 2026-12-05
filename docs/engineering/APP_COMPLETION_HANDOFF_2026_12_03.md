@@ -6,6 +6,8 @@ The [source-pinned probe](https://github.com/rush86999/atom/commit/74f4b97ad) ra
 
 The macOS-native shared-memory bootstrap refusal and Docker Desktop startup failure were retained. Colima used the existing VM profile without changing the active Docker context. Both isolated database containers stopped after verification. The hosted probe remains independently tracked.
 
+A third fresh PostgreSQL 16.16 database verified separate application processes. Two worker processes passed a barrier and called the same public launch route with the same identity. Both returned 200 for the same run and exited. A third process read the completed assignment and replayed the launch. SQL readback found one run and one correctly scoped completion episode. The exact [executed harness](https://github.com/rush86999/atom/commit/44dcffb7c) is retained on the diagnostic branch. The first harness attempt failed before either launch because the test dependency was missing. The successful attempt recorded a separate notification-service warning for an uninitialized SQLite table. The proof covers PostgreSQL assignment and episode recovery with a synthetic user. Notification delivery, abrupt in-flight process loss and sustained multi-worker operation remain open.
+
 
 ## December 4 merge and browser checkpoint
 
