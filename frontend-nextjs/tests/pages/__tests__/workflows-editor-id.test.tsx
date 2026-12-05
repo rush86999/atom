@@ -733,6 +733,7 @@ it("reuses the original invoice key after a lost response and editor reload", as
   Object.defineProperty(window.crypto, "subtle", { configurable: true, value: webcrypto.subtle });
   const templateId = "htn_invoice_followup";
   const keys: string[] = [];
+  const owners: string[] = [];
   (useToast as jest.Mock).mockReturnValue({ toast: mockToast });
   (useRouter as jest.Mock).mockReturnValue({
     query: { id: templateId }, isReady: true, push: jest.fn(),
@@ -744,7 +745,14 @@ it("reuses the original invoice key after a lost response and editor reload", as
         inputs: [{ name: "invoice_number", label: "Invoice number", required: true }],
       });
     }
+    if (url === `/api/workflow-templates/${templateId}/account-owner-options`) {
+      return okResponse([
+        { id: "owner-original", label: "Original owner" },
+        { id: "owner-other", label: "Other owner" },
+      ]);
+    }
     if (url === `/api/workflow-templates/${templateId}/execute`) {
+      owners.push(JSON.parse(options?.body as string).account_owner_user_id);
       keys.push((options?.headers as Record<string, string>)["Idempotency-Key"]);
       if (keys.length === 1) throw new Error("Lost response");
       return okResponse({
@@ -758,13 +766,18 @@ it("reuses the original invoice key after a lost response and editor reload", as
     return okResponse({});
   }) as jest.Mock;
 
-  async function submit() {
+  async function submit(owner = "owner-original") {
     fireEvent.click(await screen.findByRole("button", { name: "run-from-builder" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/Invoice number/i), {
       target: { value: "INV-47" },
     });
+    await within(dialog).findByRole("option", { name: "Original owner" });
+    fireEvent.change(within(dialog).getByLabelText("Account owner"), {
+      target: { value: owner },
+    });
     fireEvent.click(within(dialog).getByRole("button", { name: "Run workflow" }));
+    return dialog;
   }
 
   try {
@@ -777,10 +790,19 @@ it("reuses the original invoice key after a lost response and editor reload", as
     original.unmount();
 
     render(<WorkflowEditorPage />);
-    await submit();
+    const dialog = await submit("owner-other");
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Error", description: "Retry the same invoice with its original account owner.",
+    })));
+    expect(keys).toHaveLength(1);
+    fireEvent.change(within(dialog).getByLabelText("Account owner"), {
+      target: { value: "owner-original" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run workflow" }));
     expect(await screen.findByRole("link", { name: "Open invoice assignment" }))
       .toHaveAttribute("href", "/goal-runs/original-assignment");
     expect(keys).toEqual([keys[0], keys[0]]);
+    expect(owners).toEqual(["owner-original", "owner-original"]);
     expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
       title: "Invoice assignment ready",
     }));
