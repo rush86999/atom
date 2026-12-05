@@ -1172,5 +1172,15 @@
       "TRANSFORMERS_OFFLINE": "1"
     },
     "run": "python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p pytest_asyncio.plugin -p tests.controlled_network_guard tests/unit/core/test_harness_evolution.py tests/test_covpush_w77_harness_evolution.py tests/test_round82_model_provenance.py tests/test_harness_evolution_api.py -q --tb=short\n"
+  },
+  {
+    "name": "Run procurement source selection controls",
+    "env": {
+      "TESTING": "1",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/procurement-source-selection.db",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "development"
+    },
+    "run": "python -m pytest tests/test_employee_source_selection_contract.py -q --tb=short --timeout=300 --timeout-method=thread --durations=20\n"
   }
 ]
