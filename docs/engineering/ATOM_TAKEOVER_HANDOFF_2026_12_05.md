@@ -25,6 +25,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - #1221 now points to `8a7123c0` with the Standard application-data volume, a file-persistence check alongside account continuity, migration guidance for existing installs, and both rendered deployment diagrams. [The exact hosted run](https://github.com/rush86999/atom/actions/runs/47529123065) remains queued. Docker Desktop reported that it could not start and the local Colima profile reported broken. Local validation covers rendered configuration and diagrams.
 
+- A separate fresh freight launch on the same integration source read synthetic workbook evidence using local `llama3.1:8b`. Two long prompt attempts yielded no result. The application retained the missing-freight question through its deterministic fallback, with zero quote steps. A backend restart preserved that question, and the owner’s accepted USD answer led the served compact model path to complete the same assignment at USD 89.00. [Fresh launch readback](../acceptance/evidence/live-freight-owner-dec5/fresh-launch-readback.json)
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.

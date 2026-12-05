@@ -1,0 +1,56 @@
+{
+  "source": "daf08c37cca4ee0897374742c18f1293dafff286",
+  "scope": "Fresh synthetic public API assignment with controlled identity, real loopback model, and backend restart while waiting.",
+  "readback": {
+    "initial_status": "blocked",
+    "quote_before_approved_freight": null,
+    "gap_concepts": [
+      "quote_freight"
+    ],
+    "same_assignment": true,
+    "quote_after_approved_freight": "89.00",
+    "final_status": "completed",
+    "wrong_currency_refused": true,
+    "replay_already_resolved": true
+  },
+  "initial_rounds": [
+    {
+      "decision": "evidence_read",
+      "source": "model",
+      "technical_fallback": false,
+      "adoption_status": "applied",
+      "execution_status": "blocked",
+      "work_request_operation": null,
+      "served_route": {
+        "provider": "ollama",
+        "model": "llama3.1:8b"
+      }
+    },
+    {
+      "decision": "retain",
+      "source": "deterministic",
+      "technical_fallback": true,
+      "adoption_status": null,
+      "execution_status": null,
+      "work_request_operation": null,
+      "served_route": {
+        "provider": "ollama",
+        "model": "llama3.1:8b"
+      }
+    }
+  ],
+  "owner_answer_rounds": [
+    {
+      "decision": "replan",
+      "source": "model_compact",
+      "technical_fallback": false,
+      "adoption_status": "applied",
+      "execution_status": "completed",
+      "work_request_operation": "quote_calculation",
+      "served_route": {
+        "provider": "ollama",
+        "model": "llama3.1:8b"
+      }
+    }
+  ]
+}
