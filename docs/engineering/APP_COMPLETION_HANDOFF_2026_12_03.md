@@ -1,5 +1,12 @@
 # App completion handoff — December 3, 2026 (UTC)
 
+## December 5 PostgreSQL assignment episode verification
+
+The [source-pinned probe](https://github.com/rush86999/atom/commit/74f4b97ad) ran locally on PostgreSQL 16.16 with pgvector in an isolated Colima container. Sequential public assignment launch and replay yielded the same run and one successful, correctly scoped episode. A second fresh database used four simultaneous HTTP launch requests with the same original identity, followed by replay. All four returned 200, every response named the same run, and SQL readback showed one run and one episode. The application runtime matches [PR #1210](https://github.com/rush86999/atom/pull/1210). The identity dependency supplied a synthetic user, and no external model or action participated. This covers concurrent requests inside one application process and leaves independent-process recovery, soak and production operation open.
+
+The macOS-native shared-memory bootstrap refusal and Docker Desktop startup failure were retained. Colima used the existing VM profile without changing the active Docker context. Both isolated database containers stopped after verification. The hosted probe remains independently tracked.
+
+
 ## December 4 merge and browser checkpoint
 
 [#1174](https://github.com/rush86999/atom/pull/1174) merged as `92864a681` after 17 trusted required checks passed on `d0d184154`. Its tree `92585993a503d8e02d1deed636b260d784675179` matches the reviewed integration preview. [Main CI](https://github.com/rush86999/atom/actions/runs/47372900147) is running, and [Docker Build](https://github.com/rush86999/atom/actions/runs/47372900168) passed. [#1175](https://github.com/rush86999/atom/pull/1175) is retargeted to main and ready for review at `d23816f97`. The no-force integration tree is `d0e2b03304b7fb0c0e32868878f65d303c3cea89` and its binary patch against new main equals the original successor layer. Eleven focused tests on the retargeted commit passed on both Python 3.11 and Python 3.14, covering duplicate admission, transport loss and recovery from a process exit. The exact-head merge guard pins the target commit, current main and preview tree, then requires all 17 trusted checks and verifies the merged tree. Its [CI](https://github.com/rush86999/atom/actions/runs/47373067106) and [Docker Build](https://github.com/rush86999/atom/actions/runs/47373067139) are pending. Successors #1176–#1178 remain stacked. The historical sections below retain the original evidence identities.
