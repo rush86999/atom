@@ -1327,6 +1327,8 @@ class TaskLifecycle:
         run = GoalRun(
             id=run_id, goal_id=goal_id, tenant_id=self.runs.tenant_id,
             workspace_id=self.runs.workspace_id, created_by=actor_id,
+            agent_id=self.runs.scoped_assignment_agent(
+                db, plan["provenance"].get("agent_id")),
             status="active", supervision_mode="shadow",
             plan=assignment_run_projection(plan),
             parameters={"task_lifecycle": {"task_version": 1, "task_revision": revision,
@@ -1351,6 +1353,8 @@ class TaskLifecycle:
         self,
         conversation_id: str,
         objective_text: str,
+        *,
+        assignment_agent_id: Optional[str] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Create the objective, the run, and revision 1; bind the
@@ -1361,6 +1365,7 @@ class TaskLifecycle:
         goal_id = self._ensure_goal(objective_text, kwargs)
         run = self.runs.create_run(
             goal_id,
+            assignment_agent_id=assignment_agent_id,
             plan=[],
             parameters={
                 "task_lifecycle": {

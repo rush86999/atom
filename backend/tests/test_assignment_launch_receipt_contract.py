@@ -276,3 +276,22 @@ def test_independent_session_duplicate_requests_create_one_original(route_env, t
     assert replay.status_code == 200 and replay.json()["run_id"] == successful[0]
     assert executions == [successful[0]]
     assert len(list(tmp_path.rglob("*.pptx"))) == 1
+
+
+@pytest.mark.parametrize("original", [False, True])
+@pytest.mark.parametrize("assigned", [False, True])
+def test_assignment_run_preserves_agent_owner(route_env, tmp_path, original, assigned):
+    from tests.test_assignment_routes import _commercial_terms_agent
+
+    body = _request(tmp_path) if original else _body(tmp_path)
+    if not original:
+        body.pop("idempotency_key", None)
+    agent_id = _commercial_terms_agent(route_env) if assigned else None
+    if assigned:
+        body["agent_id"] = agent_id
+    result = _post(route_env, body)
+    with route_env["factory"]() as db:
+        run = db.get(GoalRun, result["run_id"])
+        assert run.agent_id == agent_id
+    if original:
+        assert _post(route_env, body)["run_id"] == result["run_id"]

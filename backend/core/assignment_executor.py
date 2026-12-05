@@ -2652,6 +2652,7 @@ class AssignmentExecutor:
         created = self.lifecycle.create_task(
             conversation_id,
             objective_text,
+            assignment_agent_id=(plan.get("provenance") or {}).get("agent_id"),
             entities=list(entities or []),
             requested_fields=list(requested_fields or []),
             authorized_actions=list(plan.get("authorized_actions") or []),
