@@ -3795,3 +3795,40 @@ def test_entry_point_marker_write_failure_keeps_log_applicability(
             _gate_assignment(), _gate_step(), run_id="run-route-1")
     assert denial is not None
     assert denial["outcome"] == ap.OUTCOME_PROPOSE
+
+
+def test_employee_benchmark_requires_compiled_local_assignment(monkeypatch):
+    from core.canvas_capability_service import (
+        bind_compiled_registered_work, registered_workload_scope,
+    )
+    from core.employee_benchmark_evidence import registered_employee_assignment_workload
+    from core.llm.graduation_route import assignment_workload_identity
+
+    monkeypatch.delenv("ATOM_EMPLOYEE_BENCHMARK_FILE", raising=False)
+    task_id = "employee-heldout-two-domain-2026-11-02"
+    workload = registered_employee_assignment_workload(task_id)
+    assert workload is not None
+    scope = workload["scope"]
+    assert registered_workload_scope(task_id, scope["task_policy"]) == scope
+    assert registered_workload_scope(task_id, "Open the annual report") is None
+    assert registered_workload_scope("unknown-workload", scope["task_policy"]) is None
+    steps = [
+        {"step_id": adapter, "adapter": adapter, "effect": "local", "inputs": {}}
+        for adapter in workload["required_adapters"]
+    ]
+    plan = {"workload_scope": scope, "steps": steps}
+    missing = {**plan, "steps": steps[:-1]}
+    bind_compiled_registered_work(missing, task_id)
+    assert missing["workload_scope"] is None
+    outbound = {**plan, "steps": [*steps, {"adapter": "email.send", "effect": "external"}]}
+    bind_compiled_registered_work(outbound, task_id)
+    assert outbound["workload_scope"] is None
+
+    bind_compiled_registered_work(plan, task_id)
+    assert plan["workload_work"]["employee_dataset_sha256"] == workload["dataset_sha256"]
+    assert assignment_workload_identity(plan) == scope
+
+    changed = {**plan, "steps": [*steps[:-1], {**steps[-1], "inputs": {"title": "Changed"}}]}
+    assert assignment_workload_identity(changed) is None
+    monkeypatch.setenv("ATOM_EMPLOYEE_BENCHMARK_FILE", "/missing-benchmark-registry.json")
+    assert assignment_workload_identity(plan) is None

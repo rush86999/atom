@@ -19,6 +19,15 @@
           "edit"
         ],
         "subject_field": "case_id"
+      },
+      "assignment_workload": {
+        "required_adapters": [
+          "dataset.read",
+          "document.text",
+          "quote.calculate",
+          "invoice.reconcile",
+          "artifact.document"
+        ]
       }
     }
   ]
