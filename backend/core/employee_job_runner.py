@@ -16,6 +16,8 @@ import hashlib
 import json
 from typing import Any, Dict, List, Mapping, Optional
 
+from core.employee_business_outcomes import verified_receiving_reply_version
+
 
 _VERBS = {
     "retrieve", "calculate", "present", "outbound", "send", "edit", "delete",
@@ -77,8 +79,12 @@ def _evidence_observation(
         correlation = str(waiting_inputs.get("correlation_id") or "")
         if (not correlation or not isinstance(response, Mapping)
                 or response.get("correlation_id") != correlation
-                or verification.get("status") != "verified"
-                or verification.get("version") != correlation):
+                or verification.get("status") != "verified"):
+            return None
+        if response.get("receiving_record") is not None:
+            if not verified_receiving_reply_version(step, result):
+                return None
+        elif verification.get("version") != correlation:
             return None
     elif _is_business_step(step):
         return None

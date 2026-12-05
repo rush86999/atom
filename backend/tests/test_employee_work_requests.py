@@ -664,6 +664,19 @@ def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority)
     assert executor.record_external_response(
         run_id, correlation, **reply)["replayed"] is True
 
+    from core.employee_job_runner import evidence_observations
+
+    observations = evidence_observations({"assignment": accepted})
+    observed, = [entry for entry in observations
+                 if entry["step_id"] == wait_step["step_id"]]
+    assert observed["source_refs"] == [{
+        "resource_id": f"external-reply:{correlation}", "version": data["version"],
+    }]
+    altered = deepcopy(accepted)
+    step_by_id(altered, wait_step["step_id"])["result"]["data"]["received_quantity"] = "3"
+    assert all(entry["step_id"] != wait_step["step_id"]
+               for entry in evidence_observations({"assignment": altered}))
+
     from core.employee_proposal import operation_capabilities
 
     capability, = [item for item in operation_capabilities(accepted)

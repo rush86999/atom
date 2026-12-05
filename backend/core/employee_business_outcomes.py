@@ -96,6 +96,29 @@ def receiving_wait_purchase_order(
         subject[len(prefix):] == order) else ""
 
 
+def verified_receiving_reply_version(
+    step: Mapping[str, Any], result: Mapping[str, Any],
+) -> str:
+    """Join the saved receiving observation to the exact accepted reply."""
+    response = step.get("external_response") or {}
+    receiving = response.get("receiving_record") or {}
+    observation = result.get("data") or {}
+    verification = result.get("verification") or {}
+    correlation = (step.get("inputs") or {}).get("correlation_id")
+    revision = response.get("material_sha256")
+    if (correlation and response.get("correlation_id") == correlation
+            and revision and revision == receiving.get("version")
+            == observation.get("version") == verification.get("version")
+            and verification.get("status") == "verified"
+            and result.get("resource_id") == verification.get("resource_id")
+            == f"external-reply:{correlation}"
+            and receiving.get("po_id") and receiving.get("po_id") == observation.get("po_id")
+            and receiving.get("received_quantity") not in (None, "")
+            and receiving.get("received_quantity") == observation.get("received_quantity")):
+        return str(revision)
+    return ""
+
+
 def result_profile(operation: Any) -> Optional[Dict[str, Any]]:
     return BUSINESS_RESULT_PROFILES.get(str(operation or "").strip())
 
