@@ -241,6 +241,42 @@ def test_requested_artifact_waits_for_the_open_business_fact():
     assert artifact["depends_on"] == [calculation["step_id"]]
 
 
+def test_registered_document_requires_both_business_results(monkeypatch):
+    from core.canvas_capability_service import employee_workload_intent
+    from core.employee_benchmark_evidence import registered_employee_assignment_workload
+
+    monkeypatch.delenv("ATOM_EMPLOYEE_BENCHMARK_FILE", raising=False)
+    task_id = "employee-heldout-two-domain-2026-11-02"
+    workload = registered_employee_assignment_workload(task_id)
+    objective = workload["scope"]["task_policy"]
+    plan = new_assignment(
+        objective=objective,
+        steps=[_verified_quote_evidence(), *_verified_invoice_evidence()],
+        teaching_snapshot=_terms_teaching(),
+        authorized_actions=["retrieve", "calculate", "present"],
+        provenance={
+            "registered_employee_work": employee_workload_intent(task_id, objective),
+            "requested_output": "document",
+            "requested_output_path": "/tmp/requested-output.docx",
+            "requested_output_deliverable_id": "del-requested-output",
+        },
+    )
+    quote = compile_work_request_patch(_quote_request(), plan)
+    assert not any(step["adapter"] == "artifact.document" for step in quote["add_steps"])
+    calculation = next(
+        step for step in quote["add_steps"] if step["adapter"] == "quote.calculate")
+    plan["steps"].append({**calculation, "status": "applied"})
+
+    reconciliation = compile_work_request_patch(_invoice_request(), plan)
+    artifact = next(
+        step for step in reconciliation["add_steps"] if step["adapter"] == "artifact.document")
+    invoice = next(
+        step for step in reconciliation["add_steps"] if step["adapter"] == "invoice.reconcile")
+    assert set(artifact["inputs"]["result_step_ids"]) == {
+        calculation["step_id"], invoice["step_id"],
+    }
+
+
 def test_quote_mapping_rejects_unknown_column_and_bad_terms():
     read = _verified_quote_evidence()
     assignment = new_assignment(
