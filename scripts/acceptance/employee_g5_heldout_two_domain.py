@@ -561,7 +561,7 @@ def main() -> int:
         and str(item.get("status") or "") == "applied"]
     served_providers = sorted(
         _served_providers(state) | _served_providers(body))
-    local_only = all(
+    local_only = bool(served_providers) and all(
         provider == "ollama" or provider.startswith("local")
         for provider in served_providers)
     checks = {
