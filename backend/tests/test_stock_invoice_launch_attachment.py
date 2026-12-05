@@ -98,6 +98,17 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert db.query(WorkflowExecution).count() == 0
             assert db.query(GoalRun).count() == 0
 
+    with factory.begin() as db:
+        db.get(User, "member-1").workspace_id = "ws-2"
+    denied = await launch()
+    assert denied.status_code == 403, denied.text
+    with factory.begin() as db:
+        assert db.query(WorkflowExecution).count() == 0
+        assert db.query(GoalRun).count() == 0
+        assert db.query(HITLAction).count() == 0
+        assert db.query(AuditLog).count() == 0
+        db.get(User, "member-1").workspace_id = "ws-1"
+
     manager = esm.get_state_manager()
     try:
         execution_id, _ = await manager.reserve_invoice_launch(
@@ -145,6 +156,43 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert paused.json()["execution_id"] == execution_id
             assert paused.json()["workflow_status"] == "paused"
             assert paused.json()["run_id"] is None
+            for scope_change in (
+                {"workspace_id": "ws-2"},
+                {"tenant_id": "other-tenant"},
+                {"user_id": "member-1"},
+            ):
+                with factory.begin() as db:
+                    scoped = db.query(HITLAction).one()
+                    scoped_action_id = scoped.id
+                    original_scope = {
+                        "tenant_id": scoped.tenant_id,
+                        "workspace_id": scoped.workspace_id,
+                        "user_id": scoped.user_id,
+                    }
+                    other_scope = {**original_scope, **scope_change}
+                    db.add(HITLAction(
+                        id="out-of-scope-review",
+                        **other_scope,
+                        agent_id=scoped.agent_id,
+                        action_type=scoped.action_type,
+                        platform=scoped.platform,
+                        params=dict(scoped.params),
+                        status="pending",
+                    ))
+                    db.delete(scoped)
+                repeated = await launch()
+                assert repeated.status_code == 200, repeated.text
+                assert repeated.json()["execution_id"] == execution_id
+                assert repeated.json()["workflow_status"] == "paused"
+                assert repeated.json()["run_id"] is None
+                with factory.begin() as db:
+                    foreign = db.get(HITLAction, "out-of-scope-review")
+                    assert foreign.status == "pending"
+                    assert {key: getattr(foreign, key) for key in other_scope} == other_scope
+                    scoped = db.query(HITLAction).filter_by(**original_scope).one()
+                    assert scoped.id == scoped_action_id
+                    assert db.query(HITLAction).count() == 2
+                    db.delete(foreign)
             assert (await launch("INV-099")).status_code == 409
             assert (await launch(account_owner="lead-1")).status_code == 409
         with factory() as db:
@@ -152,8 +200,47 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert action.params["execution_id"] == execution_id
             assert action.user_id == identity["user_id"]
             action_id = action.id
+            original_bindings = action.params["rule_bindings"]
+            if not startup:
+                rule = db.query(ActionAutonomyRule).one()
+                rule.revision += 1
+                revised_revision = rule.revision
+                db.commit()
+
+        if not startup:
+            for _ in range(2):
+                revised = await launch()
+                assert revised.status_code == 200, revised.text
+                assert revised.json()["execution_id"] == execution_id
+                assert revised.json()["workflow_status"] == "paused"
+                assert revised.json()["run_id"] is None
+            with factory() as db:
+                stale = db.get(HITLAction, action_id)
+                assert stale.params["rule_bindings"] == original_bindings
+                current = db.query(HITLAction).filter(HITLAction.id != action_id).one()
+                assert current.params["rule_bindings"] == [
+                    {**original_bindings[0], "revision": revised_revision},
+                ]
+                assert db.query(GoalRun).count() == 0
+                stale_action_id = action_id
+                action_id = current.id
 
         monkeypatch.setattr("core.intervention_service.get_db_session", factory)
+        if not startup:
+            stale_approval = await intervention_service._approve_intervention_decision(
+                stale_action_id, approver_id="lead-1",
+            )
+            assert stale_approval["success"], stale_approval
+            with factory() as db:
+                bind = db.get_bind()
+            stale_result = await resume_after_hitl_decision(
+                stale_action_id, approved=True, reviewer_id="lead-1", bind=bind,
+            )
+            assert stale_result["status"] == "STALE", stale_result
+            with factory() as db:
+                assert db.query(GoalRun).count() == 0
+                assert db.get(WorkflowExecution, execution_id).status == "PAUSED"
+
         approved = await intervention_service._approve_intervention_decision(
             action_id, approver_id="lead-1",
         )
@@ -187,11 +274,34 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         for surface in ("status", "results"):
             receipt = await read_receipt(execution_id, surface)
             assert receipt.status_code == 200, receipt.text
-            assert receipt.json()["run_id"] == run_id
-            assert receipt.json()["status"] == "ATTACHED"
+            assert receipt.json() == {
+                "success": True,
+                "execution_id": execution_id,
+                "workflow_id": esm.INVOICE_LAUNCH_WORKFLOW_ID,
+                "status": "ATTACHED",
+                "run_id": run_id,
+                "assignment_status": receipt.json()["assignment_status"],
+            }
             viewer["id"] = "member-1"
             assert (await read_receipt(execution_id, surface)).status_code == 404
             viewer["id"] = "lead-1"
+        with factory.begin() as db:
+            db.get(User, "lead-1").is_active = False
+        for surface in ("status", "results"):
+            assert (await read_receipt(execution_id, surface)).status_code in (403, 404)
+        with factory.begin() as db:
+            owner = db.get(User, "lead-1")
+            owner.is_active = True
+            owner.workspace_id = "ws-2"
+        for surface in ("status", "results"):
+            assert (await read_receipt(execution_id, surface)).status_code in (403, 404)
+        with factory.begin() as db:
+            db.get(User, "lead-1").workspace_id = "ws-1"
+        for surface in ("status", "results"):
+            restored = await read_receipt(execution_id, surface)
+            assert restored.status_code == 200
+            assert restored.json()["run_id"] == run_id
+
         replay = await attach(latest)
         assert replay["status"] == "already_applied", replay
         assert replay["data"]["run_id"] == run_id
