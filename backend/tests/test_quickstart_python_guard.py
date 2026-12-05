@@ -111,9 +111,11 @@ def test_sample_upload_failure_does_not_create_or_teach_an_agent(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["load_sample_workspace.py", "--backend", base,
                                        "--password", "fixture-password"])
 
-    with pytest.raises(SystemExit, match="upload returned 500"):
+    with pytest.raises(SystemExit, match="upload returned 500") as caught:
         main()
 
+    assert "FastEmbed files" in str(caught.value)
+    assert "rerun make sample" in str(caught.value)
     assert calls == list(responses)
 
 

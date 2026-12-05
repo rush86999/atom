@@ -26,6 +26,14 @@ printing the completed run ID, result (`232990.00`) and download URL. Open **Ass
 **Agents → Sample Quote Analyst → Training** to edit the lessons and run new
 work.
 
+## Retry a failed first upload
+
+If the upload reports a server error, check the backend log for the cause.
+The first document upload may need internet access to prepare the local FastEmbed
+files. After the files are available or you correct the reported error, run
+`make sample` again. An upload failure stops that attempt before sample agent
+creation, training, or assignment launch.
+
 ## What is intentionally limited
 
 - `Price` is already a column in the sample; this first job does not exercise

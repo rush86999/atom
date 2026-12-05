@@ -227,7 +227,16 @@ def main() -> int:
         session, "POST", f"{base}/api/documents/upload",
         files={"file": (args.csv.name, uploaded_bytes, mime)})
     if status not in (200, 201):
-        raise SystemExit(f"REFUSED: upload returned {status}: {uploaded}")
+        message = f"REFUSED: upload returned {status}: {uploaded}"
+        if 500 <= status < 600:
+            message += (
+                "\nCheck the Atom backend log for the upload error. If the first "
+                "upload could not prepare the FastEmbed files, let the backend "
+                "retrieve them or use a prepared local cache. After fixing the "
+                "cause, rerun make sample. This attempt stopped before creating "
+                "the sample agent or assignment."
+            )
+        raise SystemExit(message)
 
     source = find_source(session, base, args.csv.name, revision)
     agent_id = find_agent(
