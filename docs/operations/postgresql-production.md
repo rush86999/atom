@@ -1,6 +1,6 @@
 # PostgreSQL deployment status and operations
 
-Last reviewed: November 16, 2026.
+Last reviewed: December 5, 2026.
 
 **Production readiness is not verified.** The code contains PostgreSQL support;
 the independent records qualify fresh empty-database schema adoption,
@@ -33,6 +33,20 @@ Implicit PostgreSQL URLs are pinned to it; explicit driver choices remain
 explicit. The optional asyncpg package and actual async services require
 separate qualification. The Personal dependency set is intended for SQLite.
 
+## Recovery to a named point
+
+A disposable PostgreSQL 15.20 run verified the physical backup, replayed
+archived WAL to the named point `atom_qualification`, and restored into a
+separate data directory. Two fresh API processes saw the record written
+before the target and returned 404 for the record written after it.
+Unauthenticated requests returned 401 in both processes.
+[Integrated recovery result](../acceptance/evidence/postgres_named_point_restore_df762f125/README.md).
+
+This verifies a named recovery point in a controlled cluster. Time-based
+targets, continuous archive monitoring, backup retention, production recovery
+objectives, and recovery of the complete application data set require
+qualification for the actual deployment.
+
 ## Existing installations
 
 The historical migration graph currently has seven heads. `alembic heads`
@@ -62,10 +76,11 @@ belong in logs, committed files or evidence packets.
 
 Before claiming production support, independently verify supported existing
 installs/upgrades, async services, persistence across database/container
-restart, multi-worker/soak behavior, cluster roles/extensions, PITR and full
-rollback. The measured public auth/canvas API restart and single-database
-logical restore remain source-bound; ordinary browser and broader workload
-acceptance are separate.
+restart, multi-worker/soak behavior, cluster roles and extensions, and full
+rollback. Exercise recovery from production-style backups against the
+deployment's own recovery targets. The measured API restart, logical restore,
+and named-point recovery remain source-bound. Ordinary browser and broader
+workload acceptance are separate.
 The SQLite development snapshot helpers are not PostgreSQL backup proof.
 The older [PostgreSQL 14 schema baseline](../engineering/evidence/postgresql_schema_20261107/README.md)
 remains ORM-creation evidence only.
