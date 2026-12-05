@@ -2491,6 +2491,18 @@ async def _advance_employee_work(
                 })
         if not proposal or proposal.get("decision") in ("retain",):
             question = missing_prerequisite_question(assignment)
+            if (question is None
+                    and proposal_result.get("missing_quote_freight") is True
+                    and (assignment.get("provenance") or {}).get("started_from")
+                    == "employee_objective"):
+                question = {
+                    "kind": "business_decision",
+                    "concept": "quote_freight",
+                    "question": "What approved freight amount and currency apply to this quote?",
+                    "reason": "The quote has no authorized freight term.",
+                    "next_action": "Enter an approved amount and currency such as 12.50 USD, or 0 USD if freight does not apply.",
+                    "inputs": {"answer_contract": "quote_freight_amount_v1"},
+                }
             if question and not open_unresolved_questions(
                     executor.lifecycle.get_task(run_id) or {}):
                 await _record_information_wait(
@@ -4047,6 +4059,20 @@ async def resolve_assignment_gap(
     if question is None:
         raise HTTPException(status_code=404, detail="Gap not found")
     from core.assignment_executor import AssignmentError, resolution_matches
+
+    if (question.get("inputs") or {}).get("answer_contract") == "quote_freight_amount_v1":
+        from core.audit_access import AuditAccessDenied, authoritative_actor
+
+        try:
+            actor = authoritative_actor(db, current_user)
+        except AuditAccessDenied as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+        provenance = (record.get("assignment") or {}).get("provenance") or {}
+        if (provenance.get("started_from") != "employee_objective"
+                or provenance.get("requester_id") != actor.id
+                or run.get("workspace_id") != actor.workspace_id
+                or run.get("tenant_id") != actor.tenant_id):
+            raise HTTPException(status_code=404, detail="Gap not found")
 
     if question.get("status") != "open":
         if resolution_matches(
