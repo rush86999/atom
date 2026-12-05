@@ -27,5 +27,15 @@
   "transport_accepted": true,
   "technical_fallback": false,
   "model_action": "model_compact",
-  "replay_no_new_model_dispatch": true
+  "replay_no_new_model_dispatch": true,
+  "fresh_backend_replay": {
+    "fresh_process": true,
+    "readback_status": 200,
+    "same_assignment": true,
+    "currency": "USD",
+    "quote_total": "89.00",
+    "quote_count": 1,
+    "replay_status": "already_resolved",
+    "model_calls": 0
+  }
 }
