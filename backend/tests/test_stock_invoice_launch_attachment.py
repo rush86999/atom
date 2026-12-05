@@ -190,9 +190,25 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
                     {**original_bindings[0], "revision": revised_revision},
                 ]
                 assert db.query(GoalRun).count() == 0
+                stale_action_id = action_id
                 action_id = current.id
 
         monkeypatch.setattr("core.intervention_service.get_db_session", factory)
+        if not startup:
+            stale_approval = await intervention_service._approve_intervention_decision(
+                stale_action_id, approver_id="lead-1",
+            )
+            assert stale_approval["success"], stale_approval
+            with factory() as db:
+                bind = db.get_bind()
+            stale_result = await resume_after_hitl_decision(
+                stale_action_id, approved=True, reviewer_id="lead-1", bind=bind,
+            )
+            assert stale_result["status"] == "STALE", stale_result
+            with factory() as db:
+                assert db.query(GoalRun).count() == 0
+                assert db.get(WorkflowExecution, execution_id).status == "PAUSED"
+
         approved = await intervention_service._approve_intervention_decision(
             action_id, approver_id="lead-1",
         )
