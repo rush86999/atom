@@ -34,5 +34,11 @@
     "episodes",
     "sources",
     "teaching_records"
-  ]
+  ],
+  "production_session_regression": {
+    "source": "8e30fb2d97b0637421502582cb51967c7eac90a6",
+    "scope": "The shared synchronous route fixture used autoflush=False to match production. The stock-invoice tests retained their ordinary separate asynchronous fixture.",
+    "assignment_tests_passed": 117,
+    "stock_invoice_tests_passed": 8
+  }
 }
