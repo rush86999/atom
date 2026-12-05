@@ -37,3 +37,7 @@ Chromium opened the authenticated Canvas using a genuine backend session initial
 The browser check on [350725059](https://github.com/rush86999/atom/commit/350725059) completed with the same source and persisted sample-agent episode. The harness created and attached the Canvas through the public APIs, then initialized the isolated browser with a real backend session and NextAuth session. Chromium resolved **Sample Quote Analyst** in the actual Training panel and rendered **Verified episodes 1/10**. The card offered zero promotion buttons. The backend returned HTTP 200 for the browser's Intern readiness request. [Rendered-state readback](training-browser-readback.json)
 
 This capture covers the actual Training display after direct Canvas navigation. The fixture intentionally prepared the Canvas and browser session through public API calls. It does not qualify the separate Agents-to-Teach click path or a successful promotion.
+
+## Agents → Teach on the same integrated source
+
+Chromium opened the signed-in Agents page on `350725059` and clicked **Teach this employee** on **Sample Quote Analyst**. The click issued one successful Canvas creation and one successful agent attachment. It opened the new Canvas with the correct agent selected and Training active. The panel displayed **Verified episodes 1/10** and had zero promotion controls. No Canvas was prepared through an API for this trial. The fixture only initialized the authenticated local browser session and reused the retained sample assignment. [Navigation readback](agents-teach-browser-readback.json)

@@ -1,0 +1,11 @@
+{
+  "authenticated_canvas": true,
+  "opened_from_agents_teach": true,
+  "canvasWrites": 1,
+  "attachmentWrites": 1,
+  "backend_session_seeded_in_browser": true,
+  "training_resolved_sample_agent": true,
+  "visible_episode_progress": "Verified episodes 1/10",
+  "promote_buttons": 0,
+  "enabled_promote_buttons": 0
+}
