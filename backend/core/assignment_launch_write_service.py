@@ -311,6 +311,9 @@ async def admit_original_launch(db, *, actor_user, key, payload, prepare,
             staged.parameters = parameters
             if stage_source_link is not None:
                 extra["source_link"] = stage_source_link(run_id)
+            # Production sessions disable autoflush. Persist the sealed frame
+            # in this transaction before _material refreshes the run.
+            db.flush()
             state = _material(db, run_id, actor)
             success = {**common, 'plan_revision': frame['plan_revision'],
                        'teaching_revision': frame['teaching_revision']}
