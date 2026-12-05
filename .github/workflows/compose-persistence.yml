@@ -11,6 +11,8 @@ on:
       - docker-compose-personal.yml
       - backend/Dockerfile
       - frontend-nextjs/Dockerfile.production
+      - frontend-nextjs/pages/api/product/profile.ts
+      - frontend-nextjs/lib/web-auth-config.ts
 
 permissions:
   contents: read
