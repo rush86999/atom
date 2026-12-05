@@ -6,13 +6,15 @@ documented actionable message BEFORE creating a venv or installing anything.
 
 The test drives the real ``scripts/quickstart.sh --check-python`` path with a
 fake interpreter, so it covers the script's own guard wiring rather than a
-copy of the predicate.
+copy of the predicate. The first-use sample test guards its upload boundary.
 """
 from __future__ import annotations
 
 import os
+import runpy
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -86,3 +88,79 @@ def test_quickstart_rejects_unsupported_python_with_actionable_message(
     assert "torch<3 publishes no wheels for 3.14." in output
     assert "python3.11 -m venv backend/venv" in output
     assert "📦 Setting up backend" not in output
+
+
+def test_sample_upload_failure_does_not_create_or_teach_an_agent(monkeypatch):
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    main = sample["main"]
+    base = "http://sample.test"
+    calls = []
+    responses = {
+        ("POST", "/api/auth/login"): (200, {"access_token": "test-token"}),
+        ("GET", "/api/auth/me"): (200, {"workspace_id": "test-workspace"}),
+        ("POST", "/api/documents/upload"): (500, {"error": {"code": "INTERNAL_ERROR"}}),
+    }
+
+    def request(_session, method, url, **_kwargs):
+        key = (method, url.removeprefix(base))
+        calls.append(key)
+        assert key in responses, f"Unexpected request before upload completed: {key}"
+        return responses[key]
+
+    monkeypatch.setitem(main.__globals__, "request", request)
+    monkeypatch.setattr(sys, "argv", ["load_sample_workspace.py", "--backend", base,
+                                       "--password", "fixture-password"])
+
+    with pytest.raises(SystemExit, match="upload returned 500") as caught:
+        main()
+
+    assert "FastEmbed files" in str(caught.value)
+    assert "rerun make sample" in str(caught.value)
+    assert calls == list(responses)
+
+
+def test_sample_source_uses_the_uploaded_revision(monkeypatch):
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    find_source = sample["find_source"]
+    old = {"file_name": "sample_quote.csv", "source_version": "old-revision"}
+    uploaded = {**old, "source_version": "uploaded-revision"}
+    unrelated = {**uploaded, "file_name": "other.csv"}
+    catalog = iter([[old, unrelated], [old, unrelated, uploaded]])
+
+    def request(_session, method, url, **kwargs):
+        assert method == "GET"
+        assert url.endswith("/api/assignments/sources")
+        assert kwargs["params"]["query"] == uploaded["file_name"]
+        return 200, next(catalog)
+
+    monkeypatch.setitem(find_source.__globals__, "request", request)
+    monkeypatch.setattr(sample["time"], "sleep", lambda _: None)
+
+    assert find_source(None, "http://sample.test", uploaded["file_name"],
+                       uploaded["source_version"]) == uploaded
+
+
+@pytest.mark.parametrize("status,content,verified", [
+    (200, b"sample document", True),
+    (200, b"wrong bytes", False),
+    (404, b"", False),
+])
+def test_sample_checks_document_download(status, content, verified):
+    from hashlib import sha256
+    from types import SimpleNamespace
+
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    digest = sha256(b"sample document").hexdigest()
+    assignment = {"deliverables": [{
+        "kind": "document", "status": "applied", "deliverable_id": "doc-1",
+        "sha256": digest,
+    }]}
+
+    def download(url, *, timeout):
+        assert url == "http://sample.test/api/assignments/run-1/deliverables/doc-1/download"
+        assert timeout == 120
+        return SimpleNamespace(status_code=status, content=content)
+
+    artifact = sample["verify_sample_document"](
+        SimpleNamespace(get=download), "http://sample.test", "run-1", assignment)
+    assert (artifact is not None) == verified
