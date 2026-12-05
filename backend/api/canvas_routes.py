@@ -746,6 +746,28 @@ async def update_canvas_content(
     return result
 
 
+@router.get("/{canvas_id}/update-operations/{operation_id}")
+async def recover_canvas_update(
+    canvas_id: str,
+    operation_id: str,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+):
+    """Read the verified receipt for an original Canvas edit."""
+    from core.canvas_write_service import recover_canvas_update_verified
+
+    receipt = await recover_canvas_update_verified(
+        user_id=str(current_user.id), canvas_id=canvas_id, operation_id=operation_id,
+        tenant_id=getattr(current_user, "tenant_id", None),
+        workspace_id=getattr(current_user, "workspace_id", None),
+    )
+    if receipt is None:
+        raise HTTPException(status_code=404, detail="Current save receipt unavailable",
+                            headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return receipt
+
+
 def _canvas_export_text(content: Any) -> Optional[str]:
     """The exact saved text body for generated document/markdown canvases."""
     if isinstance(content, str):

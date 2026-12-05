@@ -356,12 +356,15 @@ class AgentGovernanceService:
         db: Session,
         workspace_id: str = "default",
         tenant_id: Optional[str] = None,
-        activity_publisher: Optional[ActivityPublisher] = None
+        activity_publisher: Optional[ActivityPublisher] = None,
+        *,
+        action_registry_scope: Optional[Dict[str, Any]] = None,
     ):
         self.db = db
         self.workspace_id = workspace_id
         self.tenant_id = tenant_id
         self.activity_publisher = activity_publisher
+        self._action_registry_scope = action_registry_scope
         self.continuous_learning = ContinuousLearningService(db)
 
     def _workspace_scope_condition(self):
@@ -384,6 +387,10 @@ class AgentGovernanceService:
         agent keeps the caller's exact workspace scope, and the caller's
         tenant/workspace remain on ``self`` for policy and budget decisions.
         """
+        if self._action_registry_scope is not None:
+            from core.agent_access import agent_reader_condition
+
+            return agent_reader_condition(self._action_registry_scope)
         condition = self._workspace_scope_condition()
         if not include_global_agent_id:
             return condition

@@ -346,6 +346,51 @@ async def _envelope(
     }
 
 
+async def recover_canvas_update_verified(
+    *,
+    user_id: str,
+    canvas_id: str,
+    operation_id: str,
+    tenant_id: Optional[str],
+    workspace_id: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Verify an original current save through the Oracle without dispatching it."""
+    if _preflight_scope(canvas_id, user_id, tenant_id, workspace_id):
+        return None
+
+    from core.database import get_db_session
+
+    with get_db_session() as db:
+        rows = find_operation_audits(db, canvas_id, operation_id)
+        if len(rows) != 1:
+            return None
+        row, = rows
+        details = row.details_json
+        if (row.action_type != "update" or str(row.user_id) != user_id
+                or not isinstance(details, dict) or details.get("operation_id") != operation_id
+                or details.get("review_status") != "accepted" or "content" not in details):
+            return None
+        audit_id = str(row.id)
+        content = details["content"]
+        title = details.get("title")
+
+    result = await _envelope(
+        action="canvas.update",
+        result={"success": True, "audit_id": audit_id, "write_outcome": "committed",
+                "already_applied": True},
+        canvas_id=canvas_id,
+        content=content,
+        expected_digest=canvas_content_digest(content),
+        operation_id=operation_id,
+        restore_audit_id="",
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        actor_id=user_id,
+        expected_title=title,
+    )
+    return result if result.get("status") == "verified" else None
+
+
 async def update_canvas_verified(
     user_id: str,
     canvas_id: str,
