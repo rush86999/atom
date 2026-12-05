@@ -3354,7 +3354,7 @@ class AssignmentExecutor:
             run_id, assignment, "applied source needs reauthorization")
 
     def _settle_verified_invoice_ambiguity(self, run_id: str) -> bool:
-        """Settle obsolete evidence ambiguity for an exact verified invoice."""
+        """Settle obsolete evidence questions for an exact verified invoice."""
         def compute(record, assignment):
             if derive_state(
                 assignment,
@@ -3363,6 +3363,7 @@ class AssignmentExecutor:
             ) != "completed":
                 return assignment, False
             verified = set()
+            verified_receiving = set()
             for step in assignment.get("steps") or []:
                 if (step.get("adapter") != "invoice.reconcile"
                         or step.get("status") != "applied"
@@ -3374,8 +3375,27 @@ class AssignmentExecutor:
                     continue
                 data = result.get("data") or {}
                 po_id, invoice_id = data.get("po_id"), data.get("invoice_id")
-                if po_id and invoice_id:
-                    verified.add((po_id, invoice_id))
+                if not (po_id and invoice_id):
+                    continue
+                identity = (po_id, invoice_id)
+                verified.add(identity)
+                receiving_ref = (step.get("inputs") or {}).get("receiving")
+                receiving_version = data.get("receiving_version")
+                for dependency in step.get("depends_on") or []:
+                    if receiving_ref != f"${{{dependency}.data}}":
+                        continue
+                    receiving = step_by_id(assignment, dependency) or {}
+                    proof = receiving.get("result") or {}
+                    observation = proof.get("data") or {}
+                    verification = proof.get("verification") or {}
+                    if (receiving.get("status") == "applied"
+                            and verification.get("status") == "verified"
+                            and receiving_version
+                            and receiving_version == observation.get("version")
+                            == verification.get("version")
+                            and observation.get("po_id") == po_id
+                            and observation.get("received_quantity") not in (None, "")):
+                        verified_receiving.add(identity)
             resolutions = []
             for question in open_unresolved_questions(record):
                 inputs = question.get("inputs") or {}
@@ -3387,8 +3407,11 @@ class AssignmentExecutor:
                         and question.get("question_id")
                         and not question.get("exec_claim")
                         and inputs.get("operation") == "invoice_reconciliation"
-                        and inputs.get("missing") == []
-                        and identity in verified):
+                        and (
+                            (inputs.get("missing") == [] and identity in verified)
+                            or (inputs.get("missing") == ["receiving"]
+                                and identity in verified_receiving)
+                        )):
                     resolutions.append({
                         "question_id": question["question_id"],
                         "resolution": "Reconciled the exact invoice and purchase order "
@@ -3398,7 +3421,7 @@ class AssignmentExecutor:
                 return assignment, False
             return assignment, True, {
                 "kind": "record_unresolved",
-                "requested_change": "settle obsolete invoice-evidence ambiguity",
+                "requested_change": "settle obsolete invoice-evidence question",
                 "resolutions": resolutions,
             }
 

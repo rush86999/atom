@@ -245,9 +245,29 @@ def test_verified_reconciliation_settles_only_its_unclaimed_ambiguity(monkeypatc
     assert executor._settle_verified_invoice_ambiguity("run") is True
     assert answers == ["matched"]
 
-    assignment["steps"][0]["result"]["verification"]["status"] = "unknown"
+    reconcile = assignment["steps"][0]
+    reconcile["inputs"] = {"receiving": "${warehouse.data}"}
+    reconcile["depends_on"] = ["warehouse"]
+    reconcile["result"]["data"]["receiving_version"] = "receipt-version"
+    assignment["steps"].append({
+        "step_id": "warehouse",
+        "status": "applied",
+        "result": {
+            "verification": {"status": "verified", "version": "receipt-version"},
+            "data": {"po_id": "PO-SEL-520", "received_quantity": "6",
+                     "version": "different-version"},
+        },
+    })
+    assert executor._settle_verified_invoice_ambiguity("run") is True
+    assert answers == ["matched", "matched"]
+    assignment["steps"][1]["result"]["data"]["version"] = "receipt-version"
+    answers.clear()
+    assert executor._settle_verified_invoice_ambiguity("run") is True
+    assert answers == ["matched", "missing-receipt"]
+
+    reconcile["result"]["verification"]["status"] = "unknown"
     assert executor._settle_verified_invoice_ambiguity("run") is False
-    assert answers == ["matched"]
+    assert answers == ["matched", "missing-receipt"]
 
 
 def test_invoice_receiving_wait_uses_quantity_despite_model_lead_time_hint():
