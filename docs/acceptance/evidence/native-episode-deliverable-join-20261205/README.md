@@ -25,3 +25,9 @@ A fresh full application process on the same local database and source `23910343
 ## Training browser verification remains open
 
 A fresh Chromium context on `239103435` signed in through the normal web form, opened the saved assignment and completed the onboarding wizard. It reached Agents and the backend returned 200 for the agent list. The browser harness reached its 180-second limit before recording the training panel or its readiness response. The earlier symlinked-dependency launch hit local Next.js session routing and Turbopack errors. A copy-on-write dependency tree with Webpack and an explicit session readiness probe restored sign-in. The public API readiness readback above stands. The Training panel display and promotion control still need a completed browser capture.
+
+## Attached training context on the current UI candidate
+
+At [350725059](https://github.com/rush86999/atom/commit/350725059), the real public Canvas APIs created an owned Canvas and attached the sample agent. The Training context confirmed the viewer was a supervisor and resolved the same agent. Both the Student progress and graduation readiness APIs counted the original single episode, with ten required. Review readiness, graduation readiness, and qualification allowance were all false. The [attached Training readback](attached-training-state-readback.json) retains those values.
+
+Chromium opened the authenticated Canvas using a genuine backend session initialized for the isolated browser. It made successful Training context, graduation-progress and Student progress requests. The browser trace timed out waiting for the separate graduation-readiness response, so it does not certify the rendered promotion control. The same readiness API was checked directly in a fresh process.

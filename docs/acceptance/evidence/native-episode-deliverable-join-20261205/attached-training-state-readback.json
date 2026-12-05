@@ -1,0 +1,10 @@
+{
+  "same_agent": true,
+  "viewer_is_supervisor": true,
+  "pathway_episodes": 1,
+  "pathway_required_episodes": 10,
+  "pathway_ready_for_review": false,
+  "graduation_episodes": 1,
+  "graduation_ready": false,
+  "qualification_allowed": false
+}
