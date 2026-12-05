@@ -646,7 +646,14 @@ def test_invoice_request_can_compile_one_approved_bill_action(
     assert calls[0]["vendor_id"] == "V-9"
 
 
-def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority):
+@pytest.mark.parametrize("fact,proposed_party,valid_order", [
+    ("receiving quantity", "warehouse", True),
+    ("receiving quantity for PO-1", "supplier", True),
+    ("receiving quantity for PO-10", "supplier", False),
+])
+def test_receiving_reply_supplies_reconciliation_evidence(
+        env, source_authority, fact, proposed_party, valid_order):
+    from core.employee_patch import PlanPatchError
     from core.employee_work_requests import AwaitEvidenceRequest
 
     po, invoice, _ = _verified_invoice_evidence(sources={
@@ -654,7 +661,8 @@ def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority)
         "invoice": (source_authority, "invoice.json"),
     })
     plan = new_assignment(
-        objective="Reconcile invoice INV-1 against purchase order PO-1",
+        objective=("Reconcile invoice INV-1 against purchase order PO-1 "
+                   "only after warehouse confirmation of the receiving quantity."),
         employee_id="employee-1", workspace_id="ws_assign",
         tenant_id="tenant_assign", steps=[po, invoice],
         authorized_actions=["retrieve", "calculate"],
@@ -665,19 +673,27 @@ def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority)
     run_id = executor.create_assignment(
         "conv-receiving", plan["objective"], assignment=plan)["run_id"]
     wait = AwaitEvidenceRequest(
-        operation="await_evidence", fact="receiving quantity",
-        subject="purchase order PO-1", expected_from="warehouse",
+        operation="await_evidence", fact=fact,
+        subject="purchase order PO-1", expected_from=proposed_party,
         expected_answer_type="text", blocks="invoice reconciliation",
         blocks_operation="invoice_reconciliation",
     )
     proposal = AdaptationProposal(
         decision="replan", reason="wait for warehouse receiving quantity",
         observation_ids=["receiving-required"], work_request=wait)
+    if not valid_order:
+        with pytest.raises(PlanPatchError, match="verified purchase order"):
+            adopt_adaptation(lifecycle, run_id, proposal)
+        assert not any(step["adapter"] == "assignment.wait"
+                       for step in lifecycle.get_assignment(run_id)["steps"])
+        return
     assert adopt_adaptation(lifecycle, run_id, proposal)["status"] == "applied"
     _run(executor.execute(run_id))
     saved = lifecycle.get_assignment(run_id)
     wait_step, = [step for step in saved["steps"]
                   if step["adapter"] == "assignment.wait"]
+    assert wait_step["waiting"]["party"] == "warehouse"
+    assert wait_step["waiting"]["fact"] == "receiving quantity"
     correlation = wait_step["waiting"]["correlation_id"]
     from core.employee_job_runner import receiving_wait_covers_prerequisites
     from core.employee_proposal import operation_capabilities
