@@ -411,6 +411,36 @@ def test_compact_quote_rejects_an_item_value_instead_of_a_column():
         model.model_validate(payload)
 
 
+@pytest.mark.parametrize("open_operations,allowed", [
+    ([], False),
+    (["another_operation"], False),
+    (["invoice_reconciliation"], True),
+])
+def test_quote_after_exact_receiving_question_is_recorded(open_operations, allowed):
+    from core.employee_adaptation import AdaptationProposal, _adaptation_errors
+
+    terms = {"currency": "USD", "freight": "9", "tax_basis": "none"}
+    context = _quote_context(terms)
+    context["waiting"] = []
+    context["open_missing_operations"] = open_operations
+    proposal = AdaptationProposal.model_validate({
+        "decision": "replan",
+        "work_request": {
+            "operation": "quote_calculation",
+            "source_step_id": "price-rows",
+            "columns": {"item_id": "Item", "quantity": "Qty", "unit_price": "Price"},
+            "currency": "USD",
+            "freight": {"value": "9", "authority_ref": "freight"},
+            "tax": {"basis": "none", "authority_ref": "tax_basis"},
+        },
+    })
+    errors = _adaptation_errors(proposal, _quote_assignment(terms), context)
+    if allowed:
+        assert errors == []
+    else:
+        assert errors and "before unrelated work" in errors[0]
+
+
 def test_compact_quote_expands_to_the_existing_typed_request(monkeypatch):
     context = {
         "objective": "Quote the price list while the receiving record is owed",

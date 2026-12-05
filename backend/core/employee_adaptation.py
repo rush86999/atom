@@ -479,15 +479,19 @@ def _adaptation_errors(
             normalized.work_request, "operation", "") or "")
         if operation and operation != "await_evidence" and not context.get(
                 "waiting"):
-            # A missing external record the OBJECTIVE explicitly names must
-            # become a durable wait before unrelated work, or the job could
-            # silently complete a partial objective. The model still chooses
-            # the fact/subject/source; only the ordering is policy.
+            # Record each explicitly required external prerequisite before
+            # unrelated work. A durable question already covers only its
+            # matched prerequisite.
+            asked_operations = set(context.get("open_missing_operations") or [])
             objective_tokens = set(
                 " ".join(str(context.get("objective") or "").lower()
                          .replace("_", " ").split()).split())
             for item in context.get("missing_prerequisites") or []:
                 if not isinstance(item, Mapping):
+                    continue
+                missing_operation = item.get("operation")
+                if (missing_operation != operation
+                        and missing_operation in asked_operations):
                     continue
                 for role in item.get("missing") or []:
                     role_tokens = set(
@@ -1215,7 +1219,8 @@ def _adaptation_prompt(
             "authorized source can supply, choose replan with an "
             "await_evidence request for that fact (use the operation's "
             "known_identities for the subject and its missing field for the "
-            "fact) before unrelated work. In 'blocks', name the blocked "
+            "fact) before unrelated work, unless it is already tracked in "
+            "open_missing_operations. In 'blocks', name the blocked "
             "operation label exactly as listed (for example 'invoice "
             "reconciliation') and set blocks_operation to its exact "
             "supported operation id; do not claim an unrelated operation is "
