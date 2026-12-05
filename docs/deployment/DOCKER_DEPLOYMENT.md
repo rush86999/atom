@@ -18,9 +18,11 @@ trying the sample quote from a source checkout.
 
 Run from the repository root with Docker and the Compose plugin installed.
 If you do not have an `.env` file yet, copy [the example](../../.env.example).
-Set independent private values for `SECRET_KEY`, `JWT_SECRET_KEY`, and
-`BYOK_ENCRYPTION_KEY`. For model-backed features, configure the model you
-intend to use. Local inference needs a reachable Ollama service and the
+Set independent private values for `SECRET_KEY`, `JWT_SECRET_KEY`,
+`BYOK_ENCRYPTION_KEY`, and `NEXTAUTH_SECRET`. Set `NEXTAUTH_URL` to the
+web URL for the chosen configuration in the table. The frontend contacts
+the backend through Compose service DNS for server-side requests. For
+model-backed features, configure the model you intend to use. Local inference needs a reachable Ollama service and the
 corresponding local-only and endpoint settings. See [local setup](../getting_started/quick-start.md).
 
 ```bash
@@ -28,6 +30,10 @@ docker compose -f docker-compose-personal.yml up -d --build
 docker compose -f docker-compose-personal.yml ps
 curl --fail --silent --show-error http://127.0.0.1:8001/alive
 ```
+
+Open the web URL from the table. Sign in with a test account, open Settings,
+and reload. Settings should remain open under the same account. This checks
+the web session after a fresh page request in addition to backend readiness.
 
 The frontend waits for backend health. If startup stalls, inspect the
 backend logs with `docker compose -f docker-compose-personal.yml logs atom-backend`.
