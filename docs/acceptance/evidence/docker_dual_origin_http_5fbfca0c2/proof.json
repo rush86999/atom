@@ -1,0 +1,5 @@
+{
+  "comparison": "direct and proxied product-profile bodies match",
+  "public_and_internal_origins_distinct": true,
+  "local_http": true
+}
