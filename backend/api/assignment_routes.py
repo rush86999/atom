@@ -2195,6 +2195,20 @@ async def _advance_employee_work(
                 route_authority = resolution.get(
                     "qualification_authority")
                 provider_model = route_pin
+            if route_decision is not None:
+                # Route resolution can write a durable safety marker. Bind
+                # the proposal to that new task version, while refusing any
+                # concurrent change to the work or its authorization.
+                refreshed = executor.lifecycle.get_task(run_id) or {}
+                latest = refreshed.get("assignment") or {}
+                if ({key: value for key, value in latest.items()
+                     if key != "repeat_task_route"} !=
+                    {key: value for key, value in assignment.items()
+                     if key != "repeat_task_route"}
+                    or refreshed.get("task_revision") != record.get("task_revision")
+                    or refreshed.get("operations") != record.get("operations")):
+                    break
+                record, assignment = refreshed, latest
         status = str(assignment.get("status") or "")
         if status in ("failed", "cancelled"):
             break
