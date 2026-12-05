@@ -379,20 +379,16 @@ def test_genuine_wait_remains_valid_while_ready_independent_work_exists(
         "quote_calculation", "await_evidence"]
 
     async def fake_pinned(_llm, *, response_model, **_kwargs):
-        assert response_model.__name__ == "AdaptationProposal"
+        assert response_model.__name__ == "CompactWaitChoiceProposal"
         return response_model.model_validate({
             "decision": "replan",
             "reason": "wait for the invoice while the quote remains available",
             "observation_ids": ["evidence-po-wait"],
-            "work_request": {
-                "operation": "await_evidence",
-                "fact": "the current supplier invoice for PO-WAIT-520",
-                "subject": "purchase order PO-WAIT-520",
-                "expected_from": "authorized procurement source",
-                "expected_answer_type": "text",
-                "blocks": "invoice reconciliation",
-                "blocks_operation": "invoice_reconciliation",
-            },
+            "fact": "the current supplier invoice for PO-WAIT-520",
+            "subject": "purchase order PO-WAIT-520",
+            "expected_from": "authorized procurement source",
+            "expected_answer_type": "text",
+            "blocks_operation": "invoice_reconciliation",
         })
 
     class FakeLLM:
@@ -403,7 +399,7 @@ def test_genuine_wait_remains_valid_while_ready_independent_work_exists(
     result = asyncio.run(propose_adaptation(
         context, _observations(), assignment=_assignment(),
         llm_service=FakeLLM()))
-    assert result["source"] in ("model", "model_wait_choice"), result
+    assert result["source"] == "model_wait_choice", result
     assert result["proposal"]["decision"] == "replan"
     assert result["proposal"]["work_request"]["operation"] == "await_evidence"
     assert result["proposal"]["work_request"]["blocks_operation"] == (
@@ -641,3 +637,30 @@ def test_compact_wait_context_marks_an_all_read_ambiguity_for_clarification():
     assert '"all_authorized_sources_read": true' in compact["prompt"]
     assert "do not wait for a source that is already in scope" in (
         compact["prompt"].lower())
+
+
+
+@pytest.mark.parametrize("objective, expected_from", [
+    ("Reconcile the invoice after warehouse confirmation of receiving.", "warehouse"),
+    ("Reconcile the invoice after North Warehouse confirmation of receiving.", "North Warehouse"),
+    ("Reconcile the invoice after vendor confirmation of receiving.", "authorized supplier"),
+])
+def test_receiving_wait_uses_explicit_warehouse_scope_without_overriding_named_parties(
+        objective, expected_from):
+    from core.employee_work_compiler import compile_work_request_patch
+    from core.employee_work_requests import AwaitEvidenceRequest
+
+    assignment = _assignment()
+    assignment["objective"] = objective
+    context = _context()
+    context["missing_prerequisites"][0]["missing"] = ["receiving"]
+    request = AwaitEvidenceRequest(
+        operation="await_evidence", fact="receiving quantity",
+        subject="purchase order PO-WAIT-520",
+        expected_from=("North Warehouse" if expected_from == "North Warehouse"
+                       else "authorized supplier"),
+        expected_answer_type="quantity", blocks="invoice reconciliation",
+        blocks_operation="invoice_reconciliation",
+    )
+    patch = compile_work_request_patch(request, assignment, context=context)
+    assert patch["add_steps"][0]["inputs"]["party"] == expected_from.casefold()
