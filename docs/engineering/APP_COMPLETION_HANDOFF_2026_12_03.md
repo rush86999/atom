@@ -1218,3 +1218,30 @@ SQLite and verifies the default and named workspaces, a local
 autonomous read, shared Student access, the existing shared autonomous
 guardrail refusal and peer scope refusal. Python 3.14 selected tests
 passed 5/5. Python 3.11 passed 12 with the same 10 baseline failures.
+
+### Product-goal evidence at main `0dcdeb554`
+
+This readback follows the 18-goal order in the [original audit](APP_COMPLETION_REQUIREMENT_AUDIT_2026_11_07.json), whose Git blob at this main is `72a4b7072f613fc3fc0b9bb528eca1b6794fb922`. It records bounded evidence and the work needed to extend it. The original 143 claim identities, historical 111/123 result and `app_complete: false` still stand.
+
+| Goal | Verified scope and next acceptance boundary |
+| --- | --- |
+| Setup and ordinary account use | Onboarding, account return and protected deep links have controlled browser evidence. #1184 qualifies the installed Personal Edition wheel. Broader account and fresh-machine journeys still need source-bound readback. |
+| BYOK and suitable model selection | Controlled routing and a real local-model quote establish specific routes. #1195 is in review for zero-cost loopback budget settlement. Held-out selection and independent provider quality remain open. |
+| Authorized common data and search | #1188 merges offline TXT upload, open, export and controlled reindex. The core profile still defers search UI. Broader formats, grounded answers and connected-source breadth require their own verification. |
+| Spreadsheet and calculation | #1185 merges reviewed gross margin in ordinary quotes. #1186 verifies supplier price and lead time in a controlled browser and awaits merge. Full-population accuracy, formula coverage and different source types remain separate. |
+| Canvas and editable outputs | Canvas and verified Office outputs have bounded evidence. #1178 merges the authorized mini-app callback route. Compound effects and further ordinary reopen, edit and export require exact readback. |
+| Teaching and reusable agent capability | #1170 covers teach, review, promotion and reload. A real local model applied one reviewed lesson to fresh inputs. Transfer across broader tasks, retained competence and earned autonomy with domain exceptions are open. |
+| Assessment and unfamiliar work | Controlled multi-domain cases exercise adaptation. One real-model quote does not qualify unfamiliar work across domains. Retain held-out tasks with independent scoring and provenance. |
+| Durable employee objectives | Accepted task identity, readback, cancellation and wait recovery have bounded evidence. #1193 and #1194 address concurrent continuation and startup ownership. Multi-worker and broader live recovery remain open. |
+| Runtime configured-budget enforcement | Existing runtime enforcement has controlled tests. #1195 adds the local zero-cost settlement evidence at its candidate. Concurrent settlement, degraded dependencies and provider accounting remain open. |
+| TASK-WAIT-01 long tasks pause/resume | #1163 preserves a real 48-hour single wait and #1183 tests repeated waits across separate processes. #1199 verifies the saved supplier price and exact final-reply replay. The separately elapsed repeated-wait trial and live external reply qualification remain open. |
+| Documents, presentations and email drafts | Verified document open/export and controlled Office artifacts exist. Provider draft readback, presentation round-trip breadth and authorized external delivery remain separate. |
+| Repeatable workflows and schedules | The scheduled approval join and fresh scheduler process cover bounded paths. More workflow families, production persistence and sustained worker operation remain unqualified. |
+| Fleet, goals and background work | Governed fleet decisions and outcome joins have controlled evidence. Broader served-model performance and worker recovery remain open. |
+| Direct mutations and whole-app ORACLE | Accepted families bind exact operation, authority and readback. #1178 extends guest callback routing. Remaining mutation families need route-level evidence before whole-app closure. |
+| Remaining exposed application | Core profile journeys and deferred-link guards have browser and test evidence. Enabled surfaces still require primary-action and durable-readback coverage. |
+| Installation, compatibility and operations | #1184 qualifies installed wheel runtime and #1154 records isolated named PostgreSQL restore. #1189 checks persistent Compose configuration and modeled host restarts at its candidate. Production failover, soak and mobile remain open. |
+| Performance and comparative promises | The public governance cache procedure was rerun, and #1198 checks actual route decisions in a controlled fixture. #1197 removes unsupported figures. End-to-end load, production throughput and comparisons remain unverified. |
+| Profile breadth | Verified core behavior governs published claims. Full-profile breadth, hosted expansion and mobile are separate from current core acceptance. |
+
+Current web priorities are exact-head integration, repeated elapsed continuation, held-out agent competence and closure of remaining high-risk mutation families. Mobile stays behind web completion.
