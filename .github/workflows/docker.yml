@@ -45,6 +45,7 @@ jobs:
                 $web.environment.PYTHON_API_SERVICE_BASE_URL == $web.build.args.BACKEND_URL and
                 $web.environment.NEXTAUTH_URL == $origin and
                 $web.environment.NEXTAUTH_SECRET == "compose-test-auth" and
+                $web.depends_on["atom-backend"].condition == "service_healthy" and
                 ($web.build.args | has("NEXTAUTH_SECRET") | not)
               '
           done
