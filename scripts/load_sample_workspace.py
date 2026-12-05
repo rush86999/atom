@@ -195,10 +195,6 @@ def main() -> int:
 
     _, me = request(session, "GET", f"{base}/api/auth/me")
     workspace_id = str(me.get("workspace_id") or "default")
-    agent_id = find_agent(
-        session, base, "Sample Quote Analyst", workspace_id)
-    teach(session, base, agent_id)
-
     mime = mimetypes.guess_type(args.csv.name)[0] or "text/csv"
     with args.csv.open("rb") as handle:
         status, uploaded = request(
@@ -208,6 +204,10 @@ def main() -> int:
         raise SystemExit(f"REFUSED: upload returned {status}: {uploaded}")
 
     source = find_source(session, base, args.csv.name)
+    agent_id = find_agent(
+        session, base, "Sample Quote Analyst", workspace_id)
+    teach(session, base, agent_id)
+
     objective = "Sum Price for the sample quote sheet"
     payload = {
         "objective": objective,
