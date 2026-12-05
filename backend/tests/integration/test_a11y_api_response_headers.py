@@ -88,6 +88,15 @@ class TestAPIResponseHeaders:
                     assert value is not None
                     assert len(value) > 0
 
+    def test_browser_can_read_download_filename_header(self, client: TestClient):
+        origin = "http://localhost:3000"
+        response = client.get("/api/product/profile", headers={"Origin": origin})
+
+        assert response.status_code == 200
+        assert response.headers["Access-Control-Allow-Origin"] == origin
+        exposed = response.headers["Access-Control-Expose-Headers"]
+        assert "content-disposition" in {name.strip().lower() for name in exposed.split(",")}
+
     def test_api_pagination_headers_are_clear(self, client: TestClient):
         """Test that pagination information is in clear headers."""
         # Test a list endpoint that might have pagination
