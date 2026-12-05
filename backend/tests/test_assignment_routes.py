@@ -5592,7 +5592,7 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
     assert not any(s["adapter"] == "quote.calculate"
                    for s in waiting["assignment"]["steps"])
     calls_while_waiting = len(calls)
-    assert calls_while_waiting > 0
+    assert calls_while_waiting == 0
 
     url = f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve"
     answer = {"resolution": f"{value} USD"}
