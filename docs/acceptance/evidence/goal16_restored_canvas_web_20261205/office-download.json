@@ -1,0 +1,17 @@
+{
+  "restoredDocxDigestMatches": true,
+  "documentBytes": 36617,
+  "documentHttpStatus": 200,
+  "boundToNewRestore": true,
+  "canonicalLogin": true,
+  "deepLinkResumed": true,
+  "restoredCanvasIdMatches": true,
+  "restoredTitleVisible": true,
+  "restoredWorkspaceMatches": true,
+  "authMeStatus": 200,
+  "browser": "Chrome",
+  "scope": "SQLite restored copy; UI canvas read; no business writes",
+  "source": "c5c59390dae133987f5c80b14c28b4896eb5a1bd",
+  "originalManifestUnchanged": true,
+  "originalRestoredDatabaseUnchanged": true
+}

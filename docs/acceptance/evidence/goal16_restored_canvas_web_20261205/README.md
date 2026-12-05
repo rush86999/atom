@@ -16,3 +16,14 @@ exercise Canvas writes, artifact bytes, vector recovery or PostgreSQL.
 The retained local scratch world is identified by
 `/private/tmp/atom-agent-cli/restored-canvas-chrome-world`. Raw browser logs
 and synthetic sign-in material are excluded from this packet.
+
+## DOCX read from a separate restore
+
+The same synthetic backup was restored with the release tool into a new
+scratch directory. The source backup manifest and previously verified restored
+database were hash-checked before and after the run. The signed-in browser
+read the DOCX binding from the restored Canvas and used Atom's same-origin
+Office download route. It received 36,617 bytes with HTTP 200 and computed
+the original DOCX SHA-256 in the browser. The binding pointed into the new
+restore directory. The [Office proof](office-download.json) records the
+result. The test exercised a browser fetch through the product route.
