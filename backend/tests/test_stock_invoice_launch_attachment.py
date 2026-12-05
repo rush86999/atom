@@ -156,34 +156,43 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert paused.json()["execution_id"] == execution_id
             assert paused.json()["workflow_status"] == "paused"
             assert paused.json()["run_id"] is None
-            with factory.begin() as db:
-                scoped = db.query(HITLAction).one()
-                scoped_action_id = scoped.id
-                db.add(HITLAction(
-                    id="other-workspace-review",
-                    tenant_id=identity["tenant_id"],
-                    workspace_id="ws-2",
-                    user_id=scoped.user_id,
-                    agent_id=scoped.agent_id,
-                    action_type=scoped.action_type,
-                    platform=scoped.platform,
-                    params=dict(scoped.params),
-                    status="pending",
-                ))
-                db.delete(scoped)
-            repeated = await launch()
-            assert repeated.status_code == 200, repeated.text
-            assert repeated.json()["execution_id"] == execution_id
-            assert repeated.json()["workflow_status"] == "paused"
-            assert repeated.json()["run_id"] is None
-            with factory.begin() as db:
-                foreign = db.get(HITLAction, "other-workspace-review")
-                assert foreign.status == "pending"
-                assert foreign.workspace_id == "ws-2"
-                scoped = db.query(HITLAction).filter_by(workspace_id="ws-1").one()
-                assert scoped.id == scoped_action_id
-                assert db.query(HITLAction).count() == 2
-                db.delete(foreign)
+            for scope_change in (
+                {"workspace_id": "ws-2"},
+                {"tenant_id": "other-tenant"},
+                {"user_id": "member-1"},
+            ):
+                with factory.begin() as db:
+                    scoped = db.query(HITLAction).one()
+                    scoped_action_id = scoped.id
+                    original_scope = {
+                        "tenant_id": scoped.tenant_id,
+                        "workspace_id": scoped.workspace_id,
+                        "user_id": scoped.user_id,
+                    }
+                    other_scope = {**original_scope, **scope_change}
+                    db.add(HITLAction(
+                        id="out-of-scope-review",
+                        **other_scope,
+                        agent_id=scoped.agent_id,
+                        action_type=scoped.action_type,
+                        platform=scoped.platform,
+                        params=dict(scoped.params),
+                        status="pending",
+                    ))
+                    db.delete(scoped)
+                repeated = await launch()
+                assert repeated.status_code == 200, repeated.text
+                assert repeated.json()["execution_id"] == execution_id
+                assert repeated.json()["workflow_status"] == "paused"
+                assert repeated.json()["run_id"] is None
+                with factory.begin() as db:
+                    foreign = db.get(HITLAction, "out-of-scope-review")
+                    assert foreign.status == "pending"
+                    assert {key: getattr(foreign, key) for key in other_scope} == other_scope
+                    scoped = db.query(HITLAction).filter_by(**original_scope).one()
+                    assert scoped.id == scoped_action_id
+                    assert db.query(HITLAction).count() == 2
+                    db.delete(foreign)
             assert (await launch("INV-099")).status_code == 409
             assert (await launch(account_owner="lead-1")).status_code == 409
         with factory() as db:
