@@ -117,6 +117,8 @@ Snapshot counts are observations, not merge permission. The user authorized admi
 
 ## Time-bound tests
 
+**Procurement first elapsed continuation passed.** At 19:07:20.259564 UTC December 5, source `a083685cd3b8b621b38952b20a0cd608ef5d8345` recovered the original run and assignment in a fresh process with zero adaptation calls while waiting. A separate receiving process settled only the original question, opened the distinct invoice question, and left zero reconciliation rows. The original launch, recovery and receiving processes were distinct. The second answer is eligible **December 6 at 19:07:20.259564 UTC**. Preserve the original world. Its `elapsed-second-wait.json` and the matching `startup-recover` and `source-receiving` reports are in `/private/tmp/atom-repeated-wait-elapsed-37__dnw3`. The second continuation must verify receiving replay cannot settle the invoice wait, then verify that the matching invoice source produces exactly one reconciliation.
+
 | Trial | Earliest next action in UTC | Retained state |
 | --- | --- | --- |
 | Two-stage procurement wait | **December 5 at 19:07:13.570631** for the first answer | `/private/tmp/atom-agent-cli/repeated-wait-elapsed-scratch` points to the original world. Read `elapsed-checkpoint.json` and `continue.py`. Preserve the original source `a083685cd`, database digest, and question. The second 24-hour interval begins only after the first answer actually settles. |
