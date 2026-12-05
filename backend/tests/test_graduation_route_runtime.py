@@ -3863,3 +3863,39 @@ def test_employee_benchmark_requires_compiled_local_assignment(monkeypatch):
     assert assignment_workload_identity(changed) is None
     monkeypatch.setenv("ATOM_EMPLOYEE_BENCHMARK_FILE", "/missing-benchmark-registry.json")
     assert assignment_workload_identity(plan) is None
+
+
+def test_public_employee_discovery_records_intent_without_routing_authority(
+        route_env, tmp_path, monkeypatch):
+    from core.employee_benchmark_evidence import registered_employee_assignment_workload
+    from core.llm.graduation_route import assignment_workload_identity
+
+    monkeypatch.delenv("ATOM_EMPLOYEE_BENCHMARK_FILE", raising=False)
+    task_id = "employee-heldout-two-domain-2026-11-02"
+    workload = registered_employee_assignment_workload(task_id)
+    source = tmp_path / "internal-records.json"
+    source.write_text('{"records":[]}')
+    for objective, registered in (
+        (workload["scope"]["task_policy"], True),
+        ("Read the annual report", False),
+    ):
+        response = route_env["client"].post("/api/assignments/from-objective", json={
+            "objective": objective,
+            "sources": [{"path": str(source)}],
+            "authorized_actions": ["retrieve"],
+            "registered_task_id": task_id,
+            "use_model": False,
+        })
+        assert response.status_code == 200, response.text
+        plan = route_env["lifecycle"].get_assignment(response.json()["run_id"])
+        intent = plan["provenance"].get("registered_employee_work")
+        assert assignment_workload_identity(plan) is None
+        assert not plan.get("workload_work")
+        if registered:
+            assert intent == {
+                "task_id": task_id,
+                "scope": workload["scope"],
+                "dataset_sha256": workload["dataset_sha256"],
+            }
+        else:
+            assert intent is None
