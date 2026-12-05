@@ -83,6 +83,20 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
                 json={"invoice_number": invoice_number, "idempotency_key": "first"},
             )
 
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://atom.test",
+    ) as client:
+        options_url = (
+            f"/api/workflow-templates/{esm.INVOICE_LAUNCH_WORKFLOW_ID}/account-owner-options"
+        )
+        options = await client.get(options_url)
+        assert options.status_code == 200, options.text
+        assert "lead-1" in {owner["id"] for owner in options.json()}
+        assert all(set(owner) == {"id", "label"} for owner in options.json())
+        with factory() as db:
+            assert db.query(WorkflowExecution).count() == 0
+            assert db.query(GoalRun).count() == 0
+
     manager = esm.get_state_manager()
     try:
         execution_id, _ = await manager.reserve_invoice_launch(
