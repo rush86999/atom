@@ -1365,3 +1365,27 @@ in `/private/tmp/atom-web-canvas-browser.Yo2BXq`. Browser test SHA-256
 `f1d3e5a6c394df88db7a4b90dc927deeafbc3478ddfa8e61d1b14393b857b7ae`.
 Proof JSON SHA-256
 `b3fce817d71fee49b0ef7221d1aae57421cc5ddfb198677a4c78bb93b54bc21e`.
+
+### Hold #1202 for the superseded-save browser case
+
+The earlier successful browser recovery at `fc03340e2` still holds for
+a receipt that remains current. A separate ordinary sheet case committed
+the original edit, committed a newer authorized edit, and dropped the
+original save response. The exact recovery GET correctly returned 404
+and did not write again. The editor retained the original typed value
+but displayed Saved. Do not merge #1202 until that visible state is fixed
+and both browser cases pass.
+
+The trace shows CanvasPanel adopted a new binding and advanced its
+autosave generation from 1 to 2 during the in-flight save. The eventual
+typed nonretryable error belongs to generation 1, so the hook ignored
+it. A direct blocking call guarded by the old binding also did not
+apply. The unpushed experiment `aef57465b` is superseded. Work is based
+on the unchanged PR head in `codex/web-canvas-stale-generation-20261205`.
+Next capture the adopted frame's revision and value to distinguish an
+actual authoritative refresh from a duplicate or incomplete frame.
+
+Original failure, fixed-seed control, instrumentation and frozen
+SQLite/logs remain in `/private/tmp/atom-web-canvas-stale-browser.6V0UdF`.
+The random-seed setup error preceded all browser work. Only inactive
+generated Next output was reclaimed. The PR head was not changed.
