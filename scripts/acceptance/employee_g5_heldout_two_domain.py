@@ -601,7 +601,6 @@ def main() -> int:
         "deliverable": deliverable,
         "artifact_text": text,
         "checks": checks,
-        "all_checks_passed": all(checks.values()),
     }
     if benchmark:
         completed_at = (
@@ -614,7 +613,7 @@ def main() -> int:
             artifact_text=text,
             external_effects=external_effects,
         )
-        _record_benchmark_evidence(
+        receipt = _record_benchmark_evidence(
             db=args.db,
             run_id=run_id,
             state=state,
@@ -623,6 +622,12 @@ def main() -> int:
             observation=observation,
             agent_id=agent_id,
         )
+        checks["benchmark_evidence_qualified"] = (
+            isinstance(receipt, dict)
+            and receipt.get("status") in {"recorded", "already_recorded"}
+            and receipt.get("passed") is True
+        )
+    state["finish"]["all_checks_passed"] = all(checks.values())
     state_path.write_text(json.dumps(state, indent=1, default=str) + "\n")
     print(json.dumps(checks, indent=1))
     return 0 if all(checks.values()) else 1
