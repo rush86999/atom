@@ -17,3 +17,11 @@ The exact recipient repair remains covered by the controlled regression for the 
 Source `730ccd13` produced a durable receiving question, but the initial invocation returned before completing quote work. A new process opened a SQLite backup of that exact assignment and read the original synthetic files through a write-denied fixture root. The first launcher attempt was refused before boot because its scratch root was undeclared. The corrected launcher named only the new marked scratch root.
 
 One public `/advance` request retained the assignment and the original receiving question. The planner correctly selected `CompactEmployeeWorkProposal` for the independent quote. The first served response supplied item value `FILTER-2842` where the schema expected column name `Product`. The repair response chose retain while also returning a work request. The app did not adopt either proposal and no quote was applied. This proves the restart reaches the narrower route and identifies its remaining column-selection problem. The receiving question and original world were preserved.
+
+## Independent quote applied with the original question open
+
+Source `5a1f59d7d` constrained the compact schema to verified column names. On a fresh copy of the same blocked record, the model selected the correct columns, but the server still required a new wait for receiving before the quote. That proposal was refused and no quote applied.
+
+At [`ce8fa5bfd`](https://github.com/rush86999/atom/commit/ce8fa5bfd), the server recognizes the existing open question when it matches the current missing operation, roles, and source identities. The focused gate passed 42 tests, including controls for an absent or unrelated question.
+
+A fresh process loaded a new SQLite backup of the exact original blocked record. One public advance with installed `ollama/llama3:8b` produced one parsed quote request using Product, Units, and Approved Cost. The durable [readback](quote-restart-readback.json) records an applied USD 102.70 quote, the same assignment and receiving question, and a blocked state for the outstanding work. The receiving reply and final reconciliation were outside this restart. The original record and synthetic input files were preserved.
