@@ -5954,6 +5954,17 @@ class AssignmentExecutor:
             typed_binding = bool(waiting.get("typed_binding"))
             expected_type = str(
                 waiting.get("expected_answer_type") or "").strip()
+            if typed_binding and any(
+                requirement.get("operation") == "invoice_reconciliation"
+                and requirement.get("correlation_id") == correlation_id
+                and requirement.get("fact") == fact
+                and (requirement.get("subject_identity") or {}).get("po_id") == subject
+                for requirement in current.get("business_requirements") or []
+            ):
+                from core.employee_business_outcomes import business_wait_answer_type
+
+                expected_type = business_wait_answer_type(
+                    "invoice_reconciliation", fact, expected_type)
             reply_value = value if value not in (None, "") else response
 
             def conflict_entry(reason, message, **extra):
@@ -6160,8 +6171,7 @@ class AssignmentExecutor:
                 "subject": subject,
                 "party": str(waiting.get("party") or ""),
                 "typed_binding": bool(waiting.get("typed_binding")),
-                "expected_answer_type": str(
-                    waiting.get("expected_answer_type") or ""),
+                "expected_answer_type": expected_type,
                 "response": _bounded(response, 2000),
                 "source": _bounded(source, 200),
                 "evidence": _bounded(evidence, 500),

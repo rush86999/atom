@@ -248,3 +248,23 @@ def test_verified_reconciliation_settles_only_its_unclaimed_ambiguity(monkeypatc
     assignment["steps"][0]["result"]["verification"]["status"] = "unknown"
     assert executor._settle_verified_invoice_ambiguity("run") is False
     assert answers == ["matched"]
+
+
+def test_invoice_receiving_wait_uses_quantity_despite_model_lead_time_hint():
+    from core.employee_work_requests import AwaitEvidenceRequest
+
+    assignment = _assignment()
+    assignment["steps"] = [
+        step for step in assignment["steps"] if step["step_id"] != "source-receiving"
+    ]
+    request = AwaitEvidenceRequest(
+        operation="await_evidence", fact="receiving", subject="PO-SEL-520",
+        expected_from="warehouse receiving", expected_answer_type="lead_time",
+        blocks="invoice reconciliation", blocks_operation="invoice_reconciliation",
+    )
+    patch = compile_work_request_patch(request, assignment, context={})
+    assert patch["add_steps"][0]["inputs"]["expected_answer_type"] == "quantity"
+    observation, = [
+        item for item in patch["observations"] if item["kind"] == "await_evidence"
+    ]
+    assert observation["expected_answer_type"] == "quantity"

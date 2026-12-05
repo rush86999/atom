@@ -33,6 +33,7 @@ from core.employee_money_terms import (
 from core.employee_business_outcomes import (
     BUSINESS_RESULT_PROFILES,
     bind_subject_identity,
+    business_wait_answer_type,
     normalize_business_requirement,
     quote_wait_steps,
     requirement_id_for,
@@ -1378,6 +1379,8 @@ def _await_patch(
             raise WorkRequestCompileError(
                 "an equivalent external fact was already awaited for this "
                 "subject; renew it only with a new material change")
+    expected_answer_type = business_wait_answer_type(
+        dependent_operation, request.fact, request.expected_answer_type)
     correlation = _await_correlation(assignment, request, expected_from)
     step_id = _unique_id(assignment, "await")
     patch = _base_patch(assignment, request, context)
@@ -1386,7 +1389,7 @@ def _await_patch(
         "fact": request.fact,
         "subject": request.subject,
         "expected_from": expected_from,
-        "expected_answer_type": request.expected_answer_type,
+        "expected_answer_type": expected_answer_type,
         "correlation_id": correlation,
     })
     patch["add_steps"] = [{
@@ -1401,7 +1404,7 @@ def _await_patch(
             "detail": f"{request.fact} for {request.subject}"[:300],
             "fact": request.fact,
             "subject": request.subject,
-            "expected_answer_type": request.expected_answer_type,
+            "expected_answer_type": expected_answer_type,
             "blocks": request.blocks,
             "deadline": request.deadline or "",
             "validity": request.validity or "",
