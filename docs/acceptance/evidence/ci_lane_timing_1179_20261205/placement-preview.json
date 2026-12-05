@@ -1,0 +1,75 @@
+{
+  "runs": [
+    47372900147,
+    47375372553
+  ],
+  "matched_steps": 118,
+  "repeated_before": [
+    "Run actions/checkout@v4",
+    "Run actions/setup-python@v5"
+  ],
+  "repeated_after": [
+    "Run actions/checkout@v4",
+    "Run actions/setup-python@v5"
+  ],
+  "moves": [
+    {
+      "step": "Run Canvas current-authority and original-receipt contracts",
+      "source": "backend-core",
+      "destination": "backend-core-isolated",
+      "baseline_seconds": 546.0
+    },
+    {
+      "step": "Run atomic hard-stop reservation and dispatch identity controls",
+      "source": "backend-core-extra-isolated",
+      "destination": "backend-core-extra",
+      "baseline_seconds": 125.0
+    },
+    {
+      "step": "Run durable LLM settlement and existing-database upgrade controls",
+      "source": "backend-core-extra-isolated",
+      "destination": "backend-core-extra",
+      "baseline_seconds": 91.0
+    },
+    {
+      "step": "Run exact-material custom agent creation controls",
+      "source": "backend-core-extra-isolated",
+      "destination": "backend-core-extra",
+      "baseline_seconds": 60.0
+    },
+    {
+      "step": "Run guided agent create authority and receipt controls",
+      "source": "backend-core-extra-isolated",
+      "destination": "backend-core-extra",
+      "baseline_seconds": 83.0
+    },
+    {
+      "step": "Run ordinary BYOK success settlement controls",
+      "source": "backend-core-extra-isolated",
+      "destination": "backend-core-extra",
+      "baseline_seconds": 57.0
+    }
+  ],
+  "lane_sums": {
+    "backend-core": {
+      "baseline_seconds": 3667.0,
+      "placement_preview_seconds": 3121.0,
+      "candidate_observed_seconds": 4655.0
+    },
+    "backend-core-isolated": {
+      "placement_preview_seconds": 3239.0,
+      "candidate_observed_seconds": 3445.0,
+      "baseline_seconds": 2693.0
+    },
+    "backend-core-extra-isolated": {
+      "baseline_seconds": 3961.0,
+      "placement_preview_seconds": 3545.0,
+      "candidate_observed_seconds": 4119.0
+    },
+    "backend-core-extra": {
+      "baseline_seconds": 3258.0,
+      "placement_preview_seconds": 3674.0,
+      "candidate_observed_seconds": 4092.0
+    }
+  }
+}
