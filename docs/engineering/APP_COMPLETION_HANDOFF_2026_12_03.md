@@ -1435,3 +1435,20 @@ Supplier continuation #1186 now has 16/17 required checks passing.
 The final [backend aggregate](https://github.com/rush86999/atom/actions/runs/47435219761/job/145471336983)
 is queued. The updated exact merge guard is
 `/private/tmp/atom-agent-cli/pr1186-on-0dcdeb554.zsh`.
+
+### Draft duplicate reconciliation on current main
+
+Checked all 12 open drafts against main `0dcdeb554`. GitHub's paginated
+changed-path lists included old names for renames. The local Git tree
+comparison included blob identity and file mode, and compared missing
+paths explicitly. Every draft retained a difference, so none was closed
+as an exact duplicate. #1109 is nearest at two different paths out of
+eight. #1106 has four out of 25 and #1103 has five out of 32. Preserve
+their candidate trees until the existing integration evidence accounts
+for those differences.
+
+The per-path result is
+`/private/tmp/atom-agent-cli/draft-reconciliation-0dcdeb554.json`.
+Learning's PostgreSQL service started in run `47457100241`; dependencies
+were still installing. The supplier aggregate `145471336983` remained
+queued. Neither result was promoted from a partial green state.
