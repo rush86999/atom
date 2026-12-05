@@ -260,20 +260,37 @@ def _record_benchmark_evidence(
     return result
 
 
-def _served_providers(value, found=None):
-    """Collect actually served provider identities from captured rounds."""
-    if found is None:
-        found = set()
-    if isinstance(value, dict):
-        route = value.get("served_route")
+def _local_served_routes(db_path: str, run_id: str) -> tuple[list[str], bool]:
+    """Read route evidence from the durable decision log for this run."""
+    try:
+        from core.employee_campaign_intake import (
+            accepted_calls_missing_identity,
+            accepted_transport_calls,
+            route_decisions,
+        )
+    except ImportError:
+        return [], False
+
+    decisions = route_decisions(db_path, run_id)
+    calls = accepted_transport_calls(decisions)
+    providers = set()
+    for decision in decisions:
+        if decision.get("kind") != "employee_route":
+            continue
+        route = decision.get("served_route")
         if isinstance(route, dict) and route.get("provider"):
-            found.add(str(route["provider"]))
-        for item in value.values():
-            _served_providers(item, found)
-    elif isinstance(value, list):
-        for item in value:
-            _served_providers(item, found)
-    return found
+            providers.add(str(route["provider"]))
+    providers = sorted(providers)
+    complete = bool(calls) and not accepted_calls_missing_identity(decisions)
+    for call in calls:
+        served = call["served_route"] or {}
+        identity = call["response_identity"]
+        if any(served.get(field) != identity[field] for field in ("provider", "model")):
+            complete = False
+    return providers, complete and all(
+        provider == "ollama" or provider.startswith("local")
+        for provider in providers
+    )
 
 
 def artifact_text(deliverable: Dict[str, Any]) -> str:
@@ -558,11 +575,7 @@ def main() -> int:
         item for item in durable_assignment.get("steps") or []
         if str(item.get("effect") or "") == "external"
         and str(item.get("status") or "") == "applied"]
-    served_providers = sorted(
-        _served_providers(state) | _served_providers(body))
-    local_only = bool(served_providers) and all(
-        provider == "ollama" or provider.startswith("local")
-        for provider in served_providers)
+    served_providers, local_only = _local_served_routes(args.db, run_id)
     checks = {
         "wait_survived_restart": (
             state["restart"]["same_wait"] is True

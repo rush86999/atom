@@ -16,6 +16,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -315,8 +317,7 @@ def test_heldout_runner_finish_records_durable_evidence(
     ])
 
     # The normal runner finish path, not a hand-written producer call. Its
-    # named campaign checks do not gate evidence recording; the runner's
-    # exit code still reflects the campaign checks.
+    # exit code also reflects the runner's independent campaign checks.
     runner.main()
 
     engine = create_engine(f"sqlite:///{database}")
@@ -353,6 +354,8 @@ def test_heldout_runner_finish_records_durable_evidence(
     state = json.loads(state_path.read_text())
     assert state["benchmark_evidence"]["status"] == "recorded"
     assert state["finish"]["checks"]["benchmark_evidence_qualified"] is True
+    assert state["finish"]["checks"]["served_routes_local_only"] is True
+    assert state["served_providers"] == ["ollama"]
     assert (tmp_path / "out").exists()
 
 
@@ -448,6 +451,7 @@ def test_finish_rejects_campaign_when_any_accepted_call_lacks_echo(
     assert runner.main() == 1
     state = json.loads(state_path.read_text())
     assert state["finish"]["checks"]["benchmark_evidence_qualified"] is False
+    assert state["finish"]["checks"]["served_routes_local_only"] is False
     assert state["finish"]["all_checks_passed"] is False
 
     engine = create_engine(f"sqlite:///{database}")
@@ -474,3 +478,31 @@ def test_finish_rejects_campaign_when_any_accepted_call_lacks_echo(
     assert "served_identity_missing" in result["reasons"]
     assert [item["call_id"] for item in result["missing_identity_calls"]] == [
         "attempt-no-echo"]
+
+
+@pytest.mark.parametrize("additional_route, expected_providers, local_only", [
+    (None, ["ollama"], True),
+    ({"served_route": dict(SERVED), "response_identity": None},
+     ["ollama"], False),
+    ({"served_route": None}, ["ollama"], False),
+    ({"response_identity": {**SERVED, "model": "different"}},
+     ["ollama"], False),
+    ({"accepted": False, "served_route": {"provider": "cloud", "model": "m"}},
+     ["cloud", "ollama"], False),
+])
+def test_local_route_proof_uses_complete_durable_run_evidence(
+        tmp_path, additional_route, expected_providers, local_only):
+    accepted = {
+        "kind": "employee_route", "accepted": True,
+        "attempt_id": "primary", "served_route": dict(SERVED),
+        "response_identity": dict(SERVED), "requested_route": dict(REQUESTED),
+    }
+    decisions = [accepted]
+    if additional_route is not None:
+        decisions.append({**accepted, "attempt_id": "second", **additional_route})
+    database, _, _, _ = _seed_world(tmp_path, decisions=decisions)
+    runner = _runner_module()
+    assert runner._local_served_routes(str(database), RUN_ID) == (
+        expected_providers, local_only)
+    assert runner._local_served_routes(str(database), "different-run") == (
+        [], False)
