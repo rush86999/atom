@@ -7,6 +7,7 @@ run's own workspace binding.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import mimetypes
@@ -15,15 +16,17 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 from typing import Any, Dict, List, Mapping, Optional
 
 from core.local_paths import resolve_local_path
 
 from fastapi import Depends, HTTPException, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from core.auth import User, get_current_user
 from core.assignment_planner import (
@@ -3172,6 +3175,25 @@ async def assignment_status(
     return status
 
 
+def _snapshot_verified_deliverable(path: Path, expected: str):
+    """Hash the same bounded-memory snapshot that will be sent."""
+    snapshot = SpooledTemporaryFile(max_size=1024 * 1024)
+    try:
+        digest = hashlib.sha256()
+        with path.open("rb") as source:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+                snapshot.write(chunk)
+        if digest.hexdigest() != expected:
+            raise HTTPException(status_code=409, detail="Artifact changed since verification")
+        size = snapshot.tell()
+        snapshot.seek(0)
+        return snapshot, size
+    except BaseException:
+        snapshot.close()
+        raise
+
+
 @router.get("/{run_id}/deliverables/{deliverable_id}/download")
 async def download_assignment_deliverable(
     run_id: str,
@@ -3202,11 +3224,33 @@ async def download_assignment_deliverable(
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Artifact file is missing")
     media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(
+    file_response = FileResponse(
         str(path),
         media_type=media,
         filename=path.name,
         headers={"Cache-Control": "no-store"},
+    )
+    expected = deliverable.get("sha256")
+    if not expected:
+        return file_response
+    try:
+        snapshot, size = await run_in_threadpool(
+            _snapshot_verified_deliverable, path, expected)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Artifact file is missing") from exc
+
+    def contents():
+        with snapshot:
+            while chunk := snapshot.read(1024 * 1024):
+                yield chunk
+
+    return StreamingResponse(
+        contents(), media_type=media,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": file_response.headers["content-disposition"],
+            "Content-Length": str(size),
+        },
     )
 
 

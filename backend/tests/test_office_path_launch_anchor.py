@@ -1,4 +1,5 @@
 """Office storage and access must not fork when app launch CWD changes."""
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -43,7 +44,11 @@ def test_absolute_office_root_is_preserved_and_escape_refused(tmp_path, monkeypa
 from tests.test_assignment_routes import route_env  # noqa: E402,F401
 
 
-@pytest.mark.parametrize("target,expected", [("owned", 200), ("outside", 403), ("foreign", 404)])
+@pytest.mark.parametrize(
+    "target,expected",
+    [("owned", 200), ("verified", 200), ("changed", 409),
+     ("outside", 403), ("foreign", 404)],
+)
 def test_allocated_artifact_and_download_use_same_owned_root(
         route_env, tmp_path, monkeypatch, target, expected):
     from core.assignment_plan import new_assignment, new_step
@@ -60,12 +65,17 @@ def test_allocated_artifact_and_download_use_same_owned_root(
     if target == "outside":
         path = tmp_path / "foreign-artifact.docx"
         path.write_bytes(b"not authorized by the configured artifact root")
+    artifact = {"deliverable_id": "result-1", "kind": "document", "artifact_path": str(path)}
+    if target in ("verified", "changed"):
+        artifact["sha256"] = hashlib.sha256(contents).hexdigest()
+    if target == "changed":
+        path.write_bytes(b"updated local artifact")
     plan = new_assignment(
         objective="Download an owned artifact", workspace_id="ws-1", tenant_id="tenant-1",
         steps=[new_step(step_id="calculate", title="Pending calculation",
                         operation_type="calculate", adapter="formula.calculate",
                         inputs={"expression": "1+1"})],
-        deliverables=[{"deliverable_id": "result-1", "kind": "document", "artifact_path": str(path)}])
+        deliverables=[artifact])
     record = route_env["executor"].create_assignment(
         "path-contract-conversation", "Download an owned artifact", assignment=plan)
     if target == "foreign":
