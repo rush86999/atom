@@ -677,12 +677,41 @@ def _compact_evidence(item: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _has_owner_freight_answer(
+    assignment: Mapping[str, Any], context: Mapping[str, Any],
+) -> bool:
+    """Recognize the accepted freight fact from this assignment's owner."""
+    requester = (assignment.get("provenance") or {}).get("requester_id")
+    questions = {
+        item.get("question_id") for item in context.get("resolved_obligations") or []
+        if item.get("concept") == "quote_freight" and item.get("question_id")
+    }
+    if not requester or not questions:
+        return False
+
+    from core.employee_money_terms import (
+        ROLE_FREIGHT_AMOUNT, TermContractError, resolve_accepted_term,
+    )
+
+    try:
+        term = resolve_accepted_term("freight", assignment=assignment)
+    except TermContractError:
+        return False
+    return (term.get("source") == "fact" and term.get("role") == ROLE_FREIGHT_AMOUNT
+            and any(ref.get("kind") == "owner_gap_answer"
+                    and ref.get("actor_id") == requester
+                    and ref.get("id") in questions
+                    for ref in term.get("source_refs") or []
+                    if isinstance(ref, Mapping)))
+
+
 def _compact_single_request_context(
     context: Mapping[str, Any],
     observations: List[Mapping[str, Any]],
     *,
     require_unresolved_requirement: bool = False,
     allow_waiting_quote: bool = True,
+    assignment: Optional[Mapping[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Narrow typed continuation when exactly one operation is ready.
 
@@ -720,6 +749,11 @@ def _compact_single_request_context(
         if isinstance(item, Mapping)
         and str(item.get("operation") or "") == operation
         and str(item.get("status") or "") != "satisfied"), None)
+    owner_freight_answered = (
+        operation == "quote_calculation"
+        and not context.get("missing_prerequisites")
+        and _has_owner_freight_answer(assignment or {}, context)
+    )
     if require_unresolved_requirement and requirement is None:
         # Compact-first is primarily for the continuation of an unresolved
         # scoped requirement. The independent quote is the other legitimate
@@ -733,7 +767,7 @@ def _compact_single_request_context(
             and context.get("waiting")
             and str(entry.get("status") or "") == "ready"
         )
-        if not independent_quote:
+        if not independent_quote and not owner_freight_answered:
             return None
     relevant_ids = {
         str(item.get("step_id"))
@@ -776,6 +810,7 @@ def _compact_single_request_context(
         "allowed_step_ids": sorted(relevant_ids),
         "known_identities": entry.get("known_identities") or {},
         "teaching_terms": _scalar_teaching_terms(context),
+        "owner_freight_answered": owner_freight_answered,
         "resolved_obligations": list(
             context.get("resolved_obligations") or [])[-20:],
         "decisions": ["replan", "retain", "clarify"],
@@ -798,7 +833,9 @@ def _compact_single_request_context(
             "column, set category to its exact name so scoped commercial "
             "rules can be resolved. Bind the taught terms by name with "
             "freight_ref='freight' and tax_ref='tax_basis'; do not copy "
-            "numeric term values. The compiler resolves the taught freight, "
+            "numeric term values. If owner_freight_answered is true, the "
+            "accepted freight fact is available under the freight reference. "
+            "The compiler resolves approved freight, "
             "tax and currency and computes the total. Omit currency when "
             "a taught currency is available. If supplied, use a currency "
             "code, separate from the worksheet column name. If there is no "
@@ -1725,7 +1762,7 @@ async def propose_adaptation(
             # a model choice, not a deterministic work selection.
             compact = _compact_single_request_context(
                 context, observations,
-                require_unresolved_requirement=True)
+                require_unresolved_requirement=True, assignment=assignment)
             if compact is not None:
                 checked_errors: List[str] = []
                 failure_stage = None

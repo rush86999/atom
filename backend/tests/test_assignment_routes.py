@@ -5428,6 +5428,7 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
         "gross_margin": {"value": "0.20"},
     }, context={"customer": "Acme"})
     calls = []
+    wire_models = []
     transport_available = model_available
 
     async def discovery(context, **kwargs):
@@ -5448,6 +5449,7 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
 
     async def compact(_llm, *, response_model, **kwargs):
         calls.append(1)
+        wire_models.append(response_model.__name__)
         return response_model.model_validate({
             "decision": "replan",
             "work_request": {
@@ -5524,8 +5526,10 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
     assert open_unresolved_questions(lifecycle.get_task(run_id)) == [question]
 
     transport_available = True
+    wire_models.clear()
     accepted = client.post(url, json=answer)
     assert accepted.status_code == 200, accepted.text
+    assert wire_models[0] == "CompactEmployeeWorkProposal"
     record = lifecycle.get_task(run_id)
     assert open_unresolved_questions(record) == []
     completed = record["assignment"]
