@@ -2165,7 +2165,8 @@ async def _advance_employee_work(
     from core.employee_job_runner import (
         action_views, compile_evidence_read_patch,
         deterministic_unread_evidence_proposal, evidence_observations,
-        missing_prerequisite_question, receiving_wait_covers_prerequisites,
+        missing_prerequisite_question, quote_lacks_freight_authority,
+        receiving_wait_covers_prerequisites,
         scoped_missing_roles,
         unread_authorized_sources,
     )
@@ -2495,9 +2496,12 @@ async def _advance_employee_work(
         if not proposal or proposal.get("decision") in ("retain",):
             question = missing_prerequisite_question(assignment)
             if (question is None
-                    and proposal_result.get("missing_quote_freight") is True
                     and (assignment.get("provenance") or {}).get("started_from")
-                    == "employee_objective"):
+                    == "employee_objective"
+                    and (proposal_result.get("missing_quote_freight") is True
+                         or (proposal_result.get("technical_fallback") is True
+                             and not unread and not waiting_open
+                             and quote_lacks_freight_authority(assignment, context)))):
                 question = {
                     "kind": "business_decision",
                     "concept": "quote_freight",

@@ -210,6 +210,39 @@ def action_views(assignment: Mapping[str, Any]) -> List[Dict[str, Any]]:
     return views
 
 
+def quote_lacks_freight_authority(
+    assignment: Mapping[str, Any], context: Mapping[str, Any],
+) -> bool:
+    """Recognize an explicit, ready quote whose freight term is absent."""
+    objective = str(context.get("objective") or "").lower().split()
+    if ("quote" not in objective
+            or context.get("ready_operations") != ["quote_calculation"]
+            or context.get("missing_prerequisites")):
+        return False
+
+    from core.employee_money_terms import (
+        ROLE_FREIGHT_AMOUNT, TermContractError, role_for_record,
+    )
+
+    terms = (assignment.get("teaching_snapshot") or {}).get("terms") or {}
+    try:
+        if any(
+            role_for_record(value if isinstance(value, Mapping) else {}, key)
+            == ROLE_FREIGHT_AMOUNT
+            for key, value in terms.items()
+        ):
+            return False
+        return not any(
+            role_for_record(fact, fact.get("field_id"), fact.get("fact_id"),
+                            fact.get("authority_ref")) == ROLE_FREIGHT_AMOUNT
+            for fact in assignment.get("facts") or []
+            if isinstance(fact, Mapping) and fact.get("evidence_state") == "established"
+        )
+    except TermContractError:
+        # Unknown authority metadata must stay in the normal validation path.
+        return False
+
+
 def missing_prerequisite_question(
     target: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
