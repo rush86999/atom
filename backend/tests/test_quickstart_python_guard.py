@@ -6,13 +6,15 @@ documented actionable message BEFORE creating a venv or installing anything.
 
 The test drives the real ``scripts/quickstart.sh --check-python`` path with a
 fake interpreter, so it covers the script's own guard wiring rather than a
-copy of the predicate.
+copy of the predicate. The first-use sample test guards its upload boundary.
 """
 from __future__ import annotations
 
 import os
+import runpy
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -86,3 +88,30 @@ def test_quickstart_rejects_unsupported_python_with_actionable_message(
     assert "torch<3 publishes no wheels for 3.14." in output
     assert "python3.11 -m venv backend/venv" in output
     assert "📦 Setting up backend" not in output
+
+
+def test_sample_upload_failure_does_not_create_or_teach_an_agent(monkeypatch):
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    main = sample["main"]
+    base = "http://sample.test"
+    calls = []
+    responses = {
+        ("POST", "/api/auth/login"): (200, {"access_token": "test-token"}),
+        ("GET", "/api/auth/me"): (200, {"workspace_id": "test-workspace"}),
+        ("POST", "/api/documents/upload"): (500, {"error": {"code": "INTERNAL_ERROR"}}),
+    }
+
+    def request(_session, method, url, **_kwargs):
+        key = (method, url.removeprefix(base))
+        calls.append(key)
+        assert key in responses, f"Unexpected request before upload completed: {key}"
+        return responses[key]
+
+    monkeypatch.setitem(main.__globals__, "request", request)
+    monkeypatch.setattr(sys, "argv", ["load_sample_workspace.py", "--backend", base,
+                                       "--password", "fixture-password"])
+
+    with pytest.raises(SystemExit, match="upload returned 500"):
+        main()
+
+    assert calls == list(responses)
