@@ -17,9 +17,10 @@ import uuid
 
 os.environ.setdefault("TESTING", "1")
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, desc
+from sqlalchemy import create_engine, desc, event
 from sqlalchemy.orm import sessionmaker
 
 from api.canvas_sheets_routes import router as sheets_router
@@ -177,3 +178,53 @@ def test_authenticated_cell_save_is_durable_and_audited(test_database):
         "cell_type": "number",
         "formula": "=SUM(A1:A5)",
     }
+
+
+@pytest.mark.parametrize("drop_confirmation", [False, True])
+def test_chart_retry_preserves_original_chart_and_distinct_operation(
+    test_database, drop_confirmation,
+):
+    _, sessions = test_database
+    _, token = _seed_actor(sessions)
+    with _authenticated_client(sessions, token) as client:
+        created = client.post("/api/canvas/sheets/create", json={
+            "user_id": "ignored", "title": "Chart retry", "data": {"A1": 12},
+        })
+        assert created.status_code == 200, created.text
+        canvas_url = f"/api/canvas/sheets/{created.json()['canvas_id']}"
+        chart = {
+            "user_id": "ignored", "chart_type": "bar",
+            "data_range": "A1:A1", "title": "Total", "operation_id": "chart-original",
+        }
+        def lose_confirmation(_session):
+            raise RuntimeError("Synthetic interruption after the chart commit")
+
+        if drop_confirmation:
+            event.listen(sessions, "after_commit", lose_confirmation)
+        try:
+            first = client.post(f"{canvas_url}/chart", json=chart)
+        finally:
+            if drop_confirmation:
+                event.remove(sessions, "after_commit", lose_confirmation)
+        assert first.status_code == (409 if drop_confirmation else 200), first.text
+        if drop_confirmation:
+            assert first.json()["detail"]["error"]["code"] == "CHART_WRITE_UNVERIFIED"
+
+    with _authenticated_client(sessions, token) as restarted:
+        before_retry = restarted.get(canvas_url)
+        assert before_retry.status_code == 200, before_retry.text
+        original, = before_retry.json()["charts"]
+        repeated = restarted.post(f"{canvas_url}/chart", json=chart)
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json()["chart_id"] == original["chart_id"]
+        changed = restarted.post(f"{canvas_url}/chart", json={**chart, "title": "Changed"})
+        assert changed.status_code == 409, changed.text
+        distinct = restarted.post(
+            f"{canvas_url}/chart", json={**chart, "operation_id": "chart-distinct"})
+        assert distinct.status_code == 200, distinct.text
+        assert distinct.json()["chart_id"] != original["chart_id"]
+        current = restarted.get(canvas_url)
+        assert current.status_code == 200, current.text
+        assert [item["chart_id"] for item in current.json()["charts"]] == [
+            original["chart_id"], distinct.json()["chart_id"],
+        ]
