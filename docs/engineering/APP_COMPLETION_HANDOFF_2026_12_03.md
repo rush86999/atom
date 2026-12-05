@@ -1533,3 +1533,9 @@ A fresh assignment on the same combined #1195/#1206 tree completed through the p
 PR #1206 head 605d8b893 combines distinct purchase-order role selection with exact settlement of an obsolete invoice ambiguity after verified reconciliation. The copied same-task API replay completed with the original USD 113.30 result and operation ID. The only question state change was the matching open ambiguity becoming resolved. All eight focused tests passed in each of Python 3.11 and 3.14. Wrong invoice, genuine missing receiving evidence, an already claimed question and unverified reconciliation are covered by the added scope regression. The runtime and readback are indexed by procurement-gap-proof-world and procurement-gap-locator.
 
 The verified candidate tree on main 3187c6986 is c14db452c81f4e9b8ef0272b3e4cf905b679287e. A combined preview with the pending durable continuation #1193 also composes cleanly at ebe33f101247b8a032b1f15600c0ee60cd400aa9. Full hosted checks remain required. The combined preview is a Git integration check, with separate runtime evidence for the procurement fix.
+
+### Governance benchmark merge and pending integration
+
+PR #1198 passed all 17 trusted required checks and merged as 07d4e87c2 on 3187c6986. The squash tree 1744475f33aaf47ba0bc409342d4d7644a403f15 matched the reviewed preview. Main CI 47467447107 and Docker 47467447176 were queued. The workspace-governance follow-up #1200 now targets main at 55ce8c52c with its original three-file patch and fresh runs 47467479069 and 47467479085.
+
+Against 07d4e87c2, verified exact binary patches and merge trees for 13 main-target candidates, including both Canvas save/recovery slices, and both remaining stacked follow-ups after their expected parents. Local evidence is recorded in verified-previews-07d4e87c2.tsv and stacked-retarget-previews-07d4e87c2.tsv under /private/tmp/atom-agent-cli. The learning aggregate 145491043323 remains queued.
