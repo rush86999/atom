@@ -34,13 +34,16 @@ Atom is a **self-hosted AI agent workforce** — a team of governed, sandboxed a
 2. **Configure LLM Provider** (optional — server boots without one, LLM features disabled)
    ```bash
    # backend/.env — set a provider key, or add one later via Settings > AI
-   OPENCODE_API_KEY=oc_...  # Low-cost subscription (~90% savings, recommended)
+   OPENCODE_API_KEY=  # Optional OpenCode Go workspace key
    # OPENAI_API_KEY=sk-...
    # ANTHROPIC_API_KEY=sk-ant-...
    # DEEPSEEK_API_KEY=...
    # GOOGLE_API_KEY=...
    # ATOM_LOCAL_ONLY=true + OLLAMA_BASE_URL=http://localhost:11434/v1  # Fully local
    ```
+
+   See the [OpenCode Go documentation](https://opencode.ai/docs/console/go/)
+   for available plans, models, and usage limits.
 
 3. **Access the UI**
    - Frontend: http://localhost:3001
