@@ -49,6 +49,17 @@ using persistent business data. The example files publish host ports and use
 loopback browser API URLs. Review port exposure and browser configuration
 before allowing remote access.
 
+Standard Compose keeps PostgreSQL in `postgres_data`, local application
+files and retrieval data in `app_data`, and scheduler jobs in
+`scheduler_data`. Include all three in the deployment's backup plan.
+
+Before recreating an existing Standard deployment that lacks `app_data`,
+stop application writes and copy `/app/backend/data` out of the old
+backend container. Keep that copy and restore it into the new volume with
+the backend stopped. Verify the restored files and backend ownership
+before serving traffic. Keep the old container until you have a verified
+copy.
+
 The [architecture reference](../reference/ARCHITECTURE_DIAGRAMS.md) links
 the tested restart and restore boundaries. A production rollout needs its
 own backup, recovery, security, and load verification.

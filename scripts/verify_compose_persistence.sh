@@ -10,6 +10,7 @@ esac
 
 project="atom-persistence-$1-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 compose=(docker compose --env-file /dev/null -p "$project" -f "$compose_file")
+export BYOK_ENCRYPTION_KEY="$(openssl rand -base64 32)"
 cleanup() {
   if [ "$?" -ne 0 ]; then
     "${compose[@]}" ps -a >&2 || true
@@ -45,6 +46,12 @@ login_id() {
 check_web
 registered_id=$(curl -fsS --max-time 20 -H 'Content-Type: application/json' -d "$payload"   "$backend/api/auth/register" | jq -er --arg email "$email"   '.data | select(.email == $email) | .user_id | select(type == "string" and length > 0)')
 test "$(login_id)" = "$registered_id"
+marker=$(openssl rand -hex 16)
+"${compose[@]}" exec -T atom-backend python -c '
+from pathlib import Path
+import sys
+Path("data/compose-persistence-marker").write_text(sys.argv[1])
+' "$marker"
 
 first_backend=$("${compose[@]}" ps -q atom-backend)
 test -n "$first_backend"
@@ -56,4 +63,9 @@ test -n "$second_backend"
 test "$first_backend" != "$second_backend"
 check_web
 test "$(login_id)" = "$registered_id"
-echo "$1 Compose forwarding and account persistence verified across container recreation"
+retained_marker=$("${compose[@]}" exec -T atom-backend python -c '
+from pathlib import Path
+print(Path("data/compose-persistence-marker").read_text())
+')
+test "$retained_marker" = "$marker"
+echo "$1 Compose forwarding, account and app-data persistence verified across container recreation"

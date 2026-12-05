@@ -55,6 +55,7 @@ services:
       postgres:
         condition: service_healthy
     volumes:
+      - app_data:/app/backend/data
       - scheduler_data:/app/backend/scheduler-data
     networks:
       - atom_network
@@ -117,6 +118,7 @@ services:
 
 volumes:
   postgres_data:
+  app_data:
   scheduler_data:
 
 
