@@ -1,0 +1,34 @@
+diff --git a/backend/tests/test_employee_durable_wait_g5.py b/backend/tests/test_employee_durable_wait_g5.py
+index 27ff15380..3713f8204 100644
+--- a/backend/tests/test_employee_durable_wait_g5.py
++++ b/backend/tests/test_employee_durable_wait_g5.py
+@@ -234,5 +234,24 @@ def test_wait_allows_model_chosen_independent_work_and_exact_reply(
+-    reply = route_env["client"].post(
+-        f"/api/assignments/{run_id}/responses/{correlation}",
+-        json={"response": "received 2 units",
+-              "source": "warehouse receiving", "value": "2"})
+-    assert reply.status_code == 200, reply.text
++    from playwright.sync_api import expect
++    from tests.test_assignment_launch_browser_recovery import (
++        _actual_panel_recovers_original,
++    )
++
++    def qualify(page, origin, _open_context):
++        page.goto(f"{origin}/assignments?run={run_id}", wait_until="domcontentloaded")
++        detail = page.get_by_test_id("assignment-detail")
++        expect(detail).to_be_visible(timeout=60_000)
++        expect(detail.get_by_text("subject: PO-8841", exact=False)).to_be_visible()
++        detail.get_by_label("Correlated response").fill("received 2 units")
++        detail.get_by_label("Exact resolution value").fill("2")
++        reply_path = f"/api/assignments/{run_id}/responses/{correlation}"
++        with page.expect_response(
++            lambda r: r.request.method == "POST" and r.url.endswith(reply_path)
++        ) as receipt:
++            detail.get_by_role("button", name="Deliver", exact=True).click()
++        assert receipt.value.status == 200, receipt.value.text()
++        expect(detail.get_by_label("Correlated response")).to_have_count(0)
++        page.reload(wait_until="domcontentloaded")
++        expect(detail).to_be_visible(timeout=30_000)
++        expect(detail.get_by_label("Correlated response")).to_have_count(0)
++
++    _actual_panel_recovers_original(route_env, tmp_path, monkeypatch, recipient_request=qualify)
