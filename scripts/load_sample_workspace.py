@@ -173,6 +173,29 @@ def resolve_mapping_gaps(session, base, run_id: str, detail: dict) -> dict:
     return detail
 
 
+def verify_sample_document(session, base, run_id: str, assignment: dict):
+    artifacts = [
+        item for item in assignment.get("deliverables") or []
+        if item.get("kind") == "document" and item.get("status") == "applied"
+    ]
+    if len(artifacts) != 1:
+        return None
+    artifact, = artifacts
+    deliverable_id = artifact.get("deliverable_id")
+    digest = artifact.get("sha256")
+    if not deliverable_id or not digest:
+        return None
+    url = f"{base}/api/assignments/{run_id}/deliverables/{deliverable_id}/download"
+    try:
+        response = session.get(url, timeout=120)
+    except requests.RequestException:
+        return None
+    if (response.status_code != 200 or not response.content
+            or hashlib.sha256(response.content).hexdigest() != digest):
+        return None
+    return {"deliverable_id": deliverable_id, "sha256": digest, "download_url": url}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", default=os.getenv(
@@ -249,11 +272,11 @@ def main() -> int:
         time.sleep(2)
 
     assignment = detail.get("assignment") or {}
-    artifacts = [item for item in assignment.get("deliverables") or []
-                 if item.get("artifact_path")]
+    completed = assignment.get("status") == "completed"
+    artifact = verify_sample_document(session, base, run_id, assignment) if completed else None
     result = {
         "schema": "atom-sample-workspace-1",
-        "status": "passed" if assignment.get("status") == "completed" else "failed",
+        "status": "passed" if artifact else "failed",
         "backend": base,
         "frontend": args.frontend,
         "agent_id": agent_id,
@@ -270,13 +293,9 @@ def main() -> int:
         "result_value": next((step.get("result_value")
                               for step in assignment.get("steps") or []
                               if step.get("step_id") == "source-1"), None),
-        "artifacts": [{
-            "deliverable_id": item.get("deliverable_id"),
-            "sha256": item.get("sha256"),
-            "download_url": (
-                f"{base}/api/assignments/{run_id}/deliverables/"
-                f"{item.get('deliverable_id')}/download"),
-        } for item in artifacts],
+        "artifacts": [artifact] if artifact else [],
+        **({"error": "The completed assignment has no verified document download."}
+           if completed and artifact is None else {}),
         "open_in_ui": f"{args.frontend}/assignments",
         "teaching": "editable in the employee's Training panel",
         "controlled_effects": "none (this sample is read + local document only)",

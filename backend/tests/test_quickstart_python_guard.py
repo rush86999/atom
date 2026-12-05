@@ -136,3 +136,29 @@ def test_sample_source_uses_the_uploaded_revision(monkeypatch):
 
     assert find_source(None, "http://sample.test", uploaded["file_name"],
                        uploaded["source_version"]) == uploaded
+
+
+@pytest.mark.parametrize("status,content,verified", [
+    (200, b"sample document", True),
+    (200, b"wrong bytes", False),
+    (404, b"", False),
+])
+def test_sample_checks_document_download(status, content, verified):
+    from hashlib import sha256
+    from types import SimpleNamespace
+
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    digest = sha256(b"sample document").hexdigest()
+    assignment = {"deliverables": [{
+        "kind": "document", "status": "applied", "deliverable_id": "doc-1",
+        "sha256": digest,
+    }]}
+
+    def download(url, *, timeout):
+        assert url == "http://sample.test/api/assignments/run-1/deliverables/doc-1/download"
+        assert timeout == 120
+        return SimpleNamespace(status_code=status, content=content)
+
+    artifact = sample["verify_sample_document"](
+        SimpleNamespace(get=download), "http://sample.test", "run-1", assignment)
+    assert (artifact is not None) == verified
