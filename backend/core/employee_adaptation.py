@@ -740,7 +740,10 @@ def _compact_single_request_context(
         for item in entry.get("evidence") or []
         if isinstance(item, Mapping) and item.get("step_id")
     }
-    relevant_roles = {"invoice", "purchase_order", "receiving", "quote_rows"}
+    relevant_roles = (
+        {"quote_rows"} if operation == "quote_calculation"
+        else {"invoice", "purchase_order", "receiving"}
+    )
     evidence = []
     for item in context.get("evidence_results") or []:
         if not isinstance(item, Mapping):
@@ -796,7 +799,9 @@ def _compact_single_request_context(
             "rules can be resolved. Bind the taught terms by name with "
             "freight_ref='freight' and tax_ref='tax_basis'; do not copy "
             "numeric term values. The compiler resolves the taught freight, "
-            "tax and currency and computes the total. Do not invent rows, "
+            "tax and currency and computes the total. Omit currency when "
+            "a taught currency is available. If supplied, use a currency "
+            "code, separate from the worksheet column name. Do not invent rows, "
             "prices, totals, discount rates or discount conditions.\n"
         )
     request_fields = ", ".join(
@@ -972,8 +977,10 @@ def _compact_wait_choice_context(
         "question, or retain only when no material work is justified.\n"
         "If the missing item is an external business record or fact that an "
         "authorized source can supply, choose replan and fill fact, subject, "
-        "expected_from and expected_answer_type. The compiler binds the "
-        "blocked operation and the durable wait; never invent ids, authority "
+        "expected_from and expected_answer_type. Use the objective's named "
+        "source or channel for this specific fact. A supplier named on a "
+        "purchase order does not identify who can confirm receipt. The "
+        "compiler binds the blocked operation and the durable wait; never invent ids, authority "
         "or a supported business operation. A separately ready operation "
         "can continue after the wait is recorded. Do not block it on this fact.\n"
         "If the missing item is a user choice, an ambiguity, or cannot be "
@@ -1626,6 +1633,19 @@ async def propose_adaptation(
         _, currency_value = _taught_term(
             terms, ["currency", "quote_currency", "currency_code",
                     "currency_unit"], default_key="currency")
+        currency = str(work_request.get("currency") or "").strip()
+        currency_column = ""
+        if currency.casefold() in {"currency", "currency code", "currency_code"}:
+            for evidence in context.get("evidence_results") or []:
+                if evidence.get("step_id") != work_request.get("source_step_id"):
+                    continue
+                if any(
+                    isinstance(field, Mapping) and field.get("column") == currency
+                    for field in evidence.get("schema") or []
+                ):
+                    currency_column = currency
+                    currency = ""
+                    break
         payload["work_request"] = {
             "operation": "quote_calculation",
             "source_step_id": work_request.get("source_step_id"),
@@ -1633,12 +1653,11 @@ async def propose_adaptation(
                 "item_id": work_request.get("item_id"),
                 "quantity": work_request.get("quantity"),
                 "unit_price": work_request.get("unit_price"),
+                **({"currency": currency_column} if currency_column else {}),
                 **({"category": work_request.get("category")}
                    if work_request.get("category") else {}),
             },
-            "currency": (
-                work_request.get("currency")
-                or currency_value or "USD"),
+            "currency": currency or currency_value or "USD",
             "freight": {
                 "value": str(freight_value or ""),
                 "authority_ref": freight_key,

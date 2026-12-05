@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence
@@ -1328,6 +1329,18 @@ def _await_patch(
         # Ground the human label in the declared missing role instead of a
         # generic placeholder; the model still chose the fact/subject.
         expected_from = f"authorized {_await_key(role)} source"
+    if (
+        dependent_operation == "invoice_reconciliation"
+        and request.fact.strip().casefold() in {"receiving", "receiving quantity"}
+        and re.search(
+            r"\bafter (?:the )?warehouse confirmation\b"
+            r"|\bwait for (?:the )?warehouse to confirm\b",
+            str(assignment.get("objective") or ""), re.IGNORECASE,
+        )
+    ):
+        # The objective's explicit receiving party is a scope constraint.
+        # It does not grant authority or select a mailbox connection.
+        expected_from = "warehouse"
     if not _await_key(request.blocks):
         raise WorkRequestCompileError(
             "await_evidence must explain which dependent work it blocks")

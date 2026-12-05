@@ -637,3 +637,30 @@ def test_compact_wait_context_marks_an_all_read_ambiguity_for_clarification():
     assert '"all_authorized_sources_read": true' in compact["prompt"]
     assert "do not wait for a source that is already in scope" in (
         compact["prompt"].lower())
+
+
+
+@pytest.mark.parametrize("objective, expected_from", [
+    ("Reconcile the invoice after warehouse confirmation of receiving.", "warehouse"),
+    ("Reconcile the invoice after North Warehouse confirmation of receiving.", "North Warehouse"),
+    ("Reconcile the invoice after vendor confirmation of receiving.", "authorized supplier"),
+])
+def test_receiving_wait_uses_explicit_warehouse_scope_without_overriding_named_parties(
+        objective, expected_from):
+    from core.employee_work_compiler import compile_work_request_patch
+    from core.employee_work_requests import AwaitEvidenceRequest
+
+    assignment = _assignment()
+    assignment["objective"] = objective
+    context = _context()
+    context["missing_prerequisites"][0]["missing"] = ["receiving"]
+    request = AwaitEvidenceRequest(
+        operation="await_evidence", fact="receiving quantity",
+        subject="purchase order PO-WAIT-520",
+        expected_from=("North Warehouse" if expected_from == "North Warehouse"
+                       else "authorized supplier"),
+        expected_answer_type="quantity", blocks="invoice reconciliation",
+        blocks_operation="invoice_reconciliation",
+    )
+    patch = compile_work_request_patch(request, assignment, context=context)
+    assert patch["add_steps"][0]["inputs"]["party"] == expected_from.casefold()
