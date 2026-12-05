@@ -1185,3 +1185,36 @@ passed on `24114ab78`. Recomputed the merge preview against
 patch was unchanged and the merged tree is
 `bf2c0b1887167613fdcd1ad47dafc064b87b5852`. Use this main for subsequent
 previews. Whole-product acceptance remains open.
+
+
+### Next integration previews on main `0dcdeb554`
+
+Each preview merges the pinned candidate from its original common ancestor
+into current main. Compared with the previously verified preview on
+`ddb606810`, all ten binary patches are identical. The preview table
+records local verification only. Every merge still requires the exact
+head's trusted required checks and the current main parent.
+
+| PR | Candidate | Preview tree |
+| --- | --- | --- |
+| [#1193](https://github.com/rush86999/atom/pull/1193) | `b5ccb2b3a` | `bdb72a963cc0220c4860730b10d578a030fd14d5` |
+| [#1192](https://github.com/rush86999/atom/pull/1192) | `9a2a39710` | `76703c70f285b845f14bb3254177d73fa6db1f45` |
+| [#1191](https://github.com/rush86999/atom/pull/1191) | `580a1b376` | `50b7cf493a5991728724bc8355cda3e4f98579f5` |
+| [#1190](https://github.com/rush86999/atom/pull/1190) | `999f43729` | `75556c1a711b6ca1b073329b79b0420a0d4338c5` |
+| [#1189](https://github.com/rush86999/atom/pull/1189) | `bd8453963` | `5da38faea2ab00585dafdb4a63b99b180dfc5235` |
+| [#1186](https://github.com/rush86999/atom/pull/1186) | `9d15e78ae` | `ab93cb213394d2614100dbe704fcc28dde64115b` |
+| [#1195](https://github.com/rush86999/atom/pull/1195) | `4f5c37b99` | `271c69abb3c0283a3387c4bd9c385177fc15d4e2` |
+| [#1196](https://github.com/rush86999/atom/pull/1196) | `36731e0f3` | `47b4280c967537d5ae9d07b7ef96d7bca218bd9d` |
+| [#1197](https://github.com/rush86999/atom/pull/1197) | `9cb641c31` | `f1fe4dc74194eb0409820c09c842dbb4c0675730` |
+| [#1198](https://github.com/rush86999/atom/pull/1198) | `4d27cb207` | `6089a46f1661ba5f7350c0ae1111ca4caa744268` |
+
+The docs accuracy PR #1197 showed an overall success rollup from only
+GitGuardian and Docker. Its existing [CI run
+47449023810](https://github.com/rush86999/atom/actions/runs/47449023810)
+is pending, so keep it open and reuse that run. The governance follow-up
+[#1200](https://github.com/rush86999/atom/pull/1200) remains stacked on
+#1198. The candidate mounts the real API with controlled identity and
+SQLite and verifies the default and named workspaces, a local
+autonomous read, shared Student access, the existing shared autonomous
+guardrail refusal and peer scope refusal. Python 3.14 selected tests
+passed 5/5. Python 3.11 passed 12 with the same 10 baseline failures.
