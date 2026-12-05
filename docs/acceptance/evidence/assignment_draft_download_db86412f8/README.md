@@ -17,3 +17,17 @@ Apply [the browser-only overlay](browser-probe.patch) with
 dependencies installed, run `tests/test_assignment_routes.py` from the
 backend with `-k bounded_taught_method_job_with_wait_and_draft`. The
 browser uses fixture-controlled identity and synthetic source text.
+
+## Browser filename readback across ports
+
+The deployed Next.js client reads the standard Content-Disposition header
+from the authorized download. A separate Chrome session fetched the same
+37,468-byte synthetic sample DOCX across two loopback origins, using a real
+login to the app and a copied scratch database. On `c5c59390d`, the browser
+could not read the filename header. On the candidate `762cd8bef`, it could
+read the original .docx filename. The response status and byte count were
+identical.
+
+[Baseline](cors-baseline.json) and [candidate](cors-candidate.json) results.
+The integration header test failed before the change and passed after it.
+The backend continues to validate the request's origin and authorization.
