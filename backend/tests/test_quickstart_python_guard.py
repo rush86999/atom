@@ -98,6 +98,7 @@ def test_sample_upload_failure_does_not_create_or_teach_an_agent(monkeypatch):
     responses = {
         ("POST", "/api/auth/login"): (200, {"access_token": "test-token"}),
         ("GET", "/api/auth/me"): (200, {"workspace_id": "test-workspace"}),
+        ("GET", "/api/assignments/sources"): (200, []),
         ("POST", "/api/documents/upload"): (500, {"error": {"code": "INTERNAL_ERROR"}}),
     }
 
@@ -118,6 +119,63 @@ def test_sample_upload_failure_does_not_create_or_teach_an_agent(monkeypatch):
     assert "rerun make sample" in str(caught.value)
     assert calls == list(responses)
 
+
+
+def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp_path):
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    main = sample["main"]
+    base = "http://sample.test"
+    csv = tmp_path / "sample_quote.csv"
+    csv.write_text("Price\n5.00\n")
+    catalog = []
+    lessons = []
+    submitted_keys = []
+    runs = {}
+
+    def request(_session, method, url, **kwargs):
+        path = url.removeprefix(base)
+        if path == "/api/auth/login":
+            return 200, {"access_token": "fixture"}
+        if path == "/api/auth/me":
+            return 200, {"workspace_id": "sample"}
+        if path == "/api/assignments/sources":
+            return 200, catalog
+        if path == "/api/documents/upload":
+            from hashlib import sha1
+            name, data, _ = kwargs["files"]["file"]
+            catalog.append({"file_name": name, "source_version": sha1(data).hexdigest(),
+                            "dataset_name": "sample", "external_id": "fixture"})
+            return 201, {}
+        if path == "/api/agents/":
+            return 200, [{"id": "sample-agent", "name": "Sample Quote Analyst",
+                          "workspace_id": "sample"}]
+        if path == "/api/maturity/agents/sample-agent/lessons":
+            return 200, {"lessons": lessons}
+        if path == "/api/agents/sample-agent/teach":
+            lessons.append({"scope": "global", **kwargs["json"]})
+            return 200, {}
+        if path == "/api/assignments" and method == "POST":
+            key = kwargs["json"]["idempotency_key"]
+            submitted_keys.append(key)
+            run = runs.setdefault(key, f"sample-run-{len(runs) + 1}")
+            return 200, {"run_id": run}
+        if path.startswith("/api/assignments/sample-run-"):
+            return 200, {"assignment": {"status": "completed"}}
+        pytest.fail(f"Unexpected request {method} {path}")
+
+    monkeypatch.setitem(main.__globals__, "request", request)
+    monkeypatch.setitem(main.__globals__, "verify_sample_document", lambda *_: {"sha256": "fixture"})
+    monkeypatch.setattr(sys, "argv", ["load_sample_workspace.py", "--backend", base,
+                                       "--csv", str(csv), "--password", "fixture-password"])
+    assert main() == 0
+    assert main() == 0
+    assert len(catalog) == 1 and len(lessons) == 2 and len(runs) == 1
+    assert submitted_keys[0] == submitted_keys[1]
+
+    csv.write_text("Price\n7.00\n")
+    assert main() == 0
+    assert len(catalog) == 2 and len(lessons) == 2 and len(runs) == 2
+    assert submitted_keys[2] != submitted_keys[0]
 
 def test_sample_source_uses_the_uploaded_revision(monkeypatch):
     sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
