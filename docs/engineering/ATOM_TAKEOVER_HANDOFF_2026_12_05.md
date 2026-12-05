@@ -2,6 +2,23 @@
 
 December 5 takeover snapshot with a remote PR and Compose readback after 15:18 UTC. The user requested this handoff with about 5% Codex usage remaining. Continue the active goal across chats and use this as an index into the evidence. The steady-state objective is to complete and verify all Atom product goals, keep verified work on the remote, and merge eligible pull requests. Use the configured ZCode CLI with GLM Flash and OpenCode Go with DeepSeek Flash when available. Keep usage conservative.
 
+## Takeover checklist
+
+Treat **Start here** as the current queue. Later tables and notes are historical and preserve the evidence lineage. Re-read remote heads and CI before using any command below. Main was `48347211128eafd48ec57de28bab1c66da218194` at the checkpoint. Its post-merge CI run is [47547086330](https://github.com/rush86999/atom/actions/runs/47547086330) and Docker run is [47547086350](https://github.com/rush86999/atom/actions/runs/47547086350). Both still needed final readback.
+
+| Next decision | Evidence and completion condition |
+| --- | --- |
+| Receipt flush #1223 | Last observed 15/17 trusted checks. Isolated backend job 145718989225 was still running and the backend aggregate depended on it. Tested integration tree `1608a696761232e3abb0c65926b99ddcd911c28c`. Use `/private/tmp/atom-agent-cli/pr1223-8e30fb2d9-on-483472111.zsh --merge` only with exact inputs and all trusted checks green. |
+| Sample retry | After #1223 lands, compare its actual squash tree with the tested receipt tree. Submit the sample-only patch from `9fd3a2e92` and verify it changes only the quickstart test, sample README and loader. Carry forward the 46-test result and the documented embedding DNS errors. |
+| Procurement #1220 and freight #1196 | Re-read runs 47546658569 and 47546895383. Each was locally tested against the recorded base. After one lands, reconcile the remaining branch against the actual main squash using the joint preview. Recheck both matching-source behaviors and submit a fresh exact head. |
+| Compose #1221 | Run [47550633647](https://github.com/rush86999/atom/actions/runs/47550633647), Standard job 145769270894 and Personal job 145769271192. Require both profiles to pass first launch, container recreation, same-account login and app-data persistence. Local production-app TestClient covered register → authenticated identity and fresh login → the same identity. Local shell controls covered matching and mismatched IDs. They leave real Compose persistence open. |
+| Graduation diagram #1224 | Merge only after current trusted checks and integration verification. The one-file Markdown candidate's rendered diagram was visually inspected. DOCS-REF-01 still requires the rest of the reference and diagram accuracy review. |
+| Elapsed procurement and training | Follow the absolute times and exact retained-world commands below. The second procurement wait is measured from actual settlement of the first. |
+| Held-out workbook | Obtain the original registered bytes through an authorized source. Local scratch, Downloads and the verified external archive were searched. The similarly named wrong-digest fixture was rejected. Do not substitute it or regenerate a workbook under that identity. |
+| Drafts and remaining goals | Keep #1035 for the distinct unresolved behavior and evidence, and #1179 for the separate CI experiment. #1105 is already closed with its source branch retained. Reconcile the 18-goal map and DOCS-REF-01 against new bounded evidence. The current rollup is 12 accepted at bounded scope and seven open or unverified including DOCS-REF-01. Keep the app completion flag false. |
+
+Use the configured CLIs for bounded, independent assignments and read-only reviews where useful. Keep final verification, acceptance and merge decisions with the lead. Delegate hosted CI readback when a worker is available. Use one exact-head observation before starting a new poll or repeating a test. Push coherent checkpoints and record the full source, test scope and retained artifact locations. During waits, advance the next independent, already authorized goal. When the remaining dependency is external or time-bound, record the exact trigger and preserve the active world.
+
 ## Start here
 
 1. Read the [goal map](https://github.com/rush86999/atom/blob/483472111/docs/engineering/CURRENT_GOAL_MAP_2026_11_17.md) and recheck remote main. The latest verified merge is scoped training #1210 at `483472111`. Goal map #1211, receiving replies #1213 and invoice retry #1222 are also on main. Later sections retain the dated snapshots and evidence.
