@@ -98,7 +98,6 @@ def test_sample_upload_failure_does_not_create_or_teach_an_agent(monkeypatch):
     responses = {
         ("POST", "/api/auth/login"): (200, {"access_token": "test-token"}),
         ("GET", "/api/auth/me"): (200, {"workspace_id": "test-workspace"}),
-        ("GET", "/api/assignments/sources"): (200, []),
         ("POST", "/api/documents/upload"): (500, {"error": {"code": "INTERNAL_ERROR"}}),
     }
 
@@ -130,6 +129,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     catalog = []
     lessons = []
     submitted_keys = []
+    uploads = []
     runs = {}
 
     def request(_session, method, url, **kwargs):
@@ -143,8 +143,11 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
         if path == "/api/documents/upload":
             from hashlib import sha1
             name, data, _ = kwargs["files"]["file"]
-            catalog.append({"file_name": name, "source_version": sha1(data).hexdigest(),
-                            "dataset_name": "sample", "external_id": "fixture"})
+            uploads.append(data)
+            entry = {"file_name": name, "source_version": sha1(data).hexdigest(),
+                     "dataset_name": "sample", "external_id": "fixture"}
+            if entry not in catalog:
+                catalog.append(entry)
             return 201, {}
         if path == "/api/agents/":
             return 200, {"data": [{"id": "sample-agent", "name": "Sample Quote Analyst"}]}
@@ -168,6 +171,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
                                        "--csv", str(csv), "--password", "fixture-password"])
     assert main() == 0
     assert main() == 0
+    assert len(uploads) == 2
     assert len(catalog) == 1 and len(lessons) == 2 and len(runs) == 1
     assert submitted_keys[0] == submitted_keys[1]
 
