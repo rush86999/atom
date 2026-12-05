@@ -76,14 +76,21 @@ def find_source(session, base, name: str, revision: str) -> dict:
 
 def find_agent(session, base, name: str, workspace_id: str) -> str:
     status, rows = request(session, "GET", f"{base}/api/agents/")
-    if status == 200:
-        rows = rows if isinstance(rows, list) else rows.get("agents", [])
-        match = next((row for row in rows
-                      if str(row.get("name") or "") == name
-                      and str(row.get("workspace_id") or "") == workspace_id),
-                     None)
-        if match:
-            return str(match["id"])
+    if status != 200:
+        raise SystemExit(f"REFUSED: agent list returned {status}")
+    if isinstance(rows, dict):
+        rows = rows.get("data", rows.get("agents"))
+    if not isinstance(rows, list):
+        raise SystemExit("REFUSED: agent list returned an unexpected shape")
+    matches = [
+        row for row in rows
+        if str(row.get("name") or "") == name
+        and ("workspace_id" not in row or row["workspace_id"] == workspace_id)
+    ]
+    if len(matches) > 1:
+        raise SystemExit(f"REFUSED: multiple visible agents named {name!r}")
+    if matches:
+        return str(matches[0]["id"])
     status, body = request(session, "POST", f"{base}/api/agents/custom", json={
         "name": name,
         "description": "Sample quote analyst — deterministic local example.",
@@ -124,7 +131,17 @@ def teach(session, base, agent_id: str) -> None:
             },
         },
     ]
+    status, current = request(
+        session, "GET", f"{base}/api/maturity/agents/{agent_id}/lessons",
+        params={"limit": 100})
+    if (status != 200 or not isinstance(current, dict)
+            or not isinstance(current.get("lessons"), list)):
+        raise SystemExit(f"REFUSED: teaching history returned {status}: {current}")
+    existing_topics = {item.get("topic") for item in current["lessons"]
+                       if item.get("scope") == "global"}
     for lesson in lessons:
+        if lesson["topic"] in existing_topics:
+            continue
         status, body = request(
             session, "POST", f"{base}/api/agents/{agent_id}/teach", json=lesson)
         if status not in (200, 201):
@@ -223,6 +240,8 @@ def main() -> int:
     mime = mimetypes.guess_type(args.csv.name)[0] or "text/csv"
     uploaded_bytes = args.csv.read_bytes()
     revision = hashlib.sha1(uploaded_bytes).hexdigest()
+    # A catalog row can exist after an upload fails later in ingestion.
+    # Confirm the content-addressed upload before trusting its workbook entry.
     status, uploaded = request(
         session, "POST", f"{base}/api/documents/upload",
         files={"file": (args.csv.name, uploaded_bytes, mime)})
@@ -261,6 +280,11 @@ def main() -> int:
         "task_context": {"business_category": "sales",
                          "qualification": "sample"},
     }
+    # The server binds this receipt to its authenticated actor and scope, and
+    # replay inspects the original run without launching another assignment.
+    material = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    payload["idempotency_key"] = (
+        f"sample-workspace-v1:{hashlib.sha256(material.encode()).hexdigest()}")
     status, started = request(
         session, "POST", f"{base}/api/assignments", json=payload)
     if status not in (200, 201):
