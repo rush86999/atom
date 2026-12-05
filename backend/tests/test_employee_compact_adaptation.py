@@ -359,6 +359,7 @@ def test_compact_context_allows_the_independent_quote_while_waiting():
             "label": "invoice reconciliation",
             "status": "missing",
             "missing": ["receiving"],
+            "known_identities": {"purchase_order.po_id": "PO-QH-8100"},
         }],
         "available_business_operations": [{
             "operation": "quote_calculation",

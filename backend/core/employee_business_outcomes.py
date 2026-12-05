@@ -61,8 +61,8 @@ def quote_wait_steps(assignment: Mapping[str, Any]) -> List[Mapping[str, Any]]:
 
 def business_wait_answer_type(operation: str, fact: str, proposed: str) -> str:
     """Bind the receiving observation to the invoice reconciliation contract."""
-    if operation == "invoice_reconciliation" and fact.strip().casefold() in {
-        "receiving", "receiving quantity",
+    if operation == "invoice_reconciliation" and fact.strip().casefold().replace("_", " ") in {
+        "receiving", "receiving quantity", "received quantity",
     }:
         return "quantity"
     return proposed
