@@ -38,6 +38,26 @@ check_web() {
     fi
     sleep 2
   done
+  # Probe from the frontend network without logging payloads, headers or origins.
+  "${compose[@]}" exec -T atom-frontend node -e '
+    const origin = process.env.BACKEND_URL;
+    if (!origin) {
+      console.error("Frontend backend probe: BACKEND_URL is missing");
+      process.exit(1);
+    }
+    (async () => {
+      try {
+        const result = await fetch(new URL("/api/product/profile", origin), {
+          redirect: "error", signal: AbortSignal.timeout(5000),
+        });
+        console.error("Frontend backend probe: HTTP", result.status);
+      } catch (error) {
+        const code = error.cause?.code;
+        const known = ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT"];
+        console.error("Frontend backend probe:", known.includes(code) ? code : "request failed");
+      }
+    })();
+  ' >&2 || true
   local endpoint
   for endpoint in "$backend" "$frontend"; do
     curl -sS --max-time 4 -o /dev/null -w "$endpoint product profile: HTTP %{http_code}\n"       "$endpoint/api/product/profile" >&2 || true
