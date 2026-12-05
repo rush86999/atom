@@ -96,6 +96,8 @@ test -n "$second_backend"
 test "$first_backend" != "$second_backend"
 check_web
 test "$(account_id login)" = "$registered_id"
+COMPOSE_TEST_PASSWORD="$password" python scripts/verify_compose_browser_login.py \
+  "http://localhost:$frontend_port" "$backend" "$email" "$registered_id"
 retained_marker=$("${compose[@]}" exec -T atom-backend python -c '
 from pathlib import Path
 print(Path("data/compose-persistence-marker").read_text())
