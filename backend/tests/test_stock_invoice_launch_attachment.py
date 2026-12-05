@@ -187,11 +187,34 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         for surface in ("status", "results"):
             receipt = await read_receipt(execution_id, surface)
             assert receipt.status_code == 200, receipt.text
-            assert receipt.json()["run_id"] == run_id
-            assert receipt.json()["status"] == "ATTACHED"
+            assert receipt.json() == {
+                "success": True,
+                "execution_id": execution_id,
+                "workflow_id": esm.INVOICE_LAUNCH_WORKFLOW_ID,
+                "status": "ATTACHED",
+                "run_id": run_id,
+                "assignment_status": receipt.json()["assignment_status"],
+            }
             viewer["id"] = "member-1"
             assert (await read_receipt(execution_id, surface)).status_code == 404
             viewer["id"] = "lead-1"
+        with factory.begin() as db:
+            db.get(User, "lead-1").is_active = False
+        for surface in ("status", "results"):
+            assert (await read_receipt(execution_id, surface)).status_code in (403, 404)
+        with factory.begin() as db:
+            owner = db.get(User, "lead-1")
+            owner.is_active = True
+            owner.workspace_id = "ws-2"
+        for surface in ("status", "results"):
+            assert (await read_receipt(execution_id, surface)).status_code in (403, 404)
+        with factory.begin() as db:
+            db.get(User, "lead-1").workspace_id = "ws-1"
+        for surface in ("status", "results"):
+            restored = await read_receipt(execution_id, surface)
+            assert restored.status_code == 200
+            assert restored.json()["run_id"] == run_id
+
         replay = await attach(latest)
         assert replay["status"] == "already_applied", replay
         assert replay["data"]["run_id"] == run_id
