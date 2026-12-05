@@ -31,6 +31,10 @@ docker compose -f docker-compose-personal.yml ps
 curl --fail --silent --show-error http://127.0.0.1:8001/alive
 ```
 
+Open the web URL from the table. Sign in with a test account, open Settings,
+and reload. Settings should remain open under the same account. This checks
+the web session after a fresh page request in addition to backend readiness.
+
 The frontend waits for backend health. If startup stalls, inspect the
 backend logs with `docker compose -f docker-compose-personal.yml logs atom-backend`.
 To stop the stack while preserving its named volumes, use
