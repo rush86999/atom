@@ -109,6 +109,16 @@ def durable(db: str, run_id: str) -> Dict[str, Any]:
     return lifecycle.get("assignment") or {}
 
 
+def _has_original_workbook(assignment: Dict[str, Any]) -> bool:
+    """The assigned Prices dataset must have exactly one retained revision."""
+    matches = [
+        source for source in assignment.get("sources") or []
+        if isinstance(source, dict) and source.get("dataset_name") == PRICE_DATASET
+    ]
+    return (len(matches) == 1 and matches[0].get("sheet") == "Prices"
+            and matches[0].get("source_version") == PRICE_WORKBOOK_SHA1)
+
+
 def _benchmark_enabled(explicit: Optional[bool]) -> bool:
     """Read benchmark intent even when the optional evidence producer fails."""
     if explicit is not None:
@@ -211,6 +221,11 @@ def _record_benchmark_evidence(
     if state.get("benchmark_refused"):
         state["benchmark_evidence"] = state["benchmark_refused"]
         return state["benchmark_refused"]
+    if not _has_original_workbook(assignment):
+        refusal = {"status": "refused", "reason": "benchmark_original_workbook_required"}
+        state["benchmark_refused"] = refusal
+        state["benchmark_evidence"] = refusal
+        return refusal
     try:
         from core.employee_campaign_intake import (
             CampaignAttributionError,
@@ -404,14 +419,7 @@ def main() -> int:
             workbook_bytes = (args.fixtures / PRICE_WORKBOOK).read_bytes()
             original = hashlib.sha1(workbook_bytes).hexdigest() == PRICE_WORKBOOK_SHA1
         else:
-            plan = durable(args.db, state["run_id"])
-            original = any(
-                source.get("dataset_name") == PRICE_DATASET
-                and source.get("sheet") == "Prices"
-                and source.get("source_version") == PRICE_WORKBOOK_SHA1
-                for source in plan.get("sources") or []
-                if isinstance(source, dict)
-            )
+            original = _has_original_workbook(durable(args.db, state["run_id"]))
         if not original:
             print(json.dumps({
                 "error": "benchmark_original_workbook_required",
@@ -504,7 +512,14 @@ def main() -> int:
                 plan_agent = str(
                     ((durable_start or {}).get("provenance") or {}).get(
                         "agent_id") or "").strip()
-                if plan_agent != agent_id:
+                if not _has_original_workbook(durable_start):
+                    refusal = {
+                        "status": "refused",
+                        "reason": "benchmark_original_workbook_required",
+                    }
+                    state["benchmark_refused"] = refusal
+                    state["benchmark_evidence"] = refusal
+                elif plan_agent != agent_id:
                     # The route did not retain the explicit agent: refuse
                     # before creating any agent-qualifying row.
                     refusal = {
