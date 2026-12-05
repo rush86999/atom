@@ -2323,7 +2323,7 @@ jobs:
         run: npx jest tests/pages/settings-index.test.tsx tests/components/AssignmentPanel.test.tsx --runInBand --no-coverage
       - name: Assignment source-answer regression tests
         # The source event owns continuation; the UI must not advance again.
-        run: npx jest lib/__tests__/assignment-launch-intent.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx components/assignments/__tests__/AssignmentReplySource.test.tsx --runInBand --no-coverage
+        run: npx jest lib/__tests__/assignment-launch-intent.test.ts lib/__tests__/assignment-api.test.ts components/assignments/__tests__/AssignmentPanel.test.tsx components/assignments/__tests__/AssignmentReplySource.test.tsx --runInBand --no-coverage
       - name: Agents release-surface regression tests
         # Core profile must not advertise deferred Marketplace/Automations.
         run: npx jest tests/pages/agents-index.test.tsx components/Agents/__tests__/AgentLaunchGuide.test.tsx components/Agents/__tests__/EmployeeOnboardingGuide.test.tsx components/Agents/__tests__/GuidedAgentCreator.test.tsx --runInBand --no-coverage
