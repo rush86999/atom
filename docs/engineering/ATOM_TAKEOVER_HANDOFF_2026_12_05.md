@@ -256,4 +256,11 @@ The legacy literal-default receipt case passed two public-route scenarios on mai
 
 ### Documentation merge and current guards
 
-[#1225](https://github.com/rush86999/atom/pull/1225) merged at `d6497a68d205485f84f632a68cfb2555c21ea44e` after 17 trusted required checks passed. Its sole parent and tree matched the reviewed integration. Main is now this squash. The five still-open delivery guards under `/private/tmp/atom-agent-cli/` end in `-on-d6497a68d.zsh`. The full patch for each remaining delivery matched byte for byte across the old and new bases. The guards retain the exact PR heads, required checks and Compose persistence assertions.
+[#1225](https://github.com/rush86999/atom/pull/1225) merged at `d6497a68d205485f84f632a68cfb2555c21ea44e` after 17 trusted required checks passed. Its sole parent and tree matched the reviewed integration. That merge is an earlier checkpoint. The active guards under `/private/tmp/atom-agent-cli/` are:
+
+- `pr1196-abcc01081-on-2169e2e33.zsh`
+- `pr1221-b34465090-on-2169e2e33.zsh`
+- `pr1227-45575f41c-on-2169e2e33.zsh`
+- `pr1228-09168c168-on-2169e2e33.zsh`
+
+The older `-on-d6497a68d.zsh` guards reference the superseded base. The current guards retain exact PR heads and trusted required checks. The Compose guard also retains both persistence assertions. Post-merge runs for the sample squash are [CI](https://github.com/rush86999/atom/actions/runs/47571745177) and [Docker](https://github.com/rush86999/atom/actions/runs/47571745185).
