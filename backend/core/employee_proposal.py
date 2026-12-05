@@ -1134,6 +1134,19 @@ def context_from_record(
         if isinstance(question, Mapping) and question.get("status") == "resolved"
     ][-MAX_CONTEXT_OBLIGATIONS:]
     if resolved:
+        resolved_by_id = {item["question_id"]: item for item in resolved}
+        for question in (record.get("task_revision") or {}).get("unresolved") or []:
+            if (not isinstance(question, Mapping)
+                    or question.get("status") != "resolved"
+                    or question.get("kind") != "missing_evidence"):
+                continue
+            view = resolved_by_id.get(question.get("question_id"))
+            inputs = question.get("inputs")
+            if view is not None and isinstance(inputs, Mapping):
+                view.update(kind="missing_evidence",
+                            operation=inputs.get("operation"),
+                            missing=inputs.get("missing"),
+                            known_identities=inputs.get("known_identities"))
         context["resolved_obligations"] = resolved
     return context
 

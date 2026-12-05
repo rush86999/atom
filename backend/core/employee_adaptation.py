@@ -681,6 +681,36 @@ def _compact_evidence(item: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _has_matching_source_answer(
+    operation: str,
+    entry: Mapping[str, Any],
+    context: Mapping[str, Any],
+    observations: List[Mapping[str, Any]],
+) -> bool:
+    if context.get("missing_prerequisites"):
+        return False
+    identities = entry.get("known_identities") or {}
+    role_steps = entry.get("roles") or {}
+    fresh_steps = {
+        item.get("step_id") for item in observations
+        if item.get("kind") in ("evidence_result", "source_version")
+    }
+    for question in context.get("resolved_obligations") or []:
+        if (question.get("kind") != "missing_evidence"
+                or question.get("operation") != operation):
+            continue
+        known = question.get("known_identities")
+        roles = question.get("missing") or []
+        if (isinstance(known, Mapping) and known and roles
+                and all(value and identities.get(key) == value
+                        for key, value in known.items())
+                and all(role_steps.get(role) for role in roles)
+                and any(fresh_steps.intersection(role_steps[role])
+                        for role in roles)):
+            return True
+    return False
+
+
 def _compact_single_request_context(
     context: Mapping[str, Any],
     observations: List[Mapping[str, Any]],
@@ -739,7 +769,8 @@ def _compact_single_request_context(
             and has_open_wait
             and str(entry.get("status") or "") == "ready"
         )
-        if not independent_quote:
+        if not independent_quote and not _has_matching_source_answer(
+                operation, entry, context, observations):
             return None
     relevant_ids = {
         str(item.get("step_id"))

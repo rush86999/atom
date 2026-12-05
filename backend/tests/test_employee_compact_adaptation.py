@@ -246,6 +246,28 @@ def _context():
     }
 
 
+@pytest.mark.parametrize("operation,po,step,expected", [
+    ("invoice_reconciliation", "PO-7302", "receiving", True),
+    ("invoice_reconciliation", "PO-other", "receiving", False),
+    ("invoice_reconciliation", "PO-7302", "invoice", False),
+    ("quote_calculation", "PO-7302", "receiving", False),
+])
+def test_compact_reconciliation_after_matching_source_answer(
+        operation, po, step, expected):
+    context = _context()
+    context["business_requirements"] = []
+    context["resolved_obligations"] = [{
+        "kind": "missing_evidence",
+        "operation": operation,
+        "missing": ["receiving"],
+        "known_identities": {"purchase_order.po_id": po},
+    }]
+    compact = _compact_single_request_context(
+        context, [{"kind": "evidence_result", "step_id": step}],
+        require_unresolved_requirement=True)
+    assert (compact is not None) == expected
+
+
 def test_compact_context_is_single_operation_and_keeps_scope():
     compact = _compact_single_request_context(
         _context(), [{
