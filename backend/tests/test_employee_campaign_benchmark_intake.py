@@ -352,6 +352,7 @@ def test_heldout_runner_finish_records_durable_evidence(
 
     state = json.loads(state_path.read_text())
     assert state["benchmark_evidence"]["status"] == "recorded"
+    assert state["finish"]["checks"]["benchmark_evidence_qualified"] is True
     assert (tmp_path / "out").exists()
 
 
@@ -444,7 +445,10 @@ def test_finish_rejects_campaign_when_any_accepted_call_lacks_echo(
         "--agent-id", AGENT,
     ])
 
-    runner.main()
+    assert runner.main() == 1
+    state = json.loads(state_path.read_text())
+    assert state["finish"]["checks"]["benchmark_evidence_qualified"] is False
+    assert state["finish"]["all_checks_passed"] is False
 
     engine = create_engine(f"sqlite:///{database}")
     factory = sessionmaker(bind=engine, expire_on_commit=False)
