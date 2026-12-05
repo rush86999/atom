@@ -31,3 +31,9 @@ A fresh process loaded a new SQLite backup of the exact original blocked record.
 On `ce8fa5bfd`, the public source route applied the synthetic receiving record for PO-58429 but settled zero questions. The durable question stored `invoice_reconciliation` as its operation and used “invoice reconciliation” as its display label. The route looked up the display label.
 
 On [`11a45c0b0`](https://github.com/rush86999/atom/commit/11a45c0b0), the same attachment on a fresh copy returned HTTP 200, resolved exactly that question, retained the quote and started model continuation without an advance call. The installed model's full adaptation attempt produced no usable response within the request budget. The invoice reconciliation was not applied, the assignment remained blocked, and replay was not exercised. The focused gate passed 44 tests, including legacy canonical and display-label question controls. This was an immediate local attachment test with synthetic data and no outbound contact.
+
+## Both calculations survive the source-triggered continuation
+
+On [`a5c3cf696`](https://github.com/rush86999/atom/commit/a5c3cf696), compact reconciliation used the matching resolved question, exact PO and invoice identities, and fresh accepted receiving evidence. The focused gate passed 48 tests. The local model returned the typed reconciliation request in 18.4 seconds and the server applied one USD 176.40 reconciliation alongside the original USD 102.70 quote. No separate advance request was issued.
+
+The assignment remained blocked at document rendering. The SQLite clone retained the absolute document output path from the original world, which is outside the cloned office directory. The app refused the write, and the harness stopped before its replay check. This trial proves the two calculated results and source-triggered transition. It leaves final document rendering and replay unqualified. See the [durable readback](warehouse-compact-readback.json).

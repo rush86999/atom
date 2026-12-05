@@ -1,0 +1,18 @@
+{
+  "source": "a5c3cf696",
+  "same_assignment": true,
+  "resolved_questions": 1,
+  "served_model": "llama3:8b",
+  "reconciliation_adopted": true,
+  "results": {
+    "quote.calculate": [
+      "102.70"
+    ],
+    "invoice.reconcile": [
+      "176.40"
+    ]
+  },
+  "assignment_status": "blocked",
+  "document_failure": "Saved output path is outside the cloned office directory",
+  "replay_exercised": false
+}
