@@ -1477,3 +1477,7 @@ On main 07551cf4c, the exact binary patches for #1186, #1191, #1192, #1193, #119
 ### PostgreSQL learning evidence proof
 
 Hosted PostgreSQL 16 run 47457633537 passed job 145475005956 on diagnostic commit 5fe83412a, whose backend tree matches the exact #1203 product source 731d9298e. The retained artifact records that 201 unrelated audit rows did not hide the selected thread, an exact-limit result was distinguished from an actually truncated result, and a changed source statement was withheld. This qualifies the selected-thread query in PostgreSQL. The stacked product PR still needs its own main-target checks.
+
+### Stacked follow-up merge previews
+
+Against main 07551cf4c, simulated each verified parent squash and checked its successor's full binary patch against the successor's current GitHub base. All four matched exactly: #1199 after supplier reply #1186 (two files), #1194 after continuation ownership #1193 (two), #1200 after governance benchmark #1198 (three), and #1203 after learning source screening #1192 (two). The local preview record is /private/tmp/atom-agent-cli/stacked-retarget-previews-07551cf4c.tsv. Retarget each only after its parent lands and recheck the real merged tree before accepting fresh main-target CI.
