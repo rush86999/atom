@@ -144,15 +144,20 @@ services:
   atom-frontend:
     build:
       context: ./frontend-nextjs
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.production
       args:
         - NEXT_PUBLIC_API_URL=http://localhost:8001
         - NEXT_PUBLIC_ALLOW_LOOPBACK=1
+        - BACKEND_URL=http://atom-backend:8000
     container_name: atom-personal-frontend
     ports:
       - "3001:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8001
+      - BACKEND_URL=http://atom-backend:8000
+      - PYTHON_API_SERVICE_BASE_URL=http://atom-backend:8000
+      - NEXTAUTH_URL=${NEXTAUTH_URL:-http://localhost:3001}
+      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET:-}
       - NODE_ENV=production
     restart: unless-stopped
     depends_on:

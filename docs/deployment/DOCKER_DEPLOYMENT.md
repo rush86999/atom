@@ -18,9 +18,11 @@ trying the sample quote from a source checkout.
 
 Run from the repository root with Docker and the Compose plugin installed.
 If you do not have an `.env` file yet, copy [the example](../../.env.example).
-Set independent private values for `SECRET_KEY`, `JWT_SECRET_KEY`, and
-`BYOK_ENCRYPTION_KEY`. For model-backed features, configure the model you
-intend to use. Local inference needs a reachable Ollama service and the
+Set independent private values for `SECRET_KEY`, `JWT_SECRET_KEY`,
+`BYOK_ENCRYPTION_KEY`, and `NEXTAUTH_SECRET`. Set `NEXTAUTH_URL` to the
+web URL for the chosen configuration in the table. The frontend contacts
+the backend through Compose service DNS for server-side requests. For
+model-backed features, configure the model you intend to use. Local inference needs a reachable Ollama service and the
 corresponding local-only and endpoint settings. See [local setup](../getting_started/quick-start.md).
 
 ```bash
