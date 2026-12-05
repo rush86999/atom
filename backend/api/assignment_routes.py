@@ -2162,7 +2162,8 @@ async def _advance_employee_work(
     from core.employee_job_runner import (
         action_views, compile_evidence_read_patch,
         deterministic_unread_evidence_proposal, evidence_observations,
-        missing_prerequisite_question, scoped_missing_roles,
+        missing_prerequisite_question, receiving_wait_covers_prerequisites,
+        scoped_missing_roles,
         unread_authorized_sources,
     )
     from core.employee_proposal import operation_capabilities
@@ -2409,7 +2410,11 @@ async def _advance_employee_work(
                 round_record["obligation_source"] = (
                     "deterministic_missing_prerequisite")
             break
-        if not observations:
+        if not observations or (
+            waiting_open and not unread and not context.get("ready_operations")
+            and receiving_wait_covers_prerequisites(
+                assignment, context.get("missing_prerequisites") or [])
+        ):
             break
         expected_route, expected_build = _route_expected_identity(
             route_pin, route_decision)
