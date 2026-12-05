@@ -45,14 +45,20 @@ check_web() {
   return 1
 }
 
-login_id() {
-  curl -fsS --max-time 20 -H 'Content-Type: application/json' -d "$payload"     "$backend/api/auth/login" | jq -er --arg email "$email"     'select(.email == $email and (.access_token | length > 0)) | .user_id | select(type == "string" and length > 0)'
+account_id() {
+  local action=$1 token
+  token=$(curl -fsS --max-time 20 -H 'Content-Type: application/json' \
+    -d "$payload" "$backend/api/auth/$action" |
+    jq -er '.access_token | select(type == "string" and length > 0)') || return 1
+  printf 'Authorization: Bearer %s\n' "$token" |
+    curl -fsS --max-time 20 -H @- "$backend/api/auth/me" |
+    jq -er --arg email "$email" 'select(.email == $email) | .id | select(type == "string" and length > 0)'
 }
 
 "${compose[@]}" up --build --detach --wait --wait-timeout 240
 check_web
-registered_id=$(curl -fsS --max-time 20 -H 'Content-Type: application/json' -d "$payload"   "$backend/api/auth/register" | jq -er --arg email "$email"   '.data | select(.email == $email) | .user_id | select(type == "string" and length > 0)')
-test "$(login_id)" = "$registered_id"
+registered_id=$(account_id register)
+test "$(account_id login)" = "$registered_id"
 marker=$(openssl rand -hex 16)
 "${compose[@]}" exec -T atom-backend python -c '
 from pathlib import Path
@@ -69,7 +75,7 @@ second_backend=$("${compose[@]}" ps -q atom-backend)
 test -n "$second_backend"
 test "$first_backend" != "$second_backend"
 check_web
-test "$(login_id)" = "$registered_id"
+test "$(account_id login)" = "$registered_id"
 retained_marker=$("${compose[@]}" exec -T atom-backend python -c '
 from pathlib import Path
 print(Path("data/compose-persistence-marker").read_text())
