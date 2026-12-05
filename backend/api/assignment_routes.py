@@ -2135,6 +2135,19 @@ async def _record_information_wait(
     return added
 
 
+def _quote_freight_question() -> Dict[str, Any]:
+    return {
+        "kind": "business_decision",
+        "concept": "quote_freight",
+        "question": "What approved freight amount and currency apply to this quote?",
+        "reason": "The quote has no authorized freight term.",
+        "next_action": (
+            "Enter an approved amount and currency such as 12.50 USD, "
+            "or 0 USD if freight does not apply."),
+        "inputs": {"answer_contract": "quote_freight_amount_v1"},
+    }
+
+
 def _answer_model_enabled(assignment: Dict[str, Any]) -> bool:
     """An answer continues an opted-in job; it never opts an explicit plan in."""
     provenance = assignment.get("provenance") or {}
@@ -2166,7 +2179,8 @@ async def _advance_employee_work(
     from core.employee_job_runner import (
         action_views, compile_evidence_read_patch,
         deterministic_unread_evidence_proposal, evidence_observations,
-        missing_prerequisite_question, receiving_wait_covers_prerequisites,
+        missing_prerequisite_question, quote_lacks_freight_authority,
+        receiving_wait_covers_prerequisites,
         scoped_missing_roles,
         unread_authorized_sources,
     )
@@ -2442,6 +2456,21 @@ async def _advance_employee_work(
                 assignment, context.get("missing_prerequisites") or [])
         ):
             break
+        if (not unread and not waiting_open
+                and not open_unresolved_questions(record)
+                and (assignment.get("provenance") or {}).get("started_from")
+                == "employee_objective"
+                and quote_lacks_freight_authority(assignment, context)):
+            question = _quote_freight_question()
+            await _record_information_wait(executor, run_id, [question])
+            rounds.append({
+                "source": "deterministic",
+                "decision": "clarify",
+                "obligation": question,
+                "obligation_source": "deterministic_missing_prerequisite",
+                "progress": "no_progress",
+            })
+            break
         expected_route, expected_build = _route_expected_identity(
             route_pin, route_decision)
         proposal_result = await propose_adaptation(
@@ -2495,6 +2524,14 @@ async def _advance_employee_work(
                 })
         if not proposal or proposal.get("decision") in ("retain",):
             question = missing_prerequisite_question(assignment)
+            if (question is None
+                    and (assignment.get("provenance") or {}).get("started_from")
+                    == "employee_objective"
+                    and (proposal_result.get("missing_quote_freight") is True
+                         or (proposal_result.get("technical_fallback") is True
+                             and not unread and not waiting_open
+                             and quote_lacks_freight_authority(assignment, context)))):
+                question = _quote_freight_question()
             if question and not open_unresolved_questions(
                     executor.lifecycle.get_task(run_id) or {}):
                 await _record_information_wait(
@@ -2583,9 +2620,16 @@ async def _advance_employee_work(
                     entry["next_retrieval"] = (
                         chosen.get("question_hint")
                         or entry["next_retrieval"])
-                await _record_information_wait(
+                added = await _record_information_wait(
                     executor, run_id, [entry])
-            round_record["clarification"] = clarification
+                round_record["clarification"] = clarification
+                if (added and chosen
+                        and proposal_result.get("failure_stage") == "wait_choice_policy"
+                        and any(item.get("operation") != chosen.get("operation")
+                                for item in ready_operations)):
+                    # Only a newly persisted scoped question permits a
+                    # subsequent round, within the original request budget.
+                    continue
             break
         if proposal.get("decision") not in ("replan", "work_request"):
             break
@@ -3702,13 +3746,13 @@ async def add_assignment_source(
             # not settle unrelated business facts or certify the final result.
             question_ids.append(question["question_id"])
             continue
-        operation = str(
-            question.get("operation") or question.get("concept") or "")
+        inputs = question.get("inputs") if isinstance(
+            question.get("inputs"), dict) else {}
+        operation = str(inputs.get("operation") or question.get("operation")
+                        or question.get("concept") or "")
         capability = capabilities.get(operation)
         if capability is None:
             continue
-        inputs = question.get("inputs") if isinstance(
-            question.get("inputs"), dict) else {}
         known = inputs.get("known_identities") if isinstance(
             inputs.get("known_identities"), dict) else {}
         expected_po = str(known.get("purchase_order.po_id") or "").strip()
@@ -4137,6 +4181,20 @@ async def resolve_assignment_gap(
     if question is None:
         raise HTTPException(status_code=404, detail="Gap not found")
     from core.assignment_executor import AssignmentError, resolution_matches
+
+    if (question.get("inputs") or {}).get("answer_contract") == "quote_freight_amount_v1":
+        from core.audit_access import AuditAccessDenied, authoritative_actor
+
+        try:
+            actor = authoritative_actor(db, current_user)
+        except AuditAccessDenied as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+        provenance = (record.get("assignment") or {}).get("provenance") or {}
+        if (provenance.get("started_from") != "employee_objective"
+                or provenance.get("requester_id") != actor.id
+                or run.get("workspace_id") != actor.workspace_id
+                or run.get("tenant_id") != actor.tenant_id):
+            raise HTTPException(status_code=404, detail="Gap not found")
 
     if question.get("status") != "open":
         if resolution_matches(

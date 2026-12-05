@@ -423,13 +423,19 @@ def _wait_policy_fallback(
     }
 
 
-def _required_wait_role(context: Mapping[str, Any]) -> Optional[str]:
+def _required_wait_role(
+    context: Mapping[str, Any], operation: str = "",
+) -> Optional[str]:
     """Identify an explicit missing prerequisite before independent work."""
     if context.get("waiting"):
         return None
     objective_tokens = set(str(context.get("objective") or "").lower().replace("_", " ").split())
+    asked_operations = set(context.get("open_missing_operations") or [])
     for item in context.get("missing_prerequisites") or []:
         if not isinstance(item, Mapping):
+            continue
+        missing_operation = item.get("operation")
+        if missing_operation != operation and missing_operation in asked_operations:
             continue
         for role in item.get("missing") or []:
             role_tokens = set(str(role or "").lower().replace("_", " ").split())
@@ -492,7 +498,7 @@ def _adaptation_errors(
     if normalized.work_request is not None:
         operation = str(getattr(
             normalized.work_request, "operation", "") or "")
-        required_role = _required_wait_role(context)
+        required_role = _required_wait_role(context, operation)
         if operation and operation != "await_evidence" and required_role:
             return [
                 "the objective explicitly requires the missing "
@@ -677,12 +683,71 @@ def _compact_evidence(item: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _has_owner_freight_answer(
+    assignment: Mapping[str, Any], context: Mapping[str, Any],
+) -> bool:
+    """Recognize the accepted freight fact from this assignment's owner."""
+    requester = (assignment.get("provenance") or {}).get("requester_id")
+    questions = {
+        item.get("question_id") for item in context.get("resolved_obligations") or []
+        if item.get("concept") == "quote_freight" and item.get("question_id")
+    }
+    if not requester or not questions:
+        return False
+
+    from core.employee_money_terms import (
+        ROLE_FREIGHT_AMOUNT, TermContractError, resolve_accepted_term,
+    )
+
+    try:
+        term = resolve_accepted_term("freight", assignment=assignment)
+    except TermContractError:
+        return False
+    return (term.get("source") == "fact" and term.get("role") == ROLE_FREIGHT_AMOUNT
+            and any(ref.get("kind") == "owner_gap_answer"
+                    and ref.get("actor_id") == requester
+                    and ref.get("id") in questions
+                    for ref in term.get("source_refs") or []
+                    if isinstance(ref, Mapping)))
+
+
+def _has_matching_source_answer(
+    operation: str,
+    entry: Mapping[str, Any],
+    context: Mapping[str, Any],
+    observations: List[Mapping[str, Any]],
+) -> bool:
+    if context.get("missing_prerequisites"):
+        return False
+    identities = entry.get("known_identities") or {}
+    role_steps = entry.get("roles") or {}
+    fresh_steps = {
+        item.get("step_id") for item in observations
+        if item.get("kind") in ("evidence_result", "source_version")
+    }
+    for question in context.get("resolved_obligations") or []:
+        if (question.get("kind") != "missing_evidence"
+                or question.get("operation") != operation):
+            continue
+        known = question.get("known_identities")
+        roles = question.get("missing") or []
+        if (isinstance(known, Mapping) and known and roles
+                and all(value and identities.get(key) == value
+                        for key, value in known.items())
+                and all(role_steps.get(role) for role in roles)
+                and any(fresh_steps.intersection(role_steps[role])
+                        for role in roles)):
+            return True
+    return False
+
+
 def _compact_single_request_context(
     context: Mapping[str, Any],
     observations: List[Mapping[str, Any]],
     *,
     require_unresolved_requirement: bool = False,
     allow_waiting_quote: bool = True,
+    assignment: Optional[Mapping[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Narrow typed continuation when exactly one operation is ready.
 
@@ -698,9 +763,11 @@ def _compact_single_request_context(
         str(item) for item in rules.get("allowed_work_requests") or []
         if str(item).strip()
     ]
-    if context.get("waiting"):
-        # A durable wait is already open. The full context may still list
-        # await_evidence as a legal request shape; it is not legal again in
+    has_open_wait = bool(
+        context.get("waiting") or context.get("open_missing_operations"))
+    if has_open_wait:
+        # A durable wait or scoped clarification is already open. The context
+        # may still list await_evidence as a legal shape; it is unavailable in
         # this state, and counting it would suppress the narrow independent
         # work path.
         allowed = [item for item in allowed if item != "await_evidence"]
@@ -722,6 +789,11 @@ def _compact_single_request_context(
         if isinstance(item, Mapping)
         and str(item.get("operation") or "") == operation
         and str(item.get("status") or "") != "satisfied"), None)
+    owner_freight_answered = (
+        operation == "quote_calculation"
+        and not context.get("missing_prerequisites")
+        and _has_owner_freight_answer(assignment or {}, context)
+    )
     if require_unresolved_requirement and requirement is None:
         # Compact-first is primarily for the continuation of an unresolved
         # scoped requirement. The independent quote is the other legitimate
@@ -732,10 +804,12 @@ def _compact_single_request_context(
         independent_quote = bool(
             allow_waiting_quote
             and operation == "quote_calculation"
-            and context.get("waiting")
+            and has_open_wait
             and str(entry.get("status") or "") == "ready"
         )
-        if not independent_quote:
+        if (not independent_quote and not owner_freight_answered
+                and not _has_matching_source_answer(
+                    operation, entry, context, observations)):
             return None
     relevant_ids = {
         str(item.get("step_id"))
@@ -753,6 +827,29 @@ def _compact_single_request_context(
         if str(item.get("step_id") or "") in relevant_ids or str(
                 item.get("business_role") or "") in relevant_roles:
             evidence.append(_compact_evidence(item))
+    if operation == "quote_calculation" and len(evidence) == 1:
+        source = evidence[0]
+        schema = source["schema"]
+        columns = tuple(
+            item["column"] for item in schema
+            if isinstance(item, Mapping) and isinstance(item.get("column"), str)
+            and item["column"]
+        )
+        if (source["step_id"] in relevant_ids and 3 <= len(columns) < 20
+                and len(columns) == len(schema)):
+            # The compact prompt exposes the full small schema. Publish the
+            # same exact names in the wire contract, never values from cells.
+            column = Literal[columns]
+            request_model = create_model(
+                "CompactQuoteCalculationRequest",
+                __base__=_COMPACT_QUOTE_REQUEST,
+                source_step_id=(Literal[source["step_id"]], ...),
+                item_id=(column, ...),
+                quantity=(column, ...),
+                unit_price=(column, ...),
+                category=(Optional[column], None),
+            )
+
     compact_observations = [
         dict(item) for item in observations
         if isinstance(item, Mapping)
@@ -778,6 +875,7 @@ def _compact_single_request_context(
         "allowed_step_ids": sorted(relevant_ids),
         "known_identities": entry.get("known_identities") or {},
         "teaching_terms": _scalar_teaching_terms(context),
+        "owner_freight_answered": owner_freight_answered,
         "resolved_obligations": list(
             context.get("resolved_obligations") or [])[-20:],
         "decisions": ["replan", "retain", "clarify"],
@@ -800,12 +898,22 @@ def _compact_single_request_context(
             "column, set category to its exact name so scoped commercial "
             "rules can be resolved. Bind the taught terms by name with "
             "freight_ref='freight' and tax_ref='tax_basis'; do not copy "
-            "numeric term values. The compiler resolves the taught freight, "
+            "numeric term values. If owner_freight_answered is true, the "
+            "accepted freight fact is available under the freight reference. "
+            "The compiler resolves approved freight, "
             "tax and currency and computes the total. Omit currency when "
             "a taught currency is available. If supplied, use a currency "
-            "code, separate from the worksheet column name. Do not invent rows, "
-            "prices, totals, discount rates or discount conditions.\n"
+            "code, separate from the worksheet column name. If there is no "
+            "applicable freight term, choose clarify with work_request=null "
+            "and ask for the freight amount and currency, including an "
+            "explicit zero if freight does not apply. Never assume zero "
+            "or return an empty freight value. Do not invent rows, prices, "
+            "totals, discount rates or discount conditions.\n"
         )
+    scope_rule = (
+        "A question already open for other work remains open. Judge whether "
+        "the allowed operation can proceed using only its own evidence.\n"
+        if has_open_wait else "")
     request_fields = ", ".join(
         str(name) for name in (getattr(request_model, "model_fields", {}) or {})
     )
@@ -818,6 +926,7 @@ def _compact_single_request_context(
         "justified, or clarify when one specific fact is missing. Do not "
         "invent rows, prices, totals, identities or authority; do not return "
         "a different operation.\n"
+        + scope_rule
         + operation_rule
         + "Return JSON only with this shape: {decision, reason, "
         "observation_ids, work_request, clarification}.\n"
@@ -870,7 +979,9 @@ def _compact_wait_choice_context(
     The model still chooses the fact and channel. The compiler owns the
     durable wait, blocked operation and arithmetic.
     """
-    missing = _wait_choice_missing(context)
+    open_missing_operations = set(context.get("open_missing_operations") or [])
+    missing = [item for item in _wait_choice_missing(context)
+               if item["operation"] not in open_missing_operations]
     if not missing or context.get("waiting"):
         return None
     ready = [
@@ -1185,7 +1296,8 @@ def _adaptation_prompt(
             "authorized source can supply, choose replan with an "
             "await_evidence request for that fact (use the operation's "
             "known_identities for the subject and its missing field for the "
-            "fact) before unrelated work. In 'blocks', name the blocked "
+            "fact) before unrelated work, unless it is already tracked in "
+            "open_missing_operations. In 'blocks', name the blocked "
             "operation label exactly as listed (for example 'invoice "
             "reconciliation') and set blocks_operation to its exact "
             "supported operation id; do not claim an unrelated operation is "
@@ -1594,6 +1706,8 @@ async def propose_adaptation(
         # has validated the payload.
         return AdaptationProposal.model_validate(normalized).model_dump()
 
+    missing_quote_freight = False
+
     def _expand_compact_payload(
         payload: Dict[str, Any],
     ) -> Dict[str, Any]:
@@ -1606,6 +1720,7 @@ async def propose_adaptation(
         ``value`` is copied into the typed field, while the record's authority
         metadata stays on the durable teaching snapshot.
         """
+        nonlocal missing_quote_freight
         work_request = payload.get("work_request")
         if not isinstance(work_request, Mapping):
             return payload
@@ -1619,6 +1734,14 @@ async def propose_adaptation(
             terms, [freight_ref, "freight", "freight_amount", "shipping",
                     "shipping_amount", "delivery_amount"],
             default_key=freight_ref)
+        if freight_value in (None, ""):
+            from core.employee_money_terms import TermContractError, resolve_accepted_term
+
+            try:
+                freight = resolve_accepted_term(freight_ref, assignment=assignment)
+                freight_value = freight["value"]
+            except TermContractError:
+                missing_quote_freight = True
         if tax_basis == "rate":
             tax_keys = (
                 [tax_ref] if tax_ref != "tax_basis" else []
@@ -1664,7 +1787,7 @@ async def propose_adaptation(
             },
             "currency": currency or currency_value or "USD",
             "freight": {
-                "value": str(freight_value or ""),
+                "value": "" if freight_value is None else str(freight_value),
                 "authority_ref": freight_key,
             },
             "tax": {
@@ -1715,7 +1838,7 @@ async def propose_adaptation(
             # a model choice, not a deterministic work selection.
             compact = _compact_single_request_context(
                 context, observations,
-                require_unresolved_requirement=True)
+                require_unresolved_requirement=True, assignment=assignment)
             if compact is not None:
                 checked_errors: List[str] = []
                 failure_stage = None
@@ -1858,6 +1981,7 @@ async def propose_adaptation(
                     "proposal": fallback,
                     "source": "deterministic",
                     "technical_fallback": bool(llm_service and observations),
+                    "missing_quote_freight": missing_quote_freight,
                     "errors": checked_errors,
                     "failure_stage": failure_stage,
                     "attempt_id": getattr(journal, "attempt_id", None),
@@ -2196,6 +2320,7 @@ async def propose_adaptation(
         "proposal": fallback,
         "source": "deterministic",
         "technical_fallback": bool(llm_service and observations),
+        "missing_quote_freight": missing_quote_freight,
         "errors": checked_errors,
         "failure_stage": failure_stage,
         "attempt_id": getattr(journal, "attempt_id", None),
