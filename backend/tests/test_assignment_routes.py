@@ -14,6 +14,8 @@ import shutil
 import uuid
 from pathlib import Path
 from datetime import datetime, timedelta
+from functools import lru_cache
+from tempfile import TemporaryDirectory
 
 import pytest
 from fastapi import FastAPI
@@ -56,6 +58,19 @@ from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 
 
+@lru_cache(maxsize=1)
+def _empty_assignment_schema():
+    """Cache a blank database image for this fixture and its importers."""
+    with TemporaryDirectory(prefix="assignment-schema-") as directory:
+        path = Path(directory) / "routes.db"
+        engine = create_engine(f"sqlite:///{path}")
+        try:
+            Base.metadata.create_all(engine)
+        finally:
+            engine.dispose()
+        return path.read_bytes()
+
+
 @pytest.fixture()
 def route_env(tmp_path, monkeypatch):
     monkeypatch.setenv(
@@ -63,8 +78,9 @@ def route_env(tmp_path, monkeypatch):
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
     monkeypatch.setenv("ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS", "1")
     monkeypatch.setenv("ATOM_ASSIGNMENT_INTERNAL_FIXTURE_ROOT", str(tmp_path))
-    engine = create_engine(f"sqlite:///{tmp_path}/routes.db")
-    Base.metadata.create_all(engine)
+    path = tmp_path / "routes.db"
+    path.write_bytes(_empty_assignment_schema())
+    engine = create_engine(f"sqlite:///{path}")
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     db = factory()
     users = {
