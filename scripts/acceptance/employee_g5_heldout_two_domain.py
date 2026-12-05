@@ -39,6 +39,12 @@ import requests
 API = "http://127.0.0.1:8085"
 PASSWORD = "G5Browser-2026!"
 FIXTURES = Path("/private/tmp/atom-g5-heldout")
+START_FIXTURES = (
+    ("price-book-heldout.xlsx", "workbook"),
+    ("purchase-order-heldout.json", "document"),
+    ("invoice-heldout.json", "document"),
+)
+RECEIVING_FIXTURE = "receiving-records-heldout.json"
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
@@ -335,6 +341,10 @@ def main() -> int:
     parser.add_argument("--db", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument(
+        "--fixtures", type=Path, default=FIXTURES,
+        help="Directory containing the original campaign input files.",
+    )
+    parser.add_argument(
         "--benchmark-evidence", action="store_true", default=None,
         help=(
             "Record accepted provider evidence for the frozen employee "
@@ -365,6 +375,20 @@ def main() -> int:
                 "model/name"),
         }))
         return 2
+    required_fixtures = (
+        [name for name, _ in START_FIXTURES]
+        if args.phase == "start" else [RECEIVING_FIXTURE]
+    )
+    missing = [name for name in required_fixtures
+               if not (args.fixtures / name).is_file()]
+    if missing:
+        print(json.dumps({
+            "error": "campaign_fixtures_missing",
+            "phase": args.phase,
+            "missing_files": missing,
+        }))
+        return 2
+
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     state_path = Path(args.state)
@@ -372,11 +396,8 @@ def main() -> int:
 
     if args.phase == "start":
         uploads = {}
-        for name, kind in (
-                ("price-book-heldout.xlsx", "workbook"),
-                ("purchase-order-heldout.json", "document"),
-                ("invoice-heldout.json", "document")):
-            with (FIXTURES / name).open("rb") as handle:
+        for name, kind in START_FIXTURES:
+            with (args.fixtures / name).open("rb") as handle:
                 response = requests.post(
                     API + "/api/documents/upload", headers=headers,
                     files={"file": (name, handle, "application/octet-stream")},
@@ -525,7 +546,7 @@ def main() -> int:
     if (quote_durable.get("result") or {}).get("value"):
         state["quote_after_restart"] = True
     # Authorized receiving record and exact same-job reply.
-    with (FIXTURES / "receiving-records-heldout.json").open("rb") as handle:
+    with (args.fixtures / RECEIVING_FIXTURE).open("rb") as handle:
         uploaded = requests.post(
             API + "/api/documents/upload", headers=headers,
             files={"file": ("receiving-records-heldout.json", handle,
