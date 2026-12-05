@@ -72,6 +72,13 @@ def _durable_assignment(artifact: Path):
         "tenant_id": TENANT,
         "status": "completed",
         "completed_at": COMPLETED.isoformat(),
+        # Model the durable source metadata emitted by the verified start
+        # phase. This transport fixture does not supply a live workbook.
+        "sources": [{
+            "dataset_name": "upload_price_book_heldout__prices",
+            "sheet": "Prices",
+            "source_version": "8914d294ce8ca3811f4a55f1c374c273b50c481b",
+        }],
         "steps": [
             {
                 "step_id": "quote",
