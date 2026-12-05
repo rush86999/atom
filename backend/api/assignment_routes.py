@@ -3650,13 +3650,13 @@ async def add_assignment_source(
             # not settle unrelated business facts or certify the final result.
             question_ids.append(question["question_id"])
             continue
-        operation = str(
-            question.get("operation") or question.get("concept") or "")
+        inputs = question.get("inputs") if isinstance(
+            question.get("inputs"), dict) else {}
+        operation = str(inputs.get("operation") or question.get("operation")
+                        or question.get("concept") or "")
         capability = capabilities.get(operation)
         if capability is None:
             continue
-        inputs = question.get("inputs") if isinstance(
-            question.get("inputs"), dict) else {}
         known = inputs.get("known_identities") if isinstance(
             inputs.get("known_identities"), dict) else {}
         expected_po = str(known.get("purchase_order.po_id") or "").strip()

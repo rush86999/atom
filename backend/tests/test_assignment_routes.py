@@ -4566,8 +4566,9 @@ def test_advance_route_does_not_adopt_a_policy_forbidden_wait(
     assert "invoice" in str(questions[0]).lower()
 
 
+@pytest.mark.parametrize("concept", ["invoice_reconciliation", "invoice reconciliation"])
 def test_source_addition_settles_missing_prerequisite_without_duplicates(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, concept):
     from core.task_lifecycle import (
         add_unresolved_questions, open_unresolved_questions,
     )
@@ -4613,7 +4614,7 @@ def test_source_addition_settles_missing_prerequisite_without_duplicates(
         "kind": "missing_evidence",
         "item": "invoice reconciliation",
         "question": "Which authorized source contains the invoice for PO-7?",
-        "concept": "invoice_reconciliation",
+        "concept": concept,
         "next_action": "Authorize the invoice source.",
         "inputs": {"operation": "invoice_reconciliation",
                    "missing": ["invoice"]},
