@@ -4,7 +4,7 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 ## Follow-through after the snapshot
 
-- Latest #1196 head is `f0afbe896`, a fast-forward from `c3843fe84`. It ports exactly the patch from `117553c5` onto the standalone freight PR without the registered-repeat or procurement changes. The focused assignment and adaptation selection passed 99 tests on the standalone head. Both real local runs used the larger integration sources documented below. The standalone PR requires fresh hosted checks on its current head.
+- Latest #1196 head is `f0afbe896`, a fast-forward from `c3843fe84`. It ports exactly the patch from `117553c5` onto the standalone freight PR without the registered-repeat or procurement changes. The focused assignment and adaptation selection passed 99 tests on the standalone head. The standalone head also passed the fresh synthetic local-model journey through backend restart, same-assignment USD 89.00 quote, wrong-currency refusal, and replay. [Standalone live readback](../acceptance/evidence/live-freight-owner-dec5/standalone-pr1196-readback.json). Hosted checks still apply.
 
 - #1215 merged as `ebf837be3` after 17/17 trusted exact-head checks. The squash tree matched the independently reviewed integration. Keep #1035 open until its distinct work and qualification evidence are reconciled.
 - #1196 now points to `c3843fe84`. The merge preserves both the current receiving prerequisite check and the freight authority check. The assignment-route and adaptation suites passed 99 tests on Python 3.11. Fresh hosted checks and live freight answer-to-quote evidence are still due. Local test log is `/private/tmp/atom-freight-reconcile-dec5-tests.log`.

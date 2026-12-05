@@ -1,0 +1,28 @@
+{
+  "source": "f0afbe896ed97d04b29e02a112c40519205bf4d9",
+  "scope": "Fresh synthetic assignment through restarted backend, controlled identity and real loopback model.",
+  "readback": {
+    "initial_status": "blocked",
+    "quote_before_approved_freight": null,
+    "gap_concepts": [
+      "quote_freight"
+    ],
+    "same_assignment": true,
+    "quote_after_approved_freight": "89.00",
+    "final_status": "completed",
+    "wrong_currency_refused": true,
+    "replay_already_resolved": true
+  },
+  "initial_wait_source": "deterministic_missing_prerequisite",
+  "served_route": {
+    "provider": "ollama",
+    "model": "llama3.1:8b"
+  },
+  "model_dispatches": 4,
+  "prompt_character_counts": [
+    6993,
+    13504,
+    12938,
+    6389
+  ]
+}
