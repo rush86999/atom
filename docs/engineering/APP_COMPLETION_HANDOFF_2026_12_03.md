@@ -1481,3 +1481,7 @@ Hosted PostgreSQL 16 run 47457633537 passed job 145475005956 on diagnostic commi
 ### Stacked follow-up merge previews
 
 Against main 07551cf4c, simulated each verified parent squash and checked its successor's full binary patch against the successor's current GitHub base. All four matched exactly: #1199 after supplier reply #1186 (two files), #1194 after continuation ownership #1193 (two), #1200 after governance benchmark #1198 (three), and #1203 after learning source screening #1192 (two). The local preview record is /private/tmp/atom-agent-cli/stacked-retarget-previews-07551cf4c.tsv. Retarget each only after its parent lands and recheck the real merged tree before accepting fresh main-target CI.
+
+### Canonical documentation fragment verification
+
+On main 07551cf4c, all 23 local Markdown fragment links across the seven canonical entry documents resolve to IDs emitted by GitHub's Markdown renderer. This includes the README entry points, worked-example teaching link, long-running-task goal link, and graduation navigation. The exact-target record is /private/tmp/atom-agent-cli/canonical-fragment-links-07551cf4c.json. This check covers internal anchors. External link availability and the remaining technical-claim review are separate documentation acceptance work.
