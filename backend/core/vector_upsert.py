@@ -60,6 +60,7 @@ async def upsert_document(
     workspace_id: Optional[str] = None,
     skip_ai_triggers: bool = False,
     extra_columns: Optional[Dict[str, Any]] = None,
+    allow_unembedded: bool = False,
 ) -> str:
     """Upsert one row by stable ``doc_id``. Returns "written",
     "skipped_unchanged", or "write_failed" (callers decide severity); the
@@ -105,6 +106,8 @@ async def upsert_document(
         add_kwargs["skip_ai_triggers"] = True
     if extra_columns:
         add_kwargs["extra_columns"] = extra_columns
+    if allow_unembedded:
+        add_kwargs["allow_unembedded"] = True
 
     success = await asyncio.to_thread(handler.add_document, **add_kwargs)
     if not success:

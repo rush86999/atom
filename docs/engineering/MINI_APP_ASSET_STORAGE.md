@@ -27,11 +27,11 @@ published generation objects and legacy keys referenced by restored rows.
 Downgrade refuses while any published generation pointers remain. Restoring
 an older deployment requires a compatible database and asset backup.
 
-An upload with an unconfirmed outcome can return HTTP 503 with
+An upload or deletion with an unconfirmed outcome can return HTTP 503 with
 `MINI_APP_STORAGE_EFFECT_UNKNOWN`. Read the asset through the application to
-check what is currently published before deciding whether to upload again.
+check what is currently published before deciding whether to retry.
 Unreferenced objects may include in-flight writes or material needed for
-recovery. Generation removal unpublishes the pointer and retains the bytes.
+recovery. Removing a legacy asset or a generation unpublishes its pointer and retains the bytes.
 This version has no automatic orphan cleanup.
 
 Local recovery has controlled process-exit coverage. Cloud conditional

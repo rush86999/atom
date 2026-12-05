@@ -23,6 +23,7 @@ from core.assignment_executor import (
     NeedsContext,
     register_assignment_adapter,
 )
+from core.employee_business_outcomes import confirmed_lead_time, quote_wait_steps
 from core.employee_money_terms import (
     ROLE_CURRENCY,
     ROLE_FREIGHT_AMOUNT,
@@ -1312,6 +1313,64 @@ def _validate_term_receipt(
     return receipt
 
 
+def _verify_quote_supplier_replies(
+    assignment: Dict[str, Any], line_items: Sequence[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Bind confirmed supplier terms to exact authorized quote items."""
+    evidence = []
+    lead_times = {}
+    for step in quote_wait_steps(assignment):
+        inputs = step.get("inputs") or {}
+        correlation = inputs.get("correlation_id")
+        reply = step.get("external_response") or {}
+        result = step.get("result") or {}
+        verification = result.get("verification") or {}
+        if (step.get("status") != "applied" or not correlation
+                or correlation != reply.get("correlation_id")
+                or not reply.get("reply_id")
+                or not reply.get("material_sha256")
+                or verification.get("status") != "verified"
+                or correlation != verification.get("version")):
+            raise QuoteInputError("supplier term has no settled quote reply")
+        item_id = str(inputs.get("subject") or "").strip()
+        if not item_id:
+            raise QuoteInputError("supplier reply needs an exact quote item")
+        rows = [
+            row for row in line_items
+            if str(row.get("item_id") or row.get("sku") or "").strip() == item_id
+        ]
+        if len(rows) != 1:
+            raise QuoteInputError(
+                "supplier reply must match one exact authorized quote item")
+        term_type = inputs.get("expected_answer_type")
+        if term_type == "lead_time":
+            lead_time = confirmed_lead_time(result.get("value"))
+            if lead_time is None:
+                raise QuoteInputError(
+                    "supplier lead time needs explicit business or calendar days")
+            if lead_times.setdefault(item_id, lead_time) != lead_time:
+                raise QuoteInputError(
+                    f"conflicting confirmed lead times for {item_id}")
+            term = {"lead_time": lead_time}
+        else:
+            confirmed = _decimal(result.get("value"), "confirmed supplier price")
+            recorded = _decimal(rows[0].get("unit_price"), "authorized quote unit price")
+            if confirmed != recorded:
+                raise QuoteInputError(
+                    f"confirmed supplier price for {item_id} differs from the "
+                    "authorized quote row; read the updated supplier offer")
+            term = {"unit_price": str(recorded)}
+        evidence.append({
+            "step_id": step.get("step_id"),
+            "correlation_id": correlation,
+            "reply_id": reply.get("reply_id"),
+            "material_sha256": reply.get("material_sha256"),
+            "item_id": item_id,
+            **term,
+        })
+    return evidence
+
+
 @register_assignment_adapter(
     "quote.calculate",
     description="Calculate evidence-backed line items with exact decimals",
@@ -1338,8 +1397,10 @@ async def _quote_calculate(
                     or bound_margin.get("source") != "teaching"
                     or bound_margin.get("basis") != taught_margin):
                 raise QuoteInputError("quote omitted or replaced its applicable gross margin")
+        line_items = merged_inputs.get("line_items") or []
+        supplier_replies = _verify_quote_supplier_replies(assignment, line_items)
         result = calculate_line_items(
-            line_items=merged_inputs.get("line_items") or [],
+            line_items=line_items,
             currency=str(merged_inputs.get("currency") or ""),
             freight=merged_inputs.get("freight"),
             tax=merged_inputs.get("tax"),
@@ -1359,6 +1420,11 @@ async def _quote_calculate(
             raise QuoteInputError(
                 "compiled quote term provenance is missing; recompile the "
                 "work request")
+        if supplier_replies:
+            result["calculation_receipt"]["confirmed_supplier_prices"] = [
+                term for term in supplier_replies if "unit_price" in term]
+            result["calculation_receipt"]["confirmed_supplier_lead_times"] = [
+                term for term in supplier_replies if "lead_time" in term]
         if receipt is not None:
             result["term_receipt"] = _validate_term_receipt(
                 receipt, str(merged_inputs.get("currency") or ""),
