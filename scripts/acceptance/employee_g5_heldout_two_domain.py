@@ -99,13 +99,12 @@ def durable(db: str, run_id: str) -> Dict[str, Any]:
 
 
 def _benchmark_enabled(explicit: Optional[bool]) -> bool:
-    """Opt-in only: an unchanged campaign does no benchmark work by default."""
-    try:
-        from core.employee_campaign_intake import benchmark_intake_enabled
-
-        return benchmark_intake_enabled(explicit)
-    except Exception:  # noqa: BLE001 — intake is additive
-        return False
+    """Read benchmark intent even when the optional evidence producer fails."""
+    if explicit is not None:
+        return explicit
+    return os.getenv("ATOM_EMPLOYEE_BENCHMARK_EVIDENCE", "").strip().casefold() in {
+        "1", "true", "yes", "on", "enabled",
+    }
 
 
 def _benchmark_execution_id(run_id: str) -> str:
