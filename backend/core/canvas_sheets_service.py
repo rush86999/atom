@@ -5,9 +5,11 @@ Backend service for spreadsheet canvas with grid editing,
 formulas, charts, and pivot tables.
 """
 from datetime import datetime
+import json
 import logging
 from typing import Any, Dict, List, Optional
 import uuid
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.canvas_authority import (
@@ -272,63 +274,94 @@ class SpreadsheetCanvasService:
         user_id: str,
         chart_type: str,
         data_range: str,
-        title: str = ""
+        title: str = "",
+        *,
+        operation_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Add a chart to the spreadsheet for the current authorized actor."""
-        try:
-            from sqlalchemy import desc
-
-            actor = self._actor(user_id)
-            require_canvas_write(self.db, canvas_id, actor)
-
-            audit = self.db.query(CanvasAudit).filter(
-                CanvasAudit.canvas_id == canvas_id,
-                CanvasAudit.canvas_type == "sheets"
-            ).order_by(desc(CanvasAudit.created_at)).first()
-
-            if not audit:
-                return {"success": False, "error": "Spreadsheet not found"}
-
-            metadata = audit.details_json or {}
-            charts = metadata.get("charts", [])
-
-            chart = {
-                "chart_id": str(uuid.uuid4()),
-                "chart_type": chart_type,
-                "data_range": data_range,
-                "title": title,
-                "created_at": datetime.now().isoformat()
+        """Append one chart, or read back an explicit original operation."""
+        def unverified() -> Dict[str, Any]:
+            return {
+                "success": False,
+                "http_status": 409,
+                "error_code": "CHART_WRITE_UNVERIFIED",
+                "error": "Chart creation could not be confirmed. Check the spreadsheet before creating another chart.",
             }
 
-            charts.append(chart)
-            metadata["charts"] = charts
+        try:
+            actor = self._actor(user_id)
+            require_canvas_write(self.db, canvas_id, actor)
+            tenant = str(actor["effective_tenant_id"])
+            workspace = str(actor["effective_workspace_id"])
+            audit = self.db.query(CanvasAudit).filter_by(
+                canvas_id=canvas_id, canvas_type="sheets",
+            ).order_by(CanvasAudit.created_at.desc(), CanvasAudit.id.desc()).first()
+            if audit is None:
+                return {"success": False, "error": "Spreadsheet not found"}
 
-            update_audit = CanvasAudit(
-                id=str(uuid.uuid4()),
-                tenant_id=str(actor["effective_tenant_id"]),
-                user_id=str(actor["id"]),
-                canvas_id=canvas_id,
-                action_type="add_chart",
-                canvas_type="sheets",
+            metadata = dict(audit.details_json or {})
+            charts = list(metadata.get("charts") or [])
+            material = {"chart_type": chart_type, "data_range": data_range, "title": title}
+            if operation_id is None:
+                chart_id = str(uuid.uuid4())
+                audit_id = str(uuid.uuid4())
+            else:
+                # The reserved receipt is unique to this logical operation.
+                # A separate operation can create an intentionally identical chart.
+                name = json.dumps([tenant, workspace, str(actor["id"]), canvas_id, operation_id])
+                chart_id = audit_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom:spreadsheet-chart:{name}"))
+                original = self.db.get(CanvasAudit, audit_id)
+                if original is not None:
+                    original_charts = (original.details_json or {}).get("charts") or []
+                    original_matches = [
+                        chart for chart in original_charts if chart.get("chart_id") == chart_id
+                    ]
+                    if (original.action_type != "add_chart" or original.canvas_type != "sheets"
+                            or original.tenant_id != tenant or original.canvas_id != canvas_id
+                            or original.user_id != str(actor["id"]) or len(original_matches) != 1):
+                        return unverified()
+                    original_chart, = original_matches
+                    if any(original_chart.get(key) != value for key, value in material.items()):
+                        return {
+                            "success": False,
+                            "http_status": 409,
+                            "error_code": "CHART_OPERATION_CONFLICT",
+                            "error": "This chart operation already used different inputs.",
+                        }
+                    current_matches = [chart for chart in charts if chart.get("chart_id") == chart_id]
+                    if current_matches != [original_chart]:
+                        return unverified()
+                    return {"success": True, "chart_id": chart_id}
+
+            charts.append({
+                "chart_id": chart_id, **material, "created_at": datetime.now().isoformat(),
+            })
+            self.db.add(CanvasAudit(
+                id=audit_id, tenant_id=tenant, user_id=str(actor["id"]),
+                canvas_id=canvas_id, action_type="add_chart", canvas_type="sheets",
                 details_json={
-                    "canvas_type": "sheets",
-                    "component_type": "chart_embed",
-                    **metadata,
-                }
-            )
-
-            self.db.add(update_audit)
-            self.db.commit()
-
-            return {"success": True, "chart_id": chart["chart_id"]}
+                    "canvas_type": "sheets", "component_type": "chart_embed",
+                    **metadata, "charts": charts,
+                },
+            ))
+            try:
+                self.db.commit()
+            except Exception as exc:
+                # The transaction may have committed before acknowledgement failed.
+                logger.warning("Spreadsheet chart commit could not be confirmed: %s", type(exc).__name__)
+                try:
+                    self.db.rollback()
+                except SQLAlchemyError:
+                    logger.warning("Spreadsheet chart session could not roll back")
+                return unverified()
+            return {"success": True, "chart_id": chart_id}
 
         except CanvasAuthorityError as exc:
             self.db.rollback()
             return _authority_refusal(exc)
-        except Exception as e:
-            logger.error(f"Failed to add chart: {e}")
+        except Exception as exc:
             self.db.rollback()
-            return {"success": False, "error": str(e)}
+            logger.error("Failed to add spreadsheet chart: %s", type(exc).__name__)
+            return {"success": False, "error": "Could not add the chart."}
 
     def add_pivot_table(
         self,
