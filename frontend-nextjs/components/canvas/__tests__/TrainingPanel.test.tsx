@@ -674,9 +674,23 @@ describe('Self-directed pathway card wiring', () => {
     expect(mockApi.promoteAgent).not.toHaveBeenCalled();
   });
 
+  it('shows work ready for review without offering promotion when the server reports gaps', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(studentContext());
+    mockApi.fetchSelfDirectedProgress.mockResolvedValue(PROGRESS);
+    render(<TrainingPanel canvasId="cv-1" />);
+    expect(await screen.findByTestId('self-directed-ready')).toBeInTheDocument();
+    expect(await screen.findByText(/needs more clean runs/)).toBeInTheDocument();
+    expect(screen.queryByTestId('self-directed-promote-button')).not.toBeInTheDocument();
+    expect(mockApi.promoteAgent).not.toHaveBeenCalled();
+  });
+
   it('promote button calls the graduation promote endpoint with INTERN', async () => {
     mockApi.getCanvasTrainingContext.mockResolvedValue(studentContext());
     mockApi.fetchSelfDirectedProgress.mockResolvedValue(PROGRESS);
+    mockApi.getGraduationReadiness.mockResolvedValue({
+      ready: true, score: 90, gaps: [],
+      assessment: { allowed: true, required: true, state: 'valid' },
+    });
     mockApi.promoteAgent.mockResolvedValue({ promoted: true });
     render(<TrainingPanel canvasId="cv-1" />);
     const btn = await screen.findByTestId('self-directed-promote-button');

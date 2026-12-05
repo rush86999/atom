@@ -507,7 +507,7 @@ export function TrainingPanel({
   };
 
   const handleSelfDirectedPromote = async () => {
-    if (!agent) return;
+    if (!agent || !promotionReady || !selfDirected?.ready_for_review || promoteBusy) return;
     if (!window.confirm(
       `Promote ${agent.name} to INTERN? The episode evidence above is what you are validating.`
     )) return;
@@ -1258,9 +1258,14 @@ export function TrainingPanel({
                   <SelfDirectedPathwayCard
                     progress={selfDirected}
                     nextTierLabel={nextTier || "INTERN"}
-                    onPromote={qualificationAllowed ? handleSelfDirectedPromote : undefined}
+                    onPromote={promotionReady ? handleSelfDirectedPromote : undefined}
                     promoteBusy={promoteBusy}
                   />
+                  {selfDirected.ready_for_review && !!readiness?.gaps?.length && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Gaps: {readiness.gaps.slice(0, 3).join("; ")}
+                    </p>
+                  )}
                 </>
               ) : !nextTier ? (
                 <p className="text-[11px] text-muted-foreground">Top maturity tier reached.</p>
