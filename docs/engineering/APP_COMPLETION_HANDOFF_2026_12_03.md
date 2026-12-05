@@ -1805,3 +1805,9 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3.11 -m pytest -c /dev/null --noconftest 
 Benchmark JSON SHA-256: `757f3e780ecf63fa8c0ec563a66353e496cd1f0a5233e8acba6ed69666e8ca41`. The larger list had a 278 ms maximum despite its 7 ms median. Hosted throughput, cold starts, concurrent browser users, provider latency and comparative performance remain unmeasured.
 
 The [scoped agent-list loopback baseline](../acceptance/evidence/goal17_scoped_agent_list_loopback_20261205/README.md) verifies the exact authorized result on all 288 measured HTTP responses. At one, four and eight concurrent clients, p95 increased from 3.96 to 13.95 to 33.47 ms. This is a local single-process baseline for Goal 17; general and comparative performance remain open.
+
+### Current-main full API restore and restart
+
+The checked-in [restore probe](../../scripts/acceptance/restore_child_smoke.py) passed on exact main `c5c59390dae133987f5c80b14c28b4896eb5a1bd` with Python 3.11. It seeded a fresh synthetic SQLite store, backed it up and restored it once, then started the normal `main_api_app:app` through Uvicorn twice. Both processes stopped cleanly, used distinct PIDs, and served matching authenticated readbacks after redirecting the original scratch source out of reach. All 38 summary checks passed. The signed-in reads passed 73 checks before restart and 74 after restart.
+
+The original scratch copy, restored store and raw reports remain in the local world recorded by `/private/tmp/atom-agent-cli/current-main-restore-world`. Authentication and startup bookkeeping were observed. The harness did not issue business writes after restore. This verifies current-source SQLite backup/restore and authenticated API restart, with memory and provider calls outside the test. PostgreSQL failover, vectors, browser behavior and sustained operation remain open.
