@@ -4,10 +4,10 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## Start here
 
-1. Read the goal map and recheck remote main, exact PR heads and trusted checks. The pull requests below are a snapshot. #1214, #1215, #1219, #1204 and #1218 are merged.
-2. Preserve the two elapsed worlds and run each continuation only after its recorded UTC boundary. Recover the original registered held-out workbook through an authorized source. Its exact bytes remain a dependency for live qualification.
-3. Review #1223 independently, then submit the narrow sample successor once #1223 has landed. The candidate branches and verified evidence are below. Let the existing Compose run finish.
-4. Continue freight, procurement, scoped Training and graduation against the actual merged trees. Use the tested integrations below for conflict resolution. Close duplicates only after their unique changes and evidence are accounted for.
+1. Read the [goal map](https://github.com/rush86999/atom/blob/483472111/docs/engineering/CURRENT_GOAL_MAP_2026_11_17.md) and recheck remote main. The latest verified merge is scoped training #1210 at `483472111`. Goal map #1211, receiving replies #1213 and invoice retry #1222 are also on main. Later sections retain the dated snapshots and evidence.
+2. There are five open delivery PRs at this checkpoint. Receipt #1223 is at `8e30fb2d9`, procurement #1220 at `0f01e9b32`, freight #1196 at `ba37721a7`, Compose #1221 at `fdfb636fe` and graduation diagram #1224 at `d24b10e5c`. Use the exact-head verifier after hosted checks finish. The main-based guards end in `-on-483472111.zsh`; refresh them after any merge. Drafts #1035 and #1179 remain open. Superseded #1105 is closed with its original branch intact.
+3. After #1223 lands, submit the sample-only patch from the [tested preview](https://github.com/rush86999/atom/commit/9fd3a2e92a93b8147b6bd902f9d753b4f105dd6d). Its 46-test tree is `74fad531337891b421d9fc703d9ee986014d8947`. Use the [tested combined freight and procurement preview](https://github.com/rush86999/atom/commit/5b35cac52ab3ef4d1beb63ffbb7d04550301a96a) to reapply their shared resolution after one lands. The corrected [Compose run](https://github.com/rush86999/atom/actions/runs/47546268933) is the next persistence proof.
+4. Preserve both elapsed worlds. Procurement starts its first continuation no earlier than December 5 at 19:07:13.570631 UTC, and Training no earlier than December 6 at 05:31:22.848929 UTC. See [the time-bound tests](#time-bound-tests) for exact commands. Recover the original registered held-out workbook through an authorized source. Its exact bytes remain a dependency for live qualification.
 
 ## Latest first-use recovery
 
