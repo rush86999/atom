@@ -1473,3 +1473,7 @@ The supplier reply replay aggregate job 145471336983 and the corrected PostgreSQ
 PR #1189 merged as b4f7b0e3a on 0dcdeb554. PR #1190 merged as 07551cf4c on b4f7b0e3a. Both ran all 17 trusted required checks on their exact submitted heads, had no unresolved review threads, and their resulting Git trees matched the reviewed previews. The scheduler repair advances fresh Compose persistence. The documentation update advances the architecture reference. Post-merge checks were queued at readback.
 
 On main 07551cf4c, the exact binary patches for #1186, #1191, #1192, #1193, #1195, #1196, #1197 and #1198 matched their reviewed previews on the previous main. Their new merge trees are recorded locally in /private/tmp/atom-agent-cli/verified-previews-07551cf4c.tsv. All eight remain subject to their own hosted gates. 
+
+### PostgreSQL learning evidence proof
+
+Hosted PostgreSQL 16 run 47457633537 passed job 145475005956 on diagnostic commit 5fe83412a, whose backend tree matches the exact #1203 product source 731d9298e. The retained artifact records that 201 unrelated audit rows did not hide the selected thread, an exact-limit result was distinguished from an actually truncated result, and a changed source statement was withheld. This qualifies the selected-thread query in PostgreSQL. The stacked product PR still needs its own main-target checks.
