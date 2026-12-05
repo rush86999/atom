@@ -35,6 +35,7 @@ from core.employee_money_terms import (
 from core.employee_business_outcomes import (
     BUSINESS_RESULT_PROFILES,
     bind_subject_identity,
+    business_wait_answer_type,
     normalize_business_requirement,
     quote_wait_steps,
     requirement_id_for,
@@ -1108,6 +1109,13 @@ def _invoice_role_candidates(
         data = result.get("data") if isinstance(result, Mapping) else None
         if not isinstance(data, Mapping):
             continue
+        if required_keys == INVOICE_ROLE_REQUIREMENTS["purchase_order"] and any(
+            data.get(key) not in (None, "")
+            for key in ("invoice_id", "invoice_number", "received_quantity")
+        ):
+            # An invoice or receipt can name the same supplier and order.
+            # Those references do not make it purchase-order evidence.
+            continue
         if all(
             fields.get(key) and fields[key] in data
             and data.get(fields[key]) not in (None, "")
@@ -1507,6 +1515,8 @@ def _await_patch(
             raise WorkRequestCompileError(
                 "an equivalent external fact was already awaited for this "
                 "subject; renew it only with a new material change")
+    expected_answer_type = business_wait_answer_type(
+        dependent_operation, request.fact, request.expected_answer_type)
     correlation = _await_correlation(assignment, request, expected_from)
     step_id = _unique_id(assignment, "await")
     patch = _base_patch(assignment, request, context)
@@ -1515,7 +1525,7 @@ def _await_patch(
         "fact": request.fact,
         "subject": request.subject,
         "expected_from": expected_from,
-        "expected_answer_type": request.expected_answer_type,
+        "expected_answer_type": expected_answer_type,
         "correlation_id": correlation,
     })
     patch["add_steps"] = [{
@@ -1530,7 +1540,7 @@ def _await_patch(
             "detail": f"{request.fact} for {request.subject}"[:300],
             "fact": request.fact,
             "subject": request.subject,
-            "expected_answer_type": request.expected_answer_type,
+            "expected_answer_type": expected_answer_type,
             "blocks": request.blocks,
             "deadline": request.deadline or "",
             "validity": request.validity or "",
@@ -1549,21 +1559,6 @@ def _await_patch(
         subject_identity = bind_subject_identity(
             dependent_operation, known_identities,
             subject=request.subject)
-        receiving_only = any(
-            item.get("operation") == "invoice_reconciliation"
-            and item.get("status") == "missing"
-            and item.get("missing") == ["receiving"]
-            for item in blocked
-        )
-        if (dependent_operation == "invoice_reconciliation" and receiving_only
-                and subject_identity.get("po_id")
-                and {"receiving", "received"}.intersection(_await_key(request.fact).split())):
-            # Accepted invoice and PO evidence own the identity. Require the
-            # missing quantity explicitly even when the model requests prose.
-            receiving_inputs = patch["add_steps"][0]["inputs"]
-            receiving_inputs["receiving_po_id"] = subject_identity["po_id"]
-            receiving_inputs["expected_answer_type"] = "quantity"
-            patch["observations"][-1]["expected_answer_type"] = "quantity"
         requirement_id = requirement_id_for(
             operation=dependent_operation,
             subject=request.subject,

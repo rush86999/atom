@@ -59,6 +59,66 @@ def quote_wait_steps(assignment: Mapping[str, Any]) -> List[Mapping[str, Any]]:
     ]
 
 
+def business_wait_answer_type(operation: str, fact: str, proposed: str) -> str:
+    """Bind the receiving observation to the invoice reconciliation contract."""
+    if operation == "invoice_reconciliation" and fact.strip().casefold() in {
+        "receiving", "receiving quantity", "received_quantity",
+    }:
+        return "quantity"
+    return proposed
+
+
+def receiving_wait_purchase_order(
+    requirements: Iterable[Mapping[str, Any]], *, correlation_id: str,
+    fact: str, subject: str,
+) -> str:
+    """Return the exact PO from the durable invoice requirement for this wait."""
+    if not correlation_id or business_wait_answer_type(
+        "invoice_reconciliation", fact, "") != "quantity":
+        return ""
+    orders = set()
+    for requirement in requirements:
+        if (requirement.get("operation") == "invoice_reconciliation"
+                and requirement.get("correlation_id") == correlation_id
+                and requirement.get("fact") == fact):
+            identity = requirement.get("subject_identity") or {}
+            order = _canonical_identity(identity.get("po_id"))
+            if order:
+                orders.add(order)
+    if len(orders) != 1:
+        return ""
+    order, = orders
+    if subject == order:
+        return order
+    # The framing is display text. Preserve case and punctuation of the id.
+    prefix = "purchase order "
+    return order if subject[:len(prefix)].casefold() == prefix and (
+        subject[len(prefix):] == order) else ""
+
+
+def verified_receiving_reply_version(
+    step: Mapping[str, Any], result: Mapping[str, Any],
+) -> str:
+    """Join the saved receiving observation to the exact accepted reply."""
+    response = step.get("external_response") or {}
+    receiving = response.get("receiving_record") or {}
+    observation = result.get("data") or {}
+    verification = result.get("verification") or {}
+    correlation = (step.get("inputs") or {}).get("correlation_id")
+    revision = response.get("material_sha256")
+    if (correlation and response.get("correlation_id") == correlation
+            and revision and revision == receiving.get("version")
+            == observation.get("version") == verification.get("version")
+            and verification.get("status") == "verified"
+            and result.get("resource_id") == verification.get("resource_id")
+            == f"external-reply:{correlation}"
+            and receiving.get("po_id") and receiving.get("po_id") == observation.get("po_id")
+            and receiving.get("received_quantity") not in (None, "")
+            and receiving.get("received_quantity") == observation.get("received_quantity")):
+        return str(revision)
+    return ""
+
+
 def result_profile(operation: Any) -> Optional[Dict[str, Any]]:
     return BUSINESS_RESULT_PROFILES.get(str(operation or "").strip())
 
