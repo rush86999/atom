@@ -423,6 +423,21 @@ def _wait_policy_fallback(
     }
 
 
+def _required_wait_role(context: Mapping[str, Any]) -> Optional[str]:
+    """Identify an explicit missing prerequisite before independent work."""
+    if context.get("waiting"):
+        return None
+    objective_tokens = set(str(context.get("objective") or "").lower().replace("_", " ").split())
+    for item in context.get("missing_prerequisites") or []:
+        if not isinstance(item, Mapping):
+            continue
+        for role in item.get("missing") or []:
+            role_tokens = set(str(role or "").lower().replace("_", " ").split())
+            if role_tokens & objective_tokens:
+                return str(role)
+    return None
+
+
 def _adaptation_errors(
     normalized: AdaptationProposal,
     assignment: Mapping[str, Any],
@@ -477,27 +492,12 @@ def _adaptation_errors(
     if normalized.work_request is not None:
         operation = str(getattr(
             normalized.work_request, "operation", "") or "")
-        if operation and operation != "await_evidence" and not context.get(
-                "waiting"):
-            # A missing external record the OBJECTIVE explicitly names must
-            # become a durable wait before unrelated work, or the job could
-            # silently complete a partial objective. The model still chooses
-            # the fact/subject/source; only the ordering is policy.
-            objective_tokens = set(
-                " ".join(str(context.get("objective") or "").lower()
-                         .replace("_", " ").split()).split())
-            for item in context.get("missing_prerequisites") or []:
-                if not isinstance(item, Mapping):
-                    continue
-                for role in item.get("missing") or []:
-                    role_tokens = set(
-                        " ".join(str(role or "").lower().replace("_", " ")
-                                 .split()).split())
-                    if role_tokens & objective_tokens:
-                        return [
-                            "the objective explicitly requires the missing "
-                            f"'{role}' evidence; choose await_evidence for "
-                            "that external fact before unrelated work"]
+        required_role = _required_wait_role(context)
+        if operation and operation != "await_evidence" and required_role:
+            return [
+                "the objective explicitly requires the missing "
+                f"'{required_role}' evidence; choose await_evidence for "
+                "that external fact before unrelated work"]
         if normalized.new_steps or normalized.update_steps or normalized.facts:
             return [
                 "work_request cannot be combined with model-authored steps "
@@ -691,6 +691,8 @@ def _compact_single_request_context(
     completed-branch details before the first call, not after the budget is
     already exhausted.
     """
+    if _required_wait_role(context):
+        return None
     rules = context.get("rules") or {}
     allowed = [
         str(item) for item in rules.get("allowed_work_requests") or []
@@ -860,8 +862,8 @@ def _compact_wait_choice_context(
 
     This is the bounded fallback for the wait-choice stage, not a new planner.
     It is used only when the context has a supported missing prerequisite and
-    no ready operation: a ready independent operation keeps the existing
-    single-ready compact path. The model still chooses wait, clarify or retain;
+    no ready operation, or when policy requires recording a wait first.
+    Ready independent work otherwise keeps the single-ready compact path. The model still chooses wait, clarify or retain;
     the compiler owns the durable wait ids, blocked operation and arithmetic.
     """
     missing = _wait_choice_missing(context)
@@ -872,8 +874,7 @@ def _compact_wait_choice_context(
         if isinstance(item, Mapping)
         and str(item.get("status") or "") == "ready"
     ]
-    if ready:
-        # The existing single-ready compact path owns independent work.
+    if ready and not _required_wait_role(context):
         return None
     response_model = create_model(
         "CompactWaitChoiceProposal",
