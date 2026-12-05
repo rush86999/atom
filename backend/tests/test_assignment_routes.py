@@ -1225,6 +1225,17 @@ def _mapping_correction_plan(
     }]
     if mappings is not None:
         confirmed = mappings
+    from core.models import AgentRegistry
+
+    agent = AgentRegistry(
+        id="correction-agent", name="Correction Agent", category="operations",
+        description="Mapping correction fixture",
+        module_path="core.generic_agent", class_name="GenericAgent",
+        status="intern", confidence_score=0.5, configuration={},
+        capabilities=[], workspace_id="ws-1", tenant_id="tenant-1",
+    )
+    route_env["db"].add(agent)
+    route_env["db"].commit()
     plan = new_assignment(
         objective="Correct the price mapping",
         employee_id="lead-1",
