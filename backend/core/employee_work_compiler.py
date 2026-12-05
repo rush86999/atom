@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence
@@ -517,12 +518,76 @@ def _document_discount_evidence(
     return rules, sources
 
 
+def _select_scoped_quote_source(
+    request: QuoteCalculationRequest, assignment: Mapping[str, Any],
+) -> QuoteCalculationRequest:
+    """Bind a current exact-item quote to one verified eligible register."""
+    objective = str(assignment.get("objective") or "")
+    if not re.search(
+        r"\b(?:active|current) (?:approved )?(?:entry|price)\b"
+        r"|\bexclude superseded\b", objective, re.IGNORECASE,
+    ):
+        return request
+
+    def identifiers(label: str) -> set[str]:
+        return {
+            value for value in re.findall(
+                rf"\b(?:{label})\s*[:#]?\s+([A-Za-z0-9][A-Za-z0-9_-]*)",
+                objective, re.IGNORECASE)
+            if any(character.isdigit() for character in value)
+        }
+
+    items = identifiers(r"item(?: id)?|sku")
+    suppliers = identifiers(r"supplier(?: id)?|vendor(?: id)?")
+    if len(items) != 1 or len(suppliers) != 1:
+        return request
+    item, = items
+    supplier, = suppliers
+
+    def matches(row: Any) -> bool:
+        if not isinstance(row, Mapping):
+            return False
+        fields = {_await_key(name): str(value or "").strip()
+                  for name, value in row.items()}
+        supplier_values = {fields[name] for name in (
+            "supplier", "supplier id", "vendor", "vendor id")
+            if fields.get(name)}
+        status_values = {fields[name].casefold() for name in (
+            "status", "price status", "price state") if fields.get(name)}
+        return (
+            str(row.get(request.columns.item_id) or "").strip() == item
+            and supplier_values == {supplier}
+            and bool(status_values)
+            and status_values <= {"active", "current", "approved"}
+        )
+
+    eligible = []
+    for step in assignment.get("steps") or []:
+        step_id = str(step.get("step_id") or "")
+        if not step_id or step.get("status") != "applied":
+            continue
+        rows = (step.get("result") or {}).get("rows")
+        if not isinstance(rows, list) or not rows or not all(map(matches, rows)):
+            continue
+        try:
+            _require_verified(assignment, step_id)
+        except WorkRequestCompileError:
+            continue
+        eligible.append(step_id)
+    if len(eligible) != 1:
+        raise WorkRequestCompileError(
+            "Current quote requires exactly one verified source for the "
+            "requested item and supplier; confirm the active price register.")
+    return request.model_copy(update={"source_step_id": eligible[0]})
+
+
 def _quote_patch(
 
     request: QuoteCalculationRequest,
     assignment: Mapping[str, Any],
     context: Mapping[str, Any],
 ) -> Dict[str, Any]:
+    request = _select_scoped_quote_source(request, assignment)
     result = _step_result(assignment, request.source_step_id)
     # Governed business operations always require verified evidence; this is
     # a server policy, not a model-selectable option.

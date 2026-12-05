@@ -839,3 +839,35 @@ def test_valid_cad_twin_executes_without_relabelling(env, source_authority):
     assert calculate["result"]["value"] == "370.00"
     assert (calculate["result"].get("currency")
             or calculate["result"].get("unit")) == "CAD"
+
+
+@pytest.mark.parametrize("active_count", [0, 1, 2])
+def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count):
+    request = _quote_request().model_copy(update={"source_step_id": "stale"})
+
+    def register(step_id, item, status):
+        step = _verified_quote_evidence()
+        step["step_id"] = step_id
+        step["result"]["rows"] = [{
+            "Item": item, "Qty": 1, "Price": 50, "Currency": "USD",
+            "Supplier": "SUP-7", "Status": status,
+        }]
+        return step
+
+    assignment = _quote_assignment(_terms_teaching(), read=register(
+        "stale", "ITEM-7", "superseded"))
+    assignment["objective"] = (
+        "Quote exact item ITEM-7 from supplier SUP-7. Use the active approved entry."
+    )
+    assignment["steps"].append(register("similar", "ITEM-70", "active"))
+    assignment["steps"].extend(
+        register(f"current-{i}", "ITEM-7", "active") for i in range(active_count)
+    )
+    if active_count != 1:
+        with pytest.raises(WorkRequestCompileError, match="exactly one verified source"):
+            compile_work_request_patch(request, assignment)
+    else:
+        patch = compile_work_request_patch(request, assignment)
+        mapper = next(step for step in patch["add_steps"]
+                      if step["adapter"] == "quote.lines_from_rows")
+        assert mapper["depends_on"] == ["current-0"]
