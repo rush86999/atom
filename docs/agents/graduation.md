@@ -446,6 +446,18 @@ does not infer a broad or domain exemption from mutable agent category, name or
 metadata. An exact owner-listed exception allows an unassessed transition but
 does not claim candidate capability qualification.
 
+### Domain review after graduation
+
+Runtime **Never Autonomous** rules can require review for a task using its
+classified domain, difficulty, or category. For example, a rule that matches
+domain `finance` and difficulty `advanced` requires a review for advanced
+finance work even when the agent and its capability have reached Autonomous.
+Work outside that rule continues through the ordinary authority and budget
+checks. Approval covers the specific execution and current rule revision.
+
+The assessment policy above governs admission to a maturity tier. Runtime
+rules govern whether the particular task can proceed without human review.
+
 ## Upward writers and the shared gate
 
 Every existing-agent upward writer participates in the same qualification and

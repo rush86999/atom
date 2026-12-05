@@ -8,6 +8,19 @@ performance to assess whether it is ready for more independent work.
 Graduation changes maturity within the governance system; each action still
 needs its own permissions, scope and applicable approvals.
 
+## What graduation is meant to achieve
+
+The end goal is **unrestricted autonomy, with explicit domain-specific
+exceptions**. A graduated agent should be able to plan, act, obtain missing
+information and finish work that spans days without routine approval. An
+applicable domain rule can still require human review, specialist supervision
+or an action restriction.
+
+Today, Atom evaluates readiness and qualification within a specific scope.
+The `AUTONOMOUS` maturity label alone does not establish that the agent can
+carry out that broader responsibility. The [current goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md)
+tracks which steps have been demonstrated and what still needs verification.
+
 ## From training to responsibility
 
 1. **Teach the work.** Save accepted lessons, mappings, terms and output
