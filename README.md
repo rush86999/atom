@@ -18,15 +18,17 @@
 
 ## Start with a job you already do
 
-Atom helps you build AI agents around the way your team works: the files they
-use, the rules they follow, the output you expect and the decisions that need
-your approval. It is open source and self-hosted, with business automation and
-AI governance in the same platform. For example, give Atom a price list to prepare a quote,
-or check an invoice against purchase and receiving records, then produce a document showing
-the result. Inspect the source records, calculations and output before using it.
+Give Atom a price list and your pricing rules. It can prepare a quote you can
+review, with the source records and calculations behind it. Or use an invoice,
+purchase order and receiving record to check what was billed. These are
+demonstrated workflows you can try on your own machine.
 
-**Open source and self-hosted.** Run your own copy and configure a supported
-local or hosted model. The starter sample below needs no model or cloud key.
+Teach agents how your team works, review and correct their output, and set
+which actions require approval. Atom is an open-source, self-hosted platform
+for business automation with AI governance.
+
+[Run the sample without a model or cloud key](#try-atom-locally) ·
+[See a task resume after a controlled 48-hour wait](docs/acceptance/evidence/task_wait_real_48hour_original_d6d9b82a8/README.md)
 
 **Teach your rules. Review the work. Keep the context.**
 
@@ -43,8 +45,7 @@ local or hosted model. The starter sample below needs no model or cloud key.
   Supported deterministic rules retain unresolved requirements rather than
   inventing an approval.
 - **Bring your own model.** Configure a supported provider or local
-  OpenAI-compatible endpoint. Model capability and permissions still matter;
-  the starter sample needs no model or cloud key.
+  OpenAI-compatible endpoint. Model capability and permissions still matter.
 
 Atom's deployment model is **single tenant**: a locally owned workspace with
 user, role and workspace boundaries. The workflows below have recorded local
