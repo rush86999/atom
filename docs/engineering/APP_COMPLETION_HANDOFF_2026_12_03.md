@@ -1497,3 +1497,9 @@ The supplier merge overlapped the assignment route fixture in #1191. Resolution 
 The exact #1193 integration tree on main 3187c6986 is 98ecc0bab08aa30a8d7b0588d780042b627d2b76. The supplier change alters diff offsets and blob identities only; #1193's full textual hunks match the preceding preview. On the archived integration tree, Python 3.11 passed all 10 selected tests covering process recovery and the supplier quote controls. The first attempt hit pytest's local socket restriction before collection; the loopback-enabled rerun finished. Full hosted gates are still required. The #1196 freight conflict resolution at 13a2a0872 retains the merged supplier assertions and its original freight tests, with fresh hosted CI queued.
 
 The #1196 resolution 13a2a0872 passed both owner-freight and all five supplier-reply cases together on Python 3.11 and 3.14 (seven each). The archived source and separate test logs remain indexed at /private/tmp/atom-agent-cli/freight-integrated-world. This confirms the two continuation paths coexist on that head with controlled proposals and transport. Hosted main-target CI remains required.
+
+### Remaining stacked integrations on supplier-enabled main
+
+On main 3187c6986, rebuilt the predicted squash trees for #1193, #1198 and #1192 and confirmed their respective successors #1194, #1200 and #1203 retain all original binary patch content. Changed Python files compile on those predicted trees. The checks bind each parent and successor SHA and the predicted trees in /private/tmp/atom-agent-cli/stacked-retarget-previews-3187c6986.tsv. Retarget remains contingent on each real parent merge and matching tree.
+
+The refreshed #1191 fixture at 600aa2427 passed all five current supplier quote cases on Python 3.11. Local results are indexed at /private/tmp/atom-agent-cli/assignment-fixture-main-world. Exact-head hosted runs 47459321504 and 47459321718 were queued.
