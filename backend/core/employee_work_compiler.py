@@ -1439,6 +1439,27 @@ def _await_patch(
             raise WorkRequestCompileError(
                 "await_evidence dependent operation is not a blocked "
                 "capability of this job")
+    known_identities: Dict[str, Any] = {}
+    for item in blocked:
+        if item.get("operation") == dependent_operation:
+            known_identities.update(item.get("known_identities") or {})
+    subject_identity = bind_subject_identity(
+        dependent_operation, known_identities, subject=request.subject)
+
+    if dependent_operation == "invoice_reconciliation":
+        qualified_receiving = re.fullmatch(
+            r"receiving(?: quantity)?\s+for\s+(?:purchase order\s+)?(.+)",
+            request.fact.strip(), re.IGNORECASE)
+        if qualified_receiving:
+            order = subject_identity.get("po_id")
+            if (not order or qualified_receiving.group(1) != order
+                    or request.subject not in {order, f"purchase order {order}"}):
+                raise WorkRequestCompileError(
+                    "receiving quantity must refer to the verified purchase order")
+            # Put the exact PO in the subject and the canonical fact in the
+            # durable wait, including its answer type and replay identity.
+            request = request.model_copy(update={"fact": "receiving quantity"})
+
     expected_from = _await_key(request.expected_from)
     if not expected_from:
         raise WorkRequestCompileError(
@@ -1551,14 +1572,6 @@ def _await_patch(
     }]
     if dependent_operation:
         profile = result_profile(dependent_operation)
-        known_identities: Dict[str, Any] = {}
-        for item in blocked:
-            if str(item.get("operation") or "") != dependent_operation:
-                continue
-            known_identities.update(item.get("known_identities") or {})
-        subject_identity = bind_subject_identity(
-            dependent_operation, known_identities,
-            subject=request.subject)
         requirement_id = requirement_id_for(
             operation=dependent_operation,
             subject=request.subject,
