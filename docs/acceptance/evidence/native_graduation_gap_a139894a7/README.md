@@ -19,3 +19,22 @@ The [probe](probe.py) takes a retained SQLite URI path, a new local output
 database path, and either `main` or `candidate`. Run from the corresponding
 source's backend directory with `TESTING=1`, `PYTHONPATH` set to that
 directory and an isolated SQLite `DATABASE_URL`.
+
+## Training panel
+
+The [TrainingPanel test overlay](training-panel-probe.patch) uses the captured
+candidate score, gap, and qualification state as the panel's API fixture.
+The frontend component, test file, and maturity API client were byte-identical
+between the candidate and the combined checkout `2f7da7512`.
+
+All 34 tests in the TrainingPanel suite passed on the combined checkout. The
+added case shows the exact score gap and the separate review-scope explanation.
+The Promote control stays disabled, and clicking it would require an enabled
+control. The test did not execute an actual promotion.
+
+Apply the overlay with `git apply --unidiff-zero`, then run from the frontend
+directory:
+
+```sh
+npx jest --runInBand --no-watchman --no-cache components/canvas/__tests__/TrainingPanel.test.tsx
+```

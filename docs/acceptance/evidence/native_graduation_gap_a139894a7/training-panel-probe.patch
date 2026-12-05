@@ -1,0 +1,26 @@
+diff --git a/frontend-nextjs/components/canvas/__tests__/TrainingPanel.test.tsx b/frontend-nextjs/components/canvas/__tests__/TrainingPanel.test.tsx
+index 099658245..59bb18b41 100644
+--- a/frontend-nextjs/components/canvas/__tests__/TrainingPanel.test.tsx
++++ b/frontend-nextjs/components/canvas/__tests__/TrainingPanel.test.tsx
+@@ -702,0 +703,21 @@ describe('Qualification assessment UI', () => {
++  it('shows the measured Autonomous score gap alongside unresolved qualification', async () => {
++    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
++      agent: { id: 'agent-1', name: 'Hire One', tier: 'supervised', confidence: 0.6, domain: 'email' },
++    }));
++    mockApi.getGraduationReadiness.mockResolvedValue(readiness({
++      ready: false,
++      score: 88.46,
++      episode_count: 50,
++      gaps: ['Readiness score 88.46 below required 95.00'],
++      assessment: assessment({ state: 'unresolved_scope' }),
++    }));
++
++    render(<TrainingPanel canvasId="cv-1" />);
++
++    expect(await screen.findByText(/Readiness score 88.46 below required 95.00/)).toBeVisible();
++    expect(screen.getByTestId('readiness-score')).toHaveTextContent('AUTONOMOUS: 88/100');
++    expect(screen.getByTestId('qualification-state')).toHaveTextContent('Review scope changed');
++    expect(screen.getByTestId('promote-agent-button')).toBeDisabled();
++    expect(mockApi.promoteAgent).not.toHaveBeenCalled();
++  });
++
