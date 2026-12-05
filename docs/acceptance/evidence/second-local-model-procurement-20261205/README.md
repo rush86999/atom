@@ -59,3 +59,7 @@ After the wrong-order/correct-order trial completed at `deea31296`, its backend 
 ## Abrupt exit while the original evidence question is pending
 
 On `deea31296`, an isolated backend served the saved quote and original open receiving question. The harness killed that owned process before any warehouse attachment. The replacement process served the original assignment, and the entire durable record matched both before and after restart. A synthetic warehouse record then resolved the exact question, caused one model dispatch and completed one reconciliation and document. Replay preserved the steps and document bytes. This uses the same isolated output-path relocation as the previous local tests. [Abrupt-exit readback](warehouse-pending-abrupt-readback.json)
+
+## Freight answer and recovery composition
+
+The [combined preview at 56ca6d650](https://github.com/rush86999/atom/commit/56ca6d650) includes the registered and procurement code plus freight clarification PR #1196. The single test-file conflict was resolved by keeping both regression cases. The combined Python 3.11 selection passed 185 tests, including customer quote calculation after explicit owner freight of USD 11.40 or explicit zero, both with replay. Five fresh-process recovery tests also passed, covering repeated waits, accepted evidence recovery, competing deliveries and a successor crash after claiming continuation. The tests use controlled inputs and transports. The separate actual elapsed-time trial and live third-party delivery are still required.
