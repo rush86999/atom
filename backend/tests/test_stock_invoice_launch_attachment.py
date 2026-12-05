@@ -145,6 +145,11 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert paused.json()["execution_id"] == execution_id
             assert paused.json()["workflow_status"] == "paused"
             assert paused.json()["run_id"] is None
+            repeated = await launch()
+            assert repeated.status_code == 200, repeated.text
+            assert repeated.json()["execution_id"] == execution_id
+            assert repeated.json()["workflow_status"] == "paused"
+            assert repeated.json()["run_id"] is None
             assert (await launch("INV-099")).status_code == 409
             assert (await launch(account_owner="lead-1")).status_code == 409
         with factory() as db:
