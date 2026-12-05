@@ -1284,3 +1284,27 @@ On main `0dcdeb554` the preview tree is
 equals the binary patch exercised from `ddb606810`. This is a
 combined regression checkpoint, with the existing PR order and exact
 required checks still governing each delivery.
+
+### ORACLE inventory refresh on main `0dcdeb554`
+
+The existing AST scan over committed `backend/api` and
+`backend/integrations` Git objects found 866 mutating route declarations,
+383 matching the high-risk rule and 313 provider write-like methods.
+The complete route/method identity sets match the prior scan at
+`252a8b68f`. This is a static count of declarations and method names.
+
+The maintained registry-only command loaded 94 default actions. All 27
+declared mutations have registered verifiers (17 local and 10 external),
+including `mini_app_run`. The registry, connected action declarations,
+Oracle code and inventory generator match main. This count establishes
+registration. Runtime effects must still be qualified by family.
+The locator `/private/tmp/atom-agent-cli/oracle-main-0dcdeb554-path`
+points to the retained route sets, delta and registry JSON.
+
+The typed spreadsheet write family has a real authenticated cell-save
+test with fresh API and audit readback. `add_chart` currently creates an
+audit snapshot and generates a fresh chart ID on each call. Before
+qualifying that write, identify the ordinary producer and exercise the
+existing policy for exact operation identity, stale material and durable
+readback. Preserve legitimate distinct charts with identical contents.
+Whole-app ORACLE remains open.
