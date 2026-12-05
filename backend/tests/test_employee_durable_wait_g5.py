@@ -90,6 +90,13 @@ def _install(monkeypatch, *, independent=True, await_first=True):
                 tax=TaxTerm(basis="none", authority_ref="tax_basis"))
         elif roles.get("receiving") and roles.get("invoice") \
                 and roles.get("purchase_order"):
+            if not any(
+                item.get("operation") == "invoice_reconciliation"
+                and item.get("status") in ("ready", "ambiguous")
+                for item in context.get("available_business_operations") or []
+            ):
+                return {"proposal": {"decision": "retain", "reason": "Missing eligible evidence"},
+                        "source": "model", "technical_fallback": False, "errors": []}
             request = InvoiceReconciliationRequest(
                 operation="invoice_reconciliation",
                 invoice_step_id=str(roles["invoice"]),

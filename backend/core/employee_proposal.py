@@ -655,7 +655,17 @@ def _evidence_shapes(assignment: Mapping[str, Any]) -> Dict[str, List[Dict]]:
         if not isinstance(result, Mapping) or not result:
             continue
         adapter = str(step.get("adapter") or "")
-        if adapter.startswith((
+        if adapter == "assignment.wait":
+            from core.assignment_readiness import _verified_receipt_proof
+
+            po_id = (step.get("inputs") or {}).get("receiving_po_id")
+            data = result.get("data")
+            if (not po_id or not isinstance(data, Mapping)
+                    or data.get("po_id") != po_id
+                    or data.get("received_quantity") is None
+                    or _verified_receipt_proof(result, step)[0] != "true"):
+                continue
+        elif adapter.startswith((
                 "quote.", "invoice.", "action.", "assignment.",
                 "deliverable.", "document.write", "presentation.",
                 "outbound.")):
