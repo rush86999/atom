@@ -1,0 +1,12 @@
+{
+  "postgres_version": "16.16 (Debian 16.16-1.pgdg12+1)",
+  "worker_statuses": [
+    200,
+    200
+  ],
+  "independent_app_processes": 3,
+  "fresh_read_and_replay": true,
+  "one_run": true,
+  "one_verified_scoped_episode": true,
+  "run_id": "960dd1ca-cecc-543f-a35a-898ea22c2302"
+}

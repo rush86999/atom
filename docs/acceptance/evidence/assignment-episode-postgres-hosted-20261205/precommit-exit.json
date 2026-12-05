@@ -1,0 +1,9 @@
+{
+  "postgres_version": "16.16 (Debian 16.16-1.pgdg12+1)",
+  "exit_after_episode_flush": 79,
+  "no_terminal_state_or_episode_before_recovery": true,
+  "fresh_advance_and_readback": true,
+  "original_operations_preserved": 2,
+  "one_verified_scoped_episode": true,
+  "run_id": "960dd1ca-cecc-543f-a35a-898ea22c2302"
+}
