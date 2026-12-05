@@ -871,3 +871,45 @@ def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count
         mapper = next(step for step in patch["add_steps"]
                       if step["adapter"] == "quote.lines_from_rows")
         assert mapper["depends_on"] == ["current-0"]
+
+
+@pytest.mark.parametrize("duplicates", [False, True])
+def test_current_quote_mixed_register_retains_only_the_exact_active_row(duplicates):
+    import asyncio
+
+    read = _verified_quote_evidence()
+    active = {
+        "Item": "ITEM-7", "Supplier": "SUP-7", "Status": "active",
+        "Qty": 1, "Price": 50, "Currency": "USD", "__row": 4,
+    }
+    read["result"]["rows"] = [
+        {**active, "Item": "ITEM-70", "Currency": "CAD", "__row": 2},
+        {**active, "Status": "superseded", "Price": 99, "__row": 3},
+        active,
+        {**active, "Supplier": "SUP-8", "Price": 101, "__row": 5},
+    ]
+    if duplicates:
+        read["result"]["rows"].append({**active, "__row": 6})
+    assignment = _quote_assignment(_terms_teaching(), read=read)
+    assignment["objective"] = (
+        "Quote item ITEM-7 from supplier SUP-7 at the active approved price."
+    )
+    request = _quote_request()
+    if duplicates:
+        with pytest.raises(WorkRequestCompileError, match="exactly one verified source"):
+            compile_work_request_patch(request, assignment)
+        return
+
+    patch = compile_work_request_patch(request, assignment)
+    mapper = next(step for step in patch["add_steps"]
+                  if step["adapter"] == "quote.lines_from_rows")
+    inputs = {**mapper["inputs"], "rows": read["result"]["rows"]}
+    mapped = asyncio.run(core.quote_rows._lines_from_rows(inputs, {}))
+    assert mapped["selected_count"] == 1
+    line, = mapped["line_items"]
+    assert line["unit_price"] == "50"
+    assert line["source_ref"]["row"] == 4
+    for rows in (inputs["rows"] + [active], inputs["rows"][:2]):
+        with pytest.raises(NeedsContext):
+            asyncio.run(core.quote_rows._lines_from_rows(
+                {**inputs, "rows": rows}, {}))

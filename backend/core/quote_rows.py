@@ -7,6 +7,7 @@ No customer, SKU, price or business rule is embedded here.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -53,6 +54,29 @@ def _decimal(value: Any, field: str, row_number: int) -> Decimal:
             "kind": "missing_evidence",
         })
     return number
+
+
+def current_quote_rows(
+    rows: Sequence[Any], item_column: str, item: str, supplier: str,
+) -> List[Mapping[str, Any]]:
+    """Select rows that explicitly identify the active item and supplier."""
+    selected = []
+    for row in rows:
+        if not isinstance(row, Mapping) or _text(row.get(item_column)) != item:
+            continue
+        suppliers, statuses = set(), set()
+        for key, value in row.items():
+            field = " ".join(str(key).lower().replace("_", " ").split())
+            text = _text(value)
+            if text and field in ("supplier", "supplier id", "vendor", "vendor id"):
+                suppliers.add(text)
+            if text and field in ("status", "price status", "price state"):
+                statuses.add(text.casefold())
+        if suppliers == {supplier} and statuses and statuses <= {
+            "active", "current", "approved",
+        }:
+            selected.append(row)
+    return selected
 
 
 def lines_from_rows(
@@ -218,8 +242,20 @@ def lines_from_rows(
 async def _lines_from_rows(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> Dict[str, Any]:
+    rows = inputs.get("rows") or []
+    scope = inputs.get("current_price_scope")
+    if scope is not None:
+        rows = current_quote_rows(
+            rows, scope["item_column"], scope["item"], scope["supplier"])
+        if len(rows) != 1:
+            raise NeedsContext({
+                "concept": "current_price",
+                "reason": "the verified register must yield one active price row",
+                "question": "Which active price row applies to this quote?",
+                "kind": "missing_evidence",
+            })
     lines = lines_from_rows(
-        rows=inputs.get("rows") or [],
+        rows=rows,
         columns=inputs.get("columns") or {},
         defaults=inputs.get("defaults") or {},
         discount_mode=str(inputs.get("discount_mode") or "percent"),
