@@ -9,7 +9,9 @@ import re
 from sqlalchemy import update
 
 from core.assignment_executor import AssignmentExecutor, AssignmentError
-from core.assignment_observation_binding import _PREFIX, observation_enrollment_digest
+from core.assignment_observation_binding import (
+    _PREFIX, observation_enrollment_digest, typed_reply_step, typed_wait_matches,
+)
 from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
 from core.models import GoalRun, TenantSetting
@@ -102,19 +104,31 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
     run_id = binding["run_id"]
 
     def claim_source(db, original_run, *, replay_only=False):
-        revision = (original_run.parameters or {}).get("task_lifecycle", {}).get("task_revision", {})
-        questions = [question for question in revision.get("unresolved", ())
-                     if question.get("question_id") == binding["question_id"]]
         if (original_run.created_by != identity["user_id"]
                 or original_run.tenant_id != tenant_id
-                or original_run.workspace_id != identity["workspace_id"]
-                or len(questions) != 1
-                or questions[0].get("verified_source_binding") != binding
-                or (questions[0].get("status") == "open" and (
-                    (original_run.waiting_on or {}).get("assignment_wait", {}).get("question_id")
-                    != binding["question_id"]
-                ))):
-            raise TaskLifecycleError("Original provider wait binding changed")
+                or original_run.workspace_id != identity["workspace_id"]):
+            raise TaskLifecycleError("Original provider wait scope changed")
+        lifecycle_record = (original_run.parameters or {}).get("task_lifecycle") or {}
+        projected = (original_run.waiting_on or {}).get("assignment_wait") or {}
+        if binding.get("step_id"):
+            step = typed_reply_step(lifecycle_record.get("assignment"), binding["step_id"])
+            if not step or step.get("verified_source_binding") != binding:
+                raise TaskLifecycleError("Original typed provider wait binding changed")
+            accepted = step.get("external_response") or {}
+            if accepted.get("reply_id") != f"provider-observation:{observation.setting_id}":
+                if (not typed_wait_matches(step, binding)
+                        or projected.get("question_id") is not None
+                        or projected.get("correlation_id") != binding["wait_correlation_id"]):
+                    raise TaskLifecycleError("Original typed provider wait changed")
+        else:
+            revision = lifecycle_record.get("task_revision") or {}
+            questions = [question for question in revision.get("unresolved", ())
+                         if question.get("question_id") == binding["question_id"]]
+            if (len(questions) != 1
+                    or questions[0].get("verified_source_binding") != binding
+                    or (questions[0].get("status") == "open"
+                        and projected.get("question_id") != binding["question_id"])):
+                raise TaskLifecycleError("Original provider wait binding changed")
         touched = db.execute(update(TenantSetting).where(
             TenantSetting.id == stored.id, TenantSetting.tenant_id == tenant_id,
             TenantSetting.setting_key == key, TenantSetting.setting_value == stored.setting_value,
@@ -148,7 +162,8 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
     try:
         result = executor.record_external_response(
             run_id, binding["wait_correlation_id"], response=answer,
-            source=document["source"], evidence=observation.setting_id,
+            source=binding.get("reply_source", document["source"]),
+            evidence=observation.setting_id,
             reply_id=f"provider-observation:{observation.setting_id}",
             expected_wait_revision=run["material_revision"], source_claim=claim_source,
         )
@@ -159,7 +174,7 @@ async def admit_bound_assignment_observation(observation, arguments, *, sessions
     if result.get("status") in ("resolved", "resumed") and not result.get("replayed"):
         # Settlement is durable before this await. Existing startup recovery
         # owns the original run if this worker is lost here.
-        await executor.resume(run_id)
+        await executor.resume_from_verified_evidence(run_id)
     return {"status": result.get("status"), "run_id": run_id}
 
 

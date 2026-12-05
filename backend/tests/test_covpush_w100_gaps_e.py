@@ -322,8 +322,8 @@ class TestMiniAppDispatchHelpers:
             "srv2": [{"name": "gh.run"}],
         }
         with patch.object(ms.mcp_service, "tools_cache", cache):
-            assert disp._resolve_mcp("slack", "send") == "srv1"
-            assert disp._resolve_mcp("gh", "run") == "srv2"
+            assert disp._resolve_mcp("slack", "send") == ("srv1", "slack_send")
+            assert disp._resolve_mcp("gh", "run") == ("srv2", "gh.run")
             assert disp._resolve_mcp("nope", "x") is None
         with patch.object(ms.mcp_service, "tools_cache", None):
             assert disp._resolve_mcp("a", "b") is None
@@ -334,7 +334,7 @@ class TestMiniAppDispatchHelpers:
         import core.mcp_service as ms
 
         with patch.object(ireg, "DEFAULT_SERVICE_REGISTRY", {"slack": object()}):
-            assert await resolve_backend("slack", "x") == (NATIVE, None)
+            assert await resolve_backend("slack", "x") == (NATIVE, None, None)
 
         with patch.object(ireg, "DEFAULT_SERVICE_REGISTRY", set()):
             import core.external_integration_service as eis
@@ -344,7 +344,7 @@ class TestMiniAppDispatchHelpers:
                 "get_piece_details",
                 AsyncMock(return_value={"x": 1}),
             ):
-                assert await resolve_backend("svc", "x") == (PIECE, None)
+                assert await resolve_backend("svc", "x") == (PIECE, None, None)
             with patch.object(
                 eis.ExternalIntegrationService,
                 "get_piece_details",
@@ -353,9 +353,9 @@ class TestMiniAppDispatchHelpers:
                 with patch.object(
                     ms.mcp_service, "tools_cache", {"srv": [{"name": "svc_x"}]}
                 ):
-                    assert await resolve_backend("svc", "x") == (MCP, "srv")
+                    assert await resolve_backend("svc", "x") == (MCP, "srv", "svc_x")
                 with patch.object(ms.mcp_service, "tools_cache", {}):
-                    assert await resolve_backend("svc", "x") == (None, None)
+                    assert await resolve_backend("svc", "x") == (None, None, None)
 
 
 class TestMiniAppDispatchExecution:
