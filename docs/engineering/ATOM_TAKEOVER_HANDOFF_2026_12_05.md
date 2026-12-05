@@ -237,3 +237,5 @@ Refreshed local guards in `/private/tmp/atom-agent-cli/`. Their filenames end in
 | #1225 | e0ec3f3a1 | `9b86d84c06ecbfe31a5fff60996a1b6cd1405d4d` |
 | #1226 | 2b91869a9 | `b31937ae79cc56e9b0af15bafbb7ed691fda7560` |
 | #1227 | 45575f41c | `6aa9982c8f792544b6a9fb7273a931c592366eeb` |
+
+At this checkpoint, the verified freight head `abcc01081` has [CI 47565559518](https://github.com/rush86999/atom/actions/runs/47565559518) and [Docker 47565559508](https://github.com/rush86999/atom/actions/runs/47565559508). The procurement squash `3b679b863` has separate post-merge [CI 47565528015](https://github.com/rush86999/atom/actions/runs/47565528015) and [Docker 47565528124](https://github.com/rush86999/atom/actions/runs/47565528124). The [documentation aggregate](https://github.com/rush86999/atom/actions/runs/47554356375/job/145813151147) is still queued on `e0ec3f3a1`. Observe these existing runs before considering retries.
