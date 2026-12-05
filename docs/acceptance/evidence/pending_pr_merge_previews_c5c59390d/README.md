@@ -19,3 +19,18 @@ Reproduce the tree with `git merge-tree --write-tree --merge-base=<merge-base>
 <main> <head>`. Check out the result in a scratch location and run the
 listed tests from the backend directory. Hosted checks and a fresh main
 identity check remain required before merge.
+
+## Verified download temporary files
+
+Five additional tests passed on the same #1212 preview and Python 3.11.
+They exercise the ASGI response lifecycle with an 8 MiB synthetic artifact.
+Temporary verification snapshots are removed after a full response, a
+successful byte range, an unsatisfiable byte range, and a simulated transport
+close during either a full or a partial response. The original artifact is
+preserved. Successful responses match the expected bytes.
+
+Run [the lifecycle probe](test_snapshot_lifetime.py) from the preview's
+backend directory with the repository on `PYTHONPATH`, the local network guard
+enabled, and an isolated pytest temporary directory. The control simulates
+the ASGI send failure directly. Concurrent download capacity and temporary
+disk use under production load remain unmeasured.
