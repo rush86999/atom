@@ -1461,3 +1461,9 @@ commit history to verify the original backend tree. The unchanged
 product code remains at #1203 `731d9298e`. Follow the new exact hosted
 [run 47457633537](https://github.com/rush86999/atom/actions/runs/47457633537);
 PostgreSQL behavior is still unverified.
+
+### Open pull request reconciliation at main 0dcdeb554
+
+GitHub listed 16 active PRs and 12 drafts. For each active PR, the paginated changed-path list (including previous paths for renames) was compared at the exact head and main using Git path, mode and object entries. No active delivery was already represented on main. No two active deliveries had the same changed-path set and final entries. The earlier 12-draft reconciliation at the same main checkpoint also found outstanding differences in every draft. No closure was warranted.
+
+The supplier reply replay aggregate job 145471336983 and the corrected PostgreSQL selected-thread proof run 47457633537 were both still queued at 00:56 UTC on December 5. Their product acceptance remains pending hosted evidence.
