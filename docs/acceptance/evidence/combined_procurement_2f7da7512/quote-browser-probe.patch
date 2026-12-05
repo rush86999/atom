@@ -1,0 +1,33 @@
+diff --git a/backend/tests/test_assignment_routes.py b/backend/tests/test_assignment_routes.py
+index 884059e77..764d1a603 100644
+--- a/backend/tests/test_assignment_routes.py
++++ b/backend/tests/test_assignment_routes.py
+@@ -5395,0 +5396,28 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
++        if mailbox:
++            from playwright.sync_api import expect
++            from tests.test_assignment_launch_browser_recovery import (
++                _actual_panel_recovers_original,
++            )
++
++            def qualify(page, origin, _open_context):
++                page.goto(f"{origin}/assignments?run={run_id}", wait_until="domcontentloaded")
++                detail = page.get_by_test_id("assignment-detail")
++                expect(detail).to_be_visible(timeout=60_000)
++                download = detail.get_by_role("button", name="Download", exact=True)
++                expect(download).to_have_count(1)
++                downloaded = tmp_path / "browser-original-quote.docx"
++                with page.expect_download() as event:
++                    download.click()
++                event.value.save_as(downloaded)
++                assert downloaded.read_bytes() == Path(deliverable["artifact_path"]).read_bytes()
++                page.reload(wait_until="domcontentloaded")
++                expect(download).to_have_count(1)
++                page.screenshot(path=str(tmp_path / "reopened-quote.png"), full_page=True)
++                (tmp_path / "browser-proof.json").write_text(json.dumps({
++                    "run_id": run_id, "result": expected,
++                    "lead_time": "7 business days", "single_download_after_reload": True,
++                    "document_digest_matches": True,
++                }, indent=2) + "\n")
++
++            _actual_panel_recovers_original(
++                route_env, tmp_path, monkeypatch, recipient_request=qualify)
