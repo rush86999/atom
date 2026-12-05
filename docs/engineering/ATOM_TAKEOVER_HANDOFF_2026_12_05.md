@@ -4,9 +4,9 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## Start here
 
-1. Read the goal map and recheck remote main, exact PR heads and trusted checks. The pull requests below are a snapshot. #1214, #1215, #1219 and #1204 are merged.
+1. Read the goal map and recheck remote main, exact PR heads and trusted checks. The pull requests below are a snapshot. #1214, #1215, #1219, #1204 and #1218 are merged.
 2. Preserve the two elapsed worlds and run each continuation only after its recorded UTC boundary. Recover the original registered held-out workbook through an authorized source. Its exact bytes remain a dependency for live qualification.
-3. Review #1223 independently, then submit the narrow sample successor once #1218 and #1223 have landed. The candidate branches and verified evidence are below. Let the existing Compose run finish.
+3. Review #1223 independently, then submit the narrow sample successor once #1223 has landed. The candidate branches and verified evidence are below. Let the existing Compose run finish.
 4. Continue freight, procurement, scoped Training and graduation against the actual merged trees. Use the tested integrations below for conflict resolution. Close duplicates only after their unique changes and evidence are accounted for.
 
 ## Latest first-use recovery
@@ -14,6 +14,8 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 An empty cache with isolated retrieval storage returned HTTP 500 and showed recovery guidance. It left one workbook catalog row, zero published documents, and zero agents, assignments, episodes or teaching records. An earlier probe shared retrieval storage, so its success was excluded from cold-start evidence. The loader now confirms the content-addressed upload on retry before resolving the exact revision. The corrected combined source is [89546f23c](https://github.com/rush86999/atom/tree/89546f23c) and the narrow successor is [9ac7957d6](https://github.com/rush86999/atom/tree/9ac7957d6). The focused gate passed 46 tests. With the prepared cache, a discarded launch response and a fresh backend recovered the same assignment and verified DOCX at USD 232990.00. Durable counts stayed at one agent, assignment, episode, source and published document, and two teaching records. [Readback](../acceptance/evidence/sample-exact-revision-20261205/same-receipt-retry-readback.json)
 
 ## Follow-through after the snapshot
+
+- [#1218 first-use retry](https://github.com/rush86999/atom/pull/1218) merged as `67d9d9e1` after 17/17 trusted checks. The squash tree and parent matched the independently reviewed preview. #1223 remains the receipt dependency of the sample successor.
 
 - [#1219 draft downloads](https://github.com/rush86999/atom/pull/1219) merged as `38f83657e`. [#1204 held-out preflight](https://github.com/rush86999/atom/pull/1204) then merged as `ff36a6561`. Both passed 17 trusted checks on their exact heads. The actual squash trees and parents matched the verified previews. The held-out workbook remains needed for live qualification.
 - [README #1214](https://github.com/rush86999/atom/pull/1214) merged as `5f44f9e7d` after all 17 trusted required checks passed. The actual main tree matched the reviewed preview.
@@ -68,7 +70,6 @@ Snapshot counts are observations, not merge permission. The user authorized admi
 
 | PR | Head at handoff | State and next decision |
 | --- | --- | --- |
-| [#1218 First use](https://github.com/rush86999/atom/pull/1218) | `9b32fb7b1` | First-upload failure leaves no agent or run and now gives recovery guidance. Exact 24-test quickstart selection passed, with local end-to-end success separately verified. |
 | [#1213 Registered repeat work](https://github.com/rush86999/atom/pull/1213) | `70c0d4dbf` | Reconciled exact receiving-reply implementation with then-current main; 279 local tests passed. Exact original held-out workbook and live qualified public dispatch are open. |
 | [#1211 Goal map and graduation guide](https://github.com/rush86999/atom/pull/1211) | `e8b326180` | Contains current product claims, graduation domain exceptions, and stale qualification recovery. Verify the original #1105 artifact links after merge before closing that draft. |
 | [#1210 Scoped native training episodes](https://github.com/rush86999/atom/pull/1210) | `3fdbacf8a` | Actual PR branch `codex/native-assignment-owner-20261205` was fast-forwarded from `e4765ea30` during this handoff. Earlier UI commits had gone to a sibling branch. The remote ref was checked at the new head. Require fresh CI. |
@@ -76,7 +77,7 @@ Snapshot counts are observations, not merge permission. The user authorized admi
 | [#1220 Procurement continuation](https://github.com/rush86999/atom/pull/1220) | `a5c3cf696` | Current-main preview tree `2fed10bcd02408f92830095035af3ed60140d79a` passed 148 focused tests on Python 3.11, covering route, compact adaptation and work request contracts. The first invocation could not bind the rerun plugin socket. The successful run disabled only that plugin. Once hosted gates pass, use `/private/tmp/atom-agent-cli/pr1220-a5c3cf696-on-ff36a6561.zsh` if main and head match. Earlier local-model evidence covers restart, wrong-order record, durable document and replay. |
 | [#1221 Compose persistence](https://github.com/rush86999/atom/pull/1221) | `4da48bd7` | Corrected Standard and Personal startup/persistence queued on run 47536288769. Collect results before making a persistence claim. |
 | [#1222 Invoice retry](https://github.com/rush86999/atom/pull/1222) | `ecdd6aa4` | Distinct #1035 safeguard. Local editor and controlled browser verification complete. Current-main preview `a7f514fabe5ede81b81efb315afcbe7ffc20ae00` preserves both reviewed files byte for byte. Once hosted checks pass, use `/private/tmp/atom-agent-cli/pr1222-ecdd6aa48-on-ff36a6561.zsh` if main and head still match. |
-| [#1223 Assignment receipt flush](https://github.com/rush86999/atom/pull/1223) | `8e30fb2d9` | The two changed files are byte-identical to the reviewed candidate on the current-main preview `dd44a99d6789390c6eb1056b966bc1cac79ecadf`. The receipt flush stays inside the existing transaction. After trusted checks complete, use `/private/tmp/atom-agent-cli/pr1223-8e30fb2d9-on-ff36a6561.zsh` if main and head are unchanged. Then stack the sample successor. |
+| [#1223 Assignment receipt flush](https://github.com/rush86999/atom/pull/1223) | `8e30fb2d9` | The two changed files are byte-identical to the reviewed candidate on the current-main preview `1eae39ff2f5b28c3057ffae02b53bd939b3ef033`. The receipt flush stays inside the existing transaction. After trusted checks complete, use `/private/tmp/atom-agent-cli/pr1223-8e30fb2d9-on-67d9d9e1.zsh` if main and head are unchanged. Then stack the sample successor. |
 | [#1179 CI experiment](https://github.com/rush86999/atom/pull/1179) | `9edf0b829` | Draft. The experiment was slower, so keep separate. |
 | [#1105 Elapsed-wait precursor](https://github.com/rush86999/atom/pull/1105) | `ee28a89af` | Draft. Preserve until #1211 links to all original source and bootstrap evidence on main. |
 | [#1035 Stock-invoice precursor](https://github.com/rush86999/atom/pull/1035) | `7361a156c` | Draft. Contains distinct qualification and historical evidence. Preserve until #1215 lands and every unique item is accounted for. |
