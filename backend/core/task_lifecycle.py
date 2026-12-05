@@ -2206,13 +2206,28 @@ class TaskLifecycle:
         assignment: Dict[str, Any],
         *,
         rationale: str = "",
+        terminal_task_version: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Persist a whole assignment plan (validated before writing)."""
+        """Persist a validated plan and, for verified completion, its episode."""
         from core.assignment_plan import validate_assignment
 
         validate_assignment(assignment)
+        before_commit = None
+
+        if (terminal_task_version is not None
+                and assignment.get("status") == "completed"
+                and assignment.get("completion_criteria")
+                and (assignment.get("outcome") or {}).get("objective_met") is True):
+            def stage_episode(session, run):
+                from core.episode_service import stage_assignment_completion_episode
+
+                stage_assignment_completion_episode(session, run, assignment)
+            before_commit = stage_episode
 
         def compute(record):
+            if (terminal_task_version is not None
+                    and record["task_version"] != terminal_task_version):
+                raise TaskLifecycleConcurrencyError("Assignment changed before completion")
             lifecycle = {
                 "task_revision": record["task_revision"],
                 "operations": record["operations"],
@@ -2229,7 +2244,7 @@ class TaskLifecycle:
             return copy.deepcopy(assignment), lifecycle, decision
 
         with self._lock:
-            return self._mutate(run_id, compute)
+            return self._mutate(run_id, compute, before_commit=before_commit)
 
     def mutate_assignment(
         self,

@@ -57,6 +57,7 @@ from core.assignment_plan import (
     validate_assignment,
 )
 from core.task_lifecycle import (
+    TaskLifecycleConcurrencyError,
     TaskApprovalInvalidated,
     TaskLifecycle,
     TaskLifecycleError,
@@ -3458,7 +3459,13 @@ class AssignmentExecutor:
             if state in TERMINAL_ASSIGNMENT_STATES:
                 assignment = self._attach_outcome(
                     record, assignment, state)
-                self._persist_assignment(run_id, assignment, "assignment terminal")
+                try:
+                    self.lifecycle.put_assignment(
+                        run_id, assignment, rationale="assignment terminal",
+                        terminal_task_version=record["task_version"],
+                    )
+                except TaskLifecycleConcurrencyError:
+                    return self.status(run_id)
                 self._set_run_status(run_id, state)
                 return self.status(run_id)
 

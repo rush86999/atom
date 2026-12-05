@@ -14,7 +14,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Optional, Any, Literal
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_, or_, text, update, cast, String, Float
+from sqlalchemy import func, and_, or_, text, update, cast, String, Float, null
 import logging
 import asyncio
 from core.asyncio_compat import get_event_loop, iscoroutinefunction
@@ -319,6 +319,59 @@ class ReadinessResponse:
             "supervision_success_rate": self.supervision_success_rate,  # NEW
             "breakdown": self.breakdown
         }
+
+
+def stage_assignment_completion_episode(session, run, assignment):
+    """Record one verified assignment observation in its terminal write."""
+    session.refresh(run)
+    provenance = assignment.get("provenance") or {}
+    if (not run.agent_id or not run.tenant_id or not run.workspace_id
+            or provenance.get("agent_id") != run.agent_id
+            or assignment.get("tenant_id") != run.tenant_id
+            or assignment.get("workspace_id") != run.workspace_id):
+        return
+
+    episode_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom-assignment:{run.id}"))
+    if session.get(AgentEpisode, episode_id) is not None:
+        return
+    agent = session.query(AgentRegistry).filter_by(
+        id=run.agent_id, tenant_id=run.tenant_id, workspace_id=run.workspace_id,
+    ).first()
+    if agent is None:
+        return
+
+    lifecycle = run.parameters["task_lifecycle"]
+    revision = lifecycle["task_revision"]
+    resolved_questions = sum(
+        question.get("status") == "resolved"
+        for question in revision.get("unresolved") or []
+    )
+    approved_operations = sum(
+        bool((operation.get("approval") or {}).get("approved_by"))
+        for operation in lifecycle.get("operations") or []
+    )
+    # Count resolved input dependencies conservatively as assisted work.
+    assisted = max(run.human_interventions or 0, resolved_questions + approved_operations)
+    session.add(AgentEpisode(
+        id=episode_id,
+        agent_id=agent.id,
+        tenant_id=run.tenant_id,
+        workspace_id=run.workspace_id,
+        task_description=assignment.get("objective"),
+        maturity_at_time=agent.status,
+        human_intervention_count=assisted,
+        confidence_score=agent.confidence_score,
+        constitutional_score=None,
+        step_efficiency=null(),
+        outcome="success",
+        success=True,
+        status="completed",
+        metadata_json={"assignment_run_id": run.id,
+                       "assignment_id": assignment["assignment_id"],
+                       "task_version": lifecycle["task_version"]},
+        started_at=run.created_at,
+        completed_at=datetime.now(timezone.utc),
+    ))
 
 
 class EpisodeService:

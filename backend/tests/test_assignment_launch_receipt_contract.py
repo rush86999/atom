@@ -2,7 +2,7 @@
 from copy import deepcopy
 import pytest
 from sqlalchemy.exc import IntegrityError
-from core.models import AuditLog, GoalObjective, GoalRun, User
+from core.models import AgentEpisode, AuditLog, GoalObjective, GoalRun, User
 from core import agent_decision_write_service as decisions
 from tests.test_assignment_launch_retry_probe import _body, _post, _count
 from tests.test_assignment_routes import route_env
@@ -290,8 +290,59 @@ def test_assignment_run_preserves_agent_owner(route_env, tmp_path, original, ass
     if assigned:
         body["agent_id"] = agent_id
     result = _post(route_env, body)
+    if original:
+        assert _post(route_env, body)["run_id"] == result["run_id"]
     with route_env["factory"]() as db:
         run = db.get(GoalRun, result["run_id"])
         assert run.agent_id == agent_id
-    if original:
-        assert _post(route_env, body)["run_id"] == result["run_id"]
+        episodes = db.query(AgentEpisode).all()
+        if assigned:
+            episode, = episodes
+            assert episode.metadata_json["assignment_run_id"] == run.id
+            assert (episode.agent_id, episode.tenant_id, episode.workspace_id) == (
+                agent_id, run.tenant_id, run.workspace_id)
+            assert episode.success and episode.status == "completed"
+            assert episode.constitutional_score is None
+        else:
+            assert not episodes
+
+
+def test_restarted_assignment_executor_reuses_completion_episode(route_env, tmp_path):
+    import asyncio
+
+    from core.assignment_executor import AssignmentExecutor
+    from core.goals.goal_run_service import GoalRunService
+    from core.task_lifecycle import TaskLifecycle
+    from tests.test_assignment_routes import _commercial_terms_agent
+
+    body = _request(tmp_path)
+    body["agent_id"] = _commercial_terms_agent(route_env)
+    run_id = _post(route_env, body)["run_id"]
+    fresh = AssignmentExecutor(TaskLifecycle(GoalRunService(
+        workspace_id="ws-1", tenant_id="tenant-1",
+        session_factory=route_env["factory"],
+    )))
+    result = asyncio.run(fresh.execute(run_id))
+    assert result["assignment"]["status"] == "completed"
+    with route_env["factory"]() as db:
+        episode, = db.query(AgentEpisode).all()
+        assert episode.metadata_json["assignment_run_id"] == run_id
+
+
+def test_unverified_assignment_result_earns_no_episode(route_env, tmp_path, monkeypatch):
+    from core import task_outcome_contract
+    from tests.test_assignment_routes import _commercial_terms_agent
+
+    verify = task_outcome_contract.build_assignment_outcome
+
+    def unverified(*args, **kwargs):
+        return {**verify(*args, **kwargs), "verdict": False}
+
+    monkeypatch.setattr(task_outcome_contract, "build_assignment_outcome", unverified)
+    body = _request(tmp_path)
+    body["agent_id"] = _commercial_terms_agent(route_env)
+    response = route_env["client"].post("/api/assignments", json=body)
+    assert response.status_code == 200
+    assert response.json()["assignment"]["assignment"]["status"] != "completed"
+    with route_env["factory"]() as db:
+        assert db.query(AgentEpisode).count() == 0
