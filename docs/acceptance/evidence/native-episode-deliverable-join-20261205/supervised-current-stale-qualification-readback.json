@@ -1,0 +1,22 @@
+{
+  "readiness": {
+    "25": {
+      "ready": true,
+      "episodes": 25,
+      "qualification": "unresolved_stale"
+    }
+  },
+  "assessment": {
+    "allowed": false,
+    "state": "unresolved_stale",
+    "message": "The held-out evidence source changed after the receipt."
+  },
+  "promotion": {
+    "http": 409,
+    "state": "unresolved_stale"
+  },
+  "durable_maturity": "intern",
+  "distinct_exact_episode_links": 25,
+  "original_database_unchanged": true,
+  "runtime_source": "350725059"
+}

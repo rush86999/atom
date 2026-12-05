@@ -41,3 +41,9 @@ This capture covers the actual Training display after direct Canvas navigation. 
 ## Agents → Teach on the same integrated source
 
 Chromium opened the signed-in Agents page on `350725059` and clicked **Teach this employee** on **Sample Quote Analyst**. The click issued one successful Canvas creation and one successful agent attachment. It opened the new Canvas with the correct agent selected and Training active. The panel displayed **Verified episodes 1/10** and had zero promotion controls. No Canvas was prepared through an API for this trial. The fixture only initialized the authenticated local browser session and reused the retained sample assignment. [Navigation readback](agents-teach-browser-readback.json)
+
+## Current-source promotion refuses the earlier qualification
+
+On `350725059`, an isolated copy of the previously reviewed qualification database completed 25 distinct source-backed assignments for the same Intern. The readiness API reached the Supervised experience floor. It returned `unresolved_stale` for the earlier held-out qualification because its evidence source revision no longer matched. The authorized synthetic reviewer attempted promotion through the public route. It returned HTTP 409 and durable maturity remained Intern. The input database was preserved. [Promotion readback](supervised-current-stale-qualification-readback.json)
+
+This current-source refusal is separate from the historical successful promotion on the earlier registered evidence. The newer registry includes the explicit compiled workload, so a receipt from the prior configuration cannot be credited to this runtime. A fresh review against the current registered workload remains necessary.
