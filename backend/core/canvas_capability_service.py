@@ -455,7 +455,7 @@ def _matches_employee_compiled_work(workload, scope, plan) -> bool:
                for step in steps):
         return False
     required = {step.get("adapter") for step in steps if step.get("required", True)}
-    return set(workload["required_adapters"]).issubset(required)
+    return all(required & group for group in workload["required_adapter_groups"])
 
 
 def compiled_work_contract(

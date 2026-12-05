@@ -3814,7 +3814,8 @@ def test_employee_benchmark_requires_compiled_local_assignment(monkeypatch):
     assert registered_workload_scope("unknown-workload", scope["task_policy"]) is None
     steps = [
         {"step_id": adapter, "adapter": adapter, "effect": "local", "inputs": {}}
-        for adapter in workload["required_adapters"]
+        for adapter in ("workbook.read", "document.read", "quote.calculate",
+                        "invoice.reconcile", "artifact.document")
     ]
     plan = {"workload_scope": scope, "steps": steps}
     missing = {**plan, "steps": steps[:-1]}

@@ -695,17 +695,20 @@ def registered_employee_assignment_workload(task_id: str) -> Optional[Dict[str, 
     if len(entries) != 1 or entries[0].get("revoked"):
         return None
     config = entries[0].get("assignment_workload")
-    required = config.get("required_adapters") if isinstance(config, Mapping) else None
-    if (not isinstance(required, list) or not required
-            or not all(isinstance(adapter, str) and adapter for adapter in required)):
+    groups = config.get("required_adapter_groups") if isinstance(config, Mapping) else None
+    if not isinstance(groups, list) or not groups:
         return None
+    for group in groups:
+        if (not isinstance(group, list) or not group
+                or not all(isinstance(adapter, str) and adapter for adapter in group)):
+            return None
     benchmark, _, reasons = _prepare_benchmark(task_id, registry=registry)
     if reasons or not benchmark or benchmark["capability"] != "employee_assignment.delivery":
         return None
     return {
         "scope": benchmark["task_scope"],
         "dataset_sha256": benchmark["dataset_sha256"],
-        "required_adapters": tuple(required),
+        "required_adapter_groups": tuple(frozenset(group) for group in groups),
     }
 
 
