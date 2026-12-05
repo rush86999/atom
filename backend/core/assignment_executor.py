@@ -9194,6 +9194,7 @@ class AssignmentExecutor:
             "provider_ref": result.get("provider_ref"),
             "remote_id": result.get("remote_id"),
             "rows": result.get("rows"),
+            "row_numbers": result.get("row_numbers"),
             "line_items": result.get("line_items"),
             "schema": result.get("schema"),
             "text": result.get("text"),
@@ -11104,15 +11105,15 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
             "next_retrieval": "read the schema and confirm the mapping",
             "kind": "missing_evidence",
         })
-    records: List[Dict[str, Any]] = []
-    for values in rows[header_row:]:
+    records: List[tuple[int, Dict[str, Any]]] = []
+    for row_number, values in enumerate(rows[header_row:], start=header_row + 1):
         record = {
             header[index]: value
             for index, value in enumerate(values)
             if index < len(header) and header[index]
         }
         if any(value not in (None, "") for value in record.values()):
-            records.append(record)
+            records.append((row_number, record))
     filters = inputs.get("filters") or []
     for predicate in filters:
         if not isinstance(predicate, dict):
@@ -11145,7 +11146,7 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
                 return left <= right
             return False
 
-        records = [record for record in records
+        records = [(row_number, record) for row_number, record in records
                    if _matches(record.get(field))]
     limit = max(1, min(int(inputs.get("max_rows") or 500), 5000))
     content_hash = _sha256_file(path)
@@ -11170,18 +11171,21 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
         "summary": (
             f"read {min(len(records), limit)} of {len(records)} matching "
             f"record(s) from {sheet.title}"),
-        "rows": _json_safe(records[:limit]),
+        "rows": _json_safe([record for _, record in records[:limit]]),
+        "row_numbers": [row_number for row_number, _ in records[:limit]],
         "schema": [{"column": column} for column in header if column],
         "matched_count": len(records),
         "truncated": truncated,
         "source_version": source_version,
         "sha256": content_hash,
+        "content_sha256": content_hash,
         "resource_id": resource_id,
         "coverage": coverage,
         "verification": {
             "status": "verified",
             "resource_id": resource_id,
             "version": version,
+            "sheet": sheet.title,
             "coverage": coverage,
         },
         "evidence": [{
