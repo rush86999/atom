@@ -674,6 +674,20 @@
     "run": "learning_review_root=$(mktemp -d \"${RUNNER_TEMP}/learning-review-XXXXXX\")\nDATABASE_URL=\"sqlite:///${learning_review_root}/conversation-learning.db\" \\\n  python -m pytest tests/test_conversation_learning.py tests/test_conversation_learning_routes.py \\\n  -q --tb=short --timeout=300 --timeout-method=thread --durations=20\nDATABASE_URL=\"sqlite:///${learning_review_root}/native-chat-teaching.db\" \\\n  python -m pytest tests/api/test_conversation_learning_native_chat.py tests/test_chat_teaching_route.py \\\n  -q --tb=short --timeout=300 --timeout-method=thread --durations=20\nDATABASE_URL=\"sqlite:///${learning_review_root}/assignment-routes.db\" \\\n  python -m pytest tests/test_assignment_routes.py \\\n  -q --tb=short --timeout=300 --timeout-method=thread --durations=20\n"
   },
   {
+    "name": "Run assignment quote source revision controls",
+    "env": {
+      "TESTING": "1",
+      "PYTEST_VERSION": "ci",
+      "DATABASE_URL": "sqlite:///${{ runner.temp }}/atom-assignment-quote/quote.db",
+      "ATOM_DATA_DIR": "${{ runner.temp }}/atom-assignment-quote/data",
+      "ATOM_OFFICE_DIR": "${{ runner.temp }}/atom-assignment-quote/office",
+      "PYTHON_DOTENV_DISABLED": "1",
+      "SECRET_KEY": "ci-test-secret-key",
+      "ENVIRONMENT": "development"
+    },
+    "run": "quote_root=$(mktemp -d \"${RUNNER_TEMP}/assignment-quote-XXXXXX\")\nDATABASE_URL=\"sqlite:///${quote_root}/quote.db\" \\\n  python -m pytest tests/test_assignment_quote.py \\\n  -q --tb=short --timeout=300 --timeout-method=thread --durations=20\n"
+  },
+  {
     "name": "Run never-autonomous task boundary controls",
     "env": {
       "TESTING": "1",
