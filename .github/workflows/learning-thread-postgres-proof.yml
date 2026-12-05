@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -36,7 +36,7 @@ jobs:
           TESTING: '1'
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: ${{ github.workspace }}/backend
-          LEARNING_PROOF_DATABASE_URL: postgresql://atom_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/atom_learning_test
+          LEARNING_PROOF_DATABASE_URL: postgresql+psycopg2://atom_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/atom_learning_test
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/learning-thread-proof"
