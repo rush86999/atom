@@ -77,13 +77,13 @@ def _durable_assignment(artifact: Path):
                 "step_id": "quote",
                 "adapter": "quote.calculate",
                 "status": "applied",
-                "result": {"value": "96.30", "currency": "USD"},
+                "result": {"value": "96.30", "unit": "USD"},
             },
             {
                 "step_id": "reconcile",
                 "adapter": "invoice.reconcile",
                 "status": "applied",
-                "result": {"value": "140.25", "currency": "USD"},
+                "result": {"value": "140.25", "unit": "USD"},
             },
             {
                 "step_id": "wait",
@@ -506,3 +506,10 @@ def test_local_route_proof_uses_complete_durable_run_evidence(
         expected_providers, local_only)
     assert runner._local_served_routes(str(database), "different-run") == (
         [], False)
+
+
+
+def test_durable_currency_mapping_refuses_conflicting_unit():
+    runner = _runner_module()
+    assert runner._durable_result_currency({"unit": "USD", "currency": "CAD"}) is None
+    assert runner._durable_result_currency({"currency": "USD"}) == "USD"

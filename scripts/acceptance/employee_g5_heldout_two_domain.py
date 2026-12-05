@@ -111,6 +111,15 @@ def _benchmark_execution_id(run_id: str) -> str:
     return f"employee-campaign-{run_id}"
 
 
+def _durable_result_currency(result: Dict[str, Any]) -> Any:
+    """Calculators persist their currency as the result unit."""
+    stated = result.get("currency")
+    unit = result.get("unit")
+    if stated and unit and stated != unit:
+        return None
+    return unit or stated
+
+
 def _benchmark_observation(
     assignment: Dict[str, Any],
     *,
@@ -152,14 +161,14 @@ def _benchmark_observation(
                 **common,
                 "steps": {"calculate": {
                     "value": quote_result.get("value"),
-                    "currency": quote_result.get("currency"),
+                    "currency": _durable_result_currency(quote_result),
                 }},
             },
             "heldout-reconcile": {
                 **common,
                 "steps": {"reconcile": {
                     "value": reconcile_result.get("value"),
-                    "currency": reconcile_result.get("currency"),
+                    "currency": _durable_result_currency(reconcile_result),
                 }},
             },
         },
