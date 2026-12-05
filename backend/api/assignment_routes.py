@@ -3896,6 +3896,32 @@ def bind_assignment_reply_source(
     return result
 
 
+async def _continue_employee_after_answer(executor, run_id, current_user, db):
+    """Share active employee continuations with accepted-evidence recovery."""
+    from core.task_lifecycle import open_unresolved_questions
+
+    record = executor.lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    if not _answer_model_enabled(assignment):
+        return []
+
+    async def continue_work():
+        return await _advance_employee_work(
+            executor, run_id, _employee_llm(current_user, db), max_rounds=1,
+            deadline_seconds=180.0,
+            provider_model=_employee_provider_model(),
+            allow_completed_evidence=True)
+
+    if ((assignment.get("provenance") or {}).get("started_from")
+            == "employee_objective"
+            and assignment.get("status") != "completed"
+            and not open_unresolved_questions(record)):
+        outcome = await executor._recover_accepted_evidence(
+            run_id, continue_work=continue_work)
+        return (outcome or {}).get("rounds", [])
+    return await continue_work()
+
+
 @router.post("/{run_id}/responses/{correlation_id}")
 async def record_assignment_response(
     run_id: str,
@@ -3951,18 +3977,10 @@ async def record_assignment_response(
     # Hand the fresh evidence to the same adaptation contract so the model,
     # not the route, chooses the supported next work.
     if result.get("status") in ("resumed", "resolved"):
-        assignment = executor.lifecycle.get_assignment(run_id) or {}
-        # Deterministic discovery within an employee objective retains its
-        # selected mode. An explicit plan answer does not authorize a model.
-        if _answer_model_enabled(assignment):
-            llm = _employee_llm(current_user, db)
-            rounds = await _advance_employee_work(
-                executor, run_id, llm, max_rounds=1,
-                deadline_seconds=180.0,
-                provider_model=_employee_provider_model(),
-                allow_completed_evidence=True)
-            if rounds:
-                return {**executor.status(run_id), "adaptive_rounds": rounds}
+        rounds = await _continue_employee_after_answer(
+            executor, run_id, current_user, db)
+        if rounds:
+            return {**executor.status(run_id), "adaptive_rounds": rounds}
     return resumed
 
 
@@ -4097,15 +4115,10 @@ async def resolve_assignment_gap(
     if result.get("status") != "resolved":
         return result
     resumed = await executor.resume(run_id)
-    assignment = executor.lifecycle.get_assignment(run_id) or {}
-    if _answer_model_enabled(assignment):
-        rounds = await _advance_employee_work(
-            executor, run_id, _employee_llm(current_user, db), max_rounds=1,
-            deadline_seconds=180.0,
-            provider_model=_employee_provider_model(),
-            allow_completed_evidence=True)
-        if rounds:
-            return {**resumed, "adaptive_rounds": rounds}
+    rounds = await _continue_employee_after_answer(
+        executor, run_id, current_user, db)
+    if rounds:
+        return {**resumed, "adaptive_rounds": rounds}
     return resumed
 
 

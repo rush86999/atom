@@ -5432,7 +5432,7 @@ def test_external_reply_returns_status_after_adaptive_round(monkeypatch):
 
     executor = SimpleNamespace(
         record_external_response=lambda *args, **kwargs: {"status": "resumed"},
-        lifecycle=SimpleNamespace(get_assignment=lambda _: {}),
+        lifecycle=SimpleNamespace(get_task=lambda _: {"assignment": after["assignment"]}),
         resume=resume,
         status=lambda _: after,
     )
