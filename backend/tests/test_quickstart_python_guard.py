@@ -147,8 +147,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
                             "dataset_name": "sample", "external_id": "fixture"})
             return 201, {}
         if path == "/api/agents/":
-            return 200, [{"id": "sample-agent", "name": "Sample Quote Analyst",
-                          "workspace_id": "sample"}]
+            return 200, {"data": [{"id": "sample-agent", "name": "Sample Quote Analyst"}]}
         if path == "/api/maturity/agents/sample-agent/lessons":
             return 200, {"lessons": lessons}
         if path == "/api/agents/sample-agent/teach":
