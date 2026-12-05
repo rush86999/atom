@@ -1331,3 +1331,14 @@ receipts. Probe code and output are retained at the path in
 `/private/tmp/atom-agent-cli/chart-concurrency-path`. The existing CI
 step includes the tracked chart test file. Hosted checks and browser
 producer integration remain separate.
+
+The #1201 checkout passed the broader authenticated Canvas authority,
+sheet route and durable persistence selection: 37 tests on Python 3.11.
+Its chart-specific operation ID is an API contract. The current
+`CanvasPanel` and chat Canvas host edit sheet rows through the generic
+verified Canvas PUT; neither calls the chart append endpoint. A
+browser run of the existing sheet editor would exercise the generic
+save path. The next web recovery slice should bind that real save
+intent to the generic route's existing operation ID and exact prior
+audit, with a lost-confirmation readback test before expanding to other
+Canvas types. The latest main Docker run [47451830460](https://github.com/rush86999/atom/actions/runs/47451830460) passed; main CI remains queued.
