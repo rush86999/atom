@@ -125,6 +125,24 @@ def test_exact_identity_filters_wrong_po_and_obsolete_candidates():
         "source-invoice-wrong", "source-invoice-obsolete"}
 
 
+def test_invoice_and_receipt_vendor_fields_do_not_supply_purchase_order_evidence():
+    assignment = _assignment()
+    for step in assignment["steps"]:
+        if step["step_id"] in {"source-invoice-correct", "source-receiving"}:
+            step["result"]["data"]["vendor_id"] = "V-63"
+    capability = _invoice_capability(assignment)
+    assert capability["status"] == "ready"
+    assert capability["roles"]["purchase_order"] == ["source-po"]
+
+    assignment["steps"] = [
+        step for step in assignment["steps"] if step["step_id"] != "source-po"
+    ]
+    missing = _invoice_capability(assignment)
+    assert missing["status"] == "missing"
+    assert "purchase_order" in missing["missing"]
+    assert missing["roles"]["purchase_order"] == []
+
+
 def test_missing_required_invoice_is_a_targeted_obligation():
     capability = _invoice_capability(_assignment(include_correct_invoice=False))
     assert capability["status"] == "missing"

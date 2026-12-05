@@ -984,6 +984,13 @@ def _invoice_role_candidates(
         data = result.get("data") if isinstance(result, Mapping) else None
         if not isinstance(data, Mapping):
             continue
+        if required_keys == INVOICE_ROLE_REQUIREMENTS["purchase_order"] and any(
+            data.get(key) not in (None, "")
+            for key in ("invoice_id", "invoice_number", "received_quantity")
+        ):
+            # An invoice or receipt can name the same supplier and order.
+            # Those references do not make it purchase-order evidence.
+            continue
         if all(
             fields.get(key) and fields[key] in data
             and data.get(fields[key]) not in (None, "")
