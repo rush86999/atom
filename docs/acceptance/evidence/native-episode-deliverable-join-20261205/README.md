@@ -11,3 +11,5 @@ Main `c5c59390d` independently reproduced all three failures using the same inte
 - `test_api_responses_include_api_version`
 
 This composition check does not replace hosted PR checks or the individual browser and multi-process probes.
+
+The same composed tree also passed 32 controlled source-continuation tests in `test_task_wait_source_trigger_contract.py`, `test_external_fact_recovery_identity.py`, and `test_assignment_external_reply_identity.py` on Python 3.11. These checks cover changed material under a repeated reply identity, replay, cancellation and workspace refusal, and rechecking exact identity after a competing write. The inputs come from controlled sources. Live third-party transport and genuine elapsed-time completion remain separate acceptance requirements.
