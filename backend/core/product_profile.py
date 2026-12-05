@@ -80,7 +80,7 @@ CAPABILITIES: Dict[str, Dict[str, Any]] = {
     "search": {
         "label": "Search",
         "enabled": False,
-        "job": "Cross-surface search (documents search stays available).",
+        "job": "Find indexed documents through the Search page.",
     },
     "tasks": {
         "label": "Tasks",
