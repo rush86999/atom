@@ -839,6 +839,8 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
             "artifact_revision": step.get("artifact_revision"),
             "gap_ids": list(step.get("gap_ids") or []),
             "waiting": copy.deepcopy(step.get("waiting") or {}),
+            "verified_reply_source_bound": bool(
+                step.get("status") == "waiting" and step.get("verified_source_binding")),
             "external_response": copy.deepcopy(
                 step.get("external_response") or {}),
             "approval_request": copy.deepcopy(

@@ -105,7 +105,7 @@ class AwaitEvidenceRequest(BaseModel):
     subject: str = Field(min_length=1, max_length=200)
     expected_from: str = Field(min_length=1, max_length=200)
     expected_answer_type: Literal[
-        "quantity", "amount", "price", "date", "text", "confirmation",
+        "quantity", "amount", "price", "lead_time", "date", "text", "confirmation",
         "eligibility",
     ]
     blocks: str = Field(min_length=1, max_length=500)

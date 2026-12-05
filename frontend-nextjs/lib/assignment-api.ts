@@ -20,6 +20,7 @@ export interface AssignmentStep {
   artifact_revision: string | null;
   gap_ids: string[];
   waiting: Record<string, unknown>;
+  verified_reply_source_bound?: boolean;
   approval_request: Record<string, unknown>;
   standing_authority_receipt?: Record<string, any>;
   failure: Record<string, unknown>;
