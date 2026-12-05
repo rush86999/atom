@@ -2202,6 +2202,22 @@ async def _advance_employee_work(
                 route_authority = resolution.get(
                     "qualification_authority")
                 provider_model = route_pin
+            # Persisting the route marker advances the task version. Compile
+            # discovery against that post-marker version, while refusing to
+            # reuse a decision derived from changed evidence or plan material.
+            current = executor.lifecycle.get_task(run_id) or {}
+            if current.get("task_version") != record.get("task_version"):
+                current_plan = current.get("assignment") or {}
+                comparable = lambda plan: {
+                    key: value for key, value in plan.items()
+                    if key != "repeat_task_route"
+                }
+                if (comparable(current_plan) != comparable(assignment)
+                        or current.get("task_revision") != record.get("task_revision")
+                        or current.get("operations") != record.get("operations")):
+                    route_decision = None
+                    continue
+                record, assignment = current, current_plan
         status = str(assignment.get("status") or "")
         if status in ("failed", "cancelled"):
             break
