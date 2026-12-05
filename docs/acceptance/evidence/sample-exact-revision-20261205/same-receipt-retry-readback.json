@@ -1,0 +1,38 @@
+{
+  "source": "e06739d2366aa064b0d8262459513f0b82d71a64",
+  "scope": "Full local API and real sample command on a copy of the prior synthetic sample world. Pre-existing uploaded source was reused. Original inputs were retained and the copied parquet path relocated with matched bytes. No provider or download of embedding assets.",
+  "standalone_receipt_pr": 1223,
+  "standalone_receipt_tests": 32,
+  "combined_tests": 50,
+  "value": "232990.00",
+  "same_run_after_retry": true,
+  "same_document_digest_after_retry": true,
+  "before": [
+    1,
+    1,
+    0,
+    1,
+    2
+  ],
+  "after_first": [
+    1,
+    2,
+    1,
+    1,
+    2
+  ],
+  "after_retry": [
+    1,
+    2,
+    1,
+    1,
+    2
+  ],
+  "count_order": [
+    "agents",
+    "assignments",
+    "episodes",
+    "sources",
+    "teaching_records"
+  ]
+}

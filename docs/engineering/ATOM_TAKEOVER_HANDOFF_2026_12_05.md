@@ -42,6 +42,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 
 - The [Training and continuation integration](https://github.com/rush86999/atom/tree/5833dd2b11b939d02ce7726607ed8193c7ca4d2a) passed 231 backend tests. Its real local-model freight run used a scoped synthetic agent. The waiting assignment had zero episodes. The owner’s answer and USD 89.00 quote added one completed episode for the same assignment, with one human intervention recorded. Replaying the answer left the count at one. No constitutional or efficiency scores were filled in. [Episode readback](../acceptance/evidence/live-freight-owner-dec5/training-episode-readback.json)
 
+- The full-app sample retry exposed two issues that controlled tests had missed. With production autoflush disabled, original assignment admission refreshed the run before writing its sealed frame. [PR #1223](https://github.com/rush86999/atom/pull/1223) flushes the frame inside the transaction and passed 32 standalone tests. The sample also misread the scoped agent-list envelope and created another agent. The [sample successor](https://github.com/rush86999/atom/tree/5b24f9a96) fixes that. The combined source `e06739d23` passed 50 tests and two real sample invocations reused one keyed assignment, one Training episode, and one verified DOCX at USD 232990.00. A prior legacy assignment was retained. [Same-receipt readback](../acceptance/evidence/sample-exact-revision-20261205/same-receipt-retry-readback.json)
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.
