@@ -145,7 +145,10 @@ export function CanvasHost({ lastMessage, onSocketMessage, sessionId, onVisibili
                     const binding = auditBindingRef.current;
                     if (binding?.canvasId === state.id && binding.guarded) {
                         if (!binding.auditId) throw new CanvasAuditSaveError();
-                        const receipt = await saveCanvasAuditReceipt(state.id, state.component, state.title, audit.content, { expectedPriorAuditId: binding.auditId });
+                        const receipt = await saveCanvasAuditReceipt(state.id, state.component, state.title, audit.content, {
+                            expectedPriorAuditId: binding.auditId,
+                            ...(state.component === "sheet" ? { recoverUnconfirmed: true } : {}),
+                        });
                         if (!receipt) throw new CanvasAuditSaveError({status:404});
                         if (auditBindingRef.current === binding) auditBindingRef.current = {...binding, auditId:receipt.auditId};
                         ok = true;
@@ -910,7 +913,9 @@ function CanvasContent({
                                                 value={cell}
                                                 onChange={(e) => {
                                                     const newData = [...sheetData];
-                                                    newData[rowIndex][cellIndex] = e.target.value;
+                                                    const updatedRow = [...newData[rowIndex]];
+                                                    updatedRow[cellIndex] = e.target.value;
+                                                    newData[rowIndex] = updatedRow;
                                                     setSheetData(newData);
                                                 }}
                                                 className="w-full bg-transparent border-none p-0 focus:ring-0 outline-none"
