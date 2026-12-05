@@ -17,6 +17,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify Compose frontend origins
+        env:
+          SECRET_KEY: compose-test-secret
+          JWT_SECRET_KEY: compose-test-jwt
+          BYOK_ENCRYPTION_KEY: compose-test-encryption
+          NEXTAUTH_SECRET: compose-test-auth
+        run: |
+          set -o pipefail
+          unset NEXTAUTH_URL
+          for variant in standard personal; do
+            compose_file=docker-compose.yml
+            frontend_port=3000
+            if [ "$variant" = personal ]; then
+              compose_file=docker-compose-personal.yml
+              frontend_port=3001
+            fi
+
+            docker compose --env-file /dev/null -f "$compose_file" config --no-env-resolution --format json |
+              jq -e --arg origin "http://localhost:$frontend_port" '
+                .services["atom-frontend"] as $web |
+                $web.build.dockerfile == "Dockerfile.production" and
+                $web.build.args.NEXT_PUBLIC_API_URL == "http://localhost:8001" and
+                $web.build.args.NEXT_PUBLIC_ALLOW_LOOPBACK == "1" and
+                $web.build.args.BACKEND_URL == "http://atom-backend:8000" and
+                $web.environment.BACKEND_URL == $web.build.args.BACKEND_URL and
+                $web.environment.PYTHON_API_SERVICE_BASE_URL == $web.build.args.BACKEND_URL and
+                $web.environment.NEXTAUTH_URL == $origin and
+                $web.environment.NEXTAUTH_SECRET == "compose-test-auth" and
+                $web.depends_on["atom-backend"].condition == "service_healthy" and
+                ($web.build.args | has("NEXTAUTH_SECRET") | not)
+              '
+          done
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -30,21 +63,20 @@ jobs:
           build-args: |
             BYOK_ENCRYPTION_KEY=dummy-key-for-ci
             JWT_SECRET_KEY=dummy-jwt-for-ci
-            # Baked into the Next.js build at compile time so the frontend
-            # talks to the right backend host.
-            # Realistic origin for the built image (compose service name);
-            # baking localhost is what the fail-fast guard exists to prevent.
-            NEXT_PUBLIC_API_URL=http://atom-backend:8000
+            # The smoke runner publishes the backend only on localhost.
+            NEXT_PUBLIC_API_URL=http://localhost:8000
+            NEXT_PUBLIC_ALLOW_LOOPBACK=1
 
-      - name: Smoke-test the image (backend /alive + frontend /)
+      - name: Smoke-test image boot and frontend API forwarding
         run: |
           # Run the dual-app image and wait for both ports.
-          docker run -d --name atom-smoke -p 3000:3000 -p 8000:8000 \
+          docker run -d --name atom-smoke -p 127.0.0.1:3000:3000 -p 127.0.0.1:8000:8000 \
             -e DATABASE_URL="sqlite:///smoke.db" \
             -e SECRET_KEY="smoke-secret" \
             -e ENVIRONMENT="development" \
             -e BYPASS_RATE_LIMIT="1" \
             atom:test
+          trap 'docker rm -f atom-smoke >/dev/null' EXIT
 
           for i in $(seq 1 45); do
             if curl -fs http://127.0.0.1:8000/alive > /dev/null 2>&1; then
@@ -64,5 +96,9 @@ jobs:
           curl -fs http://127.0.0.1:8000/alive | grep -q alive
           curl -fsI http://127.0.0.1:3000 | grep -qi "HTTP"
 
+          # The frontend proxy must reach the same backend as the published port.
+          backend_profile=$(curl -fsS http://127.0.0.1:8000/api/product/profile)
+          frontend_profile=$(curl -fsS http://127.0.0.1:3000/api/product/profile)
+          jq -en --argjson backend "$backend_profile" --argjson frontend "$frontend_profile"             '$backend == $frontend'
+
           docker logs atom-smoke | tail -20
-          docker rm -f atom-smoke

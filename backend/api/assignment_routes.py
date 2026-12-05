@@ -7,6 +7,7 @@ run's own workspace binding.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import mimetypes
@@ -15,6 +16,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Dict, List, Mapping, Optional
 
 from core.local_paths import resolve_local_path
@@ -24,6 +26,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from core.auth import User, get_current_user
 from core.assignment_planner import (
@@ -2163,6 +2166,7 @@ async def _advance_employee_work(
         action_views, compile_evidence_read_patch,
         deterministic_unread_evidence_proposal, evidence_observations,
         missing_prerequisite_question, quote_lacks_freight_authority,
+        receiving_wait_covers_prerequisites,
         scoped_missing_roles,
         unread_authorized_sources,
     )
@@ -2424,7 +2428,11 @@ async def _advance_employee_work(
                 round_record["obligation_source"] = (
                     "deterministic_missing_prerequisite")
             break
-        if not observations:
+        if not observations or (
+            waiting_open and not unread and not context.get("ready_operations")
+            and receiving_wait_covers_prerequisites(
+                assignment, context.get("missing_prerequisites") or [])
+        ):
             break
         expected_route, expected_build = _route_expected_identity(
             route_pin, route_decision)
@@ -3202,6 +3210,41 @@ async def assignment_status(
     return status
 
 
+class _VerifiedDeliverableResponse(FileResponse):
+    def __init__(
+        self, directory: TemporaryDirectory, *, media_type: str, filename: str, digest: str,
+    ):
+        self.directory = directory
+        super().__init__(
+            Path(directory.name) / "snapshot",
+            media_type=media_type, filename=filename,
+            headers={"Cache-Control": "no-store", "ETag": f'"{digest}"'},
+        )
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.directory.cleanup()
+
+
+def _snapshot_verified_deliverable(path: Path, expected: str) -> TemporaryDirectory:
+    """Verify a private snapshot before the response can send any bytes."""
+    directory = TemporaryDirectory(prefix="assignment-download-")
+    try:
+        digest = hashlib.sha256()
+        with path.open("rb") as source, (Path(directory.name) / "snapshot").open("wb") as snapshot:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+                snapshot.write(chunk)
+        if digest.hexdigest() != expected:
+            raise HTTPException(status_code=409, detail="Artifact changed since verification")
+        return directory
+    except BaseException:
+        directory.cleanup()
+        raise
+
+
 @router.get("/{run_id}/deliverables/{deliverable_id}/download")
 async def download_assignment_deliverable(
     run_id: str,
@@ -3232,10 +3275,17 @@ async def download_assignment_deliverable(
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Artifact file is missing")
     media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    expected = deliverable.get("sha256")
+    if expected:
+        try:
+            snapshot = await run_in_threadpool(_snapshot_verified_deliverable, path, expected)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Artifact file is missing") from exc
+        return _VerifiedDeliverableResponse(
+            snapshot, media_type=media, filename=path.name, digest=expected,
+        )
     return FileResponse(
-        str(path),
-        media_type=media,
-        filename=path.name,
+        str(path), media_type=media, filename=path.name,
         headers={"Cache-Control": "no-store"},
     )
 

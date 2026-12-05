@@ -1062,6 +1062,26 @@ async def get_execution_results(
     }
 
 
+@router.get(
+    "/htn_invoice_followup/account-owner-options",
+    dependencies=[Depends(require_permission(Permission.WORKFLOW_RUN))],
+)
+def stock_invoice_account_owner_options(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from core.execution_state_manager import read_invoice_account_owner_options
+
+    try:
+        return read_invoice_account_owner_options(db, {
+            "user_id": str(current_user.id),
+            "workspace_id": current_user.workspace_id,
+            "tenant_id": current_user.tenant_id,
+        })
+    except PermissionError as exc:
+        raise HTTPException(403, "Invoice launch authority is unavailable") from exc
+
+
 async def _execute_stock_invoice_template(current_user, db, parameters, request):
     from sqlalchemy.orm import sessionmaker
 

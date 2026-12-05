@@ -143,6 +143,32 @@ async def test_inactive_workspace_revoked_permission_and_owner_membership_are_re
         assert await db.scalar(select(func.count()).select_from(WorkflowExecution)) == 1
 
 @pytest.mark.asyncio
+async def test_owner_options_are_scoped_read_only_and_match_reservation_authority(store):
+    _, sessions = store
+    async with sessions.begin() as db:
+        db.add(User(
+            id="foreign-owner", email="foreign@example.test", first_name="Foreign",
+            last_name="Owner", role="member", status="active", is_active=True,
+            tenant_id="other-tenant", workspace_id=IDENTITY["workspace_id"],
+        ))
+    async with sessions() as db:
+        options = await db.run_sync(esm.read_invoice_account_owner_options, IDENTITY)
+        assert options == [
+            {"id": "owner-1", "label": "Fixture Owner"},
+            {"id": "owner-2", "label": "Fixture Recipient"},
+        ]
+        assert await db.scalar(select(func.count()).select_from(WorkflowExecution)) == 0
+    async with sessions.begin() as db:
+        await db.execute(delete(user_workspaces).where(user_workspaces.c.user_id == "owner-2"))
+    async with sessions() as db:
+        assert await db.run_sync(esm.read_invoice_account_owner_options, IDENTITY) == options[:1]
+        with pytest.raises(PermissionError, match="caller authority"):
+            await db.run_sync(esm.read_invoice_account_owner_options, {
+                **IDENTITY, "workspace_id": "foreign-workspace",
+            })
+
+
+@pytest.mark.asyncio
 async def test_recovery_snapshot_requires_a_server_reserved_execution(store):
     manager, sessions = store
     execution_id, created = await manager.reserve_invoice_launch(

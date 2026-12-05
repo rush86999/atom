@@ -19,9 +19,12 @@ test -e .env || cp .env.example .env
 ```
 
 Run `openssl rand -base64 32` once for each of `SECRET_KEY`,
-`JWT_SECRET_KEY`, and `BYOK_ENCRYPTION_KEY`. Put the generated values in
-`.env`, replacing the template placeholders. Keep this file private and
-preserve its existing keys when restarting or restoring an installation.
+`JWT_SECRET_KEY`, `BYOK_ENCRYPTION_KEY`, and `NEXTAUTH_SECRET`. Put the
+generated values in `.env`, replacing the template placeholders. Set
+`NEXTAUTH_URL=http://localhost:3001` for Personal Compose. Keep this file
+private and preserve its existing keys when restarting or restoring.
+The frontend uses the backend service name for same-origin requests inside
+Compose. The browser uses the published host address.
 For a fresh Compose setup, leave `SCHEDULER_JOB_STORE_URL` unset so scheduled
 jobs use the named volume. An older template set `sqlite:///jobs.sqlite`,
 which writes outside the scheduler volume. If an existing installation
