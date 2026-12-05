@@ -354,3 +354,46 @@ def test_unverified_assignment_result_earns_no_episode(route_env, tmp_path, monk
     assert response.json()["assignment"]["assignment"]["status"] != "completed"
     with route_env["factory"]() as db:
         assert db.query(AgentEpisode).count() == 0
+
+
+def test_episode_write_failure_rolls_back_terminal_state(route_env, tmp_path, monkeypatch):
+    from core import episode_service
+    from tests.test_assignment_routes import _commercial_terms_agent
+
+    body = _request(tmp_path)
+    body["agent_id"] = _commercial_terms_agent(route_env)
+    stage = episode_service.stage_assignment_completion_episode
+    attempted = []
+
+    def fail_after_flush(db, run, assignment):
+        stage(db, run, assignment)
+        db.flush()
+        assert db.query(AgentEpisode).count() == 1
+        attempted.append(run.id)
+        raise RuntimeError("controlled failure before terminal commit")
+
+    client = route_env["client"]
+    with monkeypatch.context() as patch:
+        patch.setattr(episode_service, "stage_assignment_completion_episode", fail_after_flush)
+        with pytest.raises(RuntimeError, match="controlled failure before terminal commit"):
+            client.post("/api/assignments", json=body)
+
+    run_id, = attempted
+    with route_env["factory"]() as db:
+        run = db.get(GoalRun, run_id)
+        lifecycle = run.parameters["task_lifecycle"]
+        assert run.status != "achieved"
+        assert lifecycle["assignment"]["status"] != "completed"
+        assert db.query(AgentEpisode).count() == 0
+        operations = [op["operation_id"] for op in lifecycle["operations"]]
+
+    response = client.post(f"/api/assignments/{run_id}/advance",
+                           json={"use_model": False, "max_adaptations": 0})
+    assert response.status_code == 200, response.text
+    assert response.json()["assignment"]["assignment"]["status"] == "completed"
+    with route_env["factory"]() as db:
+        run = db.get(GoalRun, run_id)
+        assert run.status == "achieved"
+        assert [op["operation_id"] for op in run.parameters["task_lifecycle"]["operations"]] == operations
+        episode, = db.query(AgentEpisode).all()
+        assert episode.metadata_json["assignment_run_id"] == run_id
