@@ -1541,3 +1541,9 @@ PR #1198 passed all 17 trusted required checks and merged as 07d4e87c2 on 3187c6
 Against 07d4e87c2, verified exact binary patches and merge trees for 13 main-target candidates, including both Canvas save/recovery slices, and both remaining stacked follow-ups after their expected parents. Local evidence is recorded in verified-previews-07d4e87c2.tsv and stacked-retarget-previews-07d4e87c2.tsv under /private/tmp/atom-agent-cli. The learning aggregate 145491043323 remains queued.
 
 The exact combined #1193/#1206 preview dbfc2ef8079dc13227ec9690b74da0d91b5eeec2 passed 13 process-recovery and procurement-selection tests on Python 3.11 and 3.14. Logs are indexed by /private/tmp/atom-agent-cli/procurement-continuation-join-world. The two hosted continuation aggregates #1192 and #1193 are still queued. #1205 and #1206 now select their quote-source and procurement regressions in required CI. #1204 adds passing and refusing receipt verdict assertions to the already required intake suite, which passed five tests per interpreter.
+
+### Learning source screening on main
+
+PR #1192 passed all 17 required checks and merged as 7ccd41f61 on 07d4e87c2. The squash tree f240e16b799f7bcb2d2a5d4d4ae464d9dfdfd7c3 matched the verified preview. Post-merge main CI 47468243454 and Docker 47468243400 were queued. The PostgreSQL-tested follow-up #1203 now targets main at ffa8251c6 with its exact original two-file patch and fresh hosted runs 47468275889 and 47468275931.
+
+Recomputed all 13 current main-target previews with byte-identical patches on 7ccd41f61. The remaining continuation follow-up #1194 also preserves its exact patch in the expected #1193 parent tree. The local preview files share suffix 7ccd41f61 under /private/tmp/atom-agent-cli. The #1193 aggregate 145508449345 remains queued.
