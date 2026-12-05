@@ -479,6 +479,10 @@ def test_compact_quote_expands_to_the_existing_typed_request(monkeypatch):
 def test_compact_quote_adaptation_uses_term_values_only(monkeypatch, terms):
     original = json.loads(json.dumps(terms))
     context = _quote_context(terms)
+    context["evidence_results"].append({
+        "step_id": "other-invoice", "business_role": "invoice",
+        "data_preview": {"quantity": "3", "unit_price": "42.80"},
+    })
     assignment = _quote_assignment(terms=terms)
     observations = [{
         "observation_id": "waiting-1", "kind": "waiting_state",
@@ -487,6 +491,8 @@ def test_compact_quote_adaptation_uses_term_values_only(monkeypatch, terms):
     compact = _compact_single_request_context(
         context, observations, require_unresolved_requirement=True)
     assert compact is not None
+    assert "other-invoice" not in compact["prompt"]
+    assert "42.80" not in compact["prompt"]
     assert compact["operation"] == "quote_calculation"
     assert '"freight": "9.00"' in compact["prompt"]
     if isinstance(terms["freight"], dict):
@@ -505,6 +511,7 @@ def test_compact_quote_adaptation_uses_term_values_only(monkeypatch, terms):
                 "item_id": "Item",
                 "quantity": "Qty",
                 "unit_price": "Price",
+                "currency": "Currency",
                 "freight_ref": "freight",
                 "tax_basis": "none",
                 "tax_ref": "tax_basis",
@@ -526,6 +533,7 @@ def test_compact_quote_adaptation_uses_term_values_only(monkeypatch, terms):
     assert request["tax"]["value"] == ""
     assert request["tax"]["authority_ref"] == "tax_basis"
     assert request["currency"] == "USD"
+    assert request["columns"]["currency"] == "Currency"
     # Authoritative references and provenance remain on the durable snapshot.
     assert assignment["teaching_snapshot"]["terms"] == original
 
