@@ -1283,7 +1283,9 @@ function CanvasContent({
                                                 value={cell}
                                                 onChange={(e) => {
                                                     const newData = [...sheetData];
-                                                    newData[rowIndex][cellIndex] = e.target.value;
+                                                    const updatedRow = [...newData[rowIndex]];
+                                                    updatedRow[cellIndex] = e.target.value;
+                                                    newData[rowIndex] = updatedRow;
                                                     setSheetData(newData);
                                                 }}
                                                 className="w-full bg-transparent border-none p-0 focus:ring-0 outline-none"

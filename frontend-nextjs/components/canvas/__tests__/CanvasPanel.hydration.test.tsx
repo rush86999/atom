@@ -38,7 +38,7 @@
  * `lastSavedSigRef` guards make identical payloads idempotent.
  */
 import React from 'react';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { rest } from 'msw';
 import { server } from '@/tests/mocks/server';
@@ -210,4 +210,22 @@ describe('CanvasPanel hydration when the parent also passes a socket listener', 
     unmount();
     expect(sock.handlerCount()).toBe(0);
   });
+});
+
+it("keeps the authoritative sheet frame unchanged while editing a cell", () => {
+  const original = [["Part", "Units"], ["Reagent box", "103"]];
+  const frame = {
+    type: "canvas:update",
+    data: {
+      action: "present", component: "sheet", canvas_id: "sheet-revision",
+      revision_audit_id: "original-audit", title: "Sheet", data: original,
+    },
+  };
+  const { rerender } = render(<CanvasPanel lastMessage={frame} />);
+  fireEvent.change(screen.getByDisplayValue("103"), { target: { value: "108" } });
+  expect(original[1][1]).toBe("103");
+
+  rerender(<CanvasPanel lastMessage={{ ...frame, data: { ...frame.data } }} />);
+  expect(screen.getByDisplayValue("108")).toBeInTheDocument();
+  expect(screen.getByText("Unsaved changes — auto-saving…")).toBeInTheDocument();
 });
