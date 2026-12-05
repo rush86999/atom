@@ -1,0 +1,22 @@
+{
+  "observed_at_utc": "2026-12-05T10:41:51.096401+00:00",
+  "scope": "read-only SQLite and retained-input integrity checks",
+  "trials": {
+    "procurement": {
+      "source": "a083685cd3b8b621b38952b20a0cd608ef5d8345",
+      "database_matches_frozen_checkpoint": true,
+      "sqlite_quick_check": "ok",
+      "retained_input_hashes_checked": 0,
+      "first_response_eligible_at_utc": "2026-12-05T19:07:13.570631+00:00",
+      "response_submitted": false
+    },
+    "training": {
+      "source": "a083685cd3b8b621b38952b20a0cd608ef5d8345",
+      "database_matches_frozen_checkpoint": true,
+      "sqlite_quick_check": "ok",
+      "retained_input_hashes_checked": 6,
+      "first_response_eligible_at_utc": "2026-12-06T05:31:22.848929+00:00",
+      "response_submitted": false
+    }
+  }
+}
