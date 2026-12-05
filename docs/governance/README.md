@@ -253,7 +253,7 @@ response = service.check_permission(
 
 ### Enhanced Features
 - **VALIDATION_METRICS.md** - Performance validation
-- **[ATOM_ENHANCEMENT_PLAN.md](../../ATOM_ENHANCEMENT_PLAN.md)** - Research-based enhancements
+- **[Archived Atom enhancement plan](../../archive/root_files/ATOM_ENHANCEMENT_PLAN.md)** - Historical research proposals
 - **[Federation Identity](../guides/FEDERATION_INSTANCE_IDENTITY.md)** - Zero-trust identity
 
 ### Architecture
