@@ -198,3 +198,9 @@ The joint freight and procurement preview at `5b35cac52` additionally passed 18 
 
 
 **Cold-cache sample passed.** The exact #1226 source `2b91869a9` loaded public FastEmbed assets into an empty isolated cache and completed the real local sample against a new database at USD 232990.00. The emitted DOCX matched its recorded receipt digest. [Source-bound readback](../acceptance/evidence/sample-cold-cache-20261205/readback.json). This verifies local first use with network access for asset retrieval. Hosted checks, browser and Compose qualification remain separate.
+
+### Remaining invoice-draft review
+
+Compared the live #1035 file list and its `7361a156c` test names with main `6552bd609`. Keep the draft open. Main has a different reservation and review implementation in `backend/core/invoice_launch_attachment.py` and the stock invoice launch store. Its existing tests cover concurrent replay, owner scope, revoked authority, material drift, and recovery from server reservations. The stronger receipt response and scope assertions are already isolated at `8ff66214e`.
+
+The next comparison should map the draft's `test_invoice_launch_pending_review.py` cases onto the current `review_reserved_invoice_launch` entry point. The four draft cases assert reuse of a current pending review, refusal to reuse a foreign review, a renewed review after policy revision, and refusal of a foreign owner before new work. These are candidate behavior checks, with current coverage and results still to establish. For receipt projection, compare omission of an invalid run reference and exact literal-default scope semantics with the current route contract before porting assertions. Keep the existing authority model and preserve original evidence.
