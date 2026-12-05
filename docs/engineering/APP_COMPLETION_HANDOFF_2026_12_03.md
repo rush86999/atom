@@ -1777,3 +1777,29 @@ The completed 48-hour trial remains discoverable through its original draft #110
 [PR #1215](https://github.com/rush86999/atom/pull/1215) at `59a629f656cb82b047e756514727b2286e03c995` passed the served workflow editor in a fresh Chrome context. The Full profile and HTTP responses were controlled locally. The first transport response was lost, the page reloaded, and choosing a different owner produced zero new launch requests. Selecting the original owner then issued the second request using the same owner and key, showed the original assignment link, and cleared the pending browser request. Proof SHA-256 is `710edb06ca1e5432dde81d617be6d8f0ac3f7e8585de8d28706c1f7a7f3c306b`.
 
 Separate local route and store tests passed 8 checks, the editor suite passed 20, and TypeScript passed. The first browser attempt used the Core fallback and did not expose the editor. A second reached the selector but the development overlay intercepted the click. Both runs remain retained. The passing run used an explicit Full fixture and hid only the development overlay. The launch and lost response were simulated at the HTTP boundary. This does not qualify canonical login, a live provider or a real invoice send.
+
+### Current-main API latency baseline
+
+Seven scoped API benchmarks passed on main `c5c59390dae133987f5c80b14c28b4896eb5a1bd`. The run used Python 3.11 on a local macOS development machine, FastAPI TestClient, controlled identity, and isolated SQLite. Governance tests verified the expected outcome and scope before timing. All timings are per request in milliseconds.
+
+| Request | Measured rounds | Median | Maximum |
+| --- | ---: | ---: | ---: |
+| `test_health_check_latency` | 109 | 3.26 | 4.57 |
+| `test_agent_list_latency` | 85 | 4.40 | 5.91 |
+| `test_agent_get_latency` | 130 | 4.05 | 4.59 |
+| `test_governance_check_latency[default]` | 30 | 8.89 | 10.39 |
+| `test_governance_check_latency[benchmark-ws]` | 30 | 8.84 | 10.69 |
+| `test_health_check_readiness_latency` | 171 | 4.12 | 5.70 |
+| `test_large_agent_list_latency` | 98 | 7.12 | 277.84 |
+
+Reproduction from the backend directory with `TESTING=1`, a fresh SQLite `DATABASE_URL`, and `PYTHONPATH=.`:
+
+```sh
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3.11 -m pytest -c /dev/null --noconftest \
+  -p no:cacheprovider -p pytest_benchmark.plugin -p tests.controlled_network_guard \
+  --benchmark-json=/tmp/atom-api-latency.json \
+  tests/integration/performance/test_api_latency_benchmarks.py \
+  -k 'health_check or agent_list or agent_get or governance_check' -q
+```
+
+Benchmark JSON SHA-256: `757f3e780ecf63fa8c0ec563a66353e496cd1f0a5233e8acba6ed69666e8ca41`. The larger list had a 278 ms maximum despite its 7 ms median. Hosted throughput, cold starts, concurrent browser users, provider latency and comparative performance remain unmeasured.
