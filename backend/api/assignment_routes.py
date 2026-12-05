@@ -2170,7 +2170,7 @@ async def _advance_employee_work(
 
     deadline = time.monotonic() + max(0.0, float(deadline_seconds))
     rounds: List[Dict[str, Any]] = []
-    #: Repeat-task graduation route. Resolved once per advance from durable
+    #: Repeat-task graduation route. Resolved for each compiled revision from durable
     #: evidence; when a route is pinned it supersedes the caller/operator pin
     #: and dispatches strictly (exact route or failure). Otherwise the
     #: existing routing is untouched and the effect gate supervises.
@@ -2183,10 +2183,17 @@ async def _advance_employee_work(
     #: valid only for THIS advance's exact route and is never cached on the
     #: executor or consulted by a later/other request.
     route_authority: Any = None
+    route_plan_revision = None
+    operator_pin = provider_model
     for _ in range(max_rounds):
         record = executor.lifecycle.get_task(run_id) or {}
         assignment = record.get("assignment") or {}
-        if route_decision is None:
+        plan_revision = assignment.get("plan_revision")
+        if route_decision is None or plan_revision != route_plan_revision:
+            route_plan_revision = plan_revision
+            route_pin = None
+            route_authority = None
+            provider_model = operator_pin
             resolution = _resolve_assignment_graduation_route(
                 executor, run_id, record, llm)
             route_decision = resolution.get("decision")
@@ -2869,6 +2876,12 @@ async def _prepare_employee_objective(body, current_user, db):
         workload_scope=_registered_workload_scope(
             body.registered_task_id, body.objective),
     )
+    if body.registered_task_id and plan.get("workload_scope"):
+        from core.canvas_capability_service import employee_workload_intent
+
+        intent = employee_workload_intent(body.registered_task_id, body.objective)
+        if intent:
+            plan["provenance"]["registered_employee_work"] = intent
     # Server-owned compiled-work hold on the model-compiled plan (same
     # contract as the direct creation path).
     _bind_compiled_workload(plan, body.registered_task_id)

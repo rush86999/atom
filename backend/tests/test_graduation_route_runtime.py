@@ -3799,7 +3799,10 @@ def test_entry_point_marker_write_failure_keeps_log_applicability(
 
 def test_employee_benchmark_requires_compiled_local_assignment(monkeypatch):
     from core.canvas_capability_service import (
-        bind_compiled_registered_work, registered_workload_scope,
+        bind_adopted_employee_work,
+        bind_compiled_registered_work,
+        employee_workload_intent,
+        registered_workload_scope,
     )
     from core.employee_benchmark_evidence import registered_employee_assignment_workload
     from core.llm.graduation_route import assignment_workload_identity
@@ -3817,6 +3820,33 @@ def test_employee_benchmark_requires_compiled_local_assignment(monkeypatch):
         for adapter in ("workbook.read", "document.read", "quote.calculate",
                         "invoice.reconcile", "artifact.document")
     ]
+    intent = employee_workload_intent(task_id, scope["task_policy"])
+    assert intent
+    staged = {
+        "objective": scope["task_policy"],
+        "steps": steps[:2],
+        "provenance": {"registered_employee_work": intent},
+    }
+    bind_adopted_employee_work(staged)
+    assert assignment_workload_identity(staged) is None
+    assert not staged.get("workload_work")
+
+    staged["steps"] = steps
+    stale = {
+        **staged,
+        "provenance": {
+            "registered_employee_work": {**intent, "dataset_sha256": "old"},
+        },
+    }
+    bind_adopted_employee_work(stale)
+    assert assignment_workload_identity(stale) is None
+
+    bind_adopted_employee_work(staged)
+    assert assignment_workload_identity(staged) == scope
+    staged["steps"] = [*steps[:-1], {**steps[-1], "inputs": {"title": "Changed"}}]
+    bind_adopted_employee_work(staged)
+    assert assignment_workload_identity(staged) is None
+
     plan = {"workload_scope": scope, "steps": steps}
     missing = {**plan, "steps": steps[:-1]}
     bind_compiled_registered_work(missing, task_id)

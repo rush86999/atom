@@ -540,6 +540,36 @@ def bind_compiled_registered_work(plan: Any, task_id: Any) -> None:
     plan["workload_work"] = binding
 
 
+def employee_workload_intent(task_id: Any, objective: str) -> Optional[Dict[str, Any]]:
+    """Capture verified registration material without granting execution authority."""
+    wanted = str(task_id or "").strip()
+    if not wanted or _registered_assessment_workload(wanted) is not None:
+        return None
+    workload = _employee_assignment_workload(wanted)
+    if not workload or not _work_states_registered_task(workload["scope"], objective):
+        return None
+    return {
+        "task_id": wanted,
+        "scope": workload["scope"],
+        "dataset_sha256": workload["dataset_sha256"],
+    }
+
+
+def bind_adopted_employee_work(plan: Dict[str, Any]) -> None:
+    """Bind a first complete workload inside trusted work-request adoption."""
+    if plan.get("workload_work") or plan.get("workload_scope"):
+        return
+    intent = (plan.get("provenance") or {}).get("registered_employee_work")
+    if not isinstance(intent, Mapping):
+        return
+    task_id = intent.get("task_id")
+    current = employee_workload_intent(task_id, str(plan.get("objective") or ""))
+    if current is None or current != intent:
+        return
+    plan["workload_scope"] = current["scope"]
+    bind_compiled_registered_work(plan, task_id)
+
+
 def assessment_review_policy() -> str:
     raw = (os.getenv("ATOM_ASSESSMENT_REVIEW_POLICY") or _REVIEW_POLICY_ALWAYS)
     value = raw.strip().lower()

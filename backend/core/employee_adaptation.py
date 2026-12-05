@@ -2270,6 +2270,7 @@ def adopt_adaptation(
         patch["patch_id"] = f"{patch.get('patch_id')}-{observation_digest}"
         result = apply_plan_patch(
             lifecycle, run_id, patch,
+            bind_employee_work=True,
             rationale=rationale or (
                 f"adapted work {request_id}: {normalized.reason[:300]}"))
         return {

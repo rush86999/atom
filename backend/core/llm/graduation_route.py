@@ -249,6 +249,10 @@ def assignment_workload_identity(assignment: Any) -> Any:
     if raw is None:
         return None
     binding = assignment.get("workload_work")
+    intent = (assignment.get("provenance") or {}).get("registered_employee_work")
+    if intent and (not isinstance(binding, Mapping)
+                   or "employee_dataset_sha256" not in binding):
+        return None
     if isinstance(binding, Mapping) and "employee_dataset_sha256" in binding:
         from core.canvas_capability_service import compiled_work_contract
 
