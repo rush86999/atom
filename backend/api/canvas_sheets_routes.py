@@ -2,7 +2,7 @@
 import logging
 from typing import Any, Dict, List, Optional
 from fastapi import Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from core.base_routes import BaseAPIRouter
@@ -39,6 +39,7 @@ class AddChartRequest(BaseModel):
     chart_type: str
     data_range: str
     title: str = ""
+    operation_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
 
 
 def _raise_service_error(result: Dict[str, Any], default_code: str, default_message: str) -> None:
@@ -99,7 +100,8 @@ async def add_chart(canvas_id: str, request: AddChartRequest, current_user: User
         user_id=current_user.id,
         chart_type=request.chart_type,
         data_range=request.data_range,
-        title=request.title
+        title=request.title,
+        **({"operation_id": request.operation_id} if request.operation_id is not None else {}),
     )
     if not result.get("success"):
         _raise_service_error(

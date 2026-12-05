@@ -112,6 +112,7 @@ function unconfirmedError(data: unknown, status?: number): CanvasAuditSaveError 
 interface CanvasAuditTransportOptions {
     retype?: boolean;
     expectedPriorAuditId?: string;
+    operationId?: string;
 }
 
 interface CanvasAuditTransportResult {
@@ -149,6 +150,9 @@ async function putCanvasAudit(
             // it from counters or normalize its value.
             (options.expectedPriorAuditId !== undefined
                 ? `&expected_prior_audit_id=${encodeURIComponent(options.expectedPriorAuditId)}`
+                : "") +
+            (options.operationId !== undefined
+                ? `&operation_id=${encodeURIComponent(options.operationId)}`
                 : ""),
             JSON.stringify(content),
             {
@@ -203,6 +207,20 @@ export async function saveCanvasAudit(
     throw unconfirmedError(result.data, result.status);
 }
 
+function checkedReceipt(
+    data: unknown, canvasId: string, status?: number, expectedOperationId?: string,
+): CanvasAuditReceipt {
+    const body = asRecord(data);
+    const auditId = opaqueIdentity(body?.audit_id);
+    const operationId = opaqueIdentity(body?.operation_id);
+    if ((status !== undefined && (status < 200 || status >= 300))
+        || !isVerifiedResponse(body, canvasId) || auditId === undefined
+        || (expectedOperationId !== undefined && operationId !== expectedOperationId)) {
+        throw unconfirmedError(data, status);
+    }
+    return operationId === undefined ? { auditId } : { auditId, operationId };
+}
+
 /**
  * Stricter canvas audit save that returns the server's canonical receipt.
  * Returns null only for the genuine legacy-artifact 404; a verified
@@ -216,25 +234,37 @@ export async function saveCanvasAuditReceipt(
     options: {
         retype?: boolean;
         expectedPriorAuditId?: string;
+        recoverUnconfirmed?: boolean;
     } = {}
 ): Promise<CanvasAuditReceipt | null> {
-    const result = await putCanvasAudit(canvasId, canvasType, title, content, options);
-    if (result === null) return null;
-
-    if (!result.verified) {
-        throw unconfirmedError(result.data, result.status);
+    let operationId: string | undefined;
+    if (options.recoverUnconfirmed) {
+        if (!options.expectedPriorAuditId || !globalThis.crypto?.getRandomValues) {
+            throw new CanvasAuditSaveError();
+        }
+        const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+        operationId = `web-canvas-${Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")}`;
     }
 
-    const body = asRecord(result.data);
-    const auditId = opaqueIdentity(body?.audit_id);
-    if (auditId === undefined) {
-        // Stricter receipt path: a verified response without an exact,
-        // non-empty audit_id is unconfirmed.
-        throw unconfirmedError(result.data, result.status);
+    try {
+        const result = await putCanvasAudit(canvasId, canvasType, title, content, { ...options, operationId });
+        if (result === null) return null;
+        return checkedReceipt(result.data, canvasId, result.status, operationId);
+    } catch (error) {
+        const status = errorStatus(error);
+        if (!operationId || (status !== undefined && status >= 400 && status < 500)) {
+            throw error;
+        }
+        try {
+            // Read the original operation once; never resend the edit.
+            const { apiClient } = await import("@/lib/api");
+            const recovered = await apiClient.get(
+                `/api/canvas/${encodeURIComponent(canvasId)}/update-operations/${encodeURIComponent(operationId)}`,
+                { retry: false },
+            );
+            return checkedReceipt(recovered.data, canvasId, recovered.status, operationId);
+        } catch {
+            throw error;
+        }
     }
-
-    const operationId = opaqueIdentity(body?.operation_id);
-    return operationId === undefined
-        ? { auditId }
-        : { auditId, operationId };
 }

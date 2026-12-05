@@ -143,27 +143,23 @@ response = service.check_permission(
 
 ---
 
-## 📊 Performance Metrics
+## 📊 Performance Targets
 
-### Foundation (Original)
+| Metric | Design target |
+|---|---|
+| Cached governance check | <10 ms |
+| Agent resolution | <50 ms |
+| Cache hit rate | >90% |
+| Cache throughput | >5,000 ops/s |
+| Enhanced decision latency | P50 <10 ms, P95 <50 ms |
+| Human intervention rate | <5% |
+| Policy evaluation | <100 ms |
 
-| Metric | Target | Current |
-|--------|--------|---------|
-| Governance check (cached) | <10ms | 0.027ms P99 ✅ |
-| Agent resolution | <50ms | 0.084ms avg ✅ |
-| Cache hit rate | >90% | 95% ✅ |
-| Cache throughput | >5k ops/s | 616k ops/s ✅ |
+The [cache benchmark](../../scripts/benchmark_governance.py) measures only
+in-memory hits and misses. API latency, workload hit rate, and intervention
+rate require separate measurements. See `VALIDATION_METRICS.md` for the
+validation framework.
 
-### Enhanced (2026)
-
-| Metric | Target | Status |
-|--------|--------|--------|
-| Decision Latency P50 | <10ms | ✅ Tests passing |
-| Decision Latency P95 | <50ms | ✅ Tests passing |
-| Human Intervention Rate | <5% operational | ✅ Framework ready |
-| Policy Evaluation | <100ms | ✅ Tests passing |
-
-See VALIDATION_METRICS.md for complete validation framework.
 
 ---
 

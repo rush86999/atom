@@ -14,6 +14,8 @@ import shutil
 import uuid
 from pathlib import Path
 from datetime import datetime, timedelta
+from functools import lru_cache
+from tempfile import TemporaryDirectory
 
 import pytest
 from fastapi import FastAPI
@@ -56,6 +58,19 @@ from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 
 
+@lru_cache(maxsize=1)
+def _empty_assignment_schema():
+    """Cache a blank database image for this fixture and its importers."""
+    with TemporaryDirectory(prefix="assignment-schema-") as directory:
+        path = Path(directory) / "routes.db"
+        engine = create_engine(f"sqlite:///{path}")
+        try:
+            Base.metadata.create_all(engine)
+        finally:
+            engine.dispose()
+        return path.read_bytes()
+
+
 @pytest.fixture()
 def route_env(tmp_path, monkeypatch):
     monkeypatch.setenv(
@@ -63,8 +78,9 @@ def route_env(tmp_path, monkeypatch):
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
     monkeypatch.setenv("ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS", "1")
     monkeypatch.setenv("ATOM_ASSIGNMENT_INTERNAL_FIXTURE_ROOT", str(tmp_path))
-    engine = create_engine(f"sqlite:///{tmp_path}/routes.db")
-    Base.metadata.create_all(engine)
+    path = tmp_path / "routes.db"
+    path.write_bytes(_empty_assignment_schema())
+    engine = create_engine(f"sqlite:///{path}")
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     db = factory()
     users = {
@@ -5106,15 +5122,16 @@ def test_no_suitable_reasoning_route_is_durable_and_business_safe(
         "cancelled")
 
 
-@pytest.mark.parametrize("item, confirmed, expected, mailbox", [
-    ("SC-1", "10.00", "131.25", False),
-    ("SC-1", "10.00", "131.25", True),
-    ("SC-1", "91.00", None, False),
-    ("SC-01", "10.00", None, False),
-    ("SC-1", "Supplier confirms USD 10.00 per unit", None, False),
+@pytest.mark.parametrize("item, confirmed, expected, mailbox, restart", [
+    ("SC-1", "10.00", "131.25", False, False),
+    ("SC-1", "10.00", "131.25", False, True),
+    ("SC-1", "10.00", "131.25", True, False),
+    ("SC-1", "91.00", None, False, False),
+    ("SC-01", "10.00", None, False, False),
+    ("SC-1", "Supplier confirms USD 10.00 per unit", None, False, False),
 ])
 def test_reviewed_quote_binds_confirmed_supplier_price(
-        route_env, tmp_path, monkeypatch, request, item, confirmed, expected, mailbox):
+        route_env, tmp_path, monkeypatch, request, item, confirmed, expected, mailbox, restart):
     import docx
 
     from core.employee_adaptation import WorkAdaptationProposal
@@ -5315,13 +5332,35 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert ambiguous_lead.status_code == 200, ambiguous_lead.text
         assert ambiguous_lead.json()["conflict"]
         assert active_wait() == lead_wait
-        lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json={
-            "response": "7 business days", "source": "named supplier contact", "reply_id": "supplier-confirmed-lead",
-        })
-        assert lead.status_code == 200, lead.text
+        lead_reply = {
+            "response": "7 business days", "source": "named supplier contact",
+            "reply_id": "supplier-confirmed-lead",
+        }
+        if restart:
+            import os
+            from tests.test_task_wait_process_recovery import _spawn
+
+            before = lifecycle.get_assignment(run_id)
+            price_step, = (
+                step for step in before["steps"]
+                if (step.get("external_response") or {}).get("correlation_id") == price_wait
+            )
+            saved_price = price_step["external_response"]
+            (tmp_path / "supplier-quote-resume.json").write_text(json.dumps({
+                "correlation_id": lead_wait, "reply": lead_reply,
+                "request": requests[-1].model_dump(mode="json"),
+            }))
+            child, report, _ = _spawn(tmp_path, "quote-lead-reply", run_id=run_id)
+            assert child.returncode == 0, child.stderr
+            assert report["pid"] != os.getpid()
+            assert report["status_code"] == 200, report
+            assert report["adaptation_calls"] == ["quote_calculation"], report
+        else:
+            lead = client.post(f"/api/assignments/{run_id}/responses/{lead_wait}", json=lead_reply)
+            assert lead.status_code == 200, lead.text
     final = lifecycle.get_assignment(run_id)
     quote = next((step for step in final["steps"] if step["adapter"] == "quote.calculate"), None)
-    assert called == ["await_evidence", "await_evidence", "quote_calculation"]
+    assert called == ["await_evidence", "await_evidence"] + ([] if restart else ["quote_calculation"])
     assert quote is not None
     if expected is None:
         assert quote["status"] == "waiting"
@@ -5340,18 +5379,40 @@ def test_reviewed_quote_binds_confirmed_supplier_price(
         assert receipt["correlation_id"] == price_wait
         assert receipt["item_id"] == item
         assert receipt["material_sha256"]
+        if restart:
+            assert receipt["material_sha256"] == saved_price["material_sha256"]
+            assert receipt["reply_id"] == saved_price["reply_id"]
         lead_receipt, = quote["result"]["calculation_receipt"][
             "confirmed_supplier_lead_times"]
         assert lead_receipt["correlation_id"] == lead_wait
         assert lead_receipt["lead_time"] == "7 business days"
         deliverable, = final["deliverables"]
-        document = docx.Document(deliverable["artifact_path"])
-        contents = "\n".join(paragraph.text for paragraph in document.paragraphs)
+        quote_document = docx.Document(deliverable["artifact_path"])
+        contents = "\n".join(paragraph.text for paragraph in quote_document.paragraphs)
         assert "Lead time for SC-1: 7 business days" in contents
         assert "131.25 USD" in contents
         assert "landed_cost" not in contents
         assert "supplier-confirmed-lead" not in contents
 
+        # A sender can miss the acknowledgement after the quote is durable.
+        # Retrying that last reply must leave the same document and receipt.
+        artifact = Path(deliverable["artifact_path"])
+        original_bytes = artifact.read_bytes()
+        if mailbox:
+            assert observe(lead_token, "supplier-lead", "7 business days", supplier) == "already_applied"
+        else:
+            replay = client.post(
+                f"/api/assignments/{run_id}/responses/{lead_wait}", json=lead_reply)
+            assert replay.status_code == 200, replay.text
+            assert replay.json()["status"] == "already_applied"
+        reloaded = lifecycle.get_assignment(run_id)
+        assert reloaded["status"] == "completed"
+        assert reloaded["deliverables"] == [deliverable]
+        replayed_quote, = (
+            step for step in reloaded["steps"] if step["adapter"] == "quote.calculate")
+        assert replayed_quote["result"] == quote["result"]
+        assert artifact.read_bytes() == original_bytes
+        assert called == ["await_evidence", "await_evidence"] + ([] if restart else ["quote_calculation"])
 
 @pytest.mark.parametrize("value,expected", [("11.40", "120.50"), ("0", "106.25")])
 def test_quote_waits_for_owner_freight_and_resumes_original(

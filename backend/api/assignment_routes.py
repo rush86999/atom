@@ -3660,11 +3660,22 @@ async def add_assignment_source(
         and (bool(question_ids) or recovered_replay))
     if should_continue:
         try:
-            llm = _employee_llm(current_user, db)
-            continuation_rounds = await _advance_employee_work(
-                executor, run_id, llm, max_rounds=1,
-                deadline_seconds=180.0,
-                provider_model=_employee_provider_model())
+            async def continue_work():
+                llm = _employee_llm(current_user, db)
+                return await _advance_employee_work(
+                    executor, run_id, llm, max_rounds=1,
+                    deadline_seconds=180.0,
+                    provider_model=_employee_provider_model())
+
+            # Once all questions are settled, source delivery and startup
+            # compete for the same accepted-evidence continuation claim.
+            if (provenance.get("started_from") == "employee_objective"
+                    and not open_after):
+                outcome = await executor._recover_accepted_evidence(
+                    run_id, continue_work=continue_work)
+                continuation_rounds = (outcome or {}).get("rounds", [])
+            else:
+                continuation_rounds = await continue_work()
             status = executor.status(run_id)
         except Exception as exc:  # noqa: BLE001 — source add already durable
             continuation_rounds = [{

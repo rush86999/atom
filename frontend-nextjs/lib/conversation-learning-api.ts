@@ -39,6 +39,8 @@ export interface LearningReview {
   review_ready: boolean;
   proposed_lesson: string;
   commercial_terms?: LearningCommercialTerms | null;
+  evidence_screen?: Partial<Record<LearningCommercialTermKey,
+    "matches_source" | "conflicts_with_source" | "unresolved">>;
   where_it_applies: {
     applies_to: string[];
     context: Record<string, unknown>;

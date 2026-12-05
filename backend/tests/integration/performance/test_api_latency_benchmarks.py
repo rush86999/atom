@@ -9,7 +9,7 @@ Target Metrics:
 - Health check <10ms P50 (liveness probe must be instant)
 - Agent list <100ms P50 (agent listing)
 - Agent get <50ms P50 (single agent fetch)
-- Governance check <20ms P50 (cached governance checks)
+- Governance action decision <20ms P50 (Personal Edition SQLite fixture)
 - Workflow execute <200ms P50 (workflow initiation)
 - Canvas create <100ms P50 (canvas creation)
 - Episode list <100ms P50 (episode listing)
@@ -48,12 +48,14 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def scoped_agent_benchmark(tmp_path, monkeypatch):
+def scoped_agent_benchmark(tmp_path, monkeypatch, request):
     """Exercise the real Agents API with one controlled identity and SQLite store."""
+    workspace_id = getattr(request, "param", "benchmark-ws")
+    tenant_id = "default" if workspace_id == "default" else "benchmark-tenant"
     engine = create_engine(f"sqlite:///{tmp_path / 'agent-latency.db'}")
     Base.metadata.create_all(engine)
     actor = User(
-        id="benchmark-reader", tenant_id="benchmark-tenant", workspace_id="benchmark-ws",
+        id="benchmark-reader", tenant_id=tenant_id, workspace_id=workspace_id,
         email="reader@example.test", first_name="Benchmark", last_name="Reader",
         role="member", status="active", is_active=True,
     )
@@ -61,9 +63,9 @@ def scoped_agent_benchmark(tmp_path, monkeypatch):
     small_ids = {f"benchmark-agent-{i:03}" for i in range(10)}
     with Session(engine, expire_on_commit=False) as db:
         db.add_all([
-            Tenant(id="benchmark-tenant", name="Benchmark", subdomain="benchmark"),
-            Workspace(id="benchmark-ws", name="Benchmark", tenant_id="benchmark-tenant"),
-            Workspace(id="benchmark-peer", name="Peer", tenant_id="benchmark-tenant"),
+            Tenant(id=tenant_id, name="Benchmark", subdomain="benchmark"),
+            Workspace(id=workspace_id, name="Benchmark", tenant_id=tenant_id),
+            Workspace(id="benchmark-peer", name="Peer", tenant_id=tenant_id),
             actor,
         ])
         db.add_all([
@@ -71,8 +73,8 @@ def scoped_agent_benchmark(tmp_path, monkeypatch):
                 id=agent_id, name=agent_id, description="Latency fixture",
                 category="small-benchmark" if agent_id in small_ids else "benchmark",
                 module_path="agents.benchmark", class_name="BenchmarkAgent",
-                status="student", capabilities=[], tenant_id="benchmark-tenant",
-                workspace_id="benchmark-ws", configuration={}, enabled=True,
+                status="student", capabilities=[], tenant_id=tenant_id,
+                workspace_id=workspace_id, configuration={}, enabled=True,
             )
             for agent_id in sorted(visible_ids)
         ])
@@ -80,9 +82,26 @@ def scoped_agent_benchmark(tmp_path, monkeypatch):
             id="benchmark-peer-agent", name="Peer agent", description="Scoped negative",
             category="small-benchmark", module_path="agents.benchmark",
             class_name="BenchmarkAgent", status="student", capabilities=[],
-            tenant_id="benchmark-tenant", workspace_id="benchmark-peer",
+            tenant_id=tenant_id, workspace_id="benchmark-peer",
             configuration={}, enabled=True,
         ))
+        if hasattr(request, "param"):
+            db.add(Tenant(
+                id="benchmark-other-tenant", name="Other", subdomain="benchmark-other"))
+            db.add_all([
+                AgentRegistry(
+                    id=agent_id, name=agent_id, description="Governance fixture", category="governance-benchmark",
+                    module_path="agents.benchmark", class_name="BenchmarkAgent",
+                    status=status, capabilities=[], tenant_id=owner_tenant,
+                    workspace_id=owner_workspace, configuration={}, enabled=True,
+                )
+                for agent_id, status, owner_tenant, owner_workspace in (
+                    ("benchmark-own-autonomous", "autonomous", tenant_id, workspace_id),
+                    ("benchmark-shared-student", "student", tenant_id, None),
+                    ("benchmark-shared-autonomous", "autonomous", tenant_id, None),
+                    ("benchmark-other-tenant-agent", "student", "benchmark-other-tenant", workspace_id),
+                )
+            ])
         db.commit()
 
     def session():
@@ -91,6 +110,8 @@ def scoped_agent_benchmark(tmp_path, monkeypatch):
 
     monkeypatch.setitem(app.dependency_overrides, get_db, session)
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
+    monkeypatch.setattr(
+        "api.agent_governance_routes.get_db_session", lambda: Session(engine))
     client = TestClient(app)
     try:
         yield client, small_ids, visible_ids
@@ -149,44 +170,48 @@ class TestAPILatency:
         benchmark(get_agent)
 
     @pytest.mark.benchmark(group="api-latency")
-    def test_governance_check_latency(self, benchmark):
-        """
-        Benchmark governance check endpoint with cached data.
+    @pytest.mark.parametrize("scoped_agent_benchmark", ["default", "benchmark-ws"], indirect=True)
+    def test_governance_check_latency(self, benchmark, scoped_agent_benchmark):
+        """Time real, successful governance decisions in the default and named workspaces."""
+        client, _, _ = scoped_agent_benchmark
+        agent_id = "benchmark-agent-000"
 
-        Target: <20ms P50 (cached governance checks)
-        Endpoint: POST /api/v1/governance/check-permission
-        Setup: Pre-populate governance cache
-        Verify: 200 response with permission result
-        """
-        from fastapi.testclient import TestClient
-        from core.governance_cache import GovernanceCache
-
-        # Pre-populate governance cache
-        cache = GovernanceCache(max_size=1000, ttl_seconds=60)
-        cache.set(
-            agent_id="test_agent",
-            action_type="test_action",
-            data={"allowed": True, "maturity_level": "AUTONOMOUS"}
-        )
-
-        client = TestClient(app)
-
-        def check_permission():
-            # Use agent-governance endpoint
+        def decide(action_type, target=agent_id):
             response = client.post(
-                "/api/agent-governance/check-permission",
-                json={
-                    "agent_id": "test_agent",
-                    "action": "test_action",
-                    "action_complexity": 1
-                }
-            )
-            # Accept 200 or 404 (endpoint may not exist yet)
-            assert response.status_code in [200, 404, 422]
-            return response
+                "/api/agent-governance/enforce-action",
+                json={"agent_id": target, "action_type": action_type})
+            assert response.status_code == 200, response.text
+            return response.json()
 
-        result = benchmark(check_permission)
-        assert result.status_code in [200, 404, 422]
+        denied = decide("delete")
+        assert denied["proceed"] is False
+        assert denied["status"] == "BLOCKED"
+        assert denied["agent_status"] == "student"
+        missing = decide("search", "benchmark-missing-agent")
+        assert missing["proceed"] is False
+        assert "agent_status" not in missing
+        for target in ("benchmark-peer-agent", "benchmark-other-tenant-agent"):
+            assert decide("search", target) == {**missing, "reason": f"Agent {target} not found"}
+
+        own_autonomous = decide("search", "benchmark-own-autonomous")
+        assert own_autonomous["status"] == "APPROVED"
+        assert own_autonomous["proceed"] is True
+        assert own_autonomous["agent_status"] == "autonomous"
+        shared_student = decide("search", "benchmark-shared-student")
+        assert shared_student["status"] == "APPROVED"
+        assert shared_student["proceed"] is True
+        # Shared visibility does not supply the exact local autonomous guardrail scope.
+        shared_autonomous = decide("search", "benchmark-shared-autonomous")
+        assert shared_autonomous["status"] == "BLOCKED_BY_GUARDRAIL"
+        assert shared_autonomous["proceed"] is False
+
+        def allowed_read():
+            outcome = decide("search")
+            assert outcome["proceed"] is True
+            assert outcome["status"] == "APPROVED"
+            assert outcome["agent_status"] == "student"
+
+        benchmark.pedantic(allowed_read, rounds=30, iterations=1, warmup_rounds=3)
 
     @pytest.mark.benchmark(group="api-latency")
     def test_workflow_execute_latency(self, benchmark, db_session):

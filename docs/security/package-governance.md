@@ -378,17 +378,10 @@ curl -X POST http://localhost:8001/api/packages/unban \
 
 ## Cache Performance
 
-Package governance uses GovernanceCache for <1ms permission lookups.
-
-### Performance Metrics
-
-| Metric | Value | Notes |
-|--------|-------|-------|
-| Cache hit (P50) | ~0.027ms | 27 microseconds |
-| Cache hit (P99) | ~0.1ms | 100 microseconds |
-| Cache miss | ~0.084ms average | DB query + cache set |
-| Cache hit rate | >95% | Most checks cached |
-| Cache throughput | 616k ops/s | Measured on production hardware |
+Package governance uses `GovernanceCache` to reuse recent permission lookups.
+The [cache benchmark](../../scripts/benchmark_governance.py) exercises
+in-memory lookups. Package-policy evaluation, database misses, and observed
+hit rate require a representative package workload.
 
 ### Cache Configuration
 

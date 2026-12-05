@@ -66,7 +66,7 @@ Both **Atom** and **OpenClaw** are open-source, self-hosted AI agent platforms d
 |---------|------|----------|
 | **Memory Type** | ✨ **Enhanced Episodic Memory** (POMDP Framework) | Persistent Markdown files |
 | **Storage** | ✅ Hybrid: Hot (PostgreSQL) + Cold (LanceDB) with consolidation | Local filesystem (Markdown) |
-| **Retrieval Modes** | ✅ Temporal (~10ms), Semantic (~50-100ms), Sequential, Contextual | File-based search |
+| **Retrieval Modes** | ✅ Temporal, Semantic, Sequential, Contextual | File-based search |
 | **Learning Framework** | ✅ GEA (Group-Evolving Agents) + POMDP write-manage-read loop | ✅ Self-improving (writes own skills) |
 | **POMDP Memory** | ✅ **NEW 2026**: Write-manage-read loop with observation/action spaces, reward functions | ❌ N/A |
 | **Memory Consolidation** | ✅ **NEW 2026**: Offline processing (inspired by human sleep) | ❌ N/A |
@@ -174,17 +174,11 @@ Both **Atom** and **OpenClaw** are open-source, self-hosted AI agent platforms d
 
 ### Performance & Scalability
 
-| Metric | Atom | OpenClaw |
-|--------|------|----------|
-| **Governance Check Latency** | <1ms (cached), P99: 0.027ms | N/A |
-| **Agent Resolution** | <50ms average, 0.084ms via cache | N/A |
-| **Episode Creation** | <5s | N/A |
-| **Retrieval (Temporal)** | ~10ms | N/A |
-| **Retrieval (Semantic)** | ~50-100ms | N/A |
-| **Cache Throughput** | 616k ops/s | N/A |
-| **Browser Session Creation** | <5s avg | ~1-2s avg |
+The [Atom cache benchmark](../../scripts/benchmark_governance.py) measures
+in-memory governance cache lookups. A performance comparison requires the
+same task, hardware, configuration and measurement procedure on both
+platforms. This guide provides a qualitative comparison.
 
-**Note**: OpenClaw does not publish comparable benchmarks. Performance depends on Node.js runtime and local I/O.
 
 ---
 
@@ -223,7 +217,7 @@ Both **Atom** and **OpenClaw** are open-source, self-hosted AI agent platforms d
 | **Migrations** | ✅ Alembic version control | ❌ N/A |
 | **Background Processing** | ✅ RQ (Redis Queue) for scheduled jobs | ❌ No task queue |
 | **Test Suite** | ✅ 495+ tests (unit, integration, E2E, bug discovery), 99%+ pass rate | ⚠️ Community tests |
-| **E2E Test Infrastructure** | ✅ Playwright Python 1.58.0, API-first auth (10-100x faster), worker isolation | ❌ No E2E framework |
+| **E2E Test Infrastructure** | ✅ Playwright Python 1.58.0, API-first auth, worker isolation | ❌ No E2E framework |
 | **Bug Discovery** | ✅ Automated fuzzing (atheris), mutation testing (mutmut), chaos engineering | ❌ Manual testing |
 | **Stress Testing** | ✅ k6 load testing (10/50/100 concurrent users), network simulation | ❌ No stress tests |
 
@@ -255,7 +249,7 @@ All 5 phases of the 2026 Enhancement Plan have been successfully implemented:
 | **Pass Rate** | ✅ 99%+ (core functionality), <0.1% failures (test config issues) | N/A |
 | **Bug Fixes** | ✅ ✨ **7 bugs fixed and committed** during June 2026 bug hunt | N/A |
 | **Test Coverage** | ✅ 36.7% overall (expanding), 60-70% for critical services | N/A |
-| **E2E Testing** | ✅ 486 E2E test functions with API-first auth (10-100x faster) | ⚠️ Manual testing |
+| **E2E Testing** | ✅ 486 E2E test functions with API-first auth | ⚠️ Manual testing |
 | **Property-Based Testing** | ✅ Hypothesis framework for invariants (66+ invariants) | ❌ No property tests |
 | **Fuzzing & Chaos** | ✅ AI-enhanced bug discovery (atheris, mutmut, locust) | ❌ No automated fuzzing |
 | **Stress Testing** | ✅ k6 load testing (10/50/100 concurrent users), network simulation | ⚠️ Manual load testing |
@@ -293,10 +287,10 @@ All 5 phases of the 2026 Enhancement Plan have been successfully implemented:
 |---------|------|----------|
 | **E2E Test Framework** | ✅ Playwright Python 1.58.0 with pytest-playwright | ❌ No E2E framework |
 | **Test Coverage** | ✅ 486 E2E test functions (AUTH-01 to AUTH-07, AGNT-01 to AGNT-08) | ⚠️ Manual testing |
-| **Authentication Speed** | ✅ API-first auth (JWT tokens in localStorage, 10-100x faster than UI login) | ⚠️ UI-based login |
+| **Authentication Speed** | ✅ API-first auth (JWT tokens in localStorage) | ⚠️ UI-based login |
 | **Database Isolation** | ✅ Worker-based isolation for parallel test execution | ❌ No isolation |
 | **Test Fixtures** | ✅ Comprehensive fixture suite (auth, database, API, factory) | ⚠️ Basic fixtures |
-| **Parallel Execution** | ✅ pytest-xdist for 2-4x faster test runs | ⚠️ Sequential execution |
+| **Parallel Execution** | ✅ pytest-xdist for parallel test runs | ⚠️ Sequential execution |
 | **Page Object Model** | ✅ Maintainable UI abstractions (LoginPage, DashboardPage, ChatPage) | ❌ No POM |
 
 **Documentation**: E2E Testing Guide

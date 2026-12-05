@@ -558,15 +558,16 @@ from core.governance_cache import get_governance_cache
 
 cache = get_governance_cache()
 
-# Cached check (<1ms)
-allowed = cache.is_allowed(agent_id, action_type)
+# Read the cached result
+cached = cache.get(agent_id, action_type)
 ```
 
-**Metrics:**
-- Cache hit rate: 95%+
-- Average lookup time: <1ms
-- P99 latency: 0.027ms
-- Throughput: 616k ops/s
+The [cache benchmark](../../scripts/benchmark_governance.py) measures
+warm hits and empty-cache misses in memory. On main `ddb606810`,
+five batches of 200,000 warm hits on Darwin x86_64 with Python 3.14.7
+produced a median of 2.03 million lookups/s. The p99 across 2,000
+sampled calls was 667 ns, including timer overhead. Workload hit rate,
+cold startup, database checks and API latency require separate measurements.
 
 ---
 

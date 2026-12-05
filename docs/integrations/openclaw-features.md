@@ -291,16 +291,11 @@ Atom implements OpenClaw-inspired features with significant enhancements, includ
 - System alerts
 - Notification channels (Android)
 
-## Performance Comparison
+## Performance Measurement
 
-| Metric | OpenClaw | Atom | Improvement |
-|--------|----------|------|-------------|
-| Agent routing | N/A | 0.084ms avg | New feature |
-| Governance check | N/A | 0.027ms P99 | New feature |
-| Chat streaming | ~50ms | ~1ms avg | 50x faster |
-| Episode retrieval | File-based | ~10-100ms | Much faster |
-| Cache hit rate | N/A | 95% | New feature |
-| Cache throughput | N/A | 616k ops/s | New feature |
+Use the [Atom cache benchmark](../../scripts/benchmark_governance.py) for
+in-memory governance cache measurements. Streaming, episode retrieval and
+agent routing require separate, matched workloads for each platform.
 
 ## Architecture Comparison
 
@@ -319,7 +314,7 @@ Mobile App ←→ Backend (FastAPI)
     ↓               ↓
 Menu Bar App   PostgreSQL (Hot) + LanceDB (Cold)
     ↓               ↓
-WebSocket     Governance Cache (<1ms)
+WebSocket     Governance Cache
 ```
 
 ## Advantages Over OpenClaw
@@ -328,26 +323,14 @@ WebSocket     Governance Cache (<1ms)
 2. **Episodic Memory**: Advanced retrieval, graduation framework
 3. **Canvas Presentations**: Interactive, governed, customizable
 4. **Governance First**: Every action attributable and governable
-5. **Performance**: Sub-millisecond operations, high throughput
+5. **Performance measurement**: A reproducible governance cache benchmark
 6. **Browser Automation**: CDP integration, governed access
 7. **Real-Time Guidance**: Live progress, error resolution
 8. **Enhanced Feedback**: A/B testing, analytics, promotion
 
-## Conclusion
+## Release Scope
 
-Atom achieves full OpenClaw feature parity while adding significant enhancements:
-
-- **7 major new features** not in OpenClaw
-- **50x faster** streaming performance
-- **Sub-millisecond** governance operations
-- **Advanced** episodic memory with graduation
-- **Comprehensive** governance and audit trail
-- **Production-ready** mobile and menu bar apps
-
-Atom is not just an OpenClaw clone—it's a next-generation AI automation platform with enterprise-grade governance, memory, and scalability.
-
----
-
-**Last Updated**: February 5, 2026
-**Status**: ✅ Complete Feature Parity + Enhancements
-**Documentation**: Comprehensive and complete
+See the [feature matrix](../reference/FEATURE_MATRIX.md) for verified Atom
+capabilities and their operating boundaries. This guide describes selected
+integration and architecture differences. Mobile and menu bar apps have
+separate qualification requirements.

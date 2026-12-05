@@ -350,7 +350,8 @@ def _current_reference_lessons(
     intact for review; this filter controls work-time consumption only.
     """
     stale_ids = (_reference_bound_stale_ids(db, lessons)
-                 | _native_source_stale_ids(db, lessons))
+                 | _native_source_stale_ids(db, lessons)
+                 | _screened_email_stale_ids(db, lessons))
     return [entry for entry in lessons
             if not _lesson_revalidation_required(entry)
             and str(entry.get("id") or "") not in stale_ids]
@@ -378,6 +379,40 @@ def _native_source_stale_ids(
                     tenant_id=key[3], source_revision=key[4])
             except Exception as exc:  # unavailable source cannot certify guidance
                 logger.debug("Native teaching source unavailable (%s)", type(exc).__name__)
+                checked[key] = False
+        if not checked[key]:
+            stale.add(str(entry.get("id") or ""))
+    return stale
+
+
+def _screened_email_stale_ids(
+    db: Session, lessons: Sequence[Dict[str, Any]],
+) -> set:
+    """Withhold screened email guidance when its bound statement is stale."""
+    from core.conversation_learning import screened_email_statement_is_current
+
+    stale = set()
+    checked = {}
+    for entry in lessons:
+        details = entry.get("details")
+        learning = details.get("conversation_learning") if isinstance(details, dict) else None
+        if not isinstance(learning, dict) or "screened_email_statement" not in learning:
+            continue
+        statement = learning.get("screened_email_statement")
+        statement = statement if isinstance(statement, dict) else {}
+        scope = tuple(str(learning.get(field) or "") for field in (
+            "source_owner_id", "thread_id", "workspace_id", "tenant_id"))
+        version = tuple(str(statement.get(field) or "") for field in (
+            "message_id", "revision", "authored_sha256"))
+        key = scope + version
+        if key not in checked:
+            try:
+                checked[key] = screened_email_statement_is_current(
+                    db, owner_id=key[0], thread_id=key[1], workspace_id=key[2],
+                    tenant_id=key[3], message_id=key[4], revision=key[5],
+                    authored_sha256=key[6])
+            except Exception as exc:
+                logger.debug("Screened email source unavailable (%s)", type(exc).__name__)
                 checked[key] = False
         if not checked[key]:
             stale.add(str(entry.get("id") or ""))

@@ -5523,6 +5523,24 @@ class BYOKHandler:
         except Exception:
             logger.debug("Rate usage tracking failed (non-fatal)", exc_info=True)
 
+    def _is_unmetered_loopback_ollama(self, provider_id: str, model: str) -> bool:
+        """Use the owning handler's discovered route as local price authority."""
+        if provider_id != "ollama":
+            return False
+        route = (getattr(self, "_local_routes", None) or {}).get(model) or {}
+        if (route.get("runtime_declared") is not True
+                or route.get("provider_key") != provider_id
+                or route.get("workspace_id") != getattr(self, "workspace_id", None)):
+            return False
+        client = (getattr(self, "clients", None) or {}).get(provider_id)
+        async_client = (getattr(self, "async_clients", None) or {}).get(provider_id)
+        clients = [item for item in (client, async_client) if item is not None]
+        return bool(clients) and all(
+            getattr(getattr(item, "base_url", None), "host", None)
+            in ("127.0.0.1", "::1", "localhost")
+            for item in clients
+        )
+
     def _estimate_reservation_bound(
         self,
         provider_id: str,
@@ -5545,6 +5563,8 @@ class BYOKHandler:
         returns None so hard-stop refuses rather than silently under-reserving
         or admitting a fabricated zero.
         """
+        if self._is_unmetered_loopback_ollama(provider_id, model):
+            return 0.0
         try:
             if isinstance(input_texts, str):
                 input_texts = [input_texts]
@@ -5827,7 +5847,7 @@ class BYOKHandler:
             # settlement exists; it must not become unknown liability just
             # because the pricing catalog omits the free ID. A conflicting
             # valid positive cost is real spend for this attempt and wins.
-            if cost is None:
+            if cost is None or self._is_unmetered_loopback_ollama(provider_id, model):
                 cost = 0.0
         elif unknown:
             # No proven bound/price existed for this attempt shape (e.g.
