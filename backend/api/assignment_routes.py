@@ -2464,6 +2464,18 @@ async def _advance_employee_work(
                 })
         if not proposal or proposal.get("decision") in ("retain",):
             question = missing_prerequisite_question(assignment)
+            if (question is None
+                    and proposal_result.get("missing_quote_freight") is True
+                    and (assignment.get("provenance") or {}).get("started_from")
+                    == "employee_objective"):
+                question = {
+                    "kind": "business_decision",
+                    "concept": "quote_freight",
+                    "question": "What approved freight amount and currency apply to this quote?",
+                    "reason": "The quote has no authorized freight term.",
+                    "next_action": "Enter an approved amount and currency such as 12.50 USD, or 0 USD if freight does not apply.",
+                    "inputs": {"answer_contract": "quote_freight_amount_v1"},
+                }
             if question and not open_unresolved_questions(
                     executor.lifecycle.get_task(run_id) or {}):
                 await _record_information_wait(
@@ -3648,11 +3660,22 @@ async def add_assignment_source(
         and (bool(question_ids) or recovered_replay))
     if should_continue:
         try:
-            llm = _employee_llm(current_user, db)
-            continuation_rounds = await _advance_employee_work(
-                executor, run_id, llm, max_rounds=1,
-                deadline_seconds=180.0,
-                provider_model=_employee_provider_model())
+            async def continue_work():
+                llm = _employee_llm(current_user, db)
+                return await _advance_employee_work(
+                    executor, run_id, llm, max_rounds=1,
+                    deadline_seconds=180.0,
+                    provider_model=_employee_provider_model())
+
+            # Once all questions are settled, source delivery and startup
+            # compete for the same accepted-evidence continuation claim.
+            if (provenance.get("started_from") == "employee_objective"
+                    and not open_after):
+                outcome = await executor._recover_accepted_evidence(
+                    run_id, continue_work=continue_work)
+                continuation_rounds = (outcome or {}).get("rounds", [])
+            else:
+                continuation_rounds = await continue_work()
             status = executor.status(run_id)
         except Exception as exc:  # noqa: BLE001 — source add already durable
             continuation_rounds = [{
@@ -3856,6 +3879,32 @@ def bind_assignment_reply_source(
     return result
 
 
+async def _continue_employee_after_answer(executor, run_id, current_user, db):
+    """Share active employee continuations with accepted-evidence recovery."""
+    from core.task_lifecycle import open_unresolved_questions
+
+    record = executor.lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    if not _answer_model_enabled(assignment):
+        return []
+
+    async def continue_work():
+        return await _advance_employee_work(
+            executor, run_id, _employee_llm(current_user, db), max_rounds=1,
+            deadline_seconds=180.0,
+            provider_model=_employee_provider_model(),
+            allow_completed_evidence=True)
+
+    if ((assignment.get("provenance") or {}).get("started_from")
+            == "employee_objective"
+            and assignment.get("status") != "completed"
+            and not open_unresolved_questions(record)):
+        outcome = await executor._recover_accepted_evidence(
+            run_id, continue_work=continue_work)
+        return (outcome or {}).get("rounds", [])
+    return await continue_work()
+
+
 @router.post("/{run_id}/responses/{correlation_id}")
 async def record_assignment_response(
     run_id: str,
@@ -3911,18 +3960,10 @@ async def record_assignment_response(
     # Hand the fresh evidence to the same adaptation contract so the model,
     # not the route, chooses the supported next work.
     if result.get("status") in ("resumed", "resolved"):
-        assignment = executor.lifecycle.get_assignment(run_id) or {}
-        # Deterministic discovery within an employee objective retains its
-        # selected mode. An explicit plan answer does not authorize a model.
-        if _answer_model_enabled(assignment):
-            llm = _employee_llm(current_user, db)
-            rounds = await _advance_employee_work(
-                executor, run_id, llm, max_rounds=1,
-                deadline_seconds=180.0,
-                provider_model=_employee_provider_model(),
-                allow_completed_evidence=True)
-            if rounds:
-                return {**resumed, "adaptive_rounds": rounds}
+        rounds = await _continue_employee_after_answer(
+            executor, run_id, current_user, db)
+        if rounds:
+            return {**resumed, "adaptive_rounds": rounds}
     return resumed
 
 
@@ -3985,6 +4026,20 @@ async def resolve_assignment_gap(
     if question is None:
         raise HTTPException(status_code=404, detail="Gap not found")
     from core.assignment_executor import AssignmentError, resolution_matches
+
+    if (question.get("inputs") or {}).get("answer_contract") == "quote_freight_amount_v1":
+        from core.audit_access import AuditAccessDenied, authoritative_actor
+
+        try:
+            actor = authoritative_actor(db, current_user)
+        except AuditAccessDenied as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+        provenance = (record.get("assignment") or {}).get("provenance") or {}
+        if (provenance.get("started_from") != "employee_objective"
+                or provenance.get("requester_id") != actor.id
+                or run.get("workspace_id") != actor.workspace_id
+                or run.get("tenant_id") != actor.tenant_id):
+            raise HTTPException(status_code=404, detail="Gap not found")
 
     if question.get("status") != "open":
         if resolution_matches(
@@ -4057,15 +4112,10 @@ async def resolve_assignment_gap(
     if result.get("status") != "resolved":
         return result
     resumed = await executor.resume(run_id)
-    assignment = executor.lifecycle.get_assignment(run_id) or {}
-    if _answer_model_enabled(assignment):
-        rounds = await _advance_employee_work(
-            executor, run_id, _employee_llm(current_user, db), max_rounds=1,
-            deadline_seconds=180.0,
-            provider_model=_employee_provider_model(),
-            allow_completed_evidence=True)
-        if rounds:
-            return {**resumed, "adaptive_rounds": rounds}
+    rounds = await _continue_employee_after_answer(
+        executor, run_id, current_user, db)
+    if rounds:
+        return {**resumed, "adaptive_rounds": rounds}
     return resumed
 
 

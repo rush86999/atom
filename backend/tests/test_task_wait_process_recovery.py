@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -399,3 +400,43 @@ def test_repeated_source_wait_survives_independent_processes(tmp_path):
     assert finished["status"] == "completed"
     assert finished["open_questions"] == []
     assert finished["adaptation_calls"] == 1
+
+
+def test_overlapping_source_delivery_adapts_once(tmp_path):
+    _require_python()
+    scratch = tmp_path / "overlapping-source"
+    _write_facts(scratch)
+    proc, started, _ = _spawn(scratch, "start")
+    assert proc.returncode == 0, _fail_message(proc, started)
+    run_id = started["run_id"]
+    entered = scratch / "adaptation.entered"
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        owner = pool.submit(_spawn, scratch, "source-held", run_id=run_id)
+        try:
+            deadline = time.monotonic() + 20
+            while not entered.exists():
+                assert not owner.done(), owner.result()
+                assert time.monotonic() < deadline, "owner never reached adaptation"
+                time.sleep(0.05)
+            peer_proc, peer, _ = _spawn(
+                scratch, "source-complete", run_id=run_id, timeout=20)
+            assert peer_proc.returncode == 0, _fail_message(peer_proc, peer)
+            assert peer["source_response_status"] == 200, peer
+            assert peer["adaptation_calls"] == 0, peer
+            assert not owner.done(), "peer must finish while owner is still held"
+        finally:
+            entered.with_suffix(".release").touch()
+        proc, finished, _ = owner.result()
+
+    assert proc.returncode == 0, _fail_message(proc, finished)
+    assert finished["source_response_status"] == 200, finished
+    assert finished["pid"] != peer["pid"]
+    assert finished["adaptation_calls"] == 1, finished
+    proc, readback, _ = _spawn(scratch, "startup-recover", run_id=run_id)
+    assert proc.returncode == 0, _fail_message(proc, readback)
+    assert readback["assignment_id"] == started["assignment_id"]
+    assert readback["adaptation_calls"] == 0, readback
+    assert readback["status"] == "completed", readback
+    result, = _reconciliations(readback)
+    assert result["result_value"] == EXPECTED_TOTAL

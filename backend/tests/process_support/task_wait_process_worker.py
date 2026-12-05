@@ -11,8 +11,8 @@ scratch SQLite store, then performs exactly one phase of the restart scenario:
     route's existing continuation must finish the same task.
 ``source-interrupt``
     Deliver the authorized invoice, let the route durably accept/read it and
-    settle the obligation, then hard-exit (``os._exit(17)``) *inside* the
-    adaptation consumer before any business plan is compiled. The checkpoint
+    settle the obligation, then hard-exit (``os._exit(17)``) before claiming
+    continuation. The checkpoint
     written just before exit is the proof of the committed boundary.
 ``startup-recover``
     Relaunch against the same scratch database and run the existing
@@ -111,7 +111,7 @@ def _lifecycle():
         GoalService(workspace_id="ws-1", tenant_id="tenant-1"))
 
 
-def install_controlled_transport(calls: list) -> None:
+def install_controlled_transport(calls: list, *, pause_at: Path | None = None) -> None:
     """The same controlled proposal fixture the in-process tests use."""
     import api.assignment_routes as routes
     from core.employee_adaptation import WorkAdaptationProposal
@@ -136,6 +136,15 @@ def install_controlled_transport(calls: list) -> None:
         }
 
     async def adaptation(context, observations, **kwargs):
+        if pause_at is not None:
+            import asyncio
+
+            pause_at.touch()
+            deadline = time.monotonic() + 30
+            while not pause_at.with_suffix(".release").exists():
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("overlap control never released adaptation")
+                await asyncio.sleep(0.05)
         calls.append({
             "pid": os.getpid(),
             "at": time.time(),
@@ -351,7 +360,9 @@ def main() -> int:
         return _resume_supplier_quote(args, scratch)
 
     calls: list = []
-    install_controlled_transport(calls)
+    install_controlled_transport(
+        calls, pause_at=(
+            scratch / "adaptation.entered" if args.phase == "source-held" else None))
     client = build_client()
     lifecycle = _lifecycle()
 
@@ -367,7 +378,7 @@ def main() -> int:
     if not args.run_id:
         raise RuntimeError("--run-id is required for this phase")
 
-    if args.phase in {"source-complete", "source-receiving"}:
+    if args.phase in {"source-complete", "source-held", "source-receiving"}:
         if args.phase == "source-receiving":
             answer = client.post(
                 f"/api/assignments/{args.run_id}/sources",
@@ -392,19 +403,19 @@ def main() -> int:
         return 0
 
     if args.phase == "source-interrupt":
-        import api.assignment_routes as routes
+        from core.assignment_executor import AssignmentExecutor
 
-        async def interrupt_before_adaptation(executor, run_id, *a, **k):
+        def interrupt_before_claim(executor, run_id, key):
             committed = _snapshot(executor.lifecycle, run_id, calls)
             committed.update({
                 "phase": args.phase,
                 "pid": os.getpid(),
-                "interrupted_stage": "before_business_adaptation",
+                "interrupted_stage": "before_continuation_claim",
             })
             _write_json(args.checkpoint or args.report, committed)
             os._exit(17)
 
-        routes._advance_employee_work = interrupt_before_adaptation
+        AssignmentExecutor._claim_evidence_recovery = interrupt_before_claim
         _add_invoice(client, args.run_id, scratch)
         # The hard exit above is the expected path.
         _write_json(args.report, {

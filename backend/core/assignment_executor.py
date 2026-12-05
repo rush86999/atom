@@ -4136,6 +4136,7 @@ class AssignmentExecutor:
 
     async def _recover_accepted_evidence(
         self, run_id: str, *, deadline_seconds: float = 180.0,
+        continue_work: Optional[Callable[[], Awaitable[List[Dict[str, Any]]]]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Claim and continue ONE run's durable accepted evidence.
 
@@ -4179,8 +4180,11 @@ class AssignmentExecutor:
             return {"key": plan["key"], "status": "stale",
                     "claim_token": claim_token}
         try:
-            rounds = await self._continue_accepted_evidence(
-                run_id, deadline_seconds=deadline_seconds)
+            if continue_work is None:
+                rounds = await self._continue_accepted_evidence(
+                    run_id, deadline_seconds=deadline_seconds)
+            else:
+                rounds = await continue_work()
             remaining = self._unconsumed_evidence_key(
                 self.lifecycle.get_task(run_id) or {})
             status = (
@@ -4192,6 +4196,11 @@ class AssignmentExecutor:
             return {"key": plan["key"], "status": status,
                     "claim_token": claim_token, "rounds": rounds}
         except Exception as exc:  # noqa: BLE001 — per-run isolation
+            if continue_work is not None:
+                self._finish_evidence_recovery(
+                    run_id, plan["key"], "retryable",
+                    claim_token=claim_token, error=f"{type(exc).__name__}: {exc}")
+                raise
             logger.warning(
                 "assignment %s: accepted-evidence recovery failed: %s",
                 run_id, exc)
@@ -4867,6 +4876,14 @@ class AssignmentExecutor:
                 record, record.get("assignment") or {}, question,
                 _step_for_gap_question(record.get("assignment") or {}, question)):
             raise AssignmentError("The question's declared step/operation binding is unavailable")
+        freight_answer = None
+        if (question.get("inputs") or {}).get("answer_contract") == "quote_freight_amount_v1":
+            amount_match = re.fullmatch(
+                r"([0-9]{1,12}(?:\.[0-9]{1,6})?)\s+([A-Za-z]{3})",
+                resolution.strip())
+            if amount_match is None:
+                raise AssignmentError("Enter approved freight as an amount and currency, such as 12.50 USD.")
+            freight_answer = amount_match[1], amount_match[2].upper()
         plan = self._build_gap_resolution_plan(
             record, question, resolution=resolution,
             current_source=current_source)
@@ -4934,6 +4951,47 @@ class AssignmentExecutor:
                     _step_for_gap_question(assignment, fresh_question)):
                 raise AssignmentError("The question's declared binding changed before settlement")
             new_plan = copy.deepcopy(assignment)
+            if freight_answer is not None:
+                provenance = assignment.get("provenance") or {}
+                if (provenance.get("started_from") != "employee_objective"
+                        or provenance.get("requester_id") != resolved_by):
+                    raise AssignmentError("Only the original requester may confirm quote freight.")
+                if str((record.get("task_revision") or {}).get(
+                        "authorization") or "").lower() == "cancelled":
+                    raise AssignmentError("A cancelled assignment cannot accept freight.")
+                from core.employee_money_terms import (
+                    ROLE_CURRENCY, TermContractError, resolve_accepted_term,
+                )
+
+                value, currency = freight_answer
+                try:
+                    quote_currency = resolve_accepted_term(
+                        "currency", assignment=assignment)
+                except TermContractError:
+                    quote_currency = {}
+                if (quote_currency.get("role") == ROLE_CURRENCY
+                        and str(quote_currency.get("value") or "").upper() != currency):
+                    raise AssignmentError("Freight currency must match the approved quote currency.")
+                facts = list(new_plan.get("facts") or [])
+                if any(fact.get("fact_id") == "freight"
+                       or fact.get("authority_ref") == "freight" for fact in facts):
+                    raise AssignmentError("The assignment already has a freight fact.")
+                facts.append({
+                    "fact_id": "freight",
+                    "authority_ref": "freight",
+                    "field_id": "freight",
+                    "value": value,
+                    "value_type": "decimal",
+                    "evidence_state": "established",
+                    "subject": {
+                        "tenant_id": assignment.get("tenant_id"),
+                        "workspace_id": assignment.get("workspace_id"),
+                    },
+                    "validity": {"currency": currency},
+                    "source_refs": [{"id": question_id, "kind": "owner_gap_answer",
+                                     "actor_id": resolved_by}],
+                })
+                new_plan["facts"] = facts
             reopened = _reopen_resolved_gap_steps(
                 new_plan, question_id,
                 mapping=mapping, mapping_applied=mapping_applied,
