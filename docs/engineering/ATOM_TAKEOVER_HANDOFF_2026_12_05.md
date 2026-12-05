@@ -14,6 +14,8 @@ Snapshot taken around **13:37 UTC**. The user requested this handoff with about 
 - [#1222](https://github.com/rush86999/atom/pull/1222) at `ecdd6aa4` ports a distinct retry safeguard from #1035. The new test rejects main's deletion of a newer browser intent while a receipt for an older request arrives. The amended editor passed 21 tests. Keep the predecessor draft until remaining behavior and evidence are reconciled.
 - Current-main integration previews on `ebf837be3`: #1210 tree `3cb0eff840c1bf39b64e2155854319ffe1a17bf7` passed 56 backend and 35 Training panel tests. #1219 tree `dfa88e8122cc4a99999661d4cec66e250c8dcc2f` passed three backend and 26 frontend tests. #1218 merged cleanly in a preview and passed ten focused tests on its candidate head. These are local results. Hosted gates remain independent.
 
+- Freight and procurement now have a tested union at [80ec6a39](https://github.com/rush86999/atom/tree/80ec6a390bbca97032be9914587eef234914acac), tree `7fd29c710ed6e424a56fba45e7f471ec0b04a538`, on top of `ebf837be3`. It keeps the owner freight answer and matching warehouse-source answer as distinct compact-continuation triggers. The combined backend gate passed 151 tests. On the same commit, five process tests passed for restart, crash recovery, sequential source waits and overlapping delivery. Use the resolution after whichever parent PR merges first, and recompute the integration against the actual squash. Both parent PR heads stayed fixed.
+
 ## Product scope and acceptance
 
 - Atom is a **self-hosted, single-tenant web app**. Preserve user, role, and workspace authorization. Finish the main web journeys first. Mobile is last.
@@ -70,6 +72,8 @@ Snapshot counts are observations, not merge permission. The user authorized admi
 | --- | --- | --- |
 | Two-stage procurement wait | **December 5 at 19:07:13.570631** for the first answer | `/private/tmp/atom-agent-cli/repeated-wait-elapsed-scratch` points to the original world. Read `elapsed-checkpoint.json` and `continue.py`. Preserve the original source `a083685cd`, database digest, and question. The second 24-hour interval begins only after the first answer actually settles. |
 | Training coordination | **December 6 at 05:31:22.848929** | `/private/tmp/atom-agent-cli/training-elapsed-world` points to the original world, source, and worktree. Use `continue.py continue` after verifying the checkpoint and existing launch settings. |
+
+December 5 preflight matched the frozen database and clean source for both retained worlds and matched every recorded Training harness digest. Both original continuations stopped at their time gates before dispatch. For procurement, run `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3.11 /private/tmp/atom-repeated-wait-elapsed-37__dnw3/continue.py` from `/private/tmp/atom-repeated-source-wait.46Svb3/backend`. For Training, run `PYTHONDONTWRITEBYTECODE=1 python3.11 /private/tmp/atom-training-elapsed.5XEYVi/continue.py continue`. Preserve the original worlds and use the eligibility times as lower bounds.
 
 Neither timestamp is a pass. Keep original clocks and worlds, verify the recorded input and database integrity, and retain the same task and question identities. No clock shifting or fresh start stands in for an elapsed run.
 
