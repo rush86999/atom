@@ -3962,7 +3962,7 @@ async def record_assignment_response(
                 provider_model=_employee_provider_model(),
                 allow_completed_evidence=True)
             if rounds:
-                return {**resumed, "adaptive_rounds": rounds}
+                return {**executor.status(run_id), "adaptive_rounds": rounds}
     return resumed
 
 
