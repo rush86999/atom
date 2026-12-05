@@ -5954,17 +5954,15 @@ class AssignmentExecutor:
             typed_binding = bool(waiting.get("typed_binding"))
             expected_type = str(
                 waiting.get("expected_answer_type") or "").strip()
-            if typed_binding and any(
-                requirement.get("operation") == "invoice_reconciliation"
-                and requirement.get("correlation_id") == correlation_id
-                and requirement.get("fact") == fact
-                and (requirement.get("subject_identity") or {}).get("po_id") == subject
-                for requirement in current.get("business_requirements") or []
-            ):
-                from core.employee_business_outcomes import business_wait_answer_type
+            receiving_order = ""
+            if typed_binding:
+                from core.employee_business_outcomes import receiving_wait_purchase_order
 
-                expected_type = business_wait_answer_type(
-                    "invoice_reconciliation", fact, expected_type)
+                receiving_order = receiving_wait_purchase_order(
+                    current.get("business_requirements") or [],
+                    correlation_id=correlation_id, fact=fact, subject=subject)
+                if receiving_order:
+                    expected_type = "quantity"
             reply_value = value if value not in (None, "") else response
 
             def conflict_entry(reason, message, **extra):
@@ -6181,6 +6179,12 @@ class AssignmentExecutor:
                 "material_sha256": digest,
                 "at": accepted_at,
             }
+            if receiving_order:
+                item["external_response"]["receiving_record"] = {
+                    "po_id": receiving_order,
+                    "received_quantity": str(parsed),
+                    "version": digest,
+                }
             if fact_confirmation:
                 item["external_response"]["fact_confirmation"] = (
                     fact_confirmation)
@@ -10094,7 +10098,9 @@ async def _assignment_wait(
     response = step.get("external_response")
     if isinstance(response, dict) and response:
         fact = str(inputs.get("fact") or "").strip()
-        value = response.get("value")
+        receiving = response.get("receiving_record")
+        receiving = receiving if isinstance(receiving, dict) else {}
+        value = receiving.get("received_quantity", response.get("value"))
         confirmation = response.get("fact_confirmation") if isinstance(
             response.get("fact_confirmation"), dict) else {}
         confirmed_values = confirmation.get("values") or []
@@ -10102,7 +10108,19 @@ async def _assignment_wait(
             value = confirmed_values[0]
         if value in (None, ""):
             value = response.get("response")
+        resource = str(response.get("source") or "")
+        version = str(response.get("correlation_id") or "")
+        source_proof = {}
+        if receiving:
+            resource = f"external-reply:{version}"
+            version = receiving["version"]
+            source_proof = {
+                "resource_id": resource,
+                "source_version": version,
+                "coverage": {"complete": True, "known": True, "truncated": False},
+            }
         return {
+            **source_proof,
             "status": "applied",
             "summary": f"received {fact or 'the awaited fact'}",
             "value": value,
@@ -10110,11 +10128,12 @@ async def _assignment_wait(
                 "fact": fact,
                 "subject": str(inputs.get("subject") or ""),
                 "value": value,
+                **receiving,
             },
             "verification": {
                 "status": "verified",
-                "resource_id": str(response.get("source") or ""),
-                "version": str(response.get("correlation_id") or ""),
+                "resource_id": resource,
+                "version": version,
             },
             "evidence": [{
                 "kind": "external_response",

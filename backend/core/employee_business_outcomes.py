@@ -68,6 +68,34 @@ def business_wait_answer_type(operation: str, fact: str, proposed: str) -> str:
     return proposed
 
 
+def receiving_wait_purchase_order(
+    requirements: Iterable[Mapping[str, Any]], *, correlation_id: str,
+    fact: str, subject: str,
+) -> str:
+    """Return the exact PO from the durable invoice requirement for this wait."""
+    if not correlation_id or business_wait_answer_type(
+        "invoice_reconciliation", fact, "") != "quantity":
+        return ""
+    orders = set()
+    for requirement in requirements:
+        if (requirement.get("operation") == "invoice_reconciliation"
+                and requirement.get("correlation_id") == correlation_id
+                and requirement.get("fact") == fact):
+            identity = requirement.get("subject_identity") or {}
+            order = _canonical_identity(identity.get("po_id"))
+            if order:
+                orders.add(order)
+    if len(orders) != 1:
+        return ""
+    order, = orders
+    if subject == order:
+        return order
+    # The framing is display text. Preserve case and punctuation of the id.
+    prefix = "purchase order "
+    return order if subject[:len(prefix)].casefold() == prefix and (
+        subject[len(prefix):] == order) else ""
+
+
 def result_profile(operation: Any) -> Optional[Dict[str, Any]]:
     return BUSINESS_RESULT_PROFILES.get(str(operation or "").strip())
 
