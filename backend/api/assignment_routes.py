@@ -2134,6 +2134,19 @@ async def _record_information_wait(
     return added
 
 
+def _quote_freight_question() -> Dict[str, Any]:
+    return {
+        "kind": "business_decision",
+        "concept": "quote_freight",
+        "question": "What approved freight amount and currency apply to this quote?",
+        "reason": "The quote has no authorized freight term.",
+        "next_action": (
+            "Enter an approved amount and currency such as 12.50 USD, "
+            "or 0 USD if freight does not apply."),
+        "inputs": {"answer_contract": "quote_freight_amount_v1"},
+    }
+
+
 def _answer_model_enabled(assignment: Dict[str, Any]) -> bool:
     """An answer continues an opted-in job; it never opts an explicit plan in."""
     provenance = assignment.get("provenance") or {}
@@ -2434,6 +2447,21 @@ async def _advance_employee_work(
                 assignment, context.get("missing_prerequisites") or [])
         ):
             break
+        if (not unread and not waiting_open
+                and not open_unresolved_questions(record)
+                and (assignment.get("provenance") or {}).get("started_from")
+                == "employee_objective"
+                and quote_lacks_freight_authority(assignment, context)):
+            question = _quote_freight_question()
+            await _record_information_wait(executor, run_id, [question])
+            rounds.append({
+                "source": "deterministic",
+                "decision": "clarify",
+                "obligation": question,
+                "obligation_source": "deterministic_missing_prerequisite",
+                "progress": "no_progress",
+            })
+            break
         expected_route, expected_build = _route_expected_identity(
             route_pin, route_decision)
         proposal_result = await propose_adaptation(
@@ -2494,14 +2522,7 @@ async def _advance_employee_work(
                          or (proposal_result.get("technical_fallback") is True
                              and not unread and not waiting_open
                              and quote_lacks_freight_authority(assignment, context)))):
-                question = {
-                    "kind": "business_decision",
-                    "concept": "quote_freight",
-                    "question": "What approved freight amount and currency apply to this quote?",
-                    "reason": "The quote has no authorized freight term.",
-                    "next_action": "Enter an approved amount and currency such as 12.50 USD, or 0 USD if freight does not apply.",
-                    "inputs": {"answer_contract": "quote_freight_amount_v1"},
-                }
+                question = _quote_freight_question()
             if question and not open_unresolved_questions(
                     executor.lifecycle.get_task(run_id) or {}):
                 await _record_information_wait(
