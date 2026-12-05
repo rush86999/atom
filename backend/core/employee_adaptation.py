@@ -753,6 +753,29 @@ def _compact_single_request_context(
         if str(item.get("step_id") or "") in relevant_ids or str(
                 item.get("business_role") or "") in relevant_roles:
             evidence.append(_compact_evidence(item))
+    if operation == "quote_calculation" and len(evidence) == 1:
+        source = evidence[0]
+        schema = source["schema"]
+        columns = tuple(
+            item["column"] for item in schema
+            if isinstance(item, Mapping) and isinstance(item.get("column"), str)
+            and item["column"]
+        )
+        if (source["step_id"] in relevant_ids and 3 <= len(columns) < 20
+                and len(columns) == len(schema)):
+            # The compact prompt exposes the full small schema. Publish the
+            # same exact names in the wire contract, never values from cells.
+            column = Literal[columns]
+            request_model = create_model(
+                "CompactQuoteCalculationRequest",
+                __base__=_COMPACT_QUOTE_REQUEST,
+                source_step_id=(Literal[source["step_id"]], ...),
+                item_id=(column, ...),
+                quantity=(column, ...),
+                unit_price=(column, ...),
+                category=(Optional[column], None),
+            )
+
     compact_observations = [
         dict(item) for item in observations
         if isinstance(item, Mapping)
@@ -806,6 +829,10 @@ def _compact_single_request_context(
             "code, separate from the worksheet column name. Do not invent rows, "
             "prices, totals, discount rates or discount conditions.\n"
         )
+    scope_rule = (
+        "A question already open for other work remains open. Judge whether "
+        "the allowed operation can proceed using only its own evidence.\n"
+        if has_open_wait else "")
     request_fields = ", ".join(
         str(name) for name in (getattr(request_model, "model_fields", {}) or {})
     )
@@ -818,6 +845,7 @@ def _compact_single_request_context(
         "justified, or clarify when one specific fact is missing. Do not "
         "invent rows, prices, totals, identities or authority; do not return "
         "a different operation.\n"
+        + scope_rule
         + operation_rule
         + "Return JSON only with this shape: {decision, reason, "
         "observation_ids, work_request, clarification}.\n"

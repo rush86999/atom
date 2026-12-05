@@ -393,6 +393,24 @@ def test_compact_context_allows_the_independent_quote_while_waiting():
     assert "invoice_reconciliation" not in compact["prompt"]
 
 
+def test_compact_quote_rejects_an_item_value_instead_of_a_column():
+    from pydantic import ValidationError
+
+    context = _quote_context({"currency": "USD", "freight": "9", "tax_basis": "none"})
+    compact = _compact_single_request_context(
+        context, [], require_unresolved_requirement=True)
+    model = compact["response_model"]
+    payload = {
+        "decision": "replan",
+        "work_request": {"source_step_id": "price-rows", "item_id": "Item",
+                         "quantity": "Qty", "unit_price": "Price"},
+    }
+    assert model.model_validate(payload).work_request.item_id == "Item"
+    payload["work_request"]["item_id"] = "FILTER-2842"
+    with pytest.raises(ValidationError, match="work_request.item_id"):
+        model.model_validate(payload)
+
+
 def test_compact_quote_expands_to_the_existing_typed_request(monkeypatch):
     context = {
         "objective": "Quote the price list while the receiving record is owed",
