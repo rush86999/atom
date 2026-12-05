@@ -34,5 +34,18 @@
     "quote_count": 1,
     "replay_status": "already_resolved",
     "model_calls": 0
+  },
+  "browser_control": {
+    "scope": "Real Next.js Assignments page and backend routes. Controlled account and model responses, separate synthetic price-list fixture. Only the test harness was changed for the browser assertions; Next.js generated the isolated route-types import.",
+    "approved_freight": "11.40",
+    "quote_total": "120.50",
+    "currency": "USD",
+    "browser_answer_http": 200,
+    "quote_hidden_before_answer": true,
+    "question_closed_after_answer": true,
+    "same_quote_visible_after_reload": true,
+    "passed": 1,
+    "log_locator": "/private/tmp/atom-freight-browser-exact-dec5.log",
+    "harness_checkout": "/private/tmp/atom-freight-browser-exact-dec5"
   }
 }
