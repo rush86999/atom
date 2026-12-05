@@ -16,6 +16,10 @@ import hashlib
 import json
 from typing import Any, Dict, List, Mapping, Optional
 
+from core.employee_business_outcomes import (
+    receiving_wait_purchase_order, verified_receiving_reply_version,
+)
+
 
 _VERBS = {
     "retrieve", "calculate", "present", "outbound", "send", "edit", "delete",
@@ -77,8 +81,12 @@ def _evidence_observation(
         correlation = str(waiting_inputs.get("correlation_id") or "")
         if (not correlation or not isinstance(response, Mapping)
                 or response.get("correlation_id") != correlation
-                or verification.get("status") != "verified"
-                or verification.get("version") != correlation):
+                or verification.get("status") != "verified"):
+            return None
+        if response.get("receiving_record") is not None:
+            if not verified_receiving_reply_version(step, result):
+                return None
+        elif verification.get("version") != correlation:
             return None
     elif _is_business_step(step):
         return None
@@ -151,6 +159,34 @@ def evidence_observations(record: Mapping[str, Any]) -> List[Dict[str, Any]]:
             continue
         observations.append(observation)
     return observations
+
+
+def receiving_wait_covers_prerequisites(
+    assignment: Mapping[str, Any], prerequisites: List[Mapping[str, Any]],
+) -> bool:
+    """An exact open receiving wait already owns this missing role."""
+    if len(prerequisites) != 1:
+        return False
+    pending = prerequisites[0]
+    identity = pending.get("known_identities") or {}
+    order = identity.get("purchase_order.po_id")
+    if not (order and pending.get("operation") == "invoice_reconciliation"
+            and pending.get("status") == "missing"
+            and pending.get("missing") == ["receiving"]):
+        return False
+    for step in assignment.get("steps") or []:
+        if step.get("adapter") != "assignment.wait" or step.get("status") != "waiting":
+            continue
+        waiting = step.get("waiting") or {}
+        if (waiting.get("typed_binding") is True
+                and receiving_wait_purchase_order(
+                    assignment.get("business_requirements") or [],
+                    correlation_id=str(waiting.get("correlation_id") or ""),
+                    fact=str(waiting.get("fact") or ""),
+                    subject=str(waiting.get("subject") or ""),
+                ) == order):
+            return True
+    return False
 
 
 def action_views(assignment: Mapping[str, Any]) -> List[Dict[str, Any]]:
