@@ -85,6 +85,23 @@ def scoped_agent_benchmark(tmp_path, monkeypatch, request):
             tenant_id=tenant_id, workspace_id="benchmark-peer",
             configuration={}, enabled=True,
         ))
+        if hasattr(request, "param"):
+            db.add(Tenant(
+                id="benchmark-other-tenant", name="Other", subdomain="benchmark-other"))
+            db.add_all([
+                AgentRegistry(
+                    id=agent_id, name=agent_id, description="Governance fixture", category="governance-benchmark",
+                    module_path="agents.benchmark", class_name="BenchmarkAgent",
+                    status=status, capabilities=[], tenant_id=owner_tenant,
+                    workspace_id=owner_workspace, configuration={}, enabled=True,
+                )
+                for agent_id, status, owner_tenant, owner_workspace in (
+                    ("benchmark-own-autonomous", "autonomous", tenant_id, workspace_id),
+                    ("benchmark-shared-student", "student", tenant_id, None),
+                    ("benchmark-shared-autonomous", "autonomous", tenant_id, None),
+                    ("benchmark-other-tenant-agent", "student", "benchmark-other-tenant", workspace_id),
+                )
+            ])
         db.commit()
 
     def session():
@@ -173,8 +190,20 @@ class TestAPILatency:
         missing = decide("search", "benchmark-missing-agent")
         assert missing["proceed"] is False
         assert "agent_status" not in missing
-        peer = decide("search", "benchmark-peer-agent")
-        assert peer == {**missing, "reason": "Agent benchmark-peer-agent not found"}
+        for target in ("benchmark-peer-agent", "benchmark-other-tenant-agent"):
+            assert decide("search", target) == {**missing, "reason": f"Agent {target} not found"}
+
+        own_autonomous = decide("search", "benchmark-own-autonomous")
+        assert own_autonomous["status"] == "APPROVED"
+        assert own_autonomous["proceed"] is True
+        assert own_autonomous["agent_status"] == "autonomous"
+        shared_student = decide("search", "benchmark-shared-student")
+        assert shared_student["status"] == "APPROVED"
+        assert shared_student["proceed"] is True
+        # Shared visibility does not supply the exact local autonomous guardrail scope.
+        shared_autonomous = decide("search", "benchmark-shared-autonomous")
+        assert shared_autonomous["status"] == "BLOCKED_BY_GUARDRAIL"
+        assert shared_autonomous["proceed"] is False
 
         def allowed_read():
             outcome = decide("search")

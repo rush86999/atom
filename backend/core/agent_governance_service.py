@@ -387,6 +387,10 @@ class AgentGovernanceService:
         agent keeps the caller's exact workspace scope, and the caller's
         tenant/workspace remain on ``self`` for policy and budget decisions.
         """
+        if self._action_registry_scope is not None:
+            from core.agent_access import agent_reader_condition
+
+            return agent_reader_condition(self._action_registry_scope)
         condition = self._workspace_scope_condition()
         if not include_global_agent_id:
             return condition
@@ -404,11 +408,6 @@ class AgentGovernanceService:
         bound, tier = admitted_action_tier(self.db, agent_id=agent_id,
             workspace_id=self.workspace_id, tenant_id=self.tenant_id)
         if not bound:
-            if self._action_registry_scope is not None:
-                from core.agent_access import scoped_agent_for_scope
-
-                return scoped_agent_for_scope(
-                    self.db, self._action_registry_scope, agent_id), False, None
             agent = self.db.query(AgentRegistry).filter(AgentRegistry.id == agent_id,
                 self._agent_scope_condition(include_global_agent_id)).first()
             return agent, False, None
