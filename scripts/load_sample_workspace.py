@@ -13,6 +13,7 @@ URL. No cloud credential, live send or direct database write is used.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import mimetypes
 import os
@@ -55,7 +56,7 @@ def password_from(args) -> str:
         f"REFUSED: no admin password. Pass --password or make sure {path} exists.")
 
 
-def find_source(session, base, name: str) -> dict:
+def find_source(session, base, name: str, revision: str) -> dict:
     deadline = time.time() + 60
     last = None
     while time.time() < deadline:
@@ -65,11 +66,12 @@ def find_source(session, base, name: str) -> dict:
         last = rows
         if status == 200 and isinstance(rows, list):
             match = next((row for row in rows
-                          if str(row.get("file_name") or "") == name), None)
+                          if row.get("file_name") == name
+                          and row.get("source_version") == revision), None)
             if match:
                 return match
         time.sleep(1)
-    raise SystemExit(f"REFUSED: uploaded source {name!r} did not appear: {last}")
+    raise SystemExit(f"REFUSED: uploaded source {name!r} at the uploaded revision did not appear: {last}")
 
 
 def find_agent(session, base, name: str, workspace_id: str) -> str:
@@ -196,14 +198,15 @@ def main() -> int:
     _, me = request(session, "GET", f"{base}/api/auth/me")
     workspace_id = str(me.get("workspace_id") or "default")
     mime = mimetypes.guess_type(args.csv.name)[0] or "text/csv"
-    with args.csv.open("rb") as handle:
-        status, uploaded = request(
-            session, "POST", f"{base}/api/documents/upload",
-            files={"file": (args.csv.name, handle, mime)})
+    uploaded_bytes = args.csv.read_bytes()
+    revision = hashlib.sha1(uploaded_bytes).hexdigest()
+    status, uploaded = request(
+        session, "POST", f"{base}/api/documents/upload",
+        files={"file": (args.csv.name, uploaded_bytes, mime)})
     if status not in (200, 201):
         raise SystemExit(f"REFUSED: upload returned {status}: {uploaded}")
 
-    source = find_source(session, base, args.csv.name)
+    source = find_source(session, base, args.csv.name, revision)
     agent_id = find_agent(
         session, base, "Sample Quote Analyst", workspace_id)
     teach(session, base, agent_id)

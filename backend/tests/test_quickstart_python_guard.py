@@ -115,3 +115,24 @@ def test_sample_upload_failure_does_not_create_or_teach_an_agent(monkeypatch):
         main()
 
     assert calls == list(responses)
+
+
+def test_sample_source_uses_the_uploaded_revision(monkeypatch):
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    find_source = sample["find_source"]
+    old = {"file_name": "sample_quote.csv", "source_version": "old-revision"}
+    uploaded = {**old, "source_version": "uploaded-revision"}
+    unrelated = {**uploaded, "file_name": "other.csv"}
+    catalog = iter([[old, unrelated], [old, unrelated, uploaded]])
+
+    def request(_session, method, url, **kwargs):
+        assert method == "GET"
+        assert url.endswith("/api/assignments/sources")
+        assert kwargs["params"]["query"] == uploaded["file_name"]
+        return 200, next(catalog)
+
+    monkeypatch.setitem(find_source.__globals__, "request", request)
+    monkeypatch.setattr(sample["time"], "sleep", lambda _: None)
+
+    assert find_source(None, "http://sample.test", uploaded["file_name"],
+                       uploaded["source_version"]) == uploaded
