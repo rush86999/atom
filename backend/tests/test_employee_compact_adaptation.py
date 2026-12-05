@@ -359,6 +359,7 @@ def test_compact_context_allows_the_independent_quote_while_waiting():
             "label": "invoice reconciliation",
             "status": "missing",
             "missing": ["receiving"],
+            "known_identities": {"purchase_order.po_id": "PO-QH-8100"},
         }],
         "available_business_operations": [{
             "operation": "quote_calculation",
@@ -381,6 +382,24 @@ def test_compact_context_allows_the_independent_quote_while_waiting():
         }],
         "business_requirements": [],
     }
+    from core.employee_adaptation import _compact_wait_choice_context
+
+    before_wait = {**context, "waiting": []}
+    observations = [{"observation_id": "evidence-1", "kind": "evidence_result"}]
+    unbound = {
+        **before_wait,
+        "missing_prerequisites": [
+            {**before_wait["missing_prerequisites"][0], "known_identities": {}}],
+    }
+    assert _compact_wait_choice_context(unbound, observations) is None
+    wait_choice = _compact_wait_choice_context(before_wait, observations)
+    assert wait_choice is not None
+    assert "fact" in wait_choice["response_model"].model_fields
+    assert _compact_single_request_context(
+        {**before_wait, "rules": {"allowed_work_requests": ["quote_calculation"]}},
+        observations,
+    ) is None
+    assert _compact_wait_choice_context(context, observations) is None
     compact = _compact_single_request_context(
         context, [{
             "observation_id": "waiting-1", "kind": "waiting_state",

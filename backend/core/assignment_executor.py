@@ -5963,6 +5963,7 @@ class AssignmentExecutor:
                     "material_sha256": digest,
                 }
 
+            numeric_reply = None
             if typed_binding and expected_type in (
                     _EXTERNAL_REPLY_NUMERIC_TYPES):
                 try:
@@ -5985,6 +5986,7 @@ class AssignmentExecutor:
                         expected=expected_type)
                     return record_non_resolving(
                         "conflict", "invalid_answer_value", message, conflict)
+                numeric_reply = str(parsed)
 
             if typed_binding and expected_type == "lead_time":
                 from core.employee_business_outcomes import confirmed_lead_time
@@ -6123,6 +6125,8 @@ class AssignmentExecutor:
                 "material_sha256": digest,
                 "at": accepted_at,
             }
+            if numeric_reply is not None and (item.get("inputs") or {}).get("receiving_po_id"):
+                item["external_response"]["value"] = numeric_reply
             if fact_confirmation:
                 item["external_response"]["fact_confirmation"] = (
                     fact_confirmation)
@@ -10045,19 +10049,38 @@ async def _assignment_wait(
             value = confirmed_values[0]
         if value in (None, ""):
             value = response.get("response")
+        data = {
+            "fact": fact,
+            "subject": str(inputs.get("subject") or ""),
+            "value": value,
+        }
+        resource_id = str(response.get("source") or "")
+        version = str(response.get("correlation_id") or "")
+        source_proof = {}
+        if (inputs.get("receiving_po_id")
+                and response.get("expected_answer_type") == "quantity"
+                and response.get("value") is not None
+                and response.get("material_sha256")):
+            data.update({
+                "po_id": inputs["receiving_po_id"],
+                "received_quantity": response["value"],
+                "version": version,
+            })
+            source_proof = {
+                "resource_id": resource_id,
+                "source_version": version,
+                "coverage": {"known": True, "complete": True, "truncated": False},
+            }
         return {
             "status": "applied",
             "summary": f"received {fact or 'the awaited fact'}",
             "value": value,
-            "data": {
-                "fact": fact,
-                "subject": str(inputs.get("subject") or ""),
-                "value": value,
-            },
+            "data": data,
+            **source_proof,
             "verification": {
                 "status": "verified",
-                "resource_id": str(response.get("source") or ""),
-                "version": str(response.get("correlation_id") or ""),
+                "resource_id": resource_id,
+                "version": version,
             },
             "evidence": [{
                 "kind": "external_response",

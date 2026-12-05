@@ -256,3 +256,34 @@ def test_authority_change_advances_task_state_and_refuses_old_patch(env):
         before["assignment"]["plan_revision"])
     with pytest.raises(PlanPatchError, match="stale|version"):
         apply_plan_patch(env["lifecycle"], run_id, stale)
+
+
+def test_workload_binding_runs_only_for_trusted_current_plan_patch(env, monkeypatch):
+    from core import canvas_capability_service
+
+    run_id = _patch_ready_assignment(env)
+    lifecycle = env["lifecycle"]
+    calls = []
+
+    def bind(plan):
+        calls.append(plan["plan_revision"])
+
+    monkeypatch.setattr(canvas_capability_service, "bind_adopted_employee_work", bind)
+    stale = _patch(env, run_id, patch_id="stale-work")
+    ordinary = _patch(env, run_id, patch_id="ordinary-edit")
+    assert apply_plan_patch(lifecycle, run_id, ordinary)["status"] == "applied"
+    assert calls == []
+
+    with pytest.raises(PlanPatchError, match="stale|version"):
+        apply_plan_patch(lifecycle, run_id, stale, bind_employee_work=True)
+    assert calls == []
+
+    trusted = _patch(env, run_id, patch_id="compiled-work")
+    assert apply_plan_patch(
+        lifecycle, run_id, trusted, bind_employee_work=True,
+    )["status"] == "applied"
+    assert calls == [lifecycle.get_assignment(run_id)["plan_revision"]]
+    assert apply_plan_patch(
+        lifecycle, run_id, trusted, bind_employee_work=True,
+    )["status"] == "already_applied"
+    assert len(calls) == 1

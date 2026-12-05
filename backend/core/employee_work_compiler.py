@@ -1021,6 +1021,20 @@ def _requested_artifact_step(
     if calculation_step:
         latest_by_adapter[calculation_adapter or "_current"] = (
             calculation_step)
+    intent = provenance.get("registered_employee_work")
+    if isinstance(intent, Mapping):
+        from core.employee_benchmark_evidence import registered_employee_assignment_workload
+
+        workload = registered_employee_assignment_workload(
+            str(intent.get("task_id") or ""))
+        if (workload and workload["dataset_sha256"] == intent.get("dataset_sha256")
+                and workload["scope"] == intent.get("scope")):
+            for group in workload["required_adapter_groups"]:
+                if group <= result_adapters and not group.intersection(latest_by_adapter):
+                    # The requested document represents the whole registered
+                    # workload. Keep the artifact criterion open until every
+                    # required business result can be included.
+                    return None
     result_step_ids = list(latest_by_adapter.values())
     return {
         "step_id": _unique_id(assignment, "requested-artifact"),
@@ -1535,6 +1549,21 @@ def _await_patch(
         subject_identity = bind_subject_identity(
             dependent_operation, known_identities,
             subject=request.subject)
+        receiving_only = any(
+            item.get("operation") == "invoice_reconciliation"
+            and item.get("status") == "missing"
+            and item.get("missing") == ["receiving"]
+            for item in blocked
+        )
+        if (dependent_operation == "invoice_reconciliation" and receiving_only
+                and subject_identity.get("po_id")
+                and {"receiving", "received"}.intersection(_await_key(request.fact).split())):
+            # Accepted invoice and PO evidence own the identity. Require the
+            # missing quantity explicitly even when the model requests prose.
+            receiving_inputs = patch["add_steps"][0]["inputs"]
+            receiving_inputs["receiving_po_id"] = subject_identity["po_id"]
+            receiving_inputs["expected_answer_type"] = "quantity"
+            patch["observations"][-1]["expected_answer_type"] = "quantity"
         requirement_id = requirement_id_for(
             operation=dependent_operation,
             subject=request.subject,
