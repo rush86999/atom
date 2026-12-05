@@ -2411,7 +2411,7 @@ async def _advance_employee_work(
                     "deterministic_missing_prerequisite")
             break
         if not observations or (
-            waiting_open and not unread and not ready_operations
+            waiting_open and not unread and not context.get("ready_operations")
             and receiving_wait_covers_prerequisites(
                 assignment, context.get("missing_prerequisites") or [])
         ):

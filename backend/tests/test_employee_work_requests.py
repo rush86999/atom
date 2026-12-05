@@ -649,6 +649,13 @@ def test_receiving_reply_supplies_reconciliation_evidence(env, source_authority)
     missing = [capability for capability in operation_capabilities(saved)
                if capability["status"] == "missing"]
     assert receiving_wait_covers_prerequisites(saved, missing)
+    from core.employee_proposal import context_from_record
+
+    narrowed = context_from_record(lifecycle.get_task(run_id))
+    assert not narrowed["ready_operations"]
+    assert receiving_wait_covers_prerequisites(
+        saved, narrowed["missing_prerequisites"])
+
     assert not receiving_wait_covers_prerequisites(saved, [
         {**missing[0], "missing": ["receiving", "invoice"]},
     ])
