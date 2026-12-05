@@ -239,3 +239,7 @@ Refreshed local guards in `/private/tmp/atom-agent-cli/`. Their filenames end in
 | #1227 | 45575f41c | `6aa9982c8f792544b6a9fb7273a931c592366eeb` |
 
 At this checkpoint, the verified freight head `abcc01081` has [CI 47565559518](https://github.com/rush86999/atom/actions/runs/47565559518) and [Docker 47565559508](https://github.com/rush86999/atom/actions/runs/47565559508). The procurement squash `3b679b863` has separate post-merge [CI 47565528015](https://github.com/rush86999/atom/actions/runs/47565528015) and [Docker 47565528124](https://github.com/rush86999/atom/actions/runs/47565528124). The [documentation aggregate](https://github.com/rush86999/atom/actions/runs/47554356375/job/145813151147) is still queued on `e0ec3f3a1`. Observe these existing runs before considering retries.
+
+### SVG portability check
+
+A strict XML parse of all 17 tracked SVGs under `docs/` on `3b679b863` accepted 13, including the current graduation diagram. Four frozen evidence exports under `reference_diagram_truth_20261202/{before,after}/` failed because the renderer embedded unclosed HTML `<br>` tags inside SVG `foreignObject` labels. An in-memory replacement with `<br />` parsed all four successfully. Preserve the original manifest-bound exports and use the accompanying reviewed PNGs for visual inspection. If standalone SVG portability is required for the evidence bundle, publish separately identified derivatives and retain the original hashes. XML validity does not certify diagram semantics.
