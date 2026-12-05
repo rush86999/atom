@@ -8,6 +8,16 @@ jobs:
   assignment-episode-postgres16:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: replay
+            script: assignment_episode_postgres_probe.py
+          - case: simultaneous
+            script: assignment_episode_postgres_multiprocess_probe.py
+          - case: precommit-exit
+            script: assignment_episode_postgres_abrupt_probe.py
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -49,11 +59,11 @@ jobs:
           export LANCEDB_URI="$ATOM_LANCEDB_PATH"
           mkdir -p "$ATOM_EPISODE_PROBE_ROOT"
           git rev-parse HEAD > "$ATOM_EPISODE_PROBE_ROOT/source.txt"
-          python .github/scripts/assignment_episode_postgres_probe.py
+          python ".github/scripts/${{ matrix.script }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: assignment-episode-postgres16
+          name: assignment-episode-postgres16-${{ matrix.case }}
           path: |
             ${{ runner.temp }}/assignment-episode-proof/source.txt
             ${{ runner.temp }}/assignment-episode-proof/proof.json
