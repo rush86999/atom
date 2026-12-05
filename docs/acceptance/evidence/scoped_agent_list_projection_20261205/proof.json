@@ -1,0 +1,27 @@
+{
+  "baseline": "c5c59390dae133987f5c80b14c28b4896eb5a1bd",
+  "candidate": "ba87b4b3893b8a58aacf0179d94b28f608f5953a",
+  "scope_checks_passed": 12,
+  "workload_results": {
+    "before": {
+      "samples": 80,
+      "median_ms": 12.045,
+      "max_ms": 14.813
+    },
+    "after": {
+      "samples": 80,
+      "median_ms": 5.499,
+      "max_ms": 5.806
+    },
+    "before-sequential": {
+      "samples": 80,
+      "median_ms": 11.988,
+      "max_ms": 14.885
+    },
+    "after-sequential": {
+      "samples": 80,
+      "median_ms": 5.477,
+      "max_ms": 5.966
+    }
+  }
+}
