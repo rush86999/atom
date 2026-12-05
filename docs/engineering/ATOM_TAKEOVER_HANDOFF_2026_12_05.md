@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Latest merge checkpoint
+
+[Compose persistence #1221](https://github.com/rush86999/atom/pull/1221) merged as `45db5e7c8` and [Search wording #1227](https://github.com/rush86999/atom/pull/1227) merged as `a34a7cc1c`. Both passed all 17 required checks at their reviewed heads. Each squash matched the predicted tree and parent. Compose passed Personal and Standard persistence with direct backend same-account login. Browser sign-in through the Compose frontend still needs verification. The backend routing trigger follow-up is prepared at `51b6a61b7`.
+
+The two remaining delivery PRs are [Freight #1196](https://github.com/rush86999/atom/pull/1196) and [Invoice #1228](https://github.com/rush86999/atom/pull/1228). Both have hosted backend jobs running. Use the refreshed guards at `/private/tmp/atom-agent-cli/pr1196-abcc01081-on-a34a7cc1c.zsh` and `/private/tmp/atom-agent-cli/pr1228-09168c168-on-a34a7cc1c.zsh`. Their reviewed binary diffs match those on the previous base. Read current main and hosted status before using either guard. Earlier queue snapshots below are historical.
+
+
 December 5 takeover snapshot with a remote PR and Compose readback after 15:18 UTC. The user requested this handoff with about 5% Codex usage remaining. Continue the active goal across chats and use this as an index into the evidence. The steady-state objective is to complete and verify all Atom product goals, keep verified work on the remote, and merge eligible pull requests. Use the configured ZCode CLI with GLM Flash and OpenCode Go with DeepSeek Flash when available. Keep usage conservative.
 
 ## First actions for the incoming lead
