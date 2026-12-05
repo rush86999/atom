@@ -500,6 +500,24 @@ def test_requested_artifact_renders_after_wait_and_reconciliation(
         "rounds": reply.json().get("adaptive_rounds"),
         "requirements": final["business_requirements"],
     })
+    if not supply_record:
+        from copy import deepcopy
+        from core.employee_proposal import operation_capabilities
+
+        for corrupt in ("purchase_order", "receipt_version"):
+            changed = deepcopy(final)
+            settled = next(
+                step for step in changed["steps"]
+                if step["adapter"] == "assignment.wait")
+            if corrupt == "purchase_order":
+                settled["result"]["data"]["po_id"] = "PO-OTHER"
+            else:
+                settled["result"]["verification"]["version"] = "unrelated-reply"
+            eligibility = next(
+                capability for capability in operation_capabilities(changed)
+                if capability["operation"] == "invoice_reconciliation")
+            assert eligibility["status"] == "missing"
+            assert eligibility["missing"] == ["receiving"]
     reconcile = next(
         step for step in final["steps"]
         if step["adapter"] == "invoice.reconcile")
