@@ -46,6 +46,7 @@ services:
       - "SECRET_KEY=${SECRET_KEY:?SECRET_KEY is required}"
       - "JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}"
       - ENVIRONMENT=development
+      - ALLOWED_HOSTS=atom-backend:8000
       - LOG_LEVEL=INFO
       - NODE_ENGINE_URL=http://atom-piece-engine:3003
       - SCHEDULER_JOB_STORE_URL=${SCHEDULER_JOB_STORE_URL:-sqlite:////app/backend/scheduler-data/jobs.sqlite}

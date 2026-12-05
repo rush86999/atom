@@ -30,10 +30,17 @@ check_web() {
   for _ in $(seq 1 60); do
     if backend_profile=$(curl -fsS --max-time 4 "$backend/api/product/profile" 2>/dev/null) &&
       frontend_profile=$(curl -fsS --max-time 4 "$frontend/api/product/profile" 2>/dev/null); then
-      jq -en --argjson backend "$backend_profile" --argjson frontend "$frontend_profile"         '$backend == $frontend' >/dev/null
-      return
+      if ! jq -en --argjson backend "$backend_profile" --argjson frontend "$frontend_profile"         '$backend == $frontend' >/dev/null; then
+        echo 'Frontend and backend product profiles differ.' >&2
+        return 1
+      fi
+      return 0
     fi
     sleep 2
+  done
+  local endpoint
+  for endpoint in "$backend" "$frontend"; do
+    curl -sS --max-time 4 -o /dev/null -w "$endpoint product profile: HTTP %{http_code}\n"       "$endpoint/api/product/profile" >&2 || true
   done
   return 1
 }
