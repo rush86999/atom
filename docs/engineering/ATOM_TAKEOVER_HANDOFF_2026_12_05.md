@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Invoice reservation merge
+
+[PR #1241](https://github.com/rush86999/atom/pull/1241) merged as `efc82fa6dbb76a65a2fda6081c63adf4790eb571` after all 17 trusted checks at `a19d774c`. The verified squash parent was `100495217` and its tree was `d0e6a9dd10e23d39ca46339d6bd56a1326fccf0a`. Seven remaining patches are byte-identical on this base. Use the refreshed `-on-efc82fa6.zsh` guards. [Main CI](https://github.com/rush86999/atom/actions/runs/47617160743) and [Docker](https://github.com/rush86999/atom/actions/runs/47617160753) were queued at readback.
+
+The in-progress [PostgreSQL repeat](https://github.com/rush86999/atom/actions/runs/47611214258) began its workload at 05:38:28 UTC on December 6. Its backend matched main before the invoice merge. The only non-test backend file changed since the diagnostic source is `backend/core/execution_state_manager.py`. Preserve the source-bound result when it finishes. Keep draft #1035 open pending the #1240 receipt.
+
+
 ## OAuth reference merge
 
 [PR #1239](https://github.com/rush86999/atom/pull/1239) merged as `10049521743048a2fd3efe504b42cde9a0e96d50`. All 17 trusted checks passed at `badc7114a`. The squash's sole parent `7f49ebae8` and tree `fd8bf4bd3ea0a3bfff27d3fd0379cb43b11cf6e7` match the reviewed integration. The eight remaining reviewed patches are byte-identical on the new main. Use their refreshed `-on-10049521.zsh` guards with the same reviewed PR heads. [Main CI](https://github.com/rush86999/atom/actions/runs/47616469955) and [Docker](https://github.com/rush86999/atom/actions/runs/47616469844) were queued when first checked.
