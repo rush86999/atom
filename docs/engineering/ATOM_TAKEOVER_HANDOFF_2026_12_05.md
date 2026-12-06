@@ -2,6 +2,10 @@
 
 ## Latest merge checkpoint
 
+### Invoice reminder evidence
+
+[PR #1235](https://github.com/rush86999/atom/pull/1235) at `16a39706` ports the exact invoice reminder identity controls from #1035. Main preserved the exact number at ledger lookup but trimmed the projected evidence. On a snapshot of `8f78ede11`, the Python 3.11 baseline had 17 passes and one exact-evidence failure. The patched runtime passed all 18. Logs: `/private/tmp/atom-invoice-identity.alrINc/{pytest.log,pytest-fixed.log}`. Draft assembly and persistence used controlled doubles. No email was sent. Hosted checks and the other draft slices remain open.
+
 ### Operations evidence correction
 
 [PR #1144](https://github.com/rush86999/atom/pull/1144) merged at `1adb383fb6`. Its tracked PostgreSQL and vector recovery evidence README is byte-identical on verified main `8f78ede11`. Goal-map #1231 still says this evidence awaits integration. Correct that line in the next goal-map update. Point-in-time recovery, production volumes, and sustained multi-worker operation remain open.
@@ -37,7 +41,7 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## First actions for the incoming lead
 
-The latest verified main is `8f78ede11` after #1230. The active delivery queue is #1231 (goal map), #1232 (invoice receipt regression), #1233 (Compose architecture), and #1234 (presentation). Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
+The latest verified main is `8f78ede11` after #1230. The active delivery queue is #1231 (goal map), #1232 (invoice receipt regression), #1233 (Compose architecture), #1234 (presentation), and #1235 (invoice reminder evidence). Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
 
 1. **Let the elapsed worlds finish on their own clocks.** The first procurement continuation passed. The next procurement invoice continuation opens December 6 at 19:07:20.259564 UTC, session `3050`. Training opens December 6 at 05:31:22.848929 UTC, session `65049`. Before reattaching or recovering a session, check the retained result and log. Use the original world, never a reset database or shortened wait.
 2. **Read hosted checks while advancing independent work.** The open deliveries are [freight #1196](https://github.com/rush86999/atom/pull/1196), [Compose #1221](https://github.com/rush86999/atom/pull/1221), [Search wording #1227](https://github.com/rush86999/atom/pull/1227), and [invoice controls #1228](https://github.com/rush86999/atom/pull/1228). All still need ordinary hosted checks. Compose browser sign-in remains a separate verification gap.
