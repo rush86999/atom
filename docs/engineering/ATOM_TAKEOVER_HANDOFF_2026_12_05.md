@@ -1,5 +1,14 @@
 # Atom takeover handoff — December 5, 2026
 
+## Pending verification after main 00c85eaf2
+
+- [#1256](https://github.com/rush86999/atom/pull/1256) at `10517a707` submits the byte-identical running API cutover receipt.
+- [#1257](https://github.com/rush86999/atom/pull/1257) at `72a2acc76` submits a derived elapsed procurement receipt and links the goal map.
+- [#1258](https://github.com/rush86999/atom/pull/1258) at `ef013869d` fixes a missing workflow status clearing the invoice retry key. The added mounted test failed on main and passed with the fix alongside the full 27-case editor suite and TypeScript. The canonical API always projects workflow status from the durable reservation. A bounded OpenCode Go DeepSeek Flash review noted that unfamiliar non-empty statuses remain accepted. Current backend readback projects the durable status and no exhaustive client enum was introduced.
+
+All three have clean integration trees on `00c85eaf2` and merge guards under `/private/tmp/atom-agent-cli/` with suffix `-on-00c85eaf.zsh`. Verify all 17 trusted checks per exact head and refresh the next guard after each merge.
+
+
 ## Elapsed procurement verification on December 6
 
 The retained procurement run completed after two real 24-hour waits. The first checkpoint was December 4 at 19:07:13 UTC, the second was December 5 at 19:07:20 UTC, and completion was December 6 at 19:07:30 UTC. All three JSON records are in `/private/tmp/atom-repeated-wait-elapsed-37__dnw3`. The first and final records agree on run, assignment and executed source `a083685cd3b8b621b38952b20a0cd608ef5d8345`; the second snapshot shares the original process history and records a distinct invoice question. The driver exited successfully after checking that a duplicate receiving response left the invoice question open, the matching invoice response resolved it, and exactly one adaptation ran. The final applied reconciliation was USD 140.25 with zero prior results. Preserve the retained world and route reports. This verifies controlled source arrival across two waits and process restarts. Real vendor delivery remains a separate requirement.
