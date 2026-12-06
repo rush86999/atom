@@ -246,7 +246,7 @@ Fixed critical CI failures preventing tests from running:
 2. **Missing Dependencies**: Added `jsonschema` and `responses` packages to requirements.txt
 3. **Syntax Errors**: Fixed indentation errors in 3 core files that prevented coverage.py from parsing
 
-**See Also:** [backend/docs/CI_FIXES.md](../../backend/docs/CI_FIXES.md) for detailed breakdown of fixes
+**See Also:** [Archived CI fixes](../archive/legacy/CI_FIXES.md) for detailed breakdown of fixes
 
 ### Running CI Locally
 
@@ -447,7 +447,7 @@ systemctl start atom-backend atom-workers
 
 ### Integration Development
 - [API Integration Guide](../integrations/OVERVIEW.md) — Build custom integrations
-- [Contributing Integrations](../CONTRIBUTING_INTEGRATIONS.md) — Integration contribution guide
+- [Contributing Integrations](CONTRIBUTING_INTEGRATIONS.md) — Integration contribution guide
 - [BYOK LLM Integration](../integrations/community-skills.md) — Multi-provider LLM setup
 
 ### New Features (August 2026)
