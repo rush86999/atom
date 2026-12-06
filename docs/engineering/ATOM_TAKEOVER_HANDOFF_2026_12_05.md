@@ -2,7 +2,7 @@
 
 ## Latest merge checkpoint
 
-[Goal-map #1231](https://github.com/rush86999/atom/pull/1231) merged at `c25741c38` and [Compose architecture #1233](https://github.com/rush86999/atom/pull/1233) merged at `5a91244fb`. Each exact head passed all 17 trusted checks, and each squash matched its reviewed tree and sole parent. The five remaining delivery patches are byte-identical on current main `5a91244fb`. Their fresh local guards end in `-on-5a91244fb.zsh`. Fresh main CI and Docker readbacks remain separate.
+[Goal-map #1231](https://github.com/rush86999/atom/pull/1231) merged at `c25741c38` and [Compose architecture #1233](https://github.com/rush86999/atom/pull/1233) merged at `5a91244fb`. Each exact head passed all 17 trusted checks, and each squash matched its reviewed tree and sole parent. The five remaining delivery patches are byte-identical on current main `5a91244fb`. Their fresh local guards end in `-on-5a91244fb.zsh`. Post-merge [goal-map CI](https://github.com/rush86999/atom/actions/runs/47599228811) and [Docker](https://github.com/rush86999/atom/actions/runs/47599228786), and [Compose CI](https://github.com/rush86999/atom/actions/runs/47599277113) and [Docker](https://github.com/rush86999/atom/actions/runs/47599277135), were queued at readback.
 
 [PR #1237](https://github.com/rush86999/atom/pull/1237) at `a6ced398` corrects the chat avatar's file encoding while preserving `/bot-avatar.png` and all decoded RGB pixels. The Docker reference and avatar patches integrate into the five-delivery preview without changing either standalone diff. The resulting local tree is `683a4e3957b8815bd0f930ca0c7aa61ee0020d35`. The 137-test matrix below ran on the earlier five-delivery tree. Hosted checks remain required for each PR.
 
@@ -32,7 +32,7 @@ On main `8f78ede11`, the scoped store check passed. The adapted #1035 direct rou
 
 ### Operations evidence correction
 
-[PR #1144](https://github.com/rush86999/atom/pull/1144) merged at `1adb383fb6`. Its tracked PostgreSQL and vector recovery evidence README is byte-identical on verified main `8f78ede11`. Goal-map #1231 still says this evidence awaits integration. Correct that line in the next goal-map update. Point-in-time recovery, production volumes, and sustained multi-worker operation remain open.
+[PR #1144](https://github.com/rush86999/atom/pull/1144) merged at `1adb383fb6`. Its tracked PostgreSQL and vector recovery evidence README is byte-identical on verified main `8f78ede11`. [PR #1238](https://github.com/rush86999/atom/pull/1238) at `39dde6ce` corrects the outdated line on main `5a91244fb`. The one-file prospective tree is `01e42df6d5849ab0e2a8db825243bcec8f4d77a2`. Fresh hosted checks remain required. Point-in-time recovery, production volumes, and sustained multi-worker operation remain open.
 
 ### Presentation browser verification
 
@@ -67,7 +67,7 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## First actions for the incoming lead
 
-The latest verified main is `5a91244fb` after #1233. The active delivery queue is #1232, #1234, #1235, #1236, and #1237. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
+The latest verified main is `5a91244fb` after #1233. The active delivery queue is #1232 and #1234–#1238. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
 
 1. **Let the elapsed worlds finish on their own clocks.** The first procurement continuation passed. The next procurement invoice continuation opens December 6 at 19:07:20.259564 UTC, session `3050`. Training opens December 6 at 05:31:22.848929 UTC, session `65049`. Before reattaching or recovering a session, check the retained result and log. Use the original world, never a reset database or shortened wait.
 2. **Read hosted checks while advancing independent work.** The open deliveries are [freight #1196](https://github.com/rush86999/atom/pull/1196), [Compose #1221](https://github.com/rush86999/atom/pull/1221), [Search wording #1227](https://github.com/rush86999/atom/pull/1227), and [invoice controls #1228](https://github.com/rush86999/atom/pull/1228). All still need ordinary hosted checks. Compose browser sign-in remains a separate verification gap.
