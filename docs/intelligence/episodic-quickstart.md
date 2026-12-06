@@ -412,5 +412,5 @@ print(report)
 
 - Read Full Implementation Guide
 - Review [Agent Graduation Guide](../agents/graduation.md)
-- Check [API Documentation](../api/episode_routes.py)
+- Check [Episode API implementation](../../backend/api/episode_routes.py)
 - Run tests: `pytest tests/test_episode_*.py -v`

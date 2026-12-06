@@ -962,7 +962,7 @@ print(f"GraphRAG available: {ingestor.graphrag is not None}")
 
 - [Citation System Guide](../intelligence/jit-facts.md) - Business fact management
 - [Architecture Diagrams](../reference/ARCHITECTURE_DIAGRAMS.md) - Visual system overview
-- [Agent World Model](../backend/core/agent_world_model.py) - Core implementation
+- [Agent World Model](../../backend/core/agent_world_model.py) - Core implementation
 
 ---
 

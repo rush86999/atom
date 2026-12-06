@@ -27,7 +27,7 @@ AI capabilities, knowledge management, and cognitive systems for Atom agents wit
 - **[GraphRAG & Entity Types](graphrag.md)** - Knowledge graph with multi-hop expansion ✨
 - **World Model & JIT Facts** - Knowledge management
 - **[JIT Fact Provision](jit-facts.md)** - Real-time fact verification with citations
-- **[Vector Embeddings](vector-embeddings.md)** - Semantic search infrastructure
+- **[Embedding service implementation](../../backend/core/embedding_service.py)** - Semantic search infrastructure
 
 #### 🐛 Debugging
 - **[Debug Quick Start](debug-quickstart.md)** - Debug system setup

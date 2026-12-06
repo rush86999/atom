@@ -401,8 +401,8 @@ pytest tests/test_canvas_summary_service.py \
 ## Related Documentation
 
 - Phase 21 Research
-- [Episode Segmentation Service](backend/core/episode_segmentation_service.py)
-- [BYOK Handler](backend/core/llm/byok_handler.py)
+- [Episode Segmentation Service](../../backend/core/episode_segmentation_service.py)
+- [BYOK Handler](../../backend/core/llm/byok_handler.py)
 - [Canvas AI Accessibility](canvas/ai-accessibility.md
 - Episodic Memory
 

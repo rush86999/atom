@@ -990,8 +990,8 @@ pytest tests/test_episode_*.py --cov=core.episode_segmentation_service --cov-rep
 ### Core Intelligence Systems
 - **[Self-Evolution & Reflection Pool](self-evolution.md)** - Critique-based learning, Memento-Skills, and AlphaEvolver for agent improvement
 - **[GraphRAG & Entity Types](graphrag.md)** - Knowledge graph and entity extraction system
-- **[World Model & JIT Facts](world-model-guide.md)** - Knowledge management and real-time fact verification
-- **[Vector Embeddings](vector-embeddings.md)** - Semantic search infrastructure
+- **[World Model & JIT Facts](jit-facts.md)** - Knowledge management and real-time fact verification
+- **[Embedding service implementation](../../backend/core/embedding_service.py)** - Semantic search infrastructure
 
 ### Agent Learning & Graduation
 - **[Agent Graduation Guide](../agents/graduation.md)** - Promotion criteria and validation framework
