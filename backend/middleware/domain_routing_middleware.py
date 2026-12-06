@@ -31,7 +31,14 @@ class DomainRoutingMiddleware(BaseHTTPMiddleware):
         if request.url.path in exempt_paths or public_profile:
             return await call_next(request)
 
-        host = request.headers.get("host", "").split(":")[0]  # Remove port if present
+        authority = request.headers.get("host", "")
+        host = authority.split(":")[0]
+        internal_authority = os.getenv("ATOM_INTERNAL_BACKEND_AUTHORITY")
+        if internal_authority and authority == internal_authority:
+            # Compose uses a single local instance. The trusted-host middleware
+            # downstream still checks this authority against its allowlist.
+            request.state.tenant_id = None
+            return await call_next(request)
 
         # We skip local/internal hosts and Fly.io internal domains
         if (

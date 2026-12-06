@@ -421,6 +421,39 @@ class TestDomainRoutingLocalHosts:
         mock_sl.assert_not_called()
 
 
+    @pytest.mark.parametrize(
+        "configured,authority,expected",
+        [
+            ("atom-backend:8000", "atom-backend:8000", 200),
+            ("atom-backend:8000", "atom-backend:8001", 404),
+            ("atom-backend:8000", "other-backend:8000", 404),
+            (None, "atom-backend:8000", 404),
+        ],
+    )
+    async def test_internal_authority_requires_exact_configuration(
+        self, monkeypatch, configured, authority, expected
+    ):
+        if configured:
+            monkeypatch.setenv("ATOM_INTERNAL_BACKEND_AUTHORITY", configured)
+        else:
+            monkeypatch.delenv("ATOM_INTERNAL_BACKEND_AUTHORITY", raising=False)
+        request = make_domain_request(path="/api/auth/me", host=authority)
+        middleware = drmod.DomainRoutingMiddleware(app=MagicMock())
+        database = MagicMock()
+        database.query.return_value.filter.return_value.first.return_value = None
+        downstream = AsyncMock(return_value=make_response())
+        with patch.object(drmod, "SessionLocal", return_value=database) as session:
+            result = await middleware.dispatch(request, downstream)
+        assert result.status_code == expected
+        if expected == 200:
+            session.assert_not_called()
+            downstream.assert_awaited_once_with(request)
+            assert request.state.tenant_id is None
+        else:
+            session.assert_called_once()
+            downstream.assert_not_awaited()
+
+
 class TestDomainRoutingTenantLookup:
     def _mock_db(self, custom=None, sub=None, raise_custom=False, raise_sub=False):
         mock_db = MagicMock()

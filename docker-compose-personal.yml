@@ -28,6 +28,7 @@ services:
       # --- Core runtime ---
       - ENVIRONMENT=development
       - ALLOWED_HOSTS=atom-backend:8000
+      - ATOM_INTERNAL_BACKEND_AUTHORITY=atom-backend:8000
       - LOG_LEVEL=INFO
       - PYTHONUNBUFFERED=1
       - HOST=0.0.0.0
