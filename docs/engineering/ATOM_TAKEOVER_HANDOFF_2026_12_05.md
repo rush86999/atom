@@ -1,5 +1,10 @@
 # Atom takeover handoff — December 5, 2026
 
+## OAuth reference merge
+
+[PR #1239](https://github.com/rush86999/atom/pull/1239) merged as `10049521743048a2fd3efe504b42cde9a0e96d50`. All 17 trusted checks passed at `badc7114a`. The squash's sole parent `7f49ebae8` and tree `fd8bf4bd3ea0a3bfff27d3fd0379cb43b11cf6e7` match the reviewed integration. The eight remaining reviewed patches are byte-identical on the new main. Use their refreshed `-on-10049521.zsh` guards with the same reviewed PR heads. [Main CI](https://github.com/rush86999/atom/actions/runs/47616469955) and [Docker](https://github.com/rush86999/atom/actions/runs/47616469844) were queued when first checked.
+
+
 ## Training first elapsed checkpoint verified
 
 The original training assignment advanced at 05:31:29 UTC on December 6, 2026, after the first real 24-hour wait. Source remains `a083685cd3b8b621b38952b20a0cd608ef5d8345`. The same run and assignment kept the applied checklist, accepted the venue reply, and opened the instructor wait. The operation count rose from two to four. Venue replay returned HTTP 200 and `already_applied` with no calls and no extra operation. The frozen database matched the new checkpoint.
