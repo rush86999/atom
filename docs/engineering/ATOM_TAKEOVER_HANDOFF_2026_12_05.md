@@ -1,5 +1,9 @@
 # Atom takeover handoff — December 5, 2026
 
+## Presentation merged and recovery runs started
+
+[Presentation #1234](https://github.com/rush86999/atom/pull/1234) merged at `09a32ce335e9306ee61cc348fa6691087c59d66a` after 17/17 trusted checks. The actual sole parent `462e9a87` and tree `c6e7f7882199a405e1961bdbaca819d6e09a80c4` matched the checked integration. [Reference #1242](https://github.com/rush86999/atom/pull/1242) at `f61cf3bd39` records the bounded browser evidence and includes the task cancellation reference correction. PostgreSQL reached the one-hour workload step at 03:56:20 UTC. Both Compose restore jobs entered execution. Inspect terminal results before recording acceptance.
+
 ## Current merge and recovery checkpoint
 
 [Invoice recovery #1232](https://github.com/rush86999/atom/pull/1232) merged as `462e9a8727c0bc44bd52248e3ec78e372887d71b` after all 17 trusted checks passed at its exact head. The squash tree `40dd9b61ffde06e68a6385aa7b5e1fb68d5e215e` and sole parent `5a91244fb` matched the guard. The six remaining reviewed patches are byte-identical on the new base. [Literal-default tests #1240](https://github.com/rush86999/atom/pull/1240) are open at `b99f0fc0ac` with the identical two-file patch from the tested checkpoint. [Goal-map #1238](https://github.com/rush86999/atom/pull/1238) advanced to `ffc9b29e80` to record the already merged controlled PostgreSQL named-point proof from #1154. Its successor requires fresh hosted checks.
@@ -10,7 +14,7 @@
 
 ### Prepared API reference correction
 
-[Commit `9c21a9c6`](https://github.com/rush86999/atom/commit/9c21a9c6b0cb6dc5c5836471d4a1a41d217e3c60) is pushed on `codex/task-cancellation-reference-20261206`. It corrects stale cancellation status in the API reference. Current main's route and task-write service are byte-identical to #1115's recorded squash even though that squash is outside the current consolidated lineage. Submit the documentation patch after checking the current delivery queue. No PR has been opened. The existing SQLite and browser evidence does not qualify PostgreSQL or broader authentication behavior.
+[Commit `9c21a9c6`](https://github.com/rush86999/atom/commit/9c21a9c6b0cb6dc5c5836471d4a1a41d217e3c60) is pushed on `codex/task-cancellation-reference-20261206`. It corrects stale cancellation status in the API reference. Current main's route and task-write service are byte-identical to #1115's recorded squash even though that squash is outside the current consolidated lineage. This correction is now part of #1242. The existing SQLite and browser evidence does not qualify PostgreSQL or broader authentication behavior.
 
 ### Fresh-volume Compose recovery
 
@@ -91,10 +95,10 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## First actions for the incoming lead
 
-The latest verified main is `462e9a87` after #1232. The active delivery queue is #1234–#1241. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
+The latest verified main is `09a32ce33` after #1234. The active delivery queue is #1235–#1242. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
 
 1. **Let the elapsed worlds finish on their own clocks.** The first procurement continuation passed. The next procurement invoice continuation opens December 6 at 19:07:20.259564 UTC, session `3050`. Training opens December 6 at 05:31:22.848929 UTC, session `65049`. Before reattaching or recovering a session, check the retained result and log. Use the original world, never a reset database or shortened wait.
-2. **Read hosted checks while advancing independent work.** The open delivery queue is #1234–#1241. Existing guards for #1234–#1239 end in `-on-462e9a87.zsh`. The same guard set includes #1240 at `b99f0fc0ac`, whose entire backend tree matches its tested predecessor. Refresh the guards against actual main after each merge. Recompute and compare the binary patch before carrying a review forward. Verify the resulting squash parent and tree.
+2. **Read hosted checks while advancing independent work.** The active queue is #1235–#1242. Refreshed guards for #1235–#1241 end in `-on-09a32ce3.zsh`. Verify #1242’s exact head and use the same trusted checks. Recompute and compare the binary patch before carrying a review across another main advance. Verify each squash parent and tree.
 3. **Reuse completed recovery evidence.** The empty-cache API run produced one verified USD 232990.00 DOCX and one durable assignment. The isolated sample browser recovered the original assignment and downloaded the same 37,467-byte DOCX. Keep the original negative evidence. The later hosted Compose tests separately qualified browser sign-in and persistence in both controlled profiles. Check the latest merge sections for the evidence and scope.
 4. **Preserve unique draft work.** #1105 is already closed as an equivalent duplicate. Keep #1035 for its unreconciled invoice slices and #1179 for its separate CI experiment. The literal-default test commit is now ported to actual main in #1240 with an identical binary patch.
 5. **Continue the remaining product qualification.** Preserve the multi-day worlds and original timestamps, obtain the registered held-out workbook, verify real external delivery only within its authorized work order, and finish the sustained multi-worker, production storage, point-in-time recovery and reference-accuracy gaps. Mobile follows the main web goals. Record bounded acceptance in the goal map after verification.
