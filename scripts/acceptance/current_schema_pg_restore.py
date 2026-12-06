@@ -512,9 +512,9 @@ def main():
     def qualify_promotion(info, principal, canvas_path, expected):
         global STAGE
         nonlocal host_port
-        def inside(*args):
+        def inside(*args, timeout=90):
             return subprocess.check_output(
-                ['docker', 'exec', '--user', 'postgres', container, *args], timeout=90,
+                ['docker', 'exec', '--user', 'postgres', container, *args], timeout=timeout,
             ).decode().strip()
         def standby_sql(statement):
             return inside('psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-p', '5433',
@@ -527,10 +527,13 @@ def main():
         require(1024 <= promoted_port <= 65535 and promoted_port != host_port,
                 'Standby port must be distinct')
         STAGE = 'promotion_streaming_backup'
-        inside('pg_basebackup', '-U', 'postgres', '-D', '/pitr/standby', '-R', '-Xs')
+        inside('pg_basebackup', '-U', 'postgres', '-D', '/pitr/standby',
+               '-R', '-Xs', '-c', 'fast', timeout=180)
+        STAGE = 'promotion_standby_start'
         inside('pg_ctl', '-D', '/pitr/standby', '-l', '/pitr/standby.log',
                '-o', '-h 0.0.0.0 -p 5433', '-w', 'start')
         require(standby_sql('SELECT pg_is_in_recovery()') == 't', 'Standby is not in recovery')
+        STAGE = 'promotion_wal_replay'
         marker = sql(SOURCE, 'SELECT pg_current_wal_flush_lsn();').strip()
         require(bool(re.fullmatch(r'[0-9A-F]+/[0-9A-F]+', marker)), 'Invalid WAL position')
         for _ in range(60):
