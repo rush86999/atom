@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Goal-map merge and invoice draft disposition
+
+[Goal-map #1238](https://github.com/rush86999/atom/pull/1238) merged at `7f49ebae8af011471d7a54c95c7cf37cb841ebaf` after 17 trusted checks at `ffc9b29e8`. The checked sole parent was `aba8ceb57` and the squash tree was `bd46f36397830d9ef846e078922e9dae0fd07abd`. The eight remaining reviewed guards use the suffix `-on-7f49ebae.zsh`. The #1239 patch kept the same hunks and changed only the goal-map blob IDs after this merge. [Main CI](https://github.com/rush86999/atom/actions/runs/47611640545) and [Docker](https://github.com/rush86999/atom/actions/runs/47611640430) were queued at readback.
+
+Keep [invoice draft #1035](https://github.com/rush86999/atom/pull/1035) pending the #1240 and #1241 merge readbacks. Main exercises policy revision renewal and stale approval refusal. Its primary-key diagnostic classifier is byte-identical to the draft, and its reservation lookup adds a transaction-local authority claim. The current owner picker and public status/results receipts preserve scope and suppress unverified run IDs. The draft fixture describes an older public receipt shape. The detailed source reconciliation is in `/private/tmp/atom-agent-cli/pr1035-contract-reconciliation-462e9a87.md`.
+
+
 ## Queued main-backend repeat and recovery reference
 
 The [hosted repeat](https://github.com/rush86999/atom/actions/runs/47611214258) is queued at `530e8f2e433f7036004db5971e8fdfdb1e32e19e`. Its exact backend tree matches main `aba8ceb57`. The branch adds the original diagnostic runner and its branch-triggered workflow only. Keep the original receipt and record the repeat separately after terminal verification.
