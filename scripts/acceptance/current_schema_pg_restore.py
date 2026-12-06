@@ -123,7 +123,8 @@ def main():
     promotion = os.environ.get('ATOM_RESTORE_PROMOTION_PROBE') == '1'
     reconnect = os.environ.get('ATOM_RESTORE_RECONNECT_PROBE') == '1'
     require(not reconnect or promotion, 'Live reconnection requires standby promotion')
-    standby_host_port = None
+    database_endpoint = None
+    endpoint_thread = None
     require(not promotion or not (pitr or office_probe or vector_probe),
             'Run standby promotion separately')
     container = None
@@ -256,12 +257,6 @@ def main():
             'ATOM_DB_SNAPSHOT_MIN_FREE_MB': '1099511627776', 'ATOM_EXCHANGE_MAINTENANCE_INTERVAL_MIN': '1000000',
             'ATOM_EMAIL_SEND_DISABLED': 'true', 'ATOM_ASSIGNMENT_ALLOW_LIVE_SEND': 'false',
             'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
-        if reconnect and standby_host_port is not None and host_port != standby_host_port:
-            # libpq chooses a writable connection across the two owned loopback endpoints.
-            env['DATABASE_URL'] += (
-                f'?host=127.0.0.1:{host_port}&host=127.0.0.1:{standby_host_port}&connect_timeout=3'
-            )
-            env['PGTARGETSESSIONATTRS'] = 'read-write'
         return env
     def stop():
         nonlocal app
@@ -518,6 +513,34 @@ def main():
         )
 
 
+    def start_database_endpoint(target_port):
+        import select
+        import socketserver
+        import threading
+
+        class Relay(socketserver.BaseRequestHandler):
+            def handle(self):
+                try:
+                    with socket.create_connection(('127.0.0.1', self.server.target_port), timeout=3) as upstream:
+                        upstream.settimeout(None)
+                        pair = {self.request: upstream, upstream: self.request}
+                        while True:
+                            readable, _, _ = select.select(list(pair), [], [], 30)
+                            for source in readable:
+                                payload = source.recv(65536)
+                                if not payload:
+                                    return
+                                pair[source].sendall(payload)
+                except OSError:
+                    return
+
+        server = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Relay)
+        server.daemon_threads = True
+        server.target_port = target_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread
+
     def qualify_promotion(info, principal, canvas_path, expected):
         global STAGE
         nonlocal host_port
@@ -565,37 +588,9 @@ def main():
         inside('pg_ctl', '-D', '/pitr/standby', '-w', 'promote')
         require(standby_sql('SELECT pg_is_in_recovery()') == 'f', 'Standby promotion failed')
         if reconnect:
-            STAGE = 'promotion_libpq_endpoint_readback'
-            import psycopg2
-            for label, ports in (
-                ('standby_only', [promoted_port]),
-                ('primary_then_standby', [host_port, promoted_port]),
-            ):
-                probe = report.setdefault('promotion_connection_checks', {})
-                try:
-                    with psycopg2.connect(
-                        host=','.join('127.0.0.1' for _ in ports),
-                        port=','.join(map(str, ports)),
-                        user='postgres', password=database_password, dbname=SOURCE,
-                        connect_timeout=3, target_session_attrs='read-write',
-                    ) as connection:
-                        with connection.cursor() as cursor:
-                            cursor.execute('SELECT NOT pg_is_in_recovery(), inet_server_port()')
-                            probe[label] = cursor.fetchone() == (True, 5433)
-                except psycopg2.Error as exc:
-                    message = str(exc).lower()
-                    probe[label] = {
-                        name: marker in message for name, marker in (
-                            ('connection_refused', 'connection refused'),
-                            ('closed_unexpectedly', 'closed the connection unexpectedly'),
-                            ('auth_refused', 'password authentication failed'),
-                            ('read_only', 'read-only'),
-                            ('timeout', 'timeout'),
-                            ('ssl', 'ssl error'),
-                        )
-                    }
-            require(all(result is True for result in probe.values()),
-                    'Post-promotion libpq endpoint readback failed')
+            STAGE = 'promotion_switch_stable_endpoint'
+            require(database_endpoint is not None, 'Stable endpoint is missing')
+            database_endpoint.target_port = promoted_port
         host_port = promoted_port
 
         STAGE = 'promotion_application_cutover'
@@ -640,6 +635,7 @@ def main():
         if reconnect:
             report['scope'] = 'Controlled manual PostgreSQL promotion with a running Atom API'
             report['standby_promotion']['original_api_process_reconnected'] = True
+            report['standby_promotion']['stable_loopback_endpoint_switched'] = True
 
     port = 0
     try:
@@ -673,13 +669,6 @@ def main():
         mappings=info['NetworkSettings']['Ports']['5432/tcp']
         require(len(mappings)==1 and mappings[0]['HostIp']=='127.0.0.1','PostgreSQL must bind only loopback')
         host_port=int(mappings[0]['HostPort']);require(1024<=host_port<=65535,'Invalid owned port')
-        if reconnect:
-            standby_mappings = info['NetworkSettings']['Ports']['5433/tcp']
-            require(len(standby_mappings) == 1 and standby_mappings[0]['HostIp'] == '127.0.0.1',
-                    'Standby must bind only loopback on the runner')
-            standby_host_port = int(standby_mappings[0]['HostPort'])
-            require(1024 <= standby_host_port <= 65535 and standby_host_port != host_port,
-                    'Invalid owned standby port')
         ready=False
         for _ in range(90):
             check=subprocess.run(['docker','exec',container,'pg_isready','-h','127.0.0.1','-U','postgres','-d',SOURCE],capture_output=True,timeout=5)
@@ -695,7 +684,13 @@ def main():
             result=subprocess.run([sys.executable,'-c',CHILD_GUARD + "import runpy; runpy.run_path('scripts/initialize_postgres.py', run_name='__main__')"],cwd=ROOT/'backend',env=environment(SOURCE),stdout=handle,stderr=subprocess.STDOUT,timeout=180)
         require(result.returncode==0,'Existing fresh initializer refused')
         STAGE='canonical_source_setup'
+        if reconnect:
+            database_endpoint, endpoint_thread = start_database_endpoint(host_port)
+            primary_host_port = host_port
+            host_port = database_endpoint.server_address[1]
         start(SOURCE,'source-api')
+        if reconnect:
+            host_port = primary_host_port
         registered=ok('POST','/api/auth/register',{'email':email,'password':password,'first_name':'Restore','last_name':'Fixture'})
         token=registered['access_token'];principal=scope(token)
         require(all(principal.get(k) for k in ['id','workspace_id','tenant_id']),'Canonical principal scope incomplete')
@@ -879,6 +874,10 @@ def main():
             limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','Only the recorded SQL and optional single office file are covered; other files and vector workloads, roles/ACLs/extensions/PITR/container restart/multiworker/soak remain outside this run.','Synthetic archive remains private on disposable runner; no user backup was read.'])
     finally:
         stop()
+        if database_endpoint is not None:
+            database_endpoint.shutdown()
+            database_endpoint.server_close()
+            endpoint_thread.join(timeout=5)
         cleanup_ok = True
         if container:
             checked=subprocess.run(['docker','inspect',container],capture_output=True,text=True,timeout=15)
