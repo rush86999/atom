@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Latest PostgreSQL workload and evidence handoff
+
+The [hosted PostgreSQL 16.16 job](https://github.com/rush86999/atom/actions/runs/47600961713/job/145928845293) passed. It ran for 3600.039 seconds and verified 360 distinct scoped assignment episodes. Two independent app processes submitted paired requests and a third performed fresh reads and replays for every run. The job used synthetic data and fixed inputs. This qualifies the tested assignment workload on checkpoint `612c6c1843`, whose backend tree matched main `462e9a87` at launch. Later main `aba8ceb57` changes `backend/core/assignment_executor.py` and adds `backend/core/assignment_invoice.py`. Current-main repeat coverage, production workload qualification and broad failover remain open.
+
+[Evidence PR #1245](https://github.com/rush86999/atom/pull/1245) at `88edef928` adds two files. The committed proof is byte-identical to the hosted download. The guard is `/private/tmp/atom-agent-cli/pr1245-88edef92-on-aba8ceb5.zsh`, with integration tree `16f71676368f49f2a3d1bdddbd988d4919360782`. Require all exact-head checks and rebind to current main before merge. The path file `/private/tmp/atom-agent-cli/postgres-sustained-receipt` locates the original download. After merge, update the goal map with only this bounded result.
+
+
 ## Combined reference verification
 
 The local combined tree `2cc9ebd54826f2cdeea0fdbeca4b3b5117d91f90` integrates the five pending reference and evidence PRs on `aba8ceb57`. The parser checked 766 repository-relative path links across 245 documents and 154 heading links across two maintained sets. No unresolved targets remained. Reports: `/private/tmp/atom-agent-cli/combined-reference-paths.json`, `combined-reference-anchors.json`, and `combined-operations-anchors.json`. The navigation fixes are in #1243 at `2468a21e`. Both operator links are in #1244 at `fd070eb2`. This checks navigation across the specified document sets. The broader semantic and diagram review remains open.
