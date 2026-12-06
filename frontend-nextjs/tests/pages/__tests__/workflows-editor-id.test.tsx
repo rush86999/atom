@@ -732,7 +732,8 @@ it.each([
   { newerIntent: false, switchedAccount: false, legacy: true },
   { newerIntent: false, switchedAccount: false, storageFailure: true },
   { newerIntent: false, switchedAccount: false, malformedKey: true },
-])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy, storage failure $storageFailure, malformed key $malformedKey)", async ({ newerIntent, switchedAccount, legacy, storageFailure, malformedKey }) => {
+  { newerIntent: false, switchedAccount: false, incompleteReceipt: true },
+])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy, storage failure $storageFailure, malformed key $malformedKey, incomplete receipt $incompleteReceipt)", async ({ newerIntent, switchedAccount, legacy, storageFailure, malformedKey, incompleteReceipt }) => {
   jest.restoreAllMocks();
   sessionStorage.clear();
   const { webcrypto } = await import("node:crypto");
@@ -766,6 +767,9 @@ it.each([
       owners.push(JSON.parse(options?.body as string).account_owner_user_id);
       keys.push((options?.headers as Record<string, string>)["Idempotency-Key"]);
       if (keys.length === 1) throw new Error("Lost response");
+      if (incompleteReceipt && keys.length === 2) {
+        return okResponse({ success: true, workflow_status: "attached", execution_id: "invoice-execution" });
+      }
       if (newerIntent) {
         sessionStorage.setItem(sessionStorage.key(0)!, JSON.stringify({
           key: "2bbbcab2-3e1f-44d5-9396-e5561a2dfcda",
@@ -836,6 +840,25 @@ it.each([
     })));
     expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/);
     original.unmount();
+
+    if (incompleteReceipt) {
+      mockToast.mockClear();
+      const storageKey = sessionStorage.key(0)!;
+      const stored = sessionStorage.getItem(storageKey);
+      render(<WorkflowEditorPage />);
+      const dialog = await submit();
+      await waitFor(() => expect(mockToast).toHaveBeenCalled());
+      expect(sessionStorage.getItem(storageKey)).toBe(stored);
+      expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+        title: "Error", description: "Invoice launch could not be confirmed. Retry the same invoice.",
+      }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Run workflow" }));
+      expect(await screen.findByRole("link", { name: "Open invoice assignment" }))
+        .toHaveAttribute("href", "/goal-runs/original-assignment");
+      expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+      expect(sessionStorage.getItem(storageKey)).toBeNull();
+      return;
+    }
 
     if (malformedKey) {
       mockToast.mockClear();
