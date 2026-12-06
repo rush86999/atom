@@ -798,6 +798,15 @@ flowchart LR
     Backend --> ScheduleData
 ```
 
+Both profiles use the Compose service address `http://atom-backend:8000`
+for server-side sign-in validation. The frontend calls `/api/auth/me` with
+the bearer token. The backend recognizes the configured
+`ATOM_INTERNAL_BACKEND_AUTHORITY=atom-backend:8000` as its internal address,
+so it can route the request without a custom-domain lookup. Trusted-host
+and bearer-token validation still apply. Both hosted profiles signed back
+into the same account after container recreation and retained application
+data. [Compose browser persistence verification](https://github.com/rush86999/atom/pull/1230).
+
 Both stacks default to the scheduler volume when
 `SCHEDULER_JOB_STORE_URL` is unset. Back up the scheduler store, the application database,
 and the local application data. Personal keeps SQLite and local application
