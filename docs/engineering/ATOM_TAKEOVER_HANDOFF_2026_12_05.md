@@ -1,5 +1,9 @@
 # Atom takeover handoff — December 5, 2026
 
+## Backend reference delivery
+
+[PR #1247](https://github.com/rush86999/atom/pull/1247) at `f09b42e9` replaces the backend architecture placeholder. Its 10 links resolve to tracked paths, and the patch changes one documentation file. The reviewed integration tree on `7f49ebae` is `8ffa42b290eafb2328a7291f87ce667add7dfddc`. Its merge guard is `/private/tmp/atom-agent-cli/pr1247-f09b42e9-on-7f49ebae.zsh`. Broader reference accuracy remains open.
+
 ## Goal-map merge and invoice draft disposition
 
 [Goal-map #1238](https://github.com/rush86999/atom/pull/1238) merged at `7f49ebae8af011471d7a54c95c7cf37cb841ebaf` after 17 trusted checks at `ffc9b29e8`. The checked sole parent was `aba8ceb57` and the squash tree was `bd46f36397830d9ef846e078922e9dae0fd07abd`. The eight remaining reviewed guards use the suffix `-on-7f49ebae.zsh`. The #1239 patch kept the same hunks and changed only the goal-map blob IDs after this merge. [Main CI](https://github.com/rush86999/atom/actions/runs/47611640545) and [Docker](https://github.com/rush86999/atom/actions/runs/47611640430) were queued at readback.
