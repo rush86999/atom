@@ -29,8 +29,7 @@
       "Run verifier-backed fleet contribution credit controls",
       "Run canonical web password-recovery controls",
       "Run editable canvas presentation join contract",
-      "Run legacy canvas update adapter contract",
-      "Run Canvas current-authority and original-receipt contracts"
+      "Run legacy canvas update adapter contract"
     ],
     "backend-core-isolated": [
       "Run typed LLM consumer contracts",
@@ -62,6 +61,7 @@
       "Run never-autonomous task boundary controls",
       "Run Meta approved-material consumption controls",
       "Run explicit workflow event contract upgrade controls",
+      "Run Canvas current-authority and original-receipt contracts",
       "Run complete admitted-agent output recovery controls",
       "Run tight prompt context budget controls"
     ],
@@ -85,14 +85,14 @@
       "Run shared email draft writer and attachment authority controls",
       "Run controlled dynamic topology DAG contracts",
       "Run controlled coordination and admitted-authority regression",
-      "Retain controlled coordination results"
-    ],
-    "backend-core-extra-isolated": [
+      "Retain controlled coordination results",
       "Run durable LLM settlement and existing-database upgrade controls",
       "Run atomic hard-stop reservation and dispatch identity controls",
       "Run ordinary BYOK success settlement controls",
       "Run guided agent create authority and receipt controls",
-      "Run exact-material custom agent creation controls",
+      "Run exact-material custom agent creation controls"
+    ],
+    "backend-core-extra-isolated": [
       "Run live session-factory and feedback write controls",
       "Run per-physical-attempt reservation controls",
       "Run spawned agent authority and receipt controls",

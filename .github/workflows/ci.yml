@@ -358,40 +358,6 @@ jobs:
 
           '
 
-      - name: Run Canvas current-authority and original-receipt contracts
-        env:
-          TESTING: '1'
-          DATABASE_URL: sqlite:///${{ runner.temp }}/canvas-context-${{ github.run_id }}.db
-          SECRET_KEY: ci-test-secret-key
-          ENVIRONMENT: development
-        run: >-
-          python -m pytest -p tests.canvas_no_model_gate
-          tests/test_canvas_context_write_authority_contract.py
-          tests/test_canvas_context_source_material_contract.py
-          tests/test_canvas_chat_binding_authority_contract.py
-          tests/test_canvas_correction_receipt_contract.py
-          tests/test_canvas_attachment_receipt_contract.py
-          tests/test_canvas_detachment_receipt_contract.py
-          tests/test_canvas_presence_helper_transactions.py
-          tests/test_canvas_attached_agent_read_authority.py
-          tests/test_canvas_load_hire_authority.py
-          tests/test_canvas_training_current_authority.py
-          tests/test_canvas_training_context.py
-          tests/test_canvas_coordination_scope_contract.py
-          tests/test_canvas_handoff_write_contract.py
-          tests/test_canvas_correction_followthrough_authority.py
-          tests/test_correction_lesson_distillation.py
-          tests/test_canvas_document_save_learning_consumer.py
-          tests/test_operation_transition_admission.py
-          tests/test_operation_transition_effect.py
-          tests/test_canvas_context_operation_receipt_contract.py
-          tests/test_canvas_context_lifecycle_receipt_contract.py
-          tests/test_canvas_binding_receipt_contract.py
-          tests/test_canvas_recall_current_authority.py
-          tests/test_cross_canvas_learning.py
-          tests/test_canvas_learning_helper_transactions.py
-          -q --tb=short --timeout=300 --timeout-method=thread
-
   backend-core-isolated:
     runs-on: ubuntu-latest
     defaults:
@@ -885,6 +851,40 @@ jobs:
         run: |
           python -m pytest tests/test_workflow_event_ownership_recovery.py tests/test_workflow_event_ownership_downstream.py tests/test_workflow_event_ownership_restart.py tests/test_workflow_event_upgrade_ownership.py tests/test_scoped_oauth_application_proof.py tests/test_workflow_event_upgrade_cutoff_lineage.py tests/test_workflow_event_upgrade_commit_boundary.py tests/test_workflow_event_upgrade_restart_contract.py tests/test_workflow_event_upgrade_replan.py tests/test_workflow_event_upgrade_failure_matrix.py tests/test_workflow_event_upgrade_request_contract.py tests/test_workflow_event_source_upgrade_preparation.py tests/test_workflow_event_upgrade_deletion_contract.py tests/test_workflow_event_upgrade_creation_contract.py tests/test_workflow_event_source_upgrade.py tests/test_workflow_event_upgrade_display_contract.py -q --tb=short --timeout=120 --timeout-method=thread
 
+      - name: Run Canvas current-authority and original-receipt contracts
+        env:
+          TESTING: '1'
+          DATABASE_URL: sqlite:///${{ runner.temp }}/canvas-context-${{ github.run_id }}.db
+          SECRET_KEY: ci-test-secret-key
+          ENVIRONMENT: development
+        run: >-
+          python -m pytest -p tests.canvas_no_model_gate
+          tests/test_canvas_context_write_authority_contract.py
+          tests/test_canvas_context_source_material_contract.py
+          tests/test_canvas_chat_binding_authority_contract.py
+          tests/test_canvas_correction_receipt_contract.py
+          tests/test_canvas_attachment_receipt_contract.py
+          tests/test_canvas_detachment_receipt_contract.py
+          tests/test_canvas_presence_helper_transactions.py
+          tests/test_canvas_attached_agent_read_authority.py
+          tests/test_canvas_load_hire_authority.py
+          tests/test_canvas_training_current_authority.py
+          tests/test_canvas_training_context.py
+          tests/test_canvas_coordination_scope_contract.py
+          tests/test_canvas_handoff_write_contract.py
+          tests/test_canvas_correction_followthrough_authority.py
+          tests/test_correction_lesson_distillation.py
+          tests/test_canvas_document_save_learning_consumer.py
+          tests/test_operation_transition_admission.py
+          tests/test_operation_transition_effect.py
+          tests/test_canvas_context_operation_receipt_contract.py
+          tests/test_canvas_context_lifecycle_receipt_contract.py
+          tests/test_canvas_binding_receipt_contract.py
+          tests/test_canvas_recall_current_authority.py
+          tests/test_cross_canvas_learning.py
+          tests/test_canvas_learning_helper_transactions.py
+          -q --tb=short --timeout=300 --timeout-method=thread
+
       - name: Run complete admitted-agent output recovery controls
         env:
           TESTING: '1'
@@ -1116,22 +1116,6 @@ jobs:
         env:
           DATABASE_URL: sqlite:///${{ runner.temp }}/atom-coordination-ci.db
 
-  backend-core-extra-isolated:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
       - name: Run durable LLM settlement and existing-database upgrade controls
         env:
           TESTING: "1"
@@ -1181,6 +1165,23 @@ jobs:
           ENVIRONMENT: "development"
         run: |
           python -m pytest tests/api/test_agent_create_goal14.py -q --tb=short --timeout=300 --timeout-method=thread
+
+  backend-core-extra-isolated:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
       - name: Run live session-factory and feedback write controls
         env:
           TESTING: "1"
