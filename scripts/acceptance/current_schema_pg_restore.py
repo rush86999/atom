@@ -483,6 +483,7 @@ def main():
         require(b'recovery stopping at restore point "atom_qualification"' in replay_log,
                 'Named recovery target not observed')
 
+        original_primary_port = host_port
         mappings = info['NetworkSettings']['Ports']['5433/tcp']
         require(len(mappings) == 1 and mappings[0]['HostIp'] == '127.0.0.1',
                 'PITR target must bind only loopback')
@@ -609,6 +610,50 @@ def main():
         material = ok('GET', new_path, token=token)
         if reconnect:
             require(app is source_app and app.poll() is None, 'Source API stopped after cutover')
+        returned_path = returned_material = None
+        if reconnect:
+            STAGE = 'failback_reseed_original_endpoint'
+            recovery_dir = '/pitr/return-standby'
+            inside('pg_basebackup', '-p', '5433', '-U', 'postgres', '-D', recovery_dir,
+                   '-R', '-Xs', '-c', 'fast', timeout=180)
+            inside('pg_ctl', '-D', recovery_dir, '-l', '/pitr/return.log',
+                   '-o', '-h 0.0.0.0 -p 5432', '-w', 'start')
+            require(sql(SOURCE, 'SELECT pg_is_in_recovery()').strip() == 't',
+                    'Return endpoint is not a standby')
+            STAGE = 'failback_wal_replay'
+            return_marker = standby_sql('SELECT pg_current_wal_flush_lsn()')
+            require(bool(re.fullmatch(r'[0-9A-F]+/[0-9A-F]+', return_marker)),
+                    'Invalid failback WAL position')
+            for _ in range(60):
+                replayed = sql(SOURCE, f"SELECT pg_last_wal_replay_lsn() >= '{return_marker}'::pg_lsn")
+                if replayed.strip() == 't':
+                    break
+                time.sleep(1)
+            else:
+                raise RuntimeError('Return standby WAL replay deadline')
+            STAGE = 'failback_switch_stable_endpoint'
+            inside('pg_ctl', '-D', '/pitr/standby', '-m', 'fast', '-w', 'stop')
+            prior_writer = subprocess.run(
+                ['docker', 'exec', container, 'pg_isready', '-h', '127.0.0.1', '-p', '5433'],
+                capture_output=True, timeout=10,
+            )
+            require(prior_writer.returncode == 2, 'Previous writer still responds or probe failed')
+            inside('pg_ctl', '-D', recovery_dir, '-w', 'promote')
+            require(sql(SOURCE, 'SELECT pg_is_in_recovery()').strip() == 'f',
+                    'Return standby promotion failed')
+            database_endpoint.target_port = original_primary_port
+            host_port = original_primary_port
+            STAGE = 'failback_running_application_read'
+            token = login()
+            require(scope(token) == principal, 'Principal changed after failback')
+            require(ok('GET', canvas_path, token=token) == expected, 'Failback lost original Canvas')
+            require(ok('GET', new_path, token=token) == material, 'Failback lost post-promotion Canvas')
+            returned = ok('POST', '/api/canvas',
+                          {'title': 'Created after failback', 'canvas_type': 'document'}, token=token)
+            returned_path = '/api/canvas/' + returned['canvas_id']
+            require(returned_path not in (canvas_path, new_path), 'Failback reused Canvas identity')
+            returned_material = ok('GET', returned_path, token=token)
+            require(app is source_app and app.poll() is None, 'Source API restarted during failback')
         stop()
         STAGE = 'promotion_fresh_application_read'
         start(SOURCE, 'promoted-api-reader')
@@ -616,6 +661,17 @@ def main():
         require(scope(token) == principal, 'Fresh reader principal changed')
         require(ok('GET', canvas_path, token=token) == expected, 'Fresh reader lost pre-loss Canvas')
         require(ok('GET', new_path, token=token) == material, 'Fresh reader lost post-promotion write')
+        if returned_path is not None:
+            require(ok('GET', returned_path, token=token) == returned_material,
+                    'Fresh reader lost post-failback write')
+            report['controlled_failback'] = {
+                'return_standby_reseeded': True,
+                'replay_barrier_reached': True,
+                'prior_writer_stopped': True,
+                'return_standby_promoted': True,
+                'original_api_process_reconnected': True,
+                'all_three_canvas_records_survived': True,
+            }
         stop()
         require(len(set(report['process_pids'])) == (2 if reconnect else 3),
                 'Unexpected number of API processes')
@@ -633,7 +689,7 @@ def main():
         )
 
         if reconnect:
-            report['scope'] = 'Controlled manual PostgreSQL promotion with a running Atom API'
+            report['scope'] = 'Controlled manual PostgreSQL promotion and failback with a running Atom API'
             report['standby_promotion']['original_api_process_reconnected'] = True
             report['standby_promotion']['stable_loopback_endpoint_switched'] = True
 
