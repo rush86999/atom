@@ -6,6 +6,10 @@
 [teach, correct and resume work](demo/VERIFIED_WORKFLOWS.md) →
 [check tested scope](acceptance/VERIFIER_ACCEPTANCE_2026-11-01.md).
 
+For an assignment waiting on an external answer, see how to
+[configure and recover an Outlook reply wait](guides/ASSIGNMENT_MAILBOX_REPLIES.md).
+The guide records controlled verification and the remaining live-delivery checks.
+
 For the current setup entry point, start with the [main README](../README.md).
 The historical first-use snapshot is `successor-first-use-2026-11-01`.
 For current readiness evidence, use the
