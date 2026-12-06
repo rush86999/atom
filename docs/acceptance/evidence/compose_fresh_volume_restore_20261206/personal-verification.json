@@ -1,0 +1,26 @@
+{
+  "scope": "disposable hosted Personal Compose offline backup and restore to fresh volumes",
+  "job": {
+    "checks": [
+      {
+        "conclusion": "success",
+        "name": "Verify offline backup and fresh-volume recovery"
+      }
+    ],
+    "completed_at": "2026-12-06T04:34:35Z",
+    "conclusion": "success",
+    "head_sha": "40e4778148b94fbdcac8baf5c34818477ee2cd49",
+    "id": 145947329702,
+    "name": "compose-persistence (personal)",
+    "run_id": 47606856973,
+    "started_at": "2026-12-06T04:27:03Z",
+    "status": "completed"
+  },
+  "verified_volumes": [
+    "atom-personal-data",
+    "scheduler_data"
+  ],
+  "restored_mount_names_asserted": true,
+  "original_account_backend_and_browser_login": true,
+  "app_and_scheduler_markers": true
+}

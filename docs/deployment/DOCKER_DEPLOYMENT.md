@@ -60,9 +60,11 @@ the backend stopped. Verify the restored files and backend ownership
 before serving traffic. Keep the old container until you have a verified
 copy.
 
-The [architecture reference](../reference/ARCHITECTURE_DIAGRAMS.md) links
-the tested restart and restore boundaries. A production rollout needs its
-own backup, recovery, security, and load verification.
+The [Compose recovery evidence](../acceptance/evidence/compose_fresh_volume_restore_20261206/README.md) covers a clean shutdown,
+offline archives and restored-volume comparison for both profiles. Both
+restored apps returned the original account through API and browser sign-in
+and retained application and scheduler files. A production rollout needs
+separate verification on its own storage and deployment topology.
 
 ---
 

@@ -112,6 +112,10 @@ docker compose -f docker-compose-personal.yml stop
 docker compose -f docker-compose-personal.yml start
 ```
 
+The [Personal Compose recovery evidence](../acceptance/evidence/compose_fresh_volume_restore_20261206/README.md) records a cold restore
+to new named volumes, verification of the mounted paths, and sign-in as the
+original account after startup.
+
 The stop and start commands preserve both volumes. Avoid the volume-removal
 option during routine troubleshooting. For a failed start, check the
 backend logs, the three required environment values, and host port
