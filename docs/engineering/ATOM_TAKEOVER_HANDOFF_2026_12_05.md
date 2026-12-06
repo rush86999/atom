@@ -8,7 +8,7 @@
 
 ### Reference audit progress
 
-The inventory on main `8f78ede11` and the five-PR preview each has 2,162 references, 36 diagram candidates, and 767 figure candidates. The preview changes only the goal-map and architecture reference entries. Inventories: `/private/tmp/atom-reference-delivery.sbO1Nb/{main,preview}.json`. On the preview, 105 local file links and 10 Markdown anchors resolved in the main README, docs index and architecture reference. The Office edit-sequence diagram was checked against its Canvas UI, Office route and save service. The CI aggregate diagram's dependency edges match the current workflow. The separate Docker diagram correction is in #1236. These checks leave reference accuracy open.
+The inventory on main `8f78ede11` and the five-PR preview each has 2,162 references, 36 diagram candidates, and 767 figure candidates. The preview changes only the goal-map and architecture reference entries. Inventories: `/private/tmp/atom-reference-delivery.sbO1Nb/{main,preview}.json`. On the preview, 105 local file links and 10 Markdown anchors resolved in the main README, docs index and architecture reference. The Office edit-sequence diagram was checked against its Canvas UI, Office route and save service. The CI aggregate diagram's dependency edges match the current workflow. The separate Docker diagram correction is in #1236. All 19 Mermaid blocks outside the acceptance-evidence archives rendered to SVG using the five-PR tree and #1236's workflow README. Render results: `/private/tmp/atom-maintained-mermaid.kRYdD1/results.json`. Only the Docker correction had a fresh visual layout review in this batch. These checks leave reference accuracy open.
 
 ### Combined delivery preview
 
