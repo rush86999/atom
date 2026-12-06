@@ -2,6 +2,10 @@
 
 ## Latest merge checkpoint
 
+### Combined delivery preview
+
+The local five-PR preview on main `8f78ede11` uses heads #1231 `faa9b2ee`, #1232 `da09420c`, #1233 `a440e165`, #1234 `15340bc6`, and #1235 `6edaa02a`. Every binary patch matched its standalone integration. Combined tree `f345cfc632e0ea4deda584d3161f3e7da236b882` passed 137 Python 3.11 tests with the network guard. The selection covered assignment rendering and count, invoice lookup and reminder identity, and stock receipt attachment. Log: `/private/tmp/atom-five-pr-integration.w1uUDo/pytest.log`. This preview is local and each live merge still requires exact-head hosted checks. Current successor runs: [presentation](https://github.com/rush86999/atom/actions/runs/47593932564) and [invoice reminder](https://github.com/rush86999/atom/actions/runs/47593760041).
+
 ### Invoice reminder evidence
 
 [PR #1235](https://github.com/rush86999/atom/pull/1235) at `6edaa02a` (runtime `16a39706`) ports the exact invoice reminder identity controls from #1035. Main preserved the exact number at ledger lookup but trimmed the projected evidence. On a snapshot of `8f78ede11`, the Python 3.11 baseline had 17 passes and one exact-evidence failure. The patched runtime passed all 18 on Python 3.11 and 3.14. The expanded hosted selection also passed all 18 locally with the network guard and hosted environment. The CI-only head requires fresh hosted checks. Logs: `/private/tmp/atom-invoice-identity.alrINc/{pytest.log,pytest-fixed.log,pytest-fixed-314.log,pytest-hosted-exact.log}`. Draft assembly and persistence used controlled doubles. No email was sent. Hosted checks and the other draft slices remain open.
