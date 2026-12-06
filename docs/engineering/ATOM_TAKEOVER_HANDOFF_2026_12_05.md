@@ -2,6 +2,8 @@
 
 ## Latest merge checkpoint
 
+[Goal-map reconciliation #1231](https://github.com/rush86999/atom/pull/1231) is open at `b52b991a`. It records the merged assignment history, repeat work, freight and procurement deliveries. Elapsed, benchmark, external delivery and sustained multi-worker qualifications remain open. The last isolated backend job for #1230 is running.
+
 [Compose persistence #1221](https://github.com/rush86999/atom/pull/1221) merged as `45db5e7c8` and [Search wording #1227](https://github.com/rush86999/atom/pull/1227) merged as `a34a7cc1c`. Both passed all 17 required checks at their reviewed heads. Each squash matched the predicted tree and parent. Compose passed Personal and Standard persistence with direct backend same-account login. Browser sign-in through the Compose frontend still needs verification. The backend routing trigger follow-up is [#1229](https://github.com/rush86999/atom/pull/1229) at `fe582e3faa76180ae32d99f4b825ba5e3b543346`, based directly on merged main. Its two-line workflow diff schedules the existing persistence checks when the backend entry point or domain routing middleware changes. Both Personal and Standard jobs appeared on the exact head and were queued at readback.
 
 [Invoice #1228](https://github.com/rush86999/atom/pull/1228) merged as `cb96c15dd` after all 17 required checks passed on `09168c168`. The squash matched the reviewed tree and parent.
