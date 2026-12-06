@@ -1,0 +1,33 @@
+{
+  "renderer_candidate": "92a3bbf8030edfae302237793a4546bdf8023463",
+  "acceptance_scope": "Single synthetic workbook, original assignment, local llama3.1:8b",
+  "http_status": 200,
+  "same_assignment_after_reopen": true,
+  "artifact_bytes": 32832,
+  "matching_artifact_sha256": "3f40a9185c12fcc5063125447f754112a6e94e8527b750463b457815bd8a15dd",
+  "checks": {
+    "captured_exact_run": true,
+    "request_has_no_line_items": true,
+    "request_requests_presentation": true,
+    "assignment_completed": true,
+    "artifact_after_verified_quote": true,
+    "artifact_from_results": true,
+    "artifact_applied": true,
+    "artifact_criterion_met": true,
+    "ui_download_ok": true,
+    "api_download_ok": true,
+    "download_identity_matches": true,
+    "reload_preserves_presentation": true,
+    "artifact_sha_matches": true,
+    "receipt_total_matches_independent_arithmetic": true,
+    "receipt_line_nets_match": true,
+    "artifact_has_exact_total": true,
+    "artifact_uses_receipt_expression": true,
+    "artifact_has_both_lines": true,
+    "artifact_shows_line_nets": true,
+    "artifact_has_source": true,
+    "artifact_has_human_labels": true,
+    "artifact_has_audit_section": true,
+    "ui_shows_exact_run": true
+  }
+}
