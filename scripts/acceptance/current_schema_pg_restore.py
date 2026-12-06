@@ -564,6 +564,38 @@ def main():
         require(primary.returncode == 2, 'Original primary still responds or probe failed')
         inside('pg_ctl', '-D', '/pitr/standby', '-w', 'promote')
         require(standby_sql('SELECT pg_is_in_recovery()') == 'f', 'Standby promotion failed')
+        if reconnect:
+            STAGE = 'promotion_libpq_endpoint_readback'
+            import psycopg2
+            for label, ports in (
+                ('standby_only', [promoted_port]),
+                ('primary_then_standby', [host_port, promoted_port]),
+            ):
+                probe = report.setdefault('promotion_connection_checks', {})
+                try:
+                    with psycopg2.connect(
+                        host=','.join('127.0.0.1' for _ in ports),
+                        port=','.join(map(str, ports)),
+                        user='postgres', password=database_password, dbname=SOURCE,
+                        connect_timeout=3, target_session_attrs='read-write',
+                    ) as connection:
+                        with connection.cursor() as cursor:
+                            cursor.execute('SELECT NOT pg_is_in_recovery(), inet_server_port()')
+                            probe[label] = cursor.fetchone() == (True, 5433)
+                except psycopg2.Error as exc:
+                    message = str(exc).lower()
+                    probe[label] = {
+                        name: marker in message for name, marker in (
+                            ('connection_refused', 'connection refused'),
+                            ('closed_unexpectedly', 'closed the connection unexpectedly'),
+                            ('auth_refused', 'password authentication failed'),
+                            ('read_only', 'read-only'),
+                            ('timeout', 'timeout'),
+                            ('ssl', 'ssl error'),
+                        )
+                    }
+            require(all(result is True for result in probe.values()),
+                    'Post-promotion libpq endpoint readback failed')
         host_port = promoted_port
 
         STAGE = 'promotion_application_cutover'
@@ -875,7 +907,15 @@ def main():
             text=log.read_text(errors='replace')
             diagnostics.append({'log':log.name,'bytes':log.stat().st_size,
                 'traceback_frames':re.findall(r'^\s*File "([^"\n]+)", line (\d+), in ([^\n]+)',text,re.M),
-                'exception_types':re.findall(r'^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Violation)):',text,re.M)})
+                'exception_types':re.findall(r'^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Violation)):',text,re.M),
+                **({'connection_error_markers': {label: phrase in text.lower() for label, phrase in (
+                    ('connection_refused', 'connection refused'),
+                    ('closed_unexpectedly', 'closed the connection unexpectedly'),
+                    ('auth_refused', 'password authentication failed'),
+                    ('read_only', 'read-only'),
+                    ('timeout', 'timeout expired'),
+                    ('ssl', 'ssl error'),
+                )}} if reconnect else {})})
         (out/'diagnostics.json').write_text(json.dumps(diagnostics,indent=2)+'\n')
         (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
         require(cleanup_ok, 'Owned container cleanup not certified')
