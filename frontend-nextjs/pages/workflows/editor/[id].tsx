@@ -54,13 +54,18 @@ async function invoiceRequestStorageKey(invoiceNumber: string, token: string | n
 
 type InvoiceOwnerOption = { id: string; label: string };
 
+const invoiceRetryUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const invoiceLaunchRequest = (stored: string | null, owner: string | null) => {
     if (!stored) return { key: crypto.randomUUID(), owner };
     // Previous releases stored only the request UUID and used the current user.
-    const prior = /^[0-9a-f-]{36}$/i.test(stored)
+    const prior = invoiceRetryUuid.test(stored)
         ? { key: stored, owner: null }
         : JSON.parse(stored);
-    if (typeof prior?.key !== 'string' || !prior.key || prior.owner !== owner) {
+    if (typeof prior?.key !== 'string' || !invoiceRetryUuid.test(prior.key)) {
+        throw new Error('The saved invoice retry key is invalid. Check the invoice status before retrying.');
+    }
+    if (prior.owner !== owner) {
         throw new Error('Retry the same invoice with its original account owner.');
     }
     return { key: prior.key, owner };
@@ -510,6 +515,9 @@ export default function WorkflowEditorPage() {
                 requestKey = pending.key;
                 pendingInvoiceValue = JSON.stringify(pending);
                 sessionStorage.setItem(pendingInvoiceKey, pendingInvoiceValue);
+                if (sessionStorage.getItem(pendingInvoiceKey) !== pendingInvoiceValue) {
+                    throw new Error('Could not save the invoice retry key. Check browser storage and retry.');
+                }
             }
 
             const res = await fetch(`/api/workflow-templates/${id}/execute`, {
