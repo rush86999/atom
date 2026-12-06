@@ -2,6 +2,12 @@
 
 ## Latest merge checkpoint
 
+### Presentation browser verification
+
+- PR #1234 renderer candidate `92a3bbf8` passed 23/23 browser evidence checks using one workbook and local `llama3.1:8b`. The browser reopened the same assignment and verified the same PPTX digest. The changed renderer matched the Git blob byte for byte. The 32,832-byte PPTX digest is `3f40a9185c12fcc5063125447f754112a6e94e8527b750463b457815bd8a15dd`.
+- The scratch instance used `OLLAMA_BASE_URL=http://127.0.0.1:11434/v1` and `OLLAMA_CONTEXT_WINDOW=16384`. Candidate evidence is in `/private/tmp/atom-presentation-candidate-local.4WW3ia/evidence/final.json`. Keep raw browser and server captures private. Focused renderer tests passed 10/10 on Python 3.11 and 3.14.
+- The earlier main run completed and verified download persistence, but failed three content checks and displayed an unestablished zero source count. Preserve its evidence at `/private/tmp/atom-presentation-context-auth.X4yXai/evidence/final.json`. The candidate browser gate is closed at the tested scope. Before merging, verify hosted checks on the exact PR head and reconcile with current main.
+
 **Presentation generation remains open.** The assignment-panel regression at `b79647d7` passed 22 tests. A fresh signed-in browser on product source `8f78ede11` uploaded and selected one synthetic workbook, submitted `requested_output=presentation`, and received HTTP 200 with an original assignment. The application read both source rows. The compact adaptation round refused dispatch with `no_suitable_configured_model`; no route served that round and the presentation stayed pending. No PPTX exists to verify. Retained terminal evidence is `/private/tmp/atom-presentation-browser-cache.a4WMgH/evidence/final.json`. Preserve the source-bound failure and its scratch database. The generated workbook is separate from the missing original registered benchmark. Main Docker passed on `8f78ede11`. OpenCode Go DeepSeek Flash completed one bounded public documentation review. ZCode startup works with Node 25 and its saved GLM attempt still requires login.
 
 [Compose architecture #1233](https://github.com/rush86999/atom/pull/1233) is open at `a440e165`. It documents the internal browser sign-in validation path verified in #1230. The invoice regression in #1232 also passed on Python 3.14, and the three-file stock-invoice CI selection passed all nine tests locally with the network guard enabled. Hosted checks remain pending.
