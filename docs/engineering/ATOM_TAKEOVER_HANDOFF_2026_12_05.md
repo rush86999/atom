@@ -1,5 +1,22 @@
 # Atom takeover handoff — December 5, 2026
 
+## December 6 verified merges and standby results
+
+All 17 trusted checks passed at each reviewed PR head. Each squash matched its reviewed tree and sole parent. Main advanced to `0aa0faa73d5b81b63f260dceb8c1e99e2910130e`.
+
+| PR | Verified squash |
+| --- | --- |
+| #1246 | `1485290ad` |
+| #1243 | `7b28af7df` |
+| #1244 | `a3b73bf3c` |
+| #1245 | `488a33448` |
+| #1247 | `080775621` |
+| #1248 | `262f19904` |
+| #1249 | `a730d3a26` |
+| #1251 | `0aa0faa73` |
+
+The [original promotion run](https://github.com/rush86999/atom/actions/runs/47619321098) and [restart extension](https://github.com/rush86999/atom/actions/runs/47621286428) passed on PostgreSQL 16.16. The retained [original receipt](../acceptance/evidence/postgres_standby_promotion_20261206/original.json) passed eight source-bound assertions. The [restart receipt](../acceptance/evidence/postgres_standby_promotion_20261206/restart.json) passed nine and checks exact row contents after restarting the promoted standby. Application reconnection and production failover remain open. Verify new main CI separately and continue the original elapsed sessions at their existing deadlines. The earlier pending queue below is historical.
+
 ## Start here — December 6 takeover
 
 Use this section for the latest recorded decisions. The entries below preserve historical checkpoints. Recheck remote main, PR heads and hosted checks before acting. Last verified main was `cee94a7fe7d04784e8558ee74066367b77fcb3db` (tree `c8187f27aba81aa7a3695dff284ffc51a4c5fd99`).
