@@ -1,0 +1,26 @@
+{
+  "scope": "disposable hosted Standard Compose offline backup and restore to fresh volumes",
+  "job": {
+    "checks": [
+      {
+        "conclusion": "success",
+        "name": "Verify offline backup and fresh-volume recovery"
+      }
+    ],
+    "completed_at": "2026-12-06T04:06:43Z",
+    "conclusion": "success",
+    "head_sha": "f171c6e1b8e15fec142f9b21efe744fea5c13fce",
+    "id": 145932048608,
+    "name": "compose-persistence (standard)",
+    "run_id": 47601985928,
+    "started_at": "2026-12-06T03:59:45Z",
+    "status": "completed"
+  },
+  "verified_volumes": [
+    "app_data",
+    "postgres_data",
+    "scheduler_data"
+  ],
+  "original_account_backend_and_browser_login": true,
+  "app_and_scheduler_markers": true
+}
