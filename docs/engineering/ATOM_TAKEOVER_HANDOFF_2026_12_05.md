@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Stable database endpoint cutover checkpoint
+
+The ordered libpq endpoint comparison [run 47666358514](https://github.com/rush86999/atom/actions/runs/47666358514) reached the promoted endpoint directly. The primary-first connection failed with `closed_unexpectedly` while the old Docker-published port still accepted TCP connections. Preserve the structural receipt at `/private/tmp/atom-live-cutover-endpoints.28b0DewV`. This finding is limited to the diagnostic topology.
+
+The stable endpoint successor [run 47667568876](https://github.com/rush86999/atom/actions/runs/47667568876), source `131c900a3e1caf881b6162f57cd3c4cc2b63e304`, is pending at this checkpoint. Its test-only relay keeps a fixed loopback address and switches it to the promoted instance after the old primary stops. Verify the exact hosted receipt for original API process reconnection, stable endpoint switch, durable reads from a second API process, and owned container cleanup. Production orchestration and failback remain separate qualification work.
+
+
 ## Current follow-through
 
 - The initial [running-API promotion diagnostic](https://github.com/rush86999/atom/actions/runs/47665547453) failed after promotion with an application PostgreSQL `OperationalError`. Original structural evidence is at `/private/tmp/atom-live-cutover-failure.W6uOO27S`. The [endpoint comparison](https://github.com/rush86999/atom/actions/runs/47666358514) on `5bb41628d` is pending. It compares a direct promoted endpoint with ordered libpq fallback before testing the same process again. Seven existing guard tests passed. The separate verified restart result remains valid.
