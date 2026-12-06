@@ -1,5 +1,11 @@
 # Atom takeover handoff — December 5, 2026
 
+## Standby promotion diagnostic
+
+The [hosted standby promotion diagnostic](https://github.com/rush86999/atom/actions/runs/47619321098) was queued at `dd9efb5911d5a3530d060f2c80755729dd081992`. It uses a disposable network-isolated container with two PostgreSQL processes. Its checks cover standby read-only behavior, a WAL replay barrier, immediate primary stop, promotion, retained committed data, absent rolled-back data, and a new durable write. The script passed shell syntax validation. Await the run and verify its structural receipt before recording a result. Application reconnection, automatic failover, production volumes, and failback remain separate.
+
+The local preflight stopped at database initialization with a shared-memory allocation failure. The original log is `/private/tmp/atom-pg-failover-preflight.fuI5po/init.log`. It produced no application or database promotion result.
+
 ## Sustained PostgreSQL repeat passed
 
 The [hosted repeat](https://github.com/rush86999/atom/actions/runs/47611214258/job/145961087190) at `530e8f2e433f` passed. It verified 360 distinct completed assignments and 360 scoped episodes across three independent processes in 3600.048 seconds, with a fresh read and replay on every run. Both original repeat receipts are tracked and byte-verified in [PR #1245](https://github.com/rush86999/atom/pull/1245) at `f85d0f038`. Use guard `/private/tmp/atom-agent-cli/pr1245-f85d0f03-on-cee94a7f.zsh` and integration tree `1fe44186b33afd56f07b748143144892cb56482c`. The path file `/private/tmp/atom-agent-cli/postgres-sustained-repeat-receipt` locates the downloaded artifacts.
