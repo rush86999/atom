@@ -1,0 +1,15 @@
+{
+  "executed_source": "a083685cd3b8b621b38952b20a0cd608ef5d8345",
+  "first_wait_started_utc": "2026-12-04T19:07:13.570631+00:00",
+  "second_wait_started_utc": "2026-12-05T19:07:20.259564+00:00",
+  "completed_at_utc": "2026-12-06T19:07:30.674607+00:00",
+  "first_wait_seconds": 86406.688933,
+  "second_wait_seconds": 86410.415043,
+  "distinct_processes": 6,
+  "distinct_questions": true,
+  "same_run_and_assignment": true,
+  "result_value": "140.25",
+  "currency": "USD",
+  "status": "applied",
+  "prior_results": 0
+}
