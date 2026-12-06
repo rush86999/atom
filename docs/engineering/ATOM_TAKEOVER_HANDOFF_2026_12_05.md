@@ -1,5 +1,10 @@
 # Atom takeover handoff — December 5, 2026
 
+## Controlled PostgreSQL failback follow-up
+
+[Hosted run 47711435826](https://github.com/rush86999/atom/actions/runs/47711435826) on `167d6194fc2c9250d504a185979fc233a478370f` is queued. The diagnostic reseeds a separate standby from the promoted instance, checks its replay position, stops the current writer, and switches the existing loopback endpoint back. It checks the same API process and principal, both earlier Canvas records, and a new write from a fresh reader. The test does not deploy infrastructure. Use `/private/tmp/atom-agent-cli/verify-controlled-failback-receipt.py` on the downloaded structural result and pass the full run SHA. It rejects receipts missing the six failback assertions or carrying a different source.
+
+
 ## Pending verification after main 00c85eaf2
 
 - [#1256](https://github.com/rush86999/atom/pull/1256) at `10517a707` submits the byte-identical running API cutover receipt.
