@@ -1,0 +1,12 @@
+{
+  "source": "dd9efb5911d5a3530d060f2c80755729dd081992",
+  "postgres_version": "16.16 (Debian 16.16-1.pgdg12+1)",
+  "standby_read_only": true,
+  "replay_barrier_reached": true,
+  "primary_stopped": true,
+  "standby_promoted": true,
+  "committed_row_retained": true,
+  "rolled_back_row_absent": true,
+  "new_write_read_back": true,
+  "disposable_container_removed": true
+}
