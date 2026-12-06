@@ -152,37 +152,37 @@ docs/
 **Start Here:**
 1. [INDEX.md](../INDEX.md) - Main documentation index
 2. [USER_GUIDE_INDEX.md](../USER_GUIDE_INDEX.md) - User guide index
-3. [GETTING_STARTED/](getting_started/) - Getting started guides
+3. [GETTING_STARTED/](../getting_started/) - Getting started guides
 
 **Key Sections:**
-- [Marketplace](marketplace/) - Commercial marketplace guides
-- [Agents](agents/) - Agent system documentation
-- [Canvas](canvas/) - Canvas presentation system
-- [Integrations](integrations/) - Integration guides
+- [Marketplace](../marketplace/) - Commercial marketplace guides
+- [Agents](../agents/) - Agent system documentation
+- [Canvas](../canvas/) - Canvas presentation system
+- [Integrations](../integrations/) - Integration guides
 
 ### For Developers
 
 **Start Here:**
-1. [DEVELOPMENT/](development/) - Developer setup
-2. [API/](api/) - API documentation
-3. [testing/](testing/) - Testing guides
+1. [DEVELOPMENT/](../development/) - Developer setup
+2. [API/](../api/) - API documentation
+3. [testing/](../testing/) - Testing guides
 
 **Key Sections:**
-- [ARCHITECTURE/](architecture/) - System architecture
-- [components/](components/) - Component system
-- [reference/](reference/) - Reference documentation
+- [ARCHITECTURE/](../architecture/) - System architecture
+- [components/](../components/) - Component system
+- [reference/](../reference/) - Reference documentation
 
 ### For Operators
 
 **Start Here:**
-1. [DEPLOYMENT/](deployment/) - Deployment guides
-2. [operations/](operations/) - Operations documentation
-3. [SECURITY/](security/) - Security documentation
+1. [DEPLOYMENT/](../deployment/) - Deployment guides
+2. [operations/](../operations/) - Operations documentation
+3. [SECURITY/](../security/) - Security documentation
 
 **Key Sections:**
-- [WORKFLOW_AUTOMATION/](workflow_automation/) - Workflow automation
-- [features/](features/) - Feature documentation
-- [platform/](platform/) - Platform documentation
+- [WORKFLOW_AUTOMATION/](../workflow_automation/) - Workflow automation
+- [features/](../features/) - Feature documentation
+- [platform/](../platform/) - Platform documentation
 
 ---
 
@@ -246,7 +246,7 @@ docs/
 | **Setup Marketplace** | [marketplace/connection.md](../marketplace/connection.md) |
 | **Create Agent** | [agents/overview.md](../agents/overview.md) |
 | **Deploy Production** | DEPLOYMENT/production.md |
-| **Integrate Service** | [INTEGRATIONS/](integrations/) |
+| **Integrate Service** | [INTEGRATIONS/](../integrations/) |
 | **Monitor System** | [operations/monitoring.md](../operations/monitoring.md) |
 | **Troubleshoot** | [operations/troubleshooting.md](../operations/TROUBLESHOOTING.md) |
 
@@ -256,9 +256,9 @@ docs/
 |------|-----------|
 | **New User** | [GETTING_STARTED/quick-start.md](../getting_started/quick-start.md) |
 | **Agent Developer** | [agents/overview.md](../agents/overview.md) |
-| **Integration Developer** | [INTEGRATIONS/](integrations/) |
-| **System Administrator** | [DEPLOYMENT/](deployment/) |
-| **Platform Operator** | [operations/](operations/) |
+| **Integration Developer** | [INTEGRATIONS/](../integrations/) |
+| **System Administrator** | [DEPLOYMENT/](../deployment/) |
+| **Platform Operator** | [operations/](../operations/) |
 
 ---
 
