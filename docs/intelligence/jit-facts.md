@@ -2,7 +2,7 @@
 
 **Version**: 1.0
 **Last Updated**: February 6, 2026
-**Status**: Production Ready
+**Verification**: JIT fact verification has historical baseline evidence. See GRAPH-04 in the [readiness evidence index](../engineering/CURRENT_READINESS_EVIDENCE_INDEX_2026_11_14.md) for the recorded scope.
 
 ---
 
