@@ -1,0 +1,19 @@
+name: PostgreSQL standby promotion diagnostic
+on:
+  push:
+    branches: [codex/postgres-standby-promotion-20261206]
+permissions:
+  contents: read
+jobs:
+  standby-promotion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify promotion after primary loss in an isolated container
+        run: bash .github/scripts/postgres_standby_promotion.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: postgres-standby-promotion-proof
+          path: ${{ runner.temp }}/atom-pg-standby-proof/proof.json
+          retention-days: 14
