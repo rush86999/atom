@@ -1,8 +1,14 @@
 # Atom takeover handoff — December 5, 2026
 
+## Queued main-backend repeat and recovery reference
+
+The [hosted repeat](https://github.com/rush86999/atom/actions/runs/47611214258) is queued at `530e8f2e433f7036004db5971e8fdfdb1e32e19e`. Its exact backend tree matches main `aba8ceb57`. The branch adds the original diagnostic runner and its branch-triggered workflow only. Keep the original receipt and record the repeat separately after terminal verification.
+
+[Reference PR #1246](https://github.com/rush86999/atom/pull/1246) at `a952b5fbe` links to the four original artifacts for process restart, browser reopen, correlated wait and completion. All four paths resolve from that head and only the historical coverage guide changes. Its reviewed integration tree on `aba8ceb57` is `3b0fc66bc221723e3d951953b156ca922da1a63b`. The guard is `/private/tmp/atom-agent-cli/pr1246-a952b5fb-on-aba8ceb5.zsh`.
+
 ## Latest PostgreSQL workload and evidence handoff
 
-The [hosted PostgreSQL 16.16 job](https://github.com/rush86999/atom/actions/runs/47600961713/job/145928845293) passed. It ran for 3600.039 seconds and verified 360 distinct scoped assignment episodes. Two independent app processes submitted paired requests and a third performed fresh reads and replays for every run. The job used synthetic data and fixed inputs. This qualifies the tested assignment workload on checkpoint `612c6c1843`, whose backend tree matched main `462e9a87` at launch. Later main `aba8ceb57` changes `backend/core/assignment_executor.py` and adds `backend/core/assignment_invoice.py`. Current-main repeat coverage, production workload qualification and broad failover remain open.
+The [hosted PostgreSQL 16.16 job](https://github.com/rush86999/atom/actions/runs/47600961713/job/145928845293) passed. It ran for 3600.039 seconds and verified 360 distinct scoped assignment episodes. Two independent app processes submitted paired requests and a third performed fresh reads and replays for every run. The job used synthetic data and fixed inputs. This qualifies the tested assignment workload on checkpoint `612c6c1843`, whose backend tree matched main `462e9a87` at launch. Later main `aba8ceb57` changes `backend/core/assignment_executor.py` and `backend/core/assignment_invoice.py`. Current-main repeat coverage, production workload qualification and broad failover remain open.
 
 [Evidence PR #1245](https://github.com/rush86999/atom/pull/1245) at `88edef928` adds two files. The committed proof is byte-identical to the hosted download. The guard is `/private/tmp/atom-agent-cli/pr1245-88edef92-on-aba8ceb5.zsh`, with integration tree `16f71676368f49f2a3d1bdddbd988d4919360782`. Require all exact-head checks and rebind to current main before merge. The path file `/private/tmp/atom-agent-cli/postgres-sustained-receipt` locates the original download. After merge, update the goal map with only this bounded result.
 
