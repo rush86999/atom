@@ -6,6 +6,10 @@
 
 [PR #1236](https://github.com/rush86999/atom/pull/1236) at `81d4fdce` corrects the Docker CI smoke path in `.github/workflows/README.md`. The source workflow validates Compose frontend origins, compares the direct and proxied product profiles, and installs an exit trap after starting the smoke container. The exact Mermaid block rendered in local Chrome and was visually inspected at full width. Render: `/private/tmp/atom-docker-diagram.RKXjiG/diagram.png`. The hosted checks are pending. The broader reference accuracy audit remains open.
 
+### Reference audit progress
+
+The inventory on main `8f78ede11` and the five-PR preview each has 2,162 references, 36 diagram candidates, and 767 figure candidates. The preview changes only the goal-map and architecture reference entries. Inventories: `/private/tmp/atom-reference-delivery.sbO1Nb/{main,preview}.json`. On the preview, 105 local file links and 10 Markdown anchors resolved in the main README, docs index and architecture reference. The Office edit-sequence diagram was checked against its Canvas UI, Office route and save service. The CI aggregate diagram's dependency edges match the current workflow. The separate Docker diagram correction is in #1236. These checks leave reference accuracy open.
+
 ### Combined delivery preview
 
 The local five-PR preview on main `8f78ede11` uses heads #1231 `faa9b2ee`, #1232 `da09420c`, #1233 `a440e165`, #1234 `15340bc6`, and #1235 `6edaa02a`. Every binary patch matched its standalone integration. Combined tree `f345cfc632e0ea4deda584d3161f3e7da236b882` passed all 137 tests on Python 3.11 and 3.14 with the network guard. The selection covered assignment rendering and count, invoice lookup and reminder identity, and stock receipt attachment. Logs: `/private/tmp/atom-five-pr-integration.w1uUDo/{pytest.log,pytest-314.log}`. This preview is local and each live merge still requires exact-head hosted checks. Current successor runs: [presentation](https://github.com/rush86999/atom/actions/runs/47593932564) and [invoice reminder](https://github.com/rush86999/atom/actions/runs/47593760041).
@@ -16,7 +20,7 @@ The local five-PR preview on main `8f78ede11` uses heads #1231 `faa9b2ee`, #1232
 
 ### Literal-default invoice receipt follow-up
 
-[Commit `9bb7b4a2`](https://github.com/rush86999/atom/commit/9bb7b4a2) is pushed on `codex/invoice-literal-default-receipt-20261206`, based on #1232 at `da09420c`. It extends the shared fixture with optional scope inputs and covers ordinary named scope and exact literal `default` scope, each through approval and startup. The four receipt cases and combined 97-test assignment-route selection passed under Python 3.11 on the local integration preview with the network guard. Logs: `/private/tmp/atom-five-pr-integration.w1uUDo/{pytest-default-scope.log,pytest-default-fixture.log}`. Reconcile this test-only patch against the recorded squash once #1232 lands. No PR has been opened for the follow-up.
+[Commit `9bb7b4a2`](https://github.com/rush86999/atom/commit/9bb7b4a2) is pushed on `codex/invoice-literal-default-receipt-20261206`, based on #1232 at `da09420c`. It extends the shared fixture with optional scope inputs and covers ordinary named scope and exact literal `default` scope, each through approval and startup. The four receipt cases and combined 97-test assignment-route selection passed under Python 3.11 and 3.14 on the local integration preview with the network guard. Logs: `/private/tmp/atom-five-pr-integration.w1uUDo/{pytest-default-scope.log,pytest-default-fixture.log,pytest-default-fixture-314.log}`. Reconcile this test-only patch against the recorded squash once #1232 lands. No PR has been opened for the follow-up.
 
 ### Invoice owner-options reconciliation
 
