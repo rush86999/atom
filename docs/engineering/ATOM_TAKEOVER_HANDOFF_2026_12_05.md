@@ -1,5 +1,11 @@
 # Atom takeover handoff — December 5, 2026
 
+## Invoice-reminder merge and Compose restore follow-through
+
+[Invoice reminder #1235](https://github.com/rush86999/atom/pull/1235) merged as `3f970914f423d750f0bfc8e6a9e129fa0d2cac32` after all 17 trusted required checks. Its parent `09a32ce33` and tree `f345cfc632e0ea4deda584d3161f3e7da236b882` matched the reviewed integration. Remaining reviewed patches are byte-identical after the merge.
+
+Standard Compose passed offline restore of all three volumes at `f171c6e1b`. [Original run](https://github.com/rush86999/atom/actions/runs/47601985928). The Personal job passed both archive comparisons and stopped before boot because the Compose override combined external and local-driver declarations. Original log and Standard verification receipt are in the directory named by `/private/tmp/atom-agent-cli/compose-volume-restore-results`. The [Personal-only successor](https://github.com/rush86999/atom/actions/runs/47606856973) at `40e477814` retains the driver and verifies actual restored mount names. Local Compose config validated the edit. Wait for fresh hosted Personal verification before making a combined recovery claim.
+
 ## Presentation merged and recovery runs started
 
 [Presentation #1234](https://github.com/rush86999/atom/pull/1234) merged at `09a32ce335e9306ee61cc348fa6691087c59d66a` after 17/17 trusted checks. The actual sole parent `462e9a87` and tree `c6e7f7882199a405e1961bdbaca819d6e09a80c4` matched the checked integration. [Reference #1242](https://github.com/rush86999/atom/pull/1242) at `f61cf3bd39` records the bounded browser evidence and includes the task cancellation reference correction. PostgreSQL reached the one-hour workload step at 03:56:20 UTC. Both Compose restore jobs entered execution. Inspect terminal results before recording acceptance.
@@ -95,10 +101,10 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## First actions for the incoming lead
 
-The latest verified main is `09a32ce33` after #1234. The active delivery queue is #1235–#1242. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
+The latest verified main is `3f970914f` after #1235. The active delivery queue is #1236–#1242. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
 
 1. **Let the elapsed worlds finish on their own clocks.** The first procurement continuation passed. The next procurement invoice continuation opens December 6 at 19:07:20.259564 UTC, session `3050`. Training opens December 6 at 05:31:22.848929 UTC, session `65049`. Before reattaching or recovering a session, check the retained result and log. Use the original world, never a reset database or shortened wait.
-2. **Read hosted checks while advancing independent work.** The active queue is #1235–#1242. Refreshed guards for #1235–#1241 end in `-on-09a32ce3.zsh`. Verify #1242’s exact head and use the same trusted checks. Recompute and compare the binary patch before carrying a review across another main advance. Verify each squash parent and tree.
+2. **Read hosted checks while advancing independent work.** The active queue is #1236–#1242. Refreshed exact-head guards for all seven end in `-on-3f970914.zsh`. Recompute and compare the binary patch before carrying a review across another main advance. Verify each squash parent and tree.
 3. **Reuse completed recovery evidence.** The empty-cache API run produced one verified USD 232990.00 DOCX and one durable assignment. The isolated sample browser recovered the original assignment and downloaded the same 37,467-byte DOCX. Keep the original negative evidence. The later hosted Compose tests separately qualified browser sign-in and persistence in both controlled profiles. Check the latest merge sections for the evidence and scope.
 4. **Preserve unique draft work.** #1105 is already closed as an equivalent duplicate. Keep #1035 for its unreconciled invoice slices and #1179 for its separate CI experiment. The literal-default test commit is now ported to actual main in #1240 with an identical binary patch.
 5. **Continue the remaining product qualification.** Preserve the multi-day worlds and original timestamps, obtain the registered held-out workbook, verify real external delivery only within its authorized work order, and finish the sustained multi-worker, production storage, point-in-time recovery and reference-accuracy gaps. Mobile follows the main web goals. Record bounded acceptance in the goal map after verification.
