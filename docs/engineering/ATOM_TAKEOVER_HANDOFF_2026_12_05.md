@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Elapsed procurement verification on December 6
+
+The retained procurement run completed after two real 24-hour waits. The first checkpoint was December 4 at 19:07:13 UTC, the second was December 5 at 19:07:20 UTC, and completion was December 6 at 19:07:30 UTC. All three JSON records are in `/private/tmp/atom-repeated-wait-elapsed-37__dnw3`. The first and final records agree on run, assignment and executed source `a083685cd3b8b621b38952b20a0cd608ef5d8345`; the second snapshot shares the original process history and records a distinct invoice question. The driver exited successfully after checking that a duplicate receiving response left the invoice question open, the matching invoice response resolved it, and exactly one adaptation ran. The final applied reconciliation was USD 140.25 with zero prior results. Preserve the retained world and route reports. This verifies controlled source arrival across two waits and process restarts. Real vendor delivery remains a separate requirement.
+
+PRs [#1254](https://github.com/rush86999/atom/pull/1254) and [#1255](https://github.com/rush86999/atom/pull/1255) merged at `f622889b1` and `00c85eaf2` with 17 exact green checks each and verified squash trees. The running API cutover evidence is submitted separately at [#1256](https://github.com/rush86999/atom/pull/1256).
+
+
 ## Stable database endpoint cutover checkpoint
 
 The ordered libpq endpoint comparison [run 47666358514](https://github.com/rush86999/atom/actions/runs/47666358514) reached the promoted endpoint directly. The primary-first connection failed with `closed_unexpectedly` while the old Docker-published port still accepted TCP connections. Preserve the structural receipt at `/private/tmp/atom-live-cutover-endpoints.28b0DewV`. This finding is limited to the diagnostic topology.
