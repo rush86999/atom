@@ -2,6 +2,10 @@
 
 ## Latest merge checkpoint
 
+### Docker workflow reference
+
+[PR #1236](https://github.com/rush86999/atom/pull/1236) at `81d4fdce` corrects the Docker CI smoke path in `.github/workflows/README.md`. The source workflow validates Compose frontend origins, compares the direct and proxied product profiles, and installs an exit trap after starting the smoke container. The exact Mermaid block rendered in local Chrome and was visually inspected at full width. Render: `/private/tmp/atom-docker-diagram.RKXjiG/diagram.png`. The hosted checks are pending. The broader reference accuracy audit remains open.
+
 ### Combined delivery preview
 
 The local five-PR preview on main `8f78ede11` uses heads #1231 `faa9b2ee`, #1232 `da09420c`, #1233 `a440e165`, #1234 `15340bc6`, and #1235 `6edaa02a`. Every binary patch matched its standalone integration. Combined tree `f345cfc632e0ea4deda584d3161f3e7da236b882` passed all 137 tests on Python 3.11 and 3.14 with the network guard. The selection covered assignment rendering and count, invoice lookup and reminder identity, and stock receipt attachment. Logs: `/private/tmp/atom-five-pr-integration.w1uUDo/{pytest.log,pytest-314.log}`. This preview is local and each live merge still requires exact-head hosted checks. Current successor runs: [presentation](https://github.com/rush86999/atom/actions/runs/47593932564) and [invoice reminder](https://github.com/rush86999/atom/actions/runs/47593760041).
@@ -55,7 +59,7 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## First actions for the incoming lead
 
-The latest verified main is `8f78ede11` after #1230. The active delivery queue is #1231 (goal map), #1232 (invoice receipt regression), #1233 (Compose architecture), #1234 (presentation), and #1235 (invoice reminder evidence). Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
+The latest verified main is `8f78ede11` after #1230. The active delivery queue is #1231 (goal map), #1232 (invoice receipt regression), #1233 (Compose architecture), #1234 (presentation), #1235 (invoice reminder evidence), and #1236 (Docker CI reference). Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
 
 1. **Let the elapsed worlds finish on their own clocks.** The first procurement continuation passed. The next procurement invoice continuation opens December 6 at 19:07:20.259564 UTC, session `3050`. Training opens December 6 at 05:31:22.848929 UTC, session `65049`. Before reattaching or recovering a session, check the retained result and log. Use the original world, never a reset database or shortened wait.
 2. **Read hosted checks while advancing independent work.** The open deliveries are [freight #1196](https://github.com/rush86999/atom/pull/1196), [Compose #1221](https://github.com/rush86999/atom/pull/1221), [Search wording #1227](https://github.com/rush86999/atom/pull/1227), and [invoice controls #1228](https://github.com/rush86999/atom/pull/1228). All still need ordinary hosted checks. Compose browser sign-in remains a separate verification gap.
