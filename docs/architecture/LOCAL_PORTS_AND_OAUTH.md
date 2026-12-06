@@ -1,6 +1,6 @@
 # Local Ports & OAuth Redirect Contract
 
-**Status: convention, enforced 2026-09-05** after a real incident: the
+The native development defaults were established after a September 2026 incident: the
 frontend auto-incremented from 3000 to 3001 when another project held 3000,
 and a Zoho OAuth flow landed on the *wrong project's* frontend (its 404 page)
 while the token exchange still succeeded server-side.
@@ -9,15 +9,15 @@ while the token exchange still succeeded server-side.
 
 | Port | Service      | Binding rule |
 |------|--------------|--------------|
-| 3000 | ATOM frontend (next dev) | **Fixed.** Start via `scripts/start_frontend.sh` — never bare `npm run dev` (auto-increments when busy) |
-| 8001 | ATOM backend (uvicorn)   | Fixed via `scripts/restart_backend.sh` |
-| 11434| Ollama                   | Default; models live on the portable drive (see `scripts/drive_status.sh`) |
+| 3000 | ATOM frontend (next dev) | **Default.** Start via `scripts/start_frontend.sh` — never bare `npm run dev` (auto-increments when busy) |
+| 8001 | ATOM backend (uvicorn)   | Default via `scripts/restart_backend.sh` |
+| 11434| Ollama                   | Ollama default. Model storage depends on local configuration. |
 
-Sibling projects on this machine (e.g. **atom-saas** — the multitenant
-cloud version that deploys to Fly) must NOT take atom's ports: use 3100+
-for frontends and 8002+ for backends locally. atom-saas is an independent
-deployment; its local dev port is its own choice, but 3000/8001 belong to
-atom.
+The frontend launcher accepts a positional port or `FRONTEND_PORT`. The
+backend launcher accepts `PORT`. Both default origins above apply to the
+native launchers. The personal Compose file publishes frontend port 3001 and
+backend port 8001 on the host. Use the public origins for the installation
+you actually run when configuring callbacks.
 
 ## The OAuth redirect contract
 
@@ -27,18 +27,20 @@ against **fixed ports**. That registration is a contract:
 ```
 Provider console  --(redirect)-->  backend callback  --(token exchange)-->  FRONTEND_URL/oauth/success
    e.g. Zoho -> http://localhost:8001/api/v1/auth/oauth/zoho/callback
-   e.g. Google -> http://localhost:3000/api/integrations/google/callback
+   e.g. Google -> http://localhost:3000/api/integrations/google-workspace/auth/callback
 ```
 
-- **Backend-callback registrations** (Zoho, Microsoft) are port-agnostic to
-  the frontend — the backend owns `:8001`, and the post-exchange landing is
-  `FRONTEND_URL` from `backend/.env`.
-- **Frontend-callback registrations** (Google) embed the frontend port —
-  moving the frontend off 3000 breaks them until the provider console is
-  updated too.
+- **Backend callbacks** use `/api/v1/auth/oauth/<provider>/callback` on the
+  public backend origin. After a successful exchange, the backend uses
+  `FRONTEND_URL` for the success page.
+- **Google Workspace frontend callback** forwards the browser to the Google
+  backend callback using the configured Python API base URL. If you use this
+  frontend callback in a provider registration, the browser must be able to
+  reach both the frontend and the forwarded backend URL.
 
-Therefore: `FRONTEND_URL` in `backend/.env` must always equal the port the
-frontend actually binds, and the frontend must always bind 3000.
+Set `FRONTEND_URL` to the actual browser-facing frontend origin. If a
+registered callback origin changes, update the provider registration and the
+app's redirect URI configuration to match.
 
 ## Fresh-installation checklist (correct/practical order)
 
@@ -48,7 +50,7 @@ frontend actually binds, and the frontend must always bind 3000.
    (`http://localhost:3000`).
 3. **Register provider redirect URIs** (per provider console):
    - backend-callback apps: `http://localhost:8001/api/v1/auth/oauth/<provider>/callback`
-   - frontend-callback apps: `http://localhost:3000/api/integrations/<provider>/callback`
+   - Google Workspace frontend callback, if configured: `http://localhost:3000/api/integrations/google-workspace/auth/callback`
 4. **Frontend via the launcher:** `scripts/start_frontend.sh` — it fails
    loudly if 3000 is taken (naming the conflicting process) instead of
    drifting, and identity-verifies what answers.
