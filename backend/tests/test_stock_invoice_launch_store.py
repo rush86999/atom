@@ -231,3 +231,44 @@ async def test_reserved_invoice_plan_preserves_exact_lookup_and_send_review(stor
     assert commitment["depends_on"] == ["reply"]
     assert ledger["depends_on"] == ["commitment", "lookup"]
     assert (await manager.read_invoice_launch_snapshot(execution_id)) == snapshot
+
+
+@pytest.mark.asyncio
+async def test_invoice_reservation_input_update_preserves_bound_material(store):
+    manager, _ = store
+    options = dict(identity=IDENTITY, idempotency_key="original-click")
+    execution_id, _ = await manager.reserve_invoice_launch("INV-001", **options)
+    original = await manager.get_execution_state(execution_id)
+
+    await manager.update_execution_inputs(execution_id, {
+        esm.EXECUTION_SCOPE_KEY: {"user_id": "other-owner"},
+        esm.INVOICE_INTENT_KEY: "forged",
+        esm.INVOICE_NUMBER_KEY: "INV-002",
+        "note": "ordinary update",
+    })
+
+    state = await manager.get_execution_state(execution_id)
+    assert state["input_data"]["note"] == "ordinary update"
+    for key in (esm.EXECUTION_SCOPE_KEY, esm.INVOICE_INTENT_KEY, esm.INVOICE_NUMBER_KEY):
+        assert state["input_data"][key] == original["input_data"][key]
+    assert await manager.find_invoice_launch_reservation("INV-001", **options) == execution_id
+
+
+@pytest.mark.asyncio
+async def test_ordinary_execution_cannot_create_an_invoice_reservation_marker(store):
+    manager, _ = store
+    execution_id = await manager.create_execution(
+        "other_workflow", {esm.INVOICE_INTENT_KEY: "forged", "note": "kept"},
+        identity=IDENTITY,
+    )
+    state = await manager.get_execution_state(execution_id)
+    assert esm.INVOICE_INTENT_KEY not in state["input_data"]
+    assert state["input_data"]["note"] == "kept"
+    await manager.update_execution_inputs(execution_id, {
+        esm.INVOICE_INTENT_KEY: "forged again",
+        esm.INVOICE_NUMBER_KEY: "ordinary input",
+    })
+    updated = await manager.get_execution_state(execution_id)
+    assert esm.INVOICE_INTENT_KEY not in updated["input_data"]
+    assert updated["input_data"][esm.INVOICE_NUMBER_KEY] == "ordinary input"
+    assert await manager.read_invoice_launch_snapshot(execution_id) is None

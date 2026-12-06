@@ -657,6 +657,7 @@ class ExecutionStateManager:
 
         durable_inputs = dict(input_data) if isinstance(input_data, dict) else {}
         durable_inputs.pop(EXECUTION_SCOPE_KEY, None)
+        durable_inputs.pop(INVOICE_INTENT_KEY, None)
         trusted = normalize_execution_identity(identity)
         if trusted:
             durable_inputs[EXECUTION_SCOPE_KEY] = trusted
@@ -868,6 +869,7 @@ class ExecutionStateManager:
 
         durable_inputs = dict(input_data) if isinstance(input_data, dict) else {}
         durable_inputs.pop(EXECUTION_SCOPE_KEY, None)
+        durable_inputs.pop(INVOICE_INTENT_KEY, None)
         durable_inputs.pop(EVENT_ADMISSION_KEY, None)
         durable_inputs[EXECUTION_SCOPE_KEY] = trusted
 
@@ -1297,7 +1299,15 @@ class ExecutionStateManager:
             raise ValueError(f"Execution {execution_id} not found")
 
         current_inputs = state["input_data"]
-        current_inputs.update(new_inputs)
+        incoming = dict(new_inputs)
+        incoming.pop(EXECUTION_SCOPE_KEY, None)
+        incoming.pop(INVOICE_INTENT_KEY, None)
+        if state["context"].get(_INVOICE_LAUNCH_CONTEXT_KEY) == {
+            "schema": _INVOICE_LAUNCH_SCHEMA,
+            "execution_id": execution_id,
+        }:
+            incoming.pop(INVOICE_NUMBER_KEY, None)
+        current_inputs.update(incoming)
 
         async with get_async_db_session() as db:
             await db.execute(
