@@ -378,7 +378,8 @@ test("uncertain non-provider step keeps manual reconciliation", async () => {
 });
 
 
-test("employee-decides starts objective-only work without a supplied DAG", async () => {
+test.each(["document", "presentation"])(
+  "employee-decides starts objective-only %s work without a supplied DAG", async (output) => {
   (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
     const result = launchResult(request); result.data.launch_kind = "employee_objective";
     return result;
@@ -394,6 +395,9 @@ test("employee-decides starts objective-only work without a supplied DAG", async
   fireEvent.change(screen.getByTestId("assignment-scope-input"), {
     target: { value: "commercial notes" },
   });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: output },
+  });
   fireEvent.click(screen.getByTestId("assignment-start-button"));
 
   await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
@@ -402,7 +406,7 @@ test("employee-decides starts objective-only work without a supplied DAG", async
       objective: "Prepare a delivery answer for the customer",
       source_scope: { query: "commercial notes" },
       authorized_actions: ["retrieve", "calculate"],
-      requested_output: "document",
+      requested_output: output,
       use_model: true,
     }), { timeout: 300000, retry: false }
   ));
