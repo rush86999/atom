@@ -1,0 +1,1 @@
+{"rounds": 360, "elapsed_seconds": 3600.038739361, "postgres_version": "16.16 (Debian 16.16-1.pgdg12+1)", "independent_app_processes": 3, "distinct_completed_runs": 360, "verified_scoped_episodes": 360, "fresh_read_and_replay": true}
