@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Current follow-through
+
+- [Application restart on promoted storage](https://github.com/rush86999/atom/actions/runs/47651330391) is queued on source `842f7cde52b6cd0642d761e1655c72c41ab8964d`. The disposable test targets same-account Canvas readback and a fresh-process read of a write made after promotion. Python and YAML syntax passed. Read the hosted structural receipt before claiming runtime success. Automatic reconnect and production cutover remain separate.
+- [Standby evidence #1252](https://github.com/rush86999/atom/pull/1252) at `5c6717a8` preserves the two earlier database-level receipts. Guard `/private/tmp/atom-agent-cli/pr1252-5c6717a8-on-0aa0faa7.zsh`.
+- [Invoice storage #1253](https://github.com/rush86999/atom/pull/1253) at `91df1c9f` refuses a launch when its retry key cannot be read back and refuses a second attempt on a malformed stored key. Both problems were reproduced in the mounted editor. Candidate passed 25 editor tests and TypeScript. Guard `/private/tmp/atom-agent-cli/pr1253-91df1c9f-on-0aa0faa7.zsh`. Scratch source and logs are identified by `/private/tmp/atom-agent-cli/invoice-storage-world`. Keep the original draft until its remaining scope is reconciled and the successor has merged.
+- Post-merge main [CI 47650665722](https://github.com/rush86999/atom/actions/runs/47650665722) is queued at `0aa0faa73`. Recheck the exact main and all hosted gates before merging either successor.
+
 ## December 6 verified merges and standby results
 
 All 17 trusted checks passed at each reviewed PR head. Each squash matched its reviewed tree and sole parent. Main advanced to `0aa0faa73d5b81b63f260dceb8c1e99e2910130e`.
