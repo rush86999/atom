@@ -220,7 +220,7 @@ This guide provides step-by-step instructions for deploying the frontend-to-back
 - [Staging Deployment](#staging-deployment)
 - [Production Deployment](#production-deployment)
 - [Gradual Rollout Process](#gradual-rollout-process)
-- [Post-Deployment Verification](#post-deployment-verification)
+- [Production API and seed verification](#step-1-deploy-backend-to-production)
 - [Emergency Rollback](#emergency-rollback)
 
 ---

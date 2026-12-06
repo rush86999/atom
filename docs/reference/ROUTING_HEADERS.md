@@ -92,4 +92,4 @@ POST /api/chat/message (chat_routes.py)
 
 - [Cognitive Tier System](../architecture/COGNITIVE_TIER_SYSTEM.md) — the tier classification being overridden
 - [Learning LLM Router](../architecture/LEARNING_LLM_ROUTER.md) — the auto-routing being bypassed
-- [Intent Detector](../architecture/COGNITIVE_TIER_SYSTEM.md#intent-detection) — the intent detection being overridden
+- [Intent Detector](../architecture/COGNITIVE_TIER_SYSTEM.md#intent-detection-domain-classifier) — the intent detection being overridden

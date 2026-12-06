@@ -8,7 +8,7 @@ This guide covers production monitoring infrastructure for the ATOM platform, in
 2. [Prometheus Metrics](#prometheus-metrics)
 3. [Structured Logging](#structured-logging)
 4. [Grafana Dashboards](#grafana-dashboards)
-5. [Kubernetes/ECS Configuration](#kuberneteseecs-configuration)
+5. [Kubernetes/ECS Configuration](#kubernetesecs-configuration)
 6. [Performance Benchmarks](#performance-benchmarks)
 7. [Alerting Rules](#alerting-rules)
 

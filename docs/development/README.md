@@ -17,7 +17,7 @@ Development setup, coding standards, and contribution guidelines.
 
 ### Episodic Memory
 - **[Episodic Memory](../intelligence/episodic-memory.md)** — Memory system overview
-- **[Episodic Memory Quick Start](../getting_started/EPISODIC_MEMORY_QUICK_START.md)** — Quick start guide
+- **[Episodic Memory Quick Start](EPISODIC_MEMORY_QUICK_START.md)** — Quick start guide
 
 ## 🛠️ Development Setup
 
