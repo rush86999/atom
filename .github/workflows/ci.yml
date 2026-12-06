@@ -515,7 +515,7 @@ jobs:
           HF_HUB_OFFLINE: "1"
           TRANSFORMERS_OFFLINE: "1"
         run: |
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/test_invoice_assignment_lookup.py -q --tb=short
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/test_invoice_assignment_lookup.py tests/test_invoice_reminder_identity.py -q --tb=short
 
       - name: Run durable stock-invoice launch controls
         env:
