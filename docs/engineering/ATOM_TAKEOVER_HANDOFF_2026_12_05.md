@@ -2,6 +2,9 @@
 
 ## Current follow-through
 
+- [Application promotion retry](https://github.com/rush86999/atom/actions/runs/47664705736) passed at `c9bc87909`. Its backend tree is byte-identical to main `18e82bd26`. Verified three API processes, same account and original Canvas, a new Canvas surviving a fresh process, and container cleanup. [Evidence #1255](https://github.com/rush86999/atom/pull/1255) at `f60efcce` retains the original hosted receipt. Guard `pr1255-f60efcce-on-18e82bd2.zsh`. Manual promotion and restart only.
+- [Invoice attachment receipt #1254](https://github.com/rush86999/atom/pull/1254) at `81ec1276` keeps the same retry key when an attached receipt omits its run ID. The mounted baseline lost the key. All 26 editor tests and TypeScript passed after repair. Guard `pr1254-81ec1276-on-18e82bd2.zsh`. #1254 and #1255 integrate cleanly together.
+
 - #1252 merged at `4cf2673b7` and #1253 at `18e82bd26` after 17 trusted checks each and verified squash trees and parents. Remote main is `18e82bd26`. Only drafts #1035 and #1179 remain. The invoice storage cases are now covered on main. Finish comparing other distinct draft behavior before closing #1035.
 - The first application promotion run stopped at `promotion_streaming_backup` with `TimeoutExpired`. Its structural artifacts are retained at `/private/tmp/atom-promotion-failure.MjaeVxV9`. The [follow-up run](https://github.com/rush86999/atom/actions/runs/47664705736) at `c9bc87909d1de4b88c595293249ce1d6d7a6fb6a` requests a fast checkpoint and separates backup, standby startup and replay stages. Seven local guard tests passed. Runtime is queued. The run and PR states below describe earlier checkpoints.
 
