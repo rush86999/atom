@@ -1543,7 +1543,10 @@ async def _invoice_prepare_reminder(
     invoice_ref = {
         "kind": "invoice",
         "resource_id": _text(invoice.get("invoice_id")) or invoice_number,
-        "invoice_number": _text(invoice.get("invoice_number")) or invoice_number,
+        "invoice_number": (
+            _raw_text(invoice.get("invoice_number")) if expected_invoice
+            else _text(invoice.get("invoice_number"))
+        ) or invoice_number,
         "source": _text(invoice.get("source")),
         "source_table": _text(invoice.get("source_table")),
         "workspace_id": _text(invoice.get("workspace_id")) or workspace_id,
