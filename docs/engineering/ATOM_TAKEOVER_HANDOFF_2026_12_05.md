@@ -6,6 +6,10 @@
 
 [PR #1235](https://github.com/rush86999/atom/pull/1235) at `6edaa02a` (runtime `16a39706`) ports the exact invoice reminder identity controls from #1035. Main preserved the exact number at ledger lookup but trimmed the projected evidence. On a snapshot of `8f78ede11`, the Python 3.11 baseline had 17 passes and one exact-evidence failure. The patched runtime passed all 18 on Python 3.11 and 3.14. The expanded hosted selection also passed all 18 locally with the network guard and hosted environment. The CI-only head requires fresh hosted checks. Logs: `/private/tmp/atom-invoice-identity.alrINc/{pytest.log,pytest-fixed.log,pytest-fixed-314.log,pytest-hosted-exact.log}`. Draft assembly and persistence used controlled doubles. No email was sent. Hosted checks and the other draft slices remain open.
 
+### Invoice owner-options reconciliation
+
+On main `8f78ede11`, the scoped store check passed. The adapted #1035 direct route and registration suite passed all seven tests under Python 3.11 with the network guard. The original adaptation had four passes and three failures because it expected the predecessor route path, different sorting, and membership-only caller admission. Current list and reservation authority both bind the caller's persisted workspace. Membership can qualify a recipient. Main's route returns `id` and `label`. No production change was made. Retained logs: `/private/tmp/atom-invoice-identity.alrINc/{pytest-owner-options.log,pytest-owner-route.log,pytest-owner-route-aligned.log}`. This is a direct route-handler check. It does not establish full HTTP or browser behavior. Keep #1035 for its remaining slices.
+
 ### Operations evidence correction
 
 [PR #1144](https://github.com/rush86999/atom/pull/1144) merged at `1adb383fb6`. Its tracked PostgreSQL and vector recovery evidence README is byte-identical on verified main `8f78ede11`. Goal-map #1231 still says this evidence awaits integration. Correct that line in the next goal-map update. Point-in-time recovery, production volumes, and sustained multi-worker operation remain open.
