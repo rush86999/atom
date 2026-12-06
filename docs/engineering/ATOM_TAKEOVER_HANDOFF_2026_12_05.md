@@ -1,5 +1,11 @@
 # Atom takeover handoff — December 5, 2026
 
+## Training first elapsed checkpoint verified
+
+The original training assignment advanced at 05:31:29 UTC on December 6, 2026, after the first real 24-hour wait. Source remains `a083685cd3b8b621b38952b20a0cd608ef5d8345`. The same run and assignment kept the applied checklist, accepted the venue reply, and opened the instructor wait. The operation count rose from two to four. Venue replay returned HTTP 200 and `already_applied` with no calls and no extra operation. The frozen database matched the new checkpoint.
+
+Original records are in `/private/tmp/atom-training-elapsed.5XEYVi` under `start.json`, `venue.json`, `replay.json` and `elapsed-checkpoint.json`. Session `19675` is armed for December 7 at 05:31:29 UTC on the same data. Preserve that session and the unchanged harness. Verify the final reply, terminal state and document recovery before submitting the completed elapsed campaign. This checkpoint exercises controlled replies.
+
 ## Backend reference delivery
 
 [PR #1247](https://github.com/rush86999/atom/pull/1247) at `f09b42e9` replaces the backend architecture placeholder. Its 10 links resolve to tracked paths, and the patch changes one documentation file. The reviewed integration tree on `7f49ebae` is `8ffa42b290eafb2328a7291f87ce667add7dfddc`. Its merge guard is `/private/tmp/atom-agent-cli/pr1247-f09b42e9-on-7f49ebae.zsh`. Broader reference accuracy remains open.
