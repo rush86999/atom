@@ -1,5 +1,43 @@
 # Atom takeover handoff — December 5, 2026
 
+## Start here — December 6 takeover
+
+Use this section for the latest recorded decisions. The entries below preserve historical checkpoints. Recheck remote main, PR heads and hosted checks before acting. Last verified main was `cee94a7fe7d04784e8558ee74066367b77fcb3db` (tree `c8187f27aba81aa7a3695dff284ffc51a4c5fd99`).
+
+### Resume in this order
+
+1. Retrieve the original elapsed procurement and training records when eligible. Procurement session `3050` in `/private/tmp/atom-repeated-wait-elapsed-37__dnw3` reaches the second invoice wait at 19:07:20 UTC Dec 6. Training session `19675` in `/private/tmp/atom-training-elapsed.5XEYVi` reaches the second 24-hour wait at 05:31:29 UTC Dec 7. Read back the same run, assignment, applied inputs, terminal result and document recovery as applicable. Preserve the original worlds, logs, clocks, and database sidecars. If a session has exited, inspect its retained state before deciding how to resume.
+2. Read the existing standby promotion job and verify its source-bound proof. Then pursue application recovery on promoted storage as a separate bounded test. Record whether the app restarted or reconnected and whether a new scoped write and replay succeeded.
+3. Check the reviewed PRs below. Merge eligible heads individually and verify the squash parent and tree. Refresh the remaining guards after each merge. Keep draft #1035 until #1248 lands and the remaining legacy receipt behavior is reconciled. Keep draft #1179 separate; its timing comparison showed no speedup.
+4. Update the goal map and marketing README only as evidence lands. The [current goal map](CURRENT_GOAL_MAP_2026_11_17.md) and [acceptance ledger](../acceptance/PRODUCT_GOAL_LEDGER_2026-10-29.md) govern claims. Preserve 143 original claims, 18 canonical product goals, the historical 111/123 count, and `app_complete:false` until the ledger supports a change.
+
+### Last reviewed PR queue
+
+| PR | Reviewed head | Scope | Local focused verification |
+| --- | --- | --- | --- |
+| #1243 | `2468a21e2` | Reference navigation | 11 passes |
+| #1244 | `fd070eb27` | Personal and Standard Compose cold restore receipts | 11 passes |
+| #1245 | `f85d0f038` | Original and repeat PostgreSQL workload receipts | 1 pass |
+| #1246 | `a952b5fbe` | Historical assignment recovery links | 13 passes |
+| #1247 | `2c196ad5c` | Backend architecture and status lookups | 2 passes |
+| #1248 | `3e3296a1a` | Authenticated invoice retry ownership | 23 editor tests and TypeScript clean |
+
+Local guards are in `/private/tmp/atom-agent-cli/` with suffix `-on-cee94a7f.zsh`. Verify all 17 newest trusted required checks for the exact head and main base, reviewed integration tree, mergeability, non-draft state and resolved threads. Owner authorization covers only the required-review override for independently verified green heads, subject to available permissions. Preserve branch settings. Use a head-matched squash, verify the sole parent and tree, then refresh guards with `refresh-reviewed-merge-guards.zsh CHECKOUT NEW_MAIN GUARD...`. A changed base or head requires fresh verification. If the local guards are unavailable, reconstruct those checks from Git and GitHub before merging.
+
+### Product acceptance still open
+
+- Complete the original elapsed training and procurement journeys. Prove a reply supplies the specific missing variable, resumes the same durable task after a days-long wait, and produces the expected result with replay safety. The vendor quote is one example of this domain-independent behavior.
+- Independently qualify actual connected delivery and held-out performance. Obtain the original registered `price-book-heldout.xlsx` bytes through an authorized source. Prior searches found no digest match. Preserve the registration and use its original benchmark protocol.
+- Verify learning from relevant tenant context and graduation through Autonomous operation with the documented domain exceptions. Use the [graduation guide](../agents/graduation.md) for the intended model and keep claims within measured behavior.
+- Qualify production storage, offsite recovery, application failover and sustained representative workloads. The two one-hour PostgreSQL assignment runs and disposable Compose restores cover only their recorded scenarios.
+- Finish documentation and diagram accuracy and keep the main README grounded in verified capabilities. Prioritize completing the main web app before taking on mobile.
+
+### Tooling and operational continuity
+
+Use the existing OpenCode Go profiles and ZCode GLM launcher for bounded work to conserve Codex credits. DeepSeek Flash was verified through OpenCode Go on the account3 profile. Read the CLI section below for the launcher and local paths. The last isolated ZCode run stopped at authentication. Check auth before assigning work and record the actual model used. Use eligible free models when needed, avoid paid fallback without authorization, and keep Codex as final verifier. Push coherent checkpoints with source-bound evidence. Local paths in this document refer to the development laptop and may need restoration on another host.
+
+Check free disk space periodically and use the existing JSONL history. Reclaim only proven inactive reproducible caches or source-verified completed scratch copies. Follow the volume UUID, identity file and symlink checks before writing cold archives. Preserve active elapsed worlds and original negative evidence.
+
 ## Standby promotion diagnostic
 
 The [hosted standby promotion diagnostic](https://github.com/rush86999/atom/actions/runs/47619321098) was queued at `dd9efb5911d5a3530d060f2c80755729dd081992`. It uses a disposable network-isolated container with two PostgreSQL processes. Its checks cover standby read-only behavior, a WAL replay barrier, immediate primary stop, promotion, retained committed data, absent rolled-back data, and a new durable write. The script passed shell syntax validation. Await the run and verify its structural receipt before recording a result. Application reconnection, automatic failover, production volumes, and failback remain separate.
