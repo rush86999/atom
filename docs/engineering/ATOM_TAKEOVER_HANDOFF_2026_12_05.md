@@ -2,6 +2,8 @@
 
 ## Current follow-through
 
+- The initial [running-API promotion diagnostic](https://github.com/rush86999/atom/actions/runs/47665547453) failed after promotion with an application PostgreSQL `OperationalError`. Original structural evidence is at `/private/tmp/atom-live-cutover-failure.W6uOO27S`. The [endpoint comparison](https://github.com/rush86999/atom/actions/runs/47666358514) on `5bb41628d` is pending. It compares a direct promoted endpoint with ordered libpq fallback before testing the same process again. Seven existing guard tests passed. The separate verified restart result remains valid.
+
 - [Running-API promotion diagnostic](https://github.com/rush86999/atom/actions/runs/47665547453) is queued on `01fec5aaba6e1df2cfc9ca42ea842e33f6b78a0c`. It keeps the source API process alive through manual promotion, checks a fresh connection to the writable endpoint, and verifies a new Canvas from a second process. Seven local guard tests passed. The runtime result is pending.
 
 - [Application promotion retry](https://github.com/rush86999/atom/actions/runs/47664705736) passed at `c9bc87909`. Its backend tree is byte-identical to main `18e82bd26`. Verified three API processes, same account and original Canvas, a new Canvas surviving a fresh process, and container cleanup. [Evidence #1255](https://github.com/rush86999/atom/pull/1255) at `b17cef468` retains the original hosted receipt and links it from Goal 16. Guard `pr1255-b17cef46-on-18e82bd2.zsh`. Manual promotion and restart only.
