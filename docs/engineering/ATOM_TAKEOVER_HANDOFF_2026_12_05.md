@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Sustained PostgreSQL repeat passed
+
+The [hosted repeat](https://github.com/rush86999/atom/actions/runs/47611214258/job/145961087190) at `530e8f2e433f` passed. It verified 360 distinct completed assignments and 360 scoped episodes across three independent processes in 3600.048 seconds, with a fresh read and replay on every run. Both original repeat receipts are tracked and byte-verified in [PR #1245](https://github.com/rush86999/atom/pull/1245) at `f85d0f038`. Use guard `/private/tmp/atom-agent-cli/pr1245-f85d0f03-on-cee94a7f.zsh` and integration tree `1fe44186b33afd56f07b748143144892cb56482c`. The path file `/private/tmp/atom-agent-cli/postgres-sustained-repeat-receipt` locates the downloaded artifacts.
+
+The tested backend matched main through `100495217`. The invoice input-protection merge changed the execution state manager afterward. Preserve the earlier passing run and the repeat as separate source-bound receipts. Production workloads, storage and failover remain open.
+
+
 ## Invoice editor retry and latest merges
 
 [Invoice literal-default #1240](https://github.com/rush86999/atom/pull/1240) merged at `8d40ea464` with tree `baf437d4f3e54df8a439cbb11ea3b7e56719c953`. [Presentation and task reference #1242](https://github.com/rush86999/atom/pull/1242) merged at `cee94a7fe` with tree `c8187f27aba81aa7a3695dff284ffc51a4c5fd99`. Both passed all 17 trusted checks and matched the reviewed squash parent and tree. Remaining reviewed guards now use `-on-cee94a7f.zsh`.
