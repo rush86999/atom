@@ -4,7 +4,7 @@
 
 ### Invoice reminder evidence
 
-[PR #1235](https://github.com/rush86999/atom/pull/1235) at `16a39706` ports the exact invoice reminder identity controls from #1035. Main preserved the exact number at ledger lookup but trimmed the projected evidence. On a snapshot of `8f78ede11`, the Python 3.11 baseline had 17 passes and one exact-evidence failure. The patched runtime passed all 18. Logs: `/private/tmp/atom-invoice-identity.alrINc/{pytest.log,pytest-fixed.log}`. Draft assembly and persistence used controlled doubles. No email was sent. Hosted checks and the other draft slices remain open.
+[PR #1235](https://github.com/rush86999/atom/pull/1235) at `6edaa02a` (runtime `16a39706`) ports the exact invoice reminder identity controls from #1035. Main preserved the exact number at ledger lookup but trimmed the projected evidence. On a snapshot of `8f78ede11`, the Python 3.11 baseline had 17 passes and one exact-evidence failure. The patched runtime passed all 18 on Python 3.11 and 3.14. The expanded hosted selection also passed all 18 locally with the network guard and hosted environment. The CI-only head requires fresh hosted checks. Logs: `/private/tmp/atom-invoice-identity.alrINc/{pytest.log,pytest-fixed.log,pytest-fixed-314.log,pytest-hosted-exact.log}`. Draft assembly and persistence used controlled doubles. No email was sent. Hosted checks and the other draft slices remain open.
 
 ### Operations evidence correction
 
