@@ -539,9 +539,9 @@ export default function WorkflowEditorPage() {
             }
 
             if (pendingInvoiceKey) {
-                const attached = asNonEmptyString(data?.workflow_status)?.trim().toLowerCase() === 'attached';
+                const status = asNonEmptyString(data?.workflow_status)?.trim().toLowerCase();
                 if (data?.success !== true || !asNonEmptyString(data.execution_id)
-                    || (attached && !asNonEmptyString(data.run_id))) {
+                    || !status || (status === 'attached' && !asNonEmptyString(data.run_id))) {
                     throw new Error('Invoice launch could not be confirmed. Retry the same invoice.');
                 }
                 if (sessionStorage.getItem(pendingInvoiceKey) === pendingInvoiceValue) {
