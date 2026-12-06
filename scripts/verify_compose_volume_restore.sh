@@ -116,8 +116,11 @@ for key in "${volume_keys[@]}"; do
     echo "Restore volume already exists: $restored" >&2
     exit 1
   fi
-  docker volume create --label "atom.restore.trial=$project" "$restored" >/dev/null
-  printf '  %s:\n    external: true\n    name: %s\n' "$key" "$restored" >> "$override"
+  docker volume create \
+    --label "atom.restore.trial=$project" \
+    --label "com.docker.compose.project=$project" \
+    --label "com.docker.compose.volume=$key" "$restored" >/dev/null
+  printf '  %s:\n    name: %s\n' "$key" "$restored" >> "$override"
 
   archive="$restore_dir/$key.tar"
   docker run --rm --network none --user 0 --entrypoint tar \
@@ -136,10 +139,17 @@ for key in "${volume_keys[@]}"; do
   echo "Backup and fresh-volume content comparison passed for $key"
 done
 compose+=(-f "$override")
+for key in "${volume_keys[@]}"; do
+  "${compose[@]}" config --format json | jq -e --arg key "$key" \
+    --arg expected "${project}_restore_${key}"     '.volumes[$key].name == $expected and (.volumes[$key].external != true)' >/dev/null
+done
 "${compose[@]}" up --no-build --detach --wait --wait-timeout 240
 second_backend=$("${compose[@]}" ps -q atom-backend)
 test -n "$second_backend"
 test "$first_backend" != "$second_backend"
+docker inspect "$second_backend" | jq -e --arg data "${project}_restore_atom-personal-data" \
+  --arg scheduler "${project}_restore_scheduler_data"   '.[0].Mounts | any(.Name == $data and .Destination == "/app/backend/data")
+    and any(.Name == $scheduler and .Destination == "/app/backend/scheduler-data")' >/dev/null
 check_web
 test "$(account_id login)" = "$registered_id"
 COMPOSE_TEST_PASSWORD="$password" python scripts/verify_compose_browser_login.py \
