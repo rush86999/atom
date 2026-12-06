@@ -2,6 +2,8 @@
 
 ## Latest merge checkpoint
 
+[PR #1237](https://github.com/rush86999/atom/pull/1237) at `a6ced398` corrects the chat avatar's file encoding while preserving `/bot-avatar.png` and all decoded RGB pixels. The Docker reference and avatar patches integrate into the five-delivery preview without changing either standalone diff. The resulting local tree is `683a4e3957b8815bd0f930ca0c7aa61ee0020d35`. The 137-test matrix below ran on the earlier five-delivery tree. Hosted checks remain required for each PR.
+
 ### Docker workflow reference
 
 [PR #1236](https://github.com/rush86999/atom/pull/1236) at `81d4fdce` corrects the Docker CI smoke path in `.github/workflows/README.md`. The source workflow validates Compose frontend origins, compares the direct and proxied product profiles, and installs an exit trap after starting the smoke container. The exact Mermaid block rendered in local Chrome and was visually inspected at full width. Render: `/private/tmp/atom-docker-diagram.RKXjiG/diagram.png`. The hosted checks are pending. The broader reference accuracy audit remains open.
@@ -63,7 +65,7 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## First actions for the incoming lead
 
-The latest verified main is `8f78ede11` after #1230. The active delivery queue is #1231 (goal map), #1232 (invoice receipt regression), #1233 (Compose architecture), #1234 (presentation), #1235 (invoice reminder evidence), and #1236 (Docker CI reference). Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
+The latest verified main is `8f78ede11` after #1230. The active delivery queue is #1231 (goal map), #1232 (invoice receipt regression), #1233 (Compose architecture), #1234 (presentation), #1235 (invoice reminder evidence), #1236 (Docker CI reference), and #1237 (web avatar encoding). Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
 
 1. **Let the elapsed worlds finish on their own clocks.** The first procurement continuation passed. The next procurement invoice continuation opens December 6 at 19:07:20.259564 UTC, session `3050`. Training opens December 6 at 05:31:22.848929 UTC, session `65049`. Before reattaching or recovering a session, check the retained result and log. Use the original world, never a reset database or shortened wait.
 2. **Read hosted checks while advancing independent work.** The open deliveries are [freight #1196](https://github.com/rush86999/atom/pull/1196), [Compose #1221](https://github.com/rush86999/atom/pull/1221), [Search wording #1227](https://github.com/rush86999/atom/pull/1227), and [invoice controls #1228](https://github.com/rush86999/atom/pull/1228). All still need ordinary hosted checks. Compose browser sign-in remains a separate verification gap.
