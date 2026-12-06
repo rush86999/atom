@@ -19,14 +19,38 @@ import { extractApiErrorMessage } from '@/lib/api-error';
 
 const STOCK_INVOICE_TEMPLATE = 'htn_invoice_followup';
 
-const invoiceRequestStorageKey = async (invoiceNumber: string) => {
-    const bytes = new TextEncoder().encode(invoiceNumber);
+const invoiceRequestFingerprint = async (material: string) => {
+    const bytes = new TextEncoder().encode(material);
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const fingerprint = Array.from(new Uint8Array(digest), byte =>
         byte.toString(16).padStart(2, '0')
     ).join('');
-    return `atom.invoice-launch.pending.${fingerprint}`;
+    return fingerprint;
 };
+
+async function invoiceRequestStorageKey(invoiceNumber: string, token: string | null) {
+    const response = await fetch('/api/auth/me', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+        cache: 'no-store',
+    });
+    const identity = response.ok ? await response.json().catch((): null => null) : null;
+    const scope = [identity?.tenant_id, identity?.workspace_id, identity?.id];
+    if (scope.some(value => typeof value !== 'string' || !value.trim())) {
+        throw new Error('Invoice launch scope could not be confirmed. Sign in and retry.');
+    }
+    const prefix = 'atom.invoice-launch.pending.';
+    const scopedKey = prefix + 'v2.' + await invoiceRequestFingerprint(
+        JSON.stringify([...scope, invoiceNumber])
+    );
+    // Older entries lack a caller identity. Reusing or replacing one could
+    // associate a pending request with the wrong account or create a duplicate.
+    if (sessionStorage.getItem(scopedKey) === null &&
+        sessionStorage.getItem(prefix + await invoiceRequestFingerprint(invoiceNumber)) !== null) {
+        throw new Error('An earlier invoice launch could not be matched to this account. Check its status before retrying.');
+    }
+    return scopedKey;
+}
 
 type InvoiceOwnerOption = { id: string; label: string };
 
@@ -475,8 +499,12 @@ export default function WorkflowEditorPage() {
             let pendingInvoiceKey: string | undefined;
             let pendingInvoiceValue: string | undefined;
             let requestKey: string | undefined;
+            const token = localStorage.getItem('auth_token');
             if (isStockInvoice) {
-                pendingInvoiceKey = await invoiceRequestStorageKey(paramValues.invoice_number ?? '');
+                pendingInvoiceKey = await invoiceRequestStorageKey(paramValues.invoice_number ?? '', token);
+                if (localStorage.getItem('auth_token') !== token) {
+                    throw new Error('The signed-in account changed. Retry the invoice launch.');
+                }
                 const pending = invoiceLaunchRequest(
                     sessionStorage.getItem(pendingInvoiceKey), invoiceOwner || null);
                 requestKey = pending.key;
@@ -484,7 +512,6 @@ export default function WorkflowEditorPage() {
                 sessionStorage.setItem(pendingInvoiceKey, pendingInvoiceValue);
             }
 
-            const token = localStorage.getItem('auth_token');
             const res = await fetch(`/api/workflow-templates/${id}/execute`, {
                 method: 'POST',
                 headers: {
