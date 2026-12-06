@@ -910,7 +910,7 @@ This creates a **virtuous cycle**:
 **Related Documentation**:
 - [Agent Guidance Implementation](../agents/guidance-system.md)
 - [Agent Governance & Learning Integration](../agents/governance.md)
-- [Confidence Scoring System](../backend/core/confidence_scorer.py)
+- [Learning and confidence scoring](../agents/governance.md#learning--confidence-scoring)
 - [Arbor Framework](../architecture/ARBOR_FRAMEWORK.md) - Hypothesis Tree Refinement for optimization node learning
 
 ### Arbor Framework Integration for Optimization Learning

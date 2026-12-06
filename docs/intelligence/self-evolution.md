@@ -959,7 +959,7 @@ python -m py_compile skill_code.py
 ### Core Systems
 - **[Episodic Memory](episodic-memory.md)** - Episode tracking and retrieval
 - **[Agent Graduation](../agents/graduation.md)** - Maturity promotion framework
-- **[Vector Embeddings](vector-embeddings.md)** - Semantic search infrastructure
+- **[Embedding service implementation](../../backend/core/embedding_service.py)** - Semantic search infrastructure
 
 ### Auto-Dev Module
 - **Auto-Dev User Guide** - Getting started with Auto-Dev

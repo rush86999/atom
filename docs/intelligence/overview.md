@@ -94,16 +94,16 @@ User Request → World Model → Episodic Memory → Knowledge Graph → LLM Res
 
 ### By Feature
 - **Memory**: [Episodic Memory](episodic-memory.md)
-- **Knowledge**: [World Model](world-model.md)
+- **Knowledge**: [World Model implementation](../../backend/core/agent_world_model.py)
 - **Graph**: [GraphRAG](graphrag.md)
 - **Facts**: [JIT Fact Provision](jit-facts.md)
 
 ### By Use Case
 - **Learning from Interactions**: [Memory Integration Guide](../intelligence/memory-integration.md)
 - **Self-Evolution & Mistakes**: [Self-Evolution & Reflection Pool](self-evolution.md) ✨ NEW
-- **Storing Business Knowledge**: [Citation System Guide](citation-system.md)
+- **Storing Business Knowledge**: [JIT facts and source attribution](jit-facts.md)
 - **AI Summaries**: [LLM Canvas Summaries](../canvas/llm-summaries.md)
-- **Error Recovery**: [Error Handling Guidelines](error-handling.md)
+- **Error Recovery**: [Error Handling Guidelines](../operations/error-handling.md)
 
 ## Performance
 
@@ -122,7 +122,7 @@ User Request → World Model → Episodic Memory → Knowledge Graph → LLM Res
 - **[Agent System](../agents/)** — Agent governance and learning
 - **Auto-Dev User Guide** — Self-evolving agent capabilities
 - **[Canvas Documentation](../canvas/)** — Canvas presentations
-- **[API Documentation](../API/)** — Intelligence API endpoints
+- **[API Documentation](../api/)** — Intelligence API endpoints
 
 ---
 
