@@ -17,6 +17,10 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December 6 presentation verification
+
+- **Presentation from a workbook.** A signed-in browser selected one synthetic workbook and used a configured local model to create a presentation. The renderer, merged through [#1234](https://github.com/rush86999/atom/pull/1234) at `09a32ce33`, produced labeled quantity, unit price and net values, and a calculation audit. Reopening the same assignment retained the exact PPTX. The browser verification passed 23 checks. The scratch server did not report a Git revision. The measured renderer file matches the merged renderer byte for byte. [Sanitized result](https://github.com/rush86999/atom/blob/fb6c2485ca/docs/acceptance/evidence/assignment-presentation-browser-dec6/verification.json). The registered held-out benchmark and general live-model quality remain open.
+
 ## December 5 delivery and verification checkpoint
 
 - **Compose installation.** Both hosted Personal and Standard profiles verified ordinary browser sign-in to the same account and retained app data after container recreation. All 17 required checks passed at the reviewed head, and the squash landed as `8f78ede11`. These checks cover the two tested Compose profiles. Production deployments and sustained multi-worker operation remain separate qualifications. [Compose browser persistence #1230](https://github.com/rush86999/atom/pull/1230) · [Hosted profile checks](https://github.com/rush86999/atom/actions/runs/47580418634).
