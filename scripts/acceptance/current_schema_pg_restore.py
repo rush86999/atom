@@ -613,19 +613,23 @@ def main():
         returned_path = returned_material = None
         if reconnect:
             STAGE = 'failback_reseed_original_endpoint'
+            def return_sql(statement):
+                return inside('psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-p', '5432',
+                              '-d', SOURCE, '-c', statement)
+
             recovery_dir = '/pitr/return-standby'
             inside('pg_basebackup', '-p', '5433', '-U', 'postgres', '-D', recovery_dir,
                    '-R', '-Xs', '-c', 'fast', timeout=180)
             inside('pg_ctl', '-D', recovery_dir, '-l', '/pitr/return.log',
                    '-o', '-h 0.0.0.0 -p 5432', '-w', 'start')
-            require(sql(SOURCE, 'SELECT pg_is_in_recovery()').strip() == 't',
+            require(return_sql('SELECT pg_is_in_recovery()') == 't',
                     'Return endpoint is not a standby')
             STAGE = 'failback_wal_replay'
             return_marker = standby_sql('SELECT pg_current_wal_flush_lsn()')
             require(bool(re.fullmatch(r'[0-9A-F]+/[0-9A-F]+', return_marker)),
                     'Invalid failback WAL position')
             for _ in range(60):
-                replayed = sql(SOURCE, f"SELECT pg_last_wal_replay_lsn() >= '{return_marker}'::pg_lsn")
+                replayed = return_sql(f"SELECT pg_last_wal_replay_lsn() >= '{return_marker}'::pg_lsn")
                 if replayed.strip() == 't':
                     break
                 time.sleep(1)
@@ -639,7 +643,7 @@ def main():
             )
             require(prior_writer.returncode == 2, 'Previous writer still responds or probe failed')
             inside('pg_ctl', '-D', recovery_dir, '-w', 'promote')
-            require(sql(SOURCE, 'SELECT pg_is_in_recovery()').strip() == 'f',
+            require(return_sql('SELECT pg_is_in_recovery()') == 'f',
                     'Return standby promotion failed')
             database_endpoint.target_port = original_primary_port
             host_port = original_primary_port
