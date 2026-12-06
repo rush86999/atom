@@ -1291,7 +1291,10 @@ def _population_line(population: Dict[str, Any]) -> str:
     source_count = int(population.get("source_count") or 0)
     if not selected:
         return ""
-    parts = [f"{selected} row(s) selected across {source_count} source(s)"]
+    selection = f"{selected} row(s) selected"
+    if source_count:
+        selection += f" across {source_count} source(s)"
+    parts = [selection]
     if retained != selected:
         parts.append(f"{retained} row(s) retained as row-level preview")
         parts.append(
@@ -1334,10 +1337,12 @@ def _compose_evidence_content(
             lines += ["", f"Slide {slide}: Findings"]
             for entry in row_sets[:3]:
                 lines.append(f"- {_row_set_label(entry)}")
-                columns = _row_columns(entry["rows"])
+                columns = _document_columns(entry["rows"])
                 for row in entry["rows"][:4]:
                     cells = " | ".join(
-                        str(row.get(column, "") or "") for column in columns)
+                        f"{_DOCUMENT_COLUMN_LABELS.get(column, column)}: {row[column]}"
+                        for column in columns if row.get(column) not in (None, "")
+                    )
                     row_number = row.get("__sheet_row")
                     prefix = f"row {row_number}: " if row_number else ""
                     lines.append(f"  - {prefix}{cells}")
@@ -1357,6 +1362,12 @@ def _compose_evidence_content(
             lines += [
                 f"- {label}"
                 for label in (labels[:8] or ["authorized source"])]
+            slide += 1
+        audit = _document_audit_lines(
+            facts, row_sets, sources=sources, population=population)
+        for start in range(0, len(audit), 6):
+            lines += ["", f"Slide {slide}: Audit", *audit[start:start + 6]]
+            slide += 1
         return "\n".join(lines)
 
     lines = [f"# {title}", "", "## Objective", objective or title, "",

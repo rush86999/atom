@@ -4872,3 +4872,37 @@ def test_verified_reply_source_claim_commits_with_original_wait_or_rolls_back(en
     replay = executor.record_external_response(run_id, "source-wait", source_claim=claim, **reply)
     assert replay["status"] == "already_applied"
     assert env["lifecycle"].get_task(run_id) == task_after_commit
+
+def test_quote_presentation_labels_net_values_and_keeps_audit():
+    from core.assignment_executor import _compose_evidence_content
+
+    context = {
+        "objective": "Prepare a quote",
+        "sources": [{"binding": {"original_file_name": "price-book.xlsx"}}],
+        "previous_results": {
+            "quote-total": {
+                "expression": "2 * 100.00",
+                "value": "200.00",
+                "unit": "USD",
+                "operation": "sum",
+                "selected_count": 1,
+                "rows": [{
+                    "item_id": "A",
+                    "description": "Part A",
+                    "quantity": 2,
+                    "unit_price": "100.00",
+                    "net": "200.00",
+                }],
+            },
+        },
+    }
+
+    content = _compose_evidence_content("presentation", {}, context)
+
+    assert "Qty: 2" in content
+    assert "Unit price: 100.00" in content
+    assert "Net: 200.00" in content
+    assert ": Audit" in content
+    assert "Calculation step: quote-total" in content
+    assert "price-book.xlsx" in content
+    assert "0 source(s)" not in content
