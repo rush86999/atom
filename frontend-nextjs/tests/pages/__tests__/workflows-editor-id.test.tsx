@@ -731,7 +731,8 @@ it.each([
   { newerIntent: false, switchedAccount: true },
   { newerIntent: false, switchedAccount: false, legacy: true },
   { newerIntent: false, switchedAccount: false, storageFailure: true },
-])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy, storage failure $storageFailure)", async ({ newerIntent, switchedAccount, legacy, storageFailure }) => {
+  { newerIntent: false, switchedAccount: false, malformedKey: true },
+])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy, storage failure $storageFailure, malformed key $malformedKey)", async ({ newerIntent, switchedAccount, legacy, storageFailure, malformedKey }) => {
   jest.restoreAllMocks();
   sessionStorage.clear();
   const { webcrypto } = await import("node:crypto");
@@ -835,6 +836,21 @@ it.each([
     })));
     expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/);
     original.unmount();
+
+    if (malformedKey) {
+      mockToast.mockClear();
+      const storageKey = sessionStorage.key(0)!;
+      const malformed = JSON.stringify({ key: "not-a-uuid", owner: "owner-original" });
+      sessionStorage.setItem(storageKey, malformed);
+      render(<WorkflowEditorPage />);
+      await submit();
+      await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+        title: "Error", description: "The saved invoice retry key is invalid. Check the invoice status before retrying.",
+      })));
+      expect(keys).toHaveLength(1);
+      expect(sessionStorage.getItem(storageKey)).toBe(malformed);
+      return;
+    }
 
     if (switchedAccount) {
       account = "fixture-b";
