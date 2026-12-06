@@ -115,17 +115,21 @@ immutable fixtures (`ci_backend_before_parallel.json`,
 
 ```mermaid
 flowchart LR
-  checkout["Check out source"] --> buildx["Set up Buildx"]
+  checkout["Check out source"] --> profiles["Validate Compose profile contracts"]
+  profiles --> buildx["Set up Buildx"]
   buildx --> image["Build and load atom:test; push=false"]
   image --> smoke["Start runner-local container; check backend /alive and frontend /"]
-  smoke --> cleanup["Print log tail and remove container on this success path"]
+  smoke --> profile["Compare direct and proxied product profiles"]
+  profile --> logs["Print log tail"]
+  smoke -. On shell exit .-> cleanup["Remove smoke container"]
 ```
 
 The image is loaded locally for the smoke test, not pushed to a registry. The
 smoke step uses a scratch SQLite database and test-only configuration. Its final
-assertions require responses from both app endpoints. Log printing and container
-removal are in the same shell step after those assertions, not a separate
-`always()` cleanup job; an earlier failure can skip that cleanup path.
+assertions require responses from both app endpoints and matching product
+profiles through the direct backend and frontend proxy. After the container
+starts, the shell installs an exit trap to remove it, including when a later
+assertion fails. The log tail runs after the assertions succeed.
 There are no staging/production environments, canary rollout or automatic rollback
 steps in this workflow. Do not use its success as deployment evidence.
 
