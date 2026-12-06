@@ -12,6 +12,8 @@
 
 ### Presentation browser verification
 
+- Current PR #1234 head `15340bc6` moves the regression to the hosted assignment executor selection. The renderer blob matches `92a3bbf8` byte for byte. The combined executor and count suite passed 117 tests on Python 3.11. Log: `/private/tmp/atom-presentation-hosted.A0DFwC/pytest.log`. This test-only head needs fresh hosted checks. Its merge guard against `8f78ede11` is `/private/tmp/atom-agent-cli/pr1234-15340bc6-on-8f78ede11.zsh`.
+
 - PR #1234 renderer candidate `92a3bbf8` passed 23/23 browser evidence checks using one workbook and local `llama3.1:8b`. The browser reopened the same assignment and verified the same PPTX digest. The changed renderer matched the Git blob byte for byte. The 32,832-byte PPTX digest is `3f40a9185c12fcc5063125447f754112a6e94e8527b750463b457815bd8a15dd`.
 - The scratch instance used `OLLAMA_BASE_URL=http://127.0.0.1:11434/v1` and `OLLAMA_CONTEXT_WINDOW=16384`. [Sanitized browser readback](../acceptance/evidence/assignment-presentation-browser-dec6/verification.json). Original candidate evidence is in `/private/tmp/atom-presentation-candidate-local.4WW3ia/evidence/final.json`. Keep raw browser and server captures private. Focused renderer tests passed 10/10 on Python 3.11 and 3.14.
 - The earlier main run completed and verified download persistence, but failed three content checks and displayed an unestablished zero source count. Preserve its evidence at `/private/tmp/atom-presentation-context-auth.X4yXai/evidence/final.json`. The candidate browser gate is closed at the tested scope. Before merging, verify hosted checks on the exact PR head and reconcile with current main.
