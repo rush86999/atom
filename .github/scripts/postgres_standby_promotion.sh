@@ -54,6 +54,13 @@ test "$(sql "$standby" "SELECT count(*) FROM promotion_probe WHERE name='rolled_
 sql "$standby" "INSERT INTO promotion_probe VALUES ('committed_after_promotion')"
 test "$(sql "$standby" 'SELECT count(*) FROM promotion_probe')" = 3
 if postgres pg_isready -h 127.0.0.1 -p "$primary"; then exit 1; fi
+postgres pg_ctl -D /tmp/atom-standby -m immediate -w stop
+postgres pg_ctl -D /tmp/atom-standby -l /tmp/atom-standby.log \
+    -o "-h 127.0.0.1 -p $standby" -w start
+test "$(sql "$standby" 'SELECT pg_is_in_recovery()')" = f
+test "$(sql "$standby" "SELECT string_agg(name, ',' ORDER BY name) FROM promotion_probe")" = \
+    baseline,committed_after_promotion,committed_before_loss
+if postgres pg_isready -h 127.0.0.1 -p "$primary"; then exit 1; fi
 version=$(sql "$standby" 'SHOW server_version')
 postgres pg_ctl -D /tmp/atom-standby -m fast -w stop
 cleanup
@@ -62,5 +69,5 @@ if docker inspect "$container" >/dev/null 2>&1; then exit 1; fi
 
 mkdir -p "$RUNNER_TEMP/atom-pg-standby-proof"
 jq -n --arg source "$(git rev-parse HEAD)" --arg version "$version" \
-    '{source:$source,postgres_version:$version,standby_read_only:true,replay_barrier_reached:true,primary_stopped:true,standby_promoted:true,committed_row_retained:true,rolled_back_row_absent:true,new_write_read_back:true,disposable_container_removed:true}' \
+    '{source:$source,postgres_version:$version,standby_read_only:true,replay_barrier_reached:true,primary_stopped:true,standby_promoted:true,committed_row_retained:true,rolled_back_row_absent:true,new_write_read_back:true,post_promotion_restart_verified:true,disposable_container_removed:true}' \
     | tee "$RUNNER_TEMP/atom-pg-standby-proof/proof.json"
