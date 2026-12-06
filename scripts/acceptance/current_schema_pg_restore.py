@@ -120,6 +120,9 @@ def main():
         'scope': 'Current-source single-database logical SQL recovery and canonical authenticated API readback in controlled test mode',
         'app_complete': False, 'public_readbacks': [], 'process_pids': []}
     pitr = os.environ.get('ATOM_RESTORE_PITR_PROBE') == '1'
+    promotion = os.environ.get('ATOM_RESTORE_PROMOTION_PROBE') == '1'
+    require(not promotion or not (pitr or office_probe or vector_probe),
+            'Run standby promotion separately')
     container = None
     host_port = None
     run_id, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
@@ -505,19 +508,102 @@ def main():
                   'restored_distinct_data_directory': True},
         )
 
+
+    def qualify_promotion(info, principal, canvas_path, expected):
+        global STAGE
+        nonlocal host_port
+        def inside(*args):
+            return subprocess.check_output(
+                ['docker', 'exec', '--user', 'postgres', container, *args], timeout=90,
+            ).decode().strip()
+        def standby_sql(statement):
+            return inside('psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-p', '5433',
+                          '-d', SOURCE, '-c', statement)
+
+        mappings = info['NetworkSettings']['Ports']['5433/tcp']
+        require(len(mappings) == 1 and mappings[0]['HostIp'] == '127.0.0.1',
+                'Standby must bind only loopback on the runner')
+        promoted_port = int(mappings[0]['HostPort'])
+        require(1024 <= promoted_port <= 65535 and promoted_port != host_port,
+                'Standby port must be distinct')
+        STAGE = 'promotion_streaming_backup'
+        inside('pg_basebackup', '-U', 'postgres', '-D', '/pitr/standby', '-R', '-Xs')
+        inside('pg_ctl', '-D', '/pitr/standby', '-l', '/pitr/standby.log',
+               '-o', '-h 0.0.0.0 -p 5433', '-w', 'start')
+        require(standby_sql('SELECT pg_is_in_recovery()') == 't', 'Standby is not in recovery')
+        marker = sql(SOURCE, 'SELECT pg_current_wal_flush_lsn();').strip()
+        require(bool(re.fullmatch(r'[0-9A-F]+/[0-9A-F]+', marker)), 'Invalid WAL position')
+        for _ in range(60):
+            if standby_sql(f"SELECT pg_last_wal_replay_lsn() >= '{marker}'::pg_lsn") == 't':
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('Standby WAL replay deadline')
+
+        STAGE = 'promotion_primary_loss'
+        inside('pg_ctl', '-D', '/var/lib/postgresql/data', '-m', 'immediate', '-w', 'stop')
+        primary = subprocess.run(
+            ['docker', 'exec', container, 'pg_isready', '-h', '127.0.0.1', '-p', '5432'],
+            capture_output=True, timeout=10,
+        )
+        require(primary.returncode == 2, 'Original primary still responds or probe failed')
+        inside('pg_ctl', '-D', '/pitr/standby', '-w', 'promote')
+        require(standby_sql('SELECT pg_is_in_recovery()') == 'f', 'Standby promotion failed')
+        host_port = promoted_port
+
+        STAGE = 'promotion_application_cutover'
+        start(SOURCE, 'promoted-api-writer')
+        token = login()
+        require(scope(token) == principal, 'Principal changed after promotion')
+        require(http('GET', canvas_path)[0] in (401, 403), 'Unauthenticated Canvas read succeeded')
+        require(ok('GET', canvas_path, token=token) == expected, 'Pre-loss Canvas changed')
+        created = ok('POST', '/api/canvas',
+                     {'title': 'Created after promotion', 'canvas_type': 'document'}, token=token)
+        new_path = '/api/canvas/' + created['canvas_id']
+        require(new_path != canvas_path, 'New Canvas identity was reused')
+        material = ok('GET', new_path, token=token)
+        stop()
+        STAGE = 'promotion_fresh_application_read'
+        start(SOURCE, 'promoted-api-reader')
+        token = login()
+        require(scope(token) == principal, 'Fresh reader principal changed')
+        require(ok('GET', canvas_path, token=token) == expected, 'Fresh reader lost pre-loss Canvas')
+        require(ok('GET', new_path, token=token) == material, 'Fresh reader lost post-promotion write')
+        stop()
+        require(len(set(report['process_pids'])) == 3, 'Three distinct API processes required')
+        loads = [json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
+        require(set(report['process_pids']).issubset({row['pid'] for row in loads}),
+                'Guard-load PID proof missing')
+        report.update(
+            phase='passed', scope='Controlled manual PostgreSQL promotion and Atom restart on the promoted database',
+            executed_source=executed_source,
+            standby_promotion={
+                'replay_barrier_reached': True, 'primary_stopped': True, 'standby_promoted': True,
+                'same_principal': True, 'authenticated_canvas_preserved': True,
+                'new_canvas_survives_fresh_api_process': True,
+            },
+        )
+
     port = 0
     try:
         STAGE='owned_container_creation'
         existing = subprocess.check_output(['docker','ps','-a','--filter','name=^/'+owned_name+'$','--format','{{.ID}}'],text=True).strip()
         require(not existing, 'Refuse an existing container name')
         pitr_mounts = ['--tmpfs', '/pitr:rw,nosuid,size=536870912',
-                       '--publish', '127.0.0.1::5433'] if pitr else []
+                       '--publish', '127.0.0.1::5433'] if (pitr or promotion) else []
         pitr_config = ['-c', 'archive_mode=on', '-c', 'wal_level=replica',
                        '-c', "archive_command=test ! -f /pitr/wal/%f && cp %p /pitr/wal/%f"] if pitr else []
+        database_command = ['postgres:15', *pitr_config]
+        if promotion:
+            # Keep the disposable container alive when its primary stops.
+            database_command = [
+                '--entrypoint', 'bash', 'postgres:15', '-c',
+                'docker-entrypoint.sh postgres & wait || true; exec sleep infinity',
+            ]
         created = subprocess.run(['docker','run','--detach','--rm','--name',owned_name,
             '--label','atom.restore.run='+run_id,'--label','atom.restore.source='+executed_source,
             '--memory=512m','--cpus=1','--tmpfs','/var/lib/postgresql/data:rw,nosuid,size=268435456','--publish','127.0.0.1::5432',
-            *pitr_mounts,'--env','POSTGRES_PASSWORD','--env','POSTGRES_DB='+SOURCE,'postgres:15',*pitr_config],
+            *pitr_mounts,'--env','POSTGRES_PASSWORD','--env','POSTGRES_DB='+SOURCE,*database_command],
             env=dict(os.environ,POSTGRES_PASSWORD=database_password),capture_output=True,text=True,timeout=180)
         require(created.returncode==0, 'Owned container creation refused')
         container=created.stdout.strip()
@@ -588,6 +674,9 @@ def main():
                     'Unexpected workspace identifier')
             vector_dir = world / 'lance' / workspace
         stop();token=None
+        if promotion:
+            qualify_promotion(info, principal, '/api/canvas/' + canvas_id, source_canvas)
+            return
         if pitr:
             qualify_pitr(info, principal, source_identity)
             print(json.dumps({'phase': report['phase'], 'source_prefix': report['source_prefix'],
