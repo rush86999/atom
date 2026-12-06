@@ -510,6 +510,9 @@ export default function WorkflowEditorPage() {
                 requestKey = pending.key;
                 pendingInvoiceValue = JSON.stringify(pending);
                 sessionStorage.setItem(pendingInvoiceKey, pendingInvoiceValue);
+                if (sessionStorage.getItem(pendingInvoiceKey) !== pendingInvoiceValue) {
+                    throw new Error('Could not save the invoice retry key. Check browser storage and retry.');
+                }
             }
 
             const res = await fetch(`/api/workflow-templates/${id}/execute`, {

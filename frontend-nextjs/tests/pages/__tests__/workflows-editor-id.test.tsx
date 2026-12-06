@@ -730,7 +730,8 @@ it.each([
   { newerIntent: true, switchedAccount: false },
   { newerIntent: false, switchedAccount: true },
   { newerIntent: false, switchedAccount: false, legacy: true },
-])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy)", async ({ newerIntent, switchedAccount, legacy }) => {
+  { newerIntent: false, switchedAccount: false, storageFailure: true },
+])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy, storage failure $storageFailure)", async ({ newerIntent, switchedAccount, legacy, storageFailure }) => {
   jest.restoreAllMocks();
   sessionStorage.clear();
   const { webcrypto } = await import("node:crypto");
@@ -808,6 +809,23 @@ it.each([
       })));
       expect(keys).toHaveLength(0);
       expect(sessionStorage.getItem(legacyKey)).toBe(legacyValue);
+      return;
+    }
+    if (storageFailure) {
+      const setItem = Storage.prototype.setItem;
+      const write = jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+        if (!key.startsWith("atom.invoice-launch.pending.")) setItem.call(this, key, value);
+      });
+      try {
+        render(<WorkflowEditorPage />);
+        await submit();
+        await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+          title: "Error", description: "Could not save the invoice retry key. Check browser storage and retry.",
+        })));
+        expect(keys).toHaveLength(0);
+      } finally {
+        write.mockRestore();
+      }
       return;
     }
     const original = render(<WorkflowEditorPage />);
