@@ -725,13 +725,19 @@ describe("WorkflowEditorPage", () => {
 });
 });
 
-it.each([false, true])("reuses the original invoice key after reload (newer intent: %s)", async (newerIntent) => {
+it.each([
+  { newerIntent: false, switchedAccount: false },
+  { newerIntent: true, switchedAccount: false },
+  { newerIntent: false, switchedAccount: true },
+  { newerIntent: false, switchedAccount: false, legacy: true },
+])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy)", async ({ newerIntent, switchedAccount, legacy }) => {
   jest.restoreAllMocks();
   sessionStorage.clear();
   const { webcrypto } = await import("node:crypto");
   const originalSubtle = Object.getOwnPropertyDescriptor(window.crypto, "subtle");
   Object.defineProperty(window.crypto, "subtle", { configurable: true, value: webcrypto.subtle });
   const templateId = "htn_invoice_followup";
+  let account = "fixture-a";
   const keys: string[] = [];
   const owners: string[] = [];
   (useToast as jest.Mock).mockReturnValue({ toast: mockToast });
@@ -739,6 +745,9 @@ it.each([false, true])("reuses the original invoice key after reload (newer inte
     query: { id: templateId }, isReady: true, push: jest.fn(),
   });
   global.fetch = jest.fn(async (url, options) => {
+    if (url === "/api/auth/me") {
+      return okResponse({ id: account, tenant_id: "tenant-1", workspace_id: "ws-1" });
+    }
     if (url === `/api/workflow-templates/${templateId}`) {
       return okResponse({
         ...WORKFLOW, template_id: templateId, name: "Invoice Follow-up",
@@ -787,6 +796,20 @@ it.each([false, true])("reuses the original invoice key after reload (newer inte
   }
 
   try {
+    if (legacy) {
+      const digest = await webcrypto.subtle.digest("SHA-256", Buffer.from("INV-47"));
+      const legacyKey = `atom.invoice-launch.pending.${Buffer.from(digest).toString("hex")}`;
+      const legacyValue = JSON.stringify({ key: "legacy-request", owner: "owner-original" });
+      sessionStorage.setItem(legacyKey, legacyValue);
+      render(<WorkflowEditorPage />);
+      await submit();
+      await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+        title: "Error", description: "An earlier invoice launch could not be matched to this account. Check its status before retrying.",
+      })));
+      expect(keys).toHaveLength(0);
+      expect(sessionStorage.getItem(legacyKey)).toBe(legacyValue);
+      return;
+    }
     const original = render(<WorkflowEditorPage />);
     await submit();
     await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
@@ -794,6 +817,18 @@ it.each([false, true])("reuses the original invoice key after reload (newer inte
     })));
     expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/);
     original.unmount();
+
+    if (switchedAccount) {
+      account = "fixture-b";
+      render(<WorkflowEditorPage />);
+      await submit("owner-other");
+      expect(await screen.findByRole("link", { name: "Open invoice assignment" }))
+        .toHaveAttribute("href", "/goal-runs/original-assignment");
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).not.toBe(keys[0]);
+      expect(owners).toEqual(["owner-original", "owner-other"]);
+      return;
+    }
 
     render(<WorkflowEditorPage />);
     const dialog = await submit("owner-other");
