@@ -1,0 +1,32 @@
+name: Compose volume restore diagnostic
+
+on:
+  push:
+    branches: [codex/compose-volume-restore-diagnostic-20261206]
+
+permissions:
+  contents: read
+
+jobs:
+  compose-persistence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, personal]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install browser verification dependency
+        run: |
+          python -m pip install playwright==1.58.0
+          python -m playwright install --with-deps chromium
+      - name: Verify offline backup and fresh-volume recovery
+        env:
+          SECRET_KEY: compose-persistence-test-secret
+          JWT_SECRET_KEY: compose-persistence-test-jwt
+          NEXTAUTH_SECRET: compose-persistence-test-auth
+        run: bash scripts/verify_compose_volume_restore.sh "${{ matrix.variant }}"
