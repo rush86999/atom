@@ -302,6 +302,21 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             assert restored.status_code == 200
             assert restored.json()["run_id"] == run_id
 
+        with factory() as db:
+            original_inputs = db.get(WorkflowExecution, execution_id).input_data
+        for invalid_inputs in ("not-json", "{}", '{"_atom_execution_scope": "invalid"}'):
+            with factory.begin() as db:
+                db.get(WorkflowExecution, execution_id).input_data = invalid_inputs
+            for surface in ("status", "results"):
+                rejected = await read_receipt(execution_id, surface)
+                assert rejected.status_code == 404, rejected.text
+        with factory.begin() as db:
+            db.get(WorkflowExecution, execution_id).input_data = original_inputs
+        for surface in ("status", "results"):
+            restored = await read_receipt(execution_id, surface)
+            assert restored.status_code == 200, restored.text
+            assert restored.json()["run_id"] == run_id
+
         replay = await attach(latest)
         assert replay["status"] == "already_applied", replay
         assert replay["data"]["run_id"] == run_id
