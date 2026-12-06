@@ -1,5 +1,12 @@
 # Atom takeover handoff — December 5, 2026
 
+## Invoice editor retry and latest merges
+
+[Invoice literal-default #1240](https://github.com/rush86999/atom/pull/1240) merged at `8d40ea464` with tree `baf437d4f3e54df8a439cbb11ea3b7e56719c953`. [Presentation and task reference #1242](https://github.com/rush86999/atom/pull/1242) merged at `cee94a7fe` with tree `c8187f27aba81aa7a3695dff284ffc51a4c5fd99`. Both passed all 17 trusted checks and matched the reviewed squash parent and tree. Remaining reviewed guards now use `-on-cee94a7f.zsh`.
+
+[Invoice editor #1248](https://github.com/rush86999/atom/pull/1248) at `3e3296a1` fixes the mounted two-account retry failure. The mounted original had two passing same-account controls and one failing account-switch case. The candidate passed all 23 editor tests and TypeScript. New entries bind tenant, workspace, user and exact invoice. Existing owner-mismatch controls remain. Unattributed older entries are preserved and stop dispatch pending status reconciliation. Evidence logs and the isolated source are in the directory named by `/private/tmp/atom-agent-cli/invoice-editor-mounted`. Guard `pr1248-3e3296a1-on-cee94a7f.zsh` binds integration tree `6e10ea51f8908df79f98bef8eaf60872a9525b28`. Keep #1035 open pending hosted verification and reconciliation of the legacy browser behavior.
+
+
 ## Invoice reservation merge
 
 [PR #1241](https://github.com/rush86999/atom/pull/1241) merged as `efc82fa6dbb76a65a2fda6081c63adf4790eb571` after all 17 trusted checks at `a19d774c`. The verified squash parent was `100495217` and its tree was `d0e6a9dd10e23d39ca46339d6bd56a1326fccf0a`. Seven remaining patches are byte-identical on this base. Use the refreshed `-on-efc82fa6.zsh` guards. [Main CI](https://github.com/rush86999/atom/actions/runs/47617160743) and [Docker](https://github.com/rush86999/atom/actions/runs/47617160753) were queued at readback.
