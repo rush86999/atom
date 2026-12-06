@@ -4,6 +4,13 @@
 
 Use this section for the latest recorded decisions. The entries below preserve historical checkpoints. Recheck remote main, PR heads and hosted checks before acting. Last verified main was `cee94a7fe7d04784e8558ee74066367b77fcb3db` (tree `c8187f27aba81aa7a3695dff284ffc51a4c5fd99`).
 
+### Follow-up checkpoints
+
+- [Mailbox guide navigation #1249](https://github.com/rush86999/atom/pull/1249) at `db76737d9` links the existing Outlook reply-wait guide from the documentation hub. Its patch integrates cleanly with the other six reviewed heads. Check hosted gates and the current integration tree before merging.
+- [Expanded standby run 47621286428](https://github.com/rush86999/atom/actions/runs/47621286428) is queued on `8fc6a2afd55e2abca30cea70171e51a2057c785b`. It adds abrupt stop and restart after promotion, checks the exact expected rows again and requires `post_promotion_restart_verified:true` in the receipt. The original run remains separate at `dd9efb591`. Both are database-level diagnostics. Verify application recovery separately.
+- The second local PG14 preflight failed during shared-memory allocation even with elevated execution. Its log is `/private/tmp/atom-pg-isolated-preflight.bORWUpmy/init.log`. Docker status has not returned a server response. Use the hosted receipts as the next runtime evidence.
+- Main post-merge Docker passed on [#1241](https://github.com/rush86999/atom/actions/runs/47617160753). Its main CI result remains pending at the last readback.
+
 ### Resume in this order
 
 1. Retrieve the original elapsed procurement and training records when eligible. Procurement session `3050` in `/private/tmp/atom-repeated-wait-elapsed-37__dnw3` reaches the second invoice wait at 19:07:20 UTC Dec 6. Training session `19675` in `/private/tmp/atom-training-elapsed.5XEYVi` reaches the second 24-hour wait at 05:31:29 UTC Dec 7. Read back the same run, assignment, applied inputs, terminal result and document recovery as applicable. Preserve the original worlds, logs, clocks, and database sidecars. If a session has exited, inspect its retained state before deciding how to resume.
