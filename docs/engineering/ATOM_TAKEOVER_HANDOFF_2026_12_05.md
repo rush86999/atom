@@ -1,5 +1,9 @@
 # Atom takeover handoff — December 5, 2026
 
+## Docker workflow reference merged
+
+[PR #1236](https://github.com/rush86999/atom/pull/1236) merged as `aaa89b105da1f89a7acc89b47fc80b9db1769444` after all 17 required checks passed. The squash parent `3f970914f` and tree `4475eb5f81dda5939edfed77582379886c226d7f` matched the guard. The six remaining reviewed patches are byte-identical on the new main. The diagram correction does not qualify the whole reference inventory.
+
 ## Invoice-reminder merge and Compose restore follow-through
 
 [Invoice reminder #1235](https://github.com/rush86999/atom/pull/1235) merged as `3f970914f423d750f0bfc8e6a9e129fa0d2cac32` after all 17 trusted required checks. Its parent `09a32ce33` and tree `f345cfc632e0ea4deda584d3161f3e7da236b882` matched the reviewed integration. Remaining reviewed patches are byte-identical after the merge.
@@ -103,10 +107,10 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## First actions for the incoming lead
 
-The latest verified main is `3f970914f` after #1235. The active delivery queue is #1236–#1242. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
+The latest verified main is `aaa89b105` after #1236. The active delivery queue is #1237–#1242. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
 
 1. **Let the elapsed worlds finish on their own clocks.** The first procurement continuation passed. The next procurement invoice continuation opens December 6 at 19:07:20.259564 UTC, session `3050`. Training opens December 6 at 05:31:22.848929 UTC, session `65049`. Before reattaching or recovering a session, check the retained result and log. Use the original world, never a reset database or shortened wait.
-2. **Read hosted checks while advancing independent work.** The active queue is #1236–#1242. Refreshed exact-head guards for all seven end in `-on-3f970914.zsh`. Recompute and compare the binary patch before carrying a review across another main advance. Verify each squash parent and tree.
+2. **Read hosted checks while advancing independent work.** The active queue is #1237–#1242. Refreshed exact-head guards for all six end in `-on-aaa89b10.zsh`. Recompute and compare the binary patch before carrying a review across another main advance. Verify each squash parent and tree.
 3. **Reuse completed recovery evidence.** The empty-cache API run produced one verified USD 232990.00 DOCX and one durable assignment. The isolated sample browser recovered the original assignment and downloaded the same 37,467-byte DOCX. Keep the original negative evidence. The later hosted Compose tests separately qualified browser sign-in and persistence in both controlled profiles. Check the latest merge sections for the evidence and scope.
 4. **Preserve unique draft work.** #1105 is already closed as an equivalent duplicate. Keep #1035 for its unreconciled invoice slices and #1179 for its separate CI experiment. The literal-default test commit is now ported to actual main in #1240 with an identical binary patch.
 5. **Continue the remaining product qualification.** Preserve the multi-day worlds and original timestamps, obtain the registered held-out workbook, verify real external delivery only within its authorized work order, and finish the sustained multi-worker, production storage, point-in-time recovery and reference-accuracy gaps. Mobile follows the main web goals. Record bounded acceptance in the goal map after verification.
