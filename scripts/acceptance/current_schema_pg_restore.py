@@ -121,6 +121,9 @@ def main():
         'app_complete': False, 'public_readbacks': [], 'process_pids': []}
     pitr = os.environ.get('ATOM_RESTORE_PITR_PROBE') == '1'
     promotion = os.environ.get('ATOM_RESTORE_PROMOTION_PROBE') == '1'
+    reconnect = os.environ.get('ATOM_RESTORE_RECONNECT_PROBE') == '1'
+    require(not reconnect or promotion, 'Live reconnection requires standby promotion')
+    standby_host_port = None
     require(not promotion or not (pitr or office_probe or vector_probe),
             'Run standby promotion separately')
     container = None
@@ -253,6 +256,12 @@ def main():
             'ATOM_DB_SNAPSHOT_MIN_FREE_MB': '1099511627776', 'ATOM_EXCHANGE_MAINTENANCE_INTERVAL_MIN': '1000000',
             'ATOM_EMAIL_SEND_DISABLED': 'true', 'ATOM_ASSIGNMENT_ALLOW_LIVE_SEND': 'false',
             'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
+        if reconnect and standby_host_port is not None and host_port != standby_host_port:
+            # libpq chooses a writable connection across the two owned loopback endpoints.
+            env['DATABASE_URL'] += (
+                f'?host=127.0.0.1:{host_port}&host=127.0.0.1:{standby_host_port}&connect_timeout=3'
+            )
+            env['PGTARGETSESSIONATTRS'] = 'read-write'
         return env
     def stop():
         nonlocal app
@@ -543,6 +552,9 @@ def main():
         else:
             raise RuntimeError('Standby WAL replay deadline')
 
+        source_app = app if reconnect else None
+        if reconnect:
+            require(source_app is not None and source_app.poll() is None, 'Source API stopped early')
         STAGE = 'promotion_primary_loss'
         inside('pg_ctl', '-D', '/var/lib/postgresql/data', '-m', 'immediate', '-w', 'stop')
         primary = subprocess.run(
@@ -555,7 +567,10 @@ def main():
         host_port = promoted_port
 
         STAGE = 'promotion_application_cutover'
-        start(SOURCE, 'promoted-api-writer')
+        if reconnect:
+            require(app is source_app and app.poll() is None, 'Source API restarted during promotion')
+        else:
+            start(SOURCE, 'promoted-api-writer')
         token = login()
         require(scope(token) == principal, 'Principal changed after promotion')
         require(http('GET', canvas_path)[0] in (401, 403), 'Unauthenticated Canvas read succeeded')
@@ -565,6 +580,8 @@ def main():
         new_path = '/api/canvas/' + created['canvas_id']
         require(new_path != canvas_path, 'New Canvas identity was reused')
         material = ok('GET', new_path, token=token)
+        if reconnect:
+            require(app is source_app and app.poll() is None, 'Source API stopped after cutover')
         stop()
         STAGE = 'promotion_fresh_application_read'
         start(SOURCE, 'promoted-api-reader')
@@ -573,7 +590,8 @@ def main():
         require(ok('GET', canvas_path, token=token) == expected, 'Fresh reader lost pre-loss Canvas')
         require(ok('GET', new_path, token=token) == material, 'Fresh reader lost post-promotion write')
         stop()
-        require(len(set(report['process_pids'])) == 3, 'Three distinct API processes required')
+        require(len(set(report['process_pids'])) == (2 if reconnect else 3),
+                'Unexpected number of API processes')
         loads = [json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
         require(set(report['process_pids']).issubset({row['pid'] for row in loads}),
                 'Guard-load PID proof missing')
@@ -586,6 +604,10 @@ def main():
                 'new_canvas_survives_fresh_api_process': True,
             },
         )
+
+        if reconnect:
+            report['scope'] = 'Controlled manual PostgreSQL promotion with a running Atom API'
+            report['standby_promotion']['original_api_process_reconnected'] = True
 
     port = 0
     try:
@@ -619,6 +641,13 @@ def main():
         mappings=info['NetworkSettings']['Ports']['5432/tcp']
         require(len(mappings)==1 and mappings[0]['HostIp']=='127.0.0.1','PostgreSQL must bind only loopback')
         host_port=int(mappings[0]['HostPort']);require(1024<=host_port<=65535,'Invalid owned port')
+        if reconnect:
+            standby_mappings = info['NetworkSettings']['Ports']['5433/tcp']
+            require(len(standby_mappings) == 1 and standby_mappings[0]['HostIp'] == '127.0.0.1',
+                    'Standby must bind only loopback on the runner')
+            standby_host_port = int(standby_mappings[0]['HostPort'])
+            require(1024 <= standby_host_port <= 65535 and standby_host_port != host_port,
+                    'Invalid owned standby port')
         ready=False
         for _ in range(90):
             check=subprocess.run(['docker','exec',container,'pg_isready','-h','127.0.0.1','-U','postgres','-d',SOURCE],capture_output=True,timeout=5)
@@ -676,7 +705,9 @@ def main():
             require(Path(workspace).name == workspace and workspace not in ('.', '..'),
                     'Unexpected workspace identifier')
             vector_dir = world / 'lance' / workspace
-        stop();token=None
+        if not reconnect:
+            stop()
+        token = None
         if promotion:
             qualify_promotion(info, principal, '/api/canvas/' + canvas_id, source_canvas)
             return
