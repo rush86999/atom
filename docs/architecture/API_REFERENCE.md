@@ -235,9 +235,11 @@ timezones. Existing rows are not migrated or rewritten; an already-lost historic
 input offset cannot be reconstructed. This does not change created/updated
 timestamp formatting or introduce a general application timezone policy.
 
-### Explicit task-request cancellation (locally qualified successor)
+### Explicit task-request cancellation
 
-Source `e2914d7a54ba` adds `POST /api/v1/tasks/operations/{operation_id}/cancel`
+[PR #1115](https://github.com/rush86999/atom/pull/1115) merged at `0f1b4d81f`.
+Current main retains the same route and task-write service.
+`POST /api/v1/tasks/operations/{operation_id}/cancel`
 with the same `{kind, task_id, request}` original-body envelope. Cancellation is
 an explicit durable decision in the existing original-operation AuditLog slot;
 it does not delete a task, undo an original commit or physically stop a worker.
@@ -257,6 +259,7 @@ Discard pending task request action refreshes current tasks after confirmation;
 if the original already completed it confirms that result rather than undoing it.
 
 The bounded authenticated browser cancellation/reload/backend-restart chain and
-both SQLite writer-winner twins passed. Final hosted gates/review remain required;
-this extends the local task recovery scope without enabling Core or claiming
-PostgreSQL/multi-worker/soak, complete auth lifecycle or all task/chat branches.
+both SQLite writer-winner twins passed on source `e2914d7a54ba`. This evidence
+covers the tested task-request recovery paths in the enabled profile. PostgreSQL
+concurrency, sustained operation, and broader authentication and task/chat
+journeys require their own evidence.
