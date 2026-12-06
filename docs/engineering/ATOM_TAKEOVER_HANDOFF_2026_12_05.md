@@ -1,5 +1,11 @@
 # Atom takeover handoff — December 5, 2026
 
+## Avatar merged and both Compose cold restores verified
+
+[Avatar #1237](https://github.com/rush86999/atom/pull/1237) merged as `aba8ceb576b5689f2b3a6cbb373cd524836b340f` after all 17 trusted required checks passed. The checked sole parent was `aaa89b105` and the squash tree was `683a4e3957b8815bd0f930ca0c7aa61ee0020d35`. The six remaining reviewed patches were identical after the base advance.
+
+The [Personal Compose successor](https://github.com/rush86999/atom/actions/runs/47606856973) passed after resolving the retained override failure. Exact hosted logs confirm both restored volume comparisons and the final persistence check. Together with the original Standard pass this verifies disposable hosted cold restoration for both Compose profiles. Sanitized receipts and the original failure link are in [#1244](https://github.com/rush86999/atom/pull/1244) at `69d0b6221`. Production storage, off-site recovery and failover remain separate. [Reference navigation #1243](https://github.com/rush86999/atom/pull/1243) is also in the delivery queue.
+
 ## Docker workflow reference merged
 
 [PR #1236](https://github.com/rush86999/atom/pull/1236) merged as `aaa89b105da1f89a7acc89b47fc80b9db1769444` after all 17 required checks passed. The squash parent `3f970914f` and tree `4475eb5f81dda5939edfed77582379886c226d7f` matched the guard. The six remaining reviewed patches are byte-identical on the new main. The diagram correction does not qualify the whole reference inventory.
@@ -107,10 +113,10 @@ December 5 takeover snapshot with a remote PR and Compose readback after 15:18 U
 
 ## First actions for the incoming lead
 
-The latest verified main is `aaa89b105` after #1236. The active delivery queue is #1237–#1242. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
+The latest verified main is `aba8ceb57` after #1237. The active delivery queue is #1238–#1244. Check the remote heads, all required checks, and the integration tree against actual main before each merge. Keep drafts #1035 and #1179 open while they contain unreconciled work. Older merge guards below are historical.
 
 1. **Let the elapsed worlds finish on their own clocks.** The first procurement continuation passed. The next procurement invoice continuation opens December 6 at 19:07:20.259564 UTC, session `3050`. Training opens December 6 at 05:31:22.848929 UTC, session `65049`. Before reattaching or recovering a session, check the retained result and log. Use the original world, never a reset database or shortened wait.
-2. **Read hosted checks while advancing independent work.** The active queue is #1237–#1242. Refreshed exact-head guards for all six end in `-on-aaa89b10.zsh`. Recompute and compare the binary patch before carrying a review across another main advance. Verify each squash parent and tree.
+2. **Read hosted checks while advancing independent work.** The active queue is #1238–#1244. Refreshed exact-head guards for #1238–#1243 end in `-on-aba8ceb5.zsh`. Review #1244 on its exact hosted head. Recompute and compare the binary patch before carrying a review across another main advance. Verify each squash parent and tree.
 3. **Reuse completed recovery evidence.** The empty-cache API run produced one verified USD 232990.00 DOCX and one durable assignment. The isolated sample browser recovered the original assignment and downloaded the same 37,467-byte DOCX. Keep the original negative evidence. The later hosted Compose tests separately qualified browser sign-in and persistence in both controlled profiles. Check the latest merge sections for the evidence and scope.
 4. **Preserve unique draft work.** #1105 is already closed as an equivalent duplicate. Keep #1035 for its unreconciled invoice slices and #1179 for its separate CI experiment. The literal-default test commit is now ported to actual main in #1240 with an identical binary patch.
 5. **Continue the remaining product qualification.** Preserve the multi-day worlds and original timestamps, obtain the registered held-out workbook, verify real external delivery only within its authorized work order, and finish the sustained multi-worker, production storage, point-in-time recovery and reference-accuracy gaps. Mobile follows the main web goals. Record bounded acceptance in the goal map after verification.
