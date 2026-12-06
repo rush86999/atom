@@ -1,0 +1,34 @@
+{
+  "phase": "passed",
+  "source_prefix": "c9bc87909d1d",
+  "scope": "Controlled manual PostgreSQL promotion and Atom restart on the promoted database",
+  "app_complete": false,
+  "public_readbacks": [],
+  "process_pids": [
+    2662,
+    2966,
+    3005
+  ],
+  "container": {
+    "name": "atom-pg-restore-47664705736-1",
+    "image": "postgres:15",
+    "loopback_only": true,
+    "memory_bytes": 536870912,
+    "nano_cpus": 1000000000,
+    "credential_origin": "runtime generated; private process/container environment, not Git or proof artifacts",
+    "storage": "owned tmpfs only"
+  },
+  "executed_source": "c9bc87909d1de4b88c595293249ce1d6d7a6fb6a",
+  "standby_promotion": {
+    "replay_barrier_reached": true,
+    "primary_stopped": true,
+    "standby_promoted": true,
+    "same_principal": true,
+    "authenticated_canvas_preserved": true,
+    "new_canvas_survives_fresh_api_process": true
+  },
+  "owned_container_cleanup": "removed_and_absent",
+  "last_stage": "promotion_fresh_application_read",
+  "catalog_roundtrip_diagnostics": {},
+  "blocked_python_network_attempts": 0
+}

@@ -664,6 +664,10 @@ This is canonical-router/scratch-SQL behavior with SMTP readiness/delivery/app U
 
 Main task delivery #1115 is merged; teaching/source freshness [draft #1116](https://github.com/rush86999/atom/pull/1116) is separate, with345cases each interpreter338pass/7exact selected-baseline failures and post-main focused30pass each. Its final hosted checks remain pending. The real48hour information-wait trial remains protected and cannot pass before December3 21:34UTC. Original143claim identities/18goals/app_complete:false are unchanged; older dated pending rows below are historical, not instructions to repeat accepted work.
 
+### PostgreSQL manual promotion and application recovery
+
+Goal 16 remains open. The [standby and application recovery evidence](../acceptance/evidence/postgres_standby_promotion_20261206/README.md) records two disposable database-level promotion runs and a separate application restart after manual promotion. In the application run, the original account could reopen its Canvas and a new Canvas survived another API process. Its executed backend tree matches main at `18e82bd26`. Production infrastructure, automatic failover, and failback remain unverified.
+
 ## All 18 goals plus DOCS-REF-01
 
 | # | Goal | Audit state (unchanged) | Latest source-bound evidence and scope | Class | Concrete still-open user boundary |
