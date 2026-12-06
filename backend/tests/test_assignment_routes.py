@@ -72,7 +72,10 @@ def _empty_assignment_schema():
 
 
 @pytest.fixture()
-def route_env(tmp_path, monkeypatch):
+def route_env(tmp_path, monkeypatch, request):
+    actor_id, workspace_id, tenant_id = getattr(
+        request, "param", ("lead-1", "ws-1", "tenant-1"),
+    )
     monkeypatch.setenv(
         "ATOM_ASSIGNMENT_OUTBOX", str(tmp_path / "controlled-outbox.jsonl"))
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
@@ -87,11 +90,11 @@ def route_env(tmp_path, monkeypatch):
         "member": User(
             id="member-1", email="member@example.com", hashed_password="x",
             first_name="M", last_name="One", role="member", status="active",
-            workspace_id="ws-1", tenant_id="tenant-1", is_active=True),
+            workspace_id=workspace_id, tenant_id=tenant_id, is_active=True),
         "lead": User(
-            id="lead-1", email="lead@example.com", hashed_password="x",
+            id=actor_id, email="lead@example.com", hashed_password="x",
             first_name="L", last_name="One", role="team_lead",
-            status="active", workspace_id="ws-1", tenant_id="tenant-1",
+            status="active", workspace_id=workspace_id, tenant_id=tenant_id,
             is_active=True),
         "other": User(
             id="lead-2", email="other@example.com", hashed_password="x",
@@ -104,10 +107,10 @@ def route_env(tmp_path, monkeypatch):
     db.commit()
 
     runs = GoalRunService(
-        workspace_id="ws-1", tenant_id="tenant-1",
+        workspace_id=workspace_id, tenant_id=tenant_id,
         session_factory=factory)
     goals = GoalService(
-        workspace_id="ws-1", tenant_id="tenant-1",
+        workspace_id=workspace_id, tenant_id=tenant_id,
         session_factory=factory)
     lifecycle = TaskLifecycle(runs, goals)
     registry = default_adapter_registry.clone()

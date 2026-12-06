@@ -23,18 +23,29 @@ from core.hitl_resume import resume_after_hitl_decision
 from tests.test_assignment_routes import route_env
 
 
+@pytest.mark.parametrize(
+    "route_env",
+    [("lead-1", "ws-1", "tenant-1"), ("default", "default", "default")],
+    indirect=True,
+    ids=["named-scope", "literal-default"],
+)
 @pytest.mark.asyncio
 @pytest.mark.parametrize("startup", [False, True], ids=["approval", "startup"])
 async def test_stock_invoice_attaches_once_after_transactional_review(
     route_env, tmp_path, monkeypatch, startup,
 ):
     factory = route_env["factory"]
-    identity = {"user_id": "lead-1", "workspace_id": "ws-1", "tenant_id": "tenant-1"}
+    actor = route_env["users"]["lead"]
+    actor_id, workspace_id = actor.id, actor.workspace_id
+    identity = {
+        "user_id": actor_id, "workspace_id": workspace_id,
+        "tenant_id": actor.tenant_id,
+    }
     with factory.begin() as db:
-        db.add(Workspace(id="ws-1", tenant_id="tenant-1", name="Invoices", status="active"))
+        db.add(Workspace(id=workspace_id, tenant_id=actor.tenant_id, name="Invoices", status="active"))
     with factory() as db:
         rule = create_never_rule(
-            db, "lead-1", name="Review invoices", match={"domain": ["finance"]},
+            db, actor_id, name="Review invoices", match={"domain": ["finance"]},
         )
         assert rule
 
@@ -53,7 +64,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
 
     app = FastAPI()
     app.include_router(router)
-    viewer = {"id": "lead-1"}
+    viewer = {"id": actor_id}
 
     def viewer_session():
         with factory() as db:
@@ -92,7 +103,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         )
         options = await client.get(options_url)
         assert options.status_code == 200, options.text
-        assert {"lead-1", "member-1"} <= {owner["id"] for owner in options.json()}
+        assert {actor_id, "member-1"} <= {owner["id"] for owner in options.json()}
         assert all(set(owner) == {"id", "label"} for owner in options.json())
         with factory() as db:
             assert db.query(WorkflowExecution).count() == 0
@@ -107,7 +118,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         assert db.query(GoalRun).count() == 0
         assert db.query(HITLAction).count() == 0
         assert db.query(AuditLog).count() == 0
-        db.get(User, "member-1").workspace_id = "ws-1"
+        db.get(User, "member-1").workspace_id = workspace_id
 
     manager = esm.get_state_manager()
     try:
@@ -126,7 +137,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         async def attach(material):
             with factory() as db:
                 return await attach_reserved_invoice(
-                    db, actor_user=SimpleNamespace(id="lead-1"),
+                    db, actor_user=SimpleNamespace(id=actor_id),
                     snapshot=material, executor_factory=lambda _: route_env["executor"],
                 )
 
@@ -194,7 +205,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
                     assert db.query(HITLAction).count() == 2
                     db.delete(foreign)
             assert (await launch("INV-099")).status_code == 409
-            assert (await launch(account_owner="lead-1")).status_code == 409
+            assert (await launch(account_owner=actor_id)).status_code == 409
         with factory() as db:
             action = db.query(HITLAction).one()
             assert action.params["execution_id"] == execution_id
@@ -228,13 +239,13 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         monkeypatch.setattr("core.intervention_service.get_db_session", factory)
         if not startup:
             stale_approval = await intervention_service._approve_intervention_decision(
-                stale_action_id, approver_id="lead-1",
+                stale_action_id, approver_id=actor_id,
             )
             assert stale_approval["success"], stale_approval
             with factory() as db:
                 bind = db.get_bind()
             stale_result = await resume_after_hitl_decision(
-                stale_action_id, approved=True, reviewer_id="lead-1", bind=bind,
+                stale_action_id, approved=True, reviewer_id=actor_id, bind=bind,
             )
             assert stale_result["status"] == "STALE", stale_result
             with factory() as db:
@@ -242,7 +253,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
                 assert db.get(WorkflowExecution, execution_id).status == "PAUSED"
 
         approved = await intervention_service._approve_intervention_decision(
-            action_id, approver_id="lead-1",
+            action_id, approver_id=actor_id,
         )
         assert approved["success"], approved
         with factory() as db:
@@ -258,7 +269,7 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
                 run_id = db.query(GoalRun).one().id
         else:
             resumed = await resume_after_hitl_decision(
-                action_id, approved=True, reviewer_id="lead-1", bind=bind,
+                action_id, approved=True, reviewer_id=actor_id, bind=bind,
             )
             assert resumed["status"] == "ATTACHED", resumed
             run_id = resumed["run_id"]
@@ -284,19 +295,19 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             }
             viewer["id"] = "member-1"
             assert (await read_receipt(execution_id, surface)).status_code == 404
-            viewer["id"] = "lead-1"
+            viewer["id"] = actor_id
         with factory.begin() as db:
-            db.get(User, "lead-1").is_active = False
+            db.get(User, actor_id).is_active = False
         for surface in ("status", "results"):
             assert (await read_receipt(execution_id, surface)).status_code in (403, 404)
         with factory.begin() as db:
-            owner = db.get(User, "lead-1")
+            owner = db.get(User, actor_id)
             owner.is_active = True
             owner.workspace_id = "ws-2"
         for surface in ("status", "results"):
             assert (await read_receipt(execution_id, surface)).status_code in (403, 404)
         with factory.begin() as db:
-            db.get(User, "lead-1").workspace_id = "ws-1"
+            db.get(User, actor_id).workspace_id = workspace_id
         for surface in ("status", "results"):
             restored = await read_receipt(execution_id, surface)
             assert restored.status_code == 200
