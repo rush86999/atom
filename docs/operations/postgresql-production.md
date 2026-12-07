@@ -1,6 +1,6 @@
 # PostgreSQL deployment status and operations
 
-Last reviewed: December 5, 2026.
+Last reviewed: December 7, 2026.
 
 **Production readiness is not verified.** The code contains PostgreSQL support;
 the independent records qualify fresh empty-database schema adoption,
@@ -46,6 +46,29 @@ This verifies a named recovery point in a controlled cluster. Time-based
 targets, continuous archive monitoring, backup retention, production recovery
 objectives, and recovery of the complete application data set require
 qualification for the actual deployment.
+
+## Controlled standby promotion and failback
+
+The same running Atom API reconnected through a private loopback relay during
+a controlled switch to a promoted standby and back to the original endpoint.
+Both switches followed replay verification and shutdown of the previous writer.
+A fresh API process confirmed that all three Canvas records survived.
+
+```mermaid
+flowchart TD
+    A["Original primary serves the API"] --> B["Standby reaches replay barrier"]
+    B --> C["Stop original writer and promote standby"]
+    C --> D["Switch private relay and reconnect original API"]
+    D --> E["Reseed the return standby and verify replay"]
+    E --> F["Stop promoted writer and promote return standby"]
+    F --> G["Switch relay back and verify all three Canvases"]
+```
+
+The [standby and application recovery record](../acceptance/evidence/postgres_standby_promotion_20261206/README.md)
+links the hosted run and its exact receipt. This exercise used a disposable
+PostgreSQL container and a manual relay. Production routing, automatic
+orchestration, sustained multi-worker operation, and deployment-specific
+recovery time and data-loss targets still require verification.
 
 ## Existing installations
 
