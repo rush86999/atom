@@ -606,3 +606,9 @@ The combined invoice tree passed 26 tests across execution, public receipts, sep
 ### December 7 user and operator navigation check
 
 On main `5eb98b879`, a CommonMark parse of the 59 top-level Markdown pages in `docs/guides`, `docs/operations` and `docs/getting_started` resolved all 312 relative filesystem references, including 45 Markdown fragments. The check used tracked paths, explicit HTML anchors and heading slugs. External destinations, diagram rendering, command execution and semantic accuracy were outside this check. The full inventory refresh was interrupted because the partial checkout was retrieving unrelated missing Git objects. DOCS-REF-01 remains open.
+
+### December 7 benchmark and Custom Components blockers
+
+The local candidate named `price-book-heldout.xlsx` is byte-identical to the known semantic reconstruction. The retained admission probe refused that reconstruction for the registered benchmark. A fresh exact-name Spotlight lookup returned no result. The separate business price list has no established registration match. Keep the registered result open pending original bytes or an authorized archive location. Verify the original registration digest before attempting evaluation.
+
+[Issue #1250](https://github.com/rush86999/atom/issues/1250) is the Custom Components security report. [#1263](https://github.com/rush86999/atom/pull/1263) resolved session impersonation on all reported handlers. The remaining visibility review must account for current public sharing: the current component model has a nullable tenant field, no durable workspace field, and the current writer does not populate tenant. Inferring an old component's scope from its owner's current membership would move the component when the owner moves. The December 8 engineering checkpoint is to specify how to preserve correctly shared components and handle unmapped legacy rows before changing their visibility. Existing caller-identity acceptance remains separate.
