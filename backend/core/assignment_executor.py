@@ -3673,6 +3673,7 @@ class AssignmentExecutor:
             assignment = self._mark_step(assignment, step["step_id"], {
                 "status": "running",
                 "pre_dispatch_budget_refusal": False,
+                "accepted_wait_continuation": False,
                 "readiness": None,
                 "updated_at": _utc_now_iso(),
             })
@@ -6263,6 +6264,10 @@ class AssignmentExecutor:
             item["attempts"] = int(item.get("attempts") or 0) + 1
             item["operation_id"] = None
             item["waiting"] = None
+            if item.get("adapter") == "assignment.wait":
+                # The operation ordinal advances for a separate receipt.
+                # Turning the accepted reply into evidence is a continuation.
+                item["accepted_wait_continuation"] = True
             item["external_response"] = {
                 "correlation_id": correlation_id,
                 "fact": fact,
@@ -7512,8 +7517,13 @@ class AssignmentExecutor:
         if int(budget.get("steps_started") or 0) >= int(
                 budget.get("max_steps") or 40):
             return False
+        attempts = int(step.get("attempts") or 0)
+        if (step.get("adapter") == "assignment.wait"
+                and step.get("accepted_wait_continuation")
+                and step.get("external_response")):
+            attempts -= 1
         if (not step.get("pre_dispatch_budget_refusal")
-                and int(step.get("attempts") or 0) >= int(
+                and attempts >= int(
                     step.get("max_attempts") or budget.get(
                         "max_attempts_per_step") or 3)):
             return False
