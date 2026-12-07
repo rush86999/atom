@@ -23,12 +23,14 @@ from core.llm.byok_handler import (
 
 
 def _handler(clients, serves, cooldown=lambda p, m: False,
-             provider_cooldown=lambda p: False, order=None):
+             provider_cooldown=lambda p: False, order=None, known_unserved=None):
     handler = BYOKHandler.__new__(BYOKHandler)
     handler.clients = clients
+    handler._local_routes = {}
     handler._provider_serves_model = serves
     handler._ranked_model_is_known_unserved = (
-        lambda p, m: not serves(p, m))
+        known_unserved if known_unserved is not None
+        else lambda p, m: not serves(p, m))
     handler._model_cooldown_active = cooldown
     handler._provider_cooldown_active = provider_cooldown
     handler._get_provider_fallback_order = (
@@ -96,19 +98,11 @@ def test_provider_cooldown_skips_to_next_provider():
     assert _run(handler) == ("openai", "o4-mini")
 
 
-def test_unknown_catalog_still_serves_tier_default():
-    """A provider whose discovery NEVER SUCCEEDED is not vetoed (the
-    same convention the structured cascade's gate documents) — an
-    environment without a successful catalogue keeps its fallback."""
-    handler = BYOKHandler.__new__(BYOKHandler)
-    handler.clients = {"custom-gw": object()}
-    handler._provider_serves_model = lambda p, m: False
-    # positively-unserved check also False => unknown, not excluded
-    handler._ranked_model_is_known_unserved = lambda p, m: False
-    handler._model_cooldown_active = lambda p, m: False
-    handler._provider_cooldown_active = lambda p: False
-    handler._get_provider_fallback_order = lambda mode: ["custom-gw"]
-    tier = (bh.COST_EFFICIENT_MODELS.get("custom-gw") or {}).get(
-        QueryComplexity.SIMPLE)
-    if tier:  # only meaningful for providers with a tier default
-        assert _run(handler) == ("custom-gw", tier)
+def test_unknown_cloud_catalog_keeps_legacy_tier_default():
+    """The legacy selector distinguishes unknown from known-unserved."""
+    handler = _handler(
+        {"openai": object()},
+        lambda provider, model: False,
+        known_unserved=lambda provider, model: False,
+    )
+    assert _run(handler) == ("openai", "o4-mini")
