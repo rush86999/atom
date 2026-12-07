@@ -32,7 +32,7 @@ from tests.test_workflow_event_source_registration import source_world
 
 
 @pytest.mark.parametrize("delivery", [
-    "sealed", "employee", "typed", "changed_wait", "webhook", "catchup", "restart",
+    "sealed", "employee", "typed", "typed_restart", "changed_wait", "webhook", "catchup", "restart",
     pytest.param("served", marks=pytest.mark.skipif(
         os.getenv("ATOM_ASSIGNMENT_REPLY_BROWSER") != "1",
         reason="explicit isolated served assignment browser world required",
@@ -78,7 +78,8 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             adapter="test.wait_bound_price", effect="read_only",
         )],
     )
-    if delivery == "typed":
+    if delivery in ("typed", "typed_restart"):
+        plan["budget"]["max_steps"] = 2
         plan["steps"] = [new_step(
             step_id="price", title="Await price", operation_type="retrieve",
             adapter="assignment.wait", effect="read_only", max_attempts=1,
@@ -90,7 +91,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         )]
 
     continuations = []
-    if delivery in ("employee", "typed"):
+    if delivery in ("employee", "typed", "typed_restart"):
         plan["provenance"].update(started_from="employee_objective", use_model=True)
         plan["completion_criteria"] = [{
             "criterion_id": "business_result:supplier-quote", "kind": "business_result",
@@ -124,7 +125,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     run_id = admitted["data"]["run_id"]
     asyncio.run(executor.execute(run_id))
     task = lifecycle.get_task(run_id)
-    if delivery == "typed":
+    if delivery in ("typed", "typed_restart"):
         assert not task["task_revision"]["unresolved"]
         question = {"question_id": "price"}
         assert runs.get_run(run_id)["waiting_on"]["assignment_wait"]["question_id"] is None
@@ -222,7 +223,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         payload = browser_setup["input"]
 
     with TestClient(app) as client:
-        if delivery == "typed":
+        if delivery in ("typed", "typed_restart"):
             assert client.post(endpoint, json={
                 **payload, "expected_sender": "other@example.invalid",
             }).status_code == 409
@@ -239,7 +240,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         assert readback.headers["Cache-Control"] == "no-store"
         assert readback.json() == {**result, "answer_kind": "number"}
         public = executor.status(run_id)
-        public_wait = (public["assignment"]["steps"][0] if delivery == "typed" else public["open_gaps"][0])
+        public_wait = (public["assignment"]["steps"][0] if delivery in ("typed", "typed_restart") else public["open_gaps"][0])
         assert public_wait["verified_reply_source_bound"] is True
         assert "verified_source_binding" not in public_wait
         assert client.post(endpoint, json={**payload, "answer_kind": "text"}).status_code == 409
@@ -250,7 +251,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     token = result["correlation_token"]
     key = "assignment_observation_wait:" + hashlib.sha256(token.encode("ascii")).hexdigest()
     current_task = lifecycle.get_task(run_id)
-    if delivery == "typed":
+    if delivery in ("typed", "typed_restart"):
         current = current_task["assignment"]["steps"][0]
         assert current["status"] == "waiting"
     else:
@@ -374,7 +375,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
         return {"status": results[0]["status"]}
 
     waiting = lifecycle.get_task(run_id)
-    if delivery == "typed":
+    if delivery in ("typed", "typed_restart"):
         manual = executor.record_external_response(
             run_id, "original-wait", response="12.50",
             source="vendor@example.invalid", reply_id="manual-price",
@@ -417,8 +418,40 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             raise RuntimeError("Interrupted after reply commit and before wake")
 
         monkeypatch.setattr(AssignmentExecutor, "_wake_run", lose_wake)
-    result = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
-    assert result == {"status": "assignment_reply_accepted"}
+    if delivery == "typed_restart":
+        async def lost_before_dispatch(*args, **kwargs):
+            raise RuntimeError("worker stopped before operation claim")
+
+        with monkeypatch.context() as loss:
+            loss.setattr(AssignmentExecutor, "_run_step", lost_before_dispatch)
+            with pytest.raises(RuntimeError, match="worker stopped before operation claim"):
+                accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
+        durable = lifecycle.get_task(run_id)["assignment"]["steps"][0]
+        assert durable["status"] == "running"
+        assert durable["external_response"]["response"] == "12.50"
+        assert durable["operation_id"] is None
+        persist_assignment = AssignmentExecutor._persist_assignment
+
+        def lost_after_binding(self, run_id, assignment, rationale):
+            persist_assignment(self, run_id, assignment, rationale)
+            if rationale == "step price operation bound":
+                raise RuntimeError("worker stopped after operation binding")
+
+        with monkeypatch.context() as loss:
+            loss.setattr(AssignmentExecutor, "_persist_assignment", lost_after_binding)
+            restarted = AssignmentExecutor(lifecycle, adapters=registry)
+            with pytest.raises(RuntimeError, match="worker stopped after operation binding"):
+                asyncio.run(restarted.recover_ready_assignments())
+        bound = lifecycle.get_task(run_id)["assignment"]["steps"][0]["operation_id"]
+        assert bound
+        restarted = AssignmentExecutor(lifecycle, adapters=registry)
+        asyncio.run(restarted.recover_ready_assignments())
+        persisted = lifecycle.get_assignment(run_id)
+        assert persisted["budget"]["steps_started"] == 2
+        assert persisted["steps"][0]["operation_id"] == bound
+    else:
+        result = accept("exact-answer", "vendor@example.invalid", "Answer: 12.50")
+        assert result == {"status": "assignment_reply_accepted"}
     executed = lifecycle.get_task(run_id)
     step = executed["assignment"]["steps"][0]
     assert step["status"] == "applied"
@@ -435,7 +468,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
             occurred["different-reply"] = expiry - timedelta(seconds=1)
             assert accept("different-reply", "vendor@example.invalid", "Answer: 99.00")["status"] == "ignored"
     assert lifecycle.get_task(run_id) == executed
-    assert continuations == ([run_id] if delivery in ("employee", "typed") else []), {
+    assert continuations == ([run_id] if delivery in ("employee", "typed", "typed_restart") else []), {
         "status": executed["assignment"]["status"],
         "evidence": executor._unconsumed_evidence_key(executed),
         "marker": executed["assignment"].get("evidence_recovery"),
