@@ -31,6 +31,22 @@ before the deadline, and Atom must admit it before the deadline. If delivery
 is interrupted until after the cutoff, the owner can review the answer and
 resolve the question in the assignment.
 
+## Configure the callback
+
+For a self-hosted instance, set `ATOM_PUBLIC_WEBHOOK_BASE_URL` on the
+backend to the approved public HTTPS base URL. Microsoft Graph calls
+`POST /api/v1/workflows/event-sources/{connection_id}/notifications`
+under that base. If you use a reverse proxy, route that callback to the backend
+and preserve its query string and request body. Graph must be able to reach
+the callback for subscription validation as well as delivery. A localhost
+URL can serve an OAuth redirect in your browser but is unreachable from Graph.
+
+Sign in as the owner of the active Outlook or Microsoft 365 connection with
+workflow management permission. Check that the source is listed and that
+enrollment reports a registered source before binding a reply. An OAuth
+success page confirms the sign-in flow reached its redirect. Enrollment and
+callback delivery have their own readbacks.
+
 ## Recover and check the result
 
 If setup reports that it could not confirm the response, use **Retry reply
@@ -49,5 +65,8 @@ redelivers a notification or Atom catches up after an interruption.
 The [implementation and review record](https://github.com/rush86999/atom/pull/1161)
 covers a served browser, the real assignment and webhook handlers, and
 scratch-database startup recovery with simulated Microsoft Graph responses.
-Live mailbox delivery, stronger sender authentication, and an elapsed
-multi-day run with a live provider are still open.
+A separate live test confirmed one approved Outlook send and a matching
+reply in the same conversation, followed by authenticated manual intake
+into the original assignment. Live automatic callback-to-resume delivery,
+stronger sender authentication, and an elapsed multi-day run with a live
+provider remain open.
