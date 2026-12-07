@@ -550,7 +550,10 @@ export default function WorkflowEditorPage() {
                     || !status || (status === 'attached' && !asNonEmptyString(data.run_id))) {
                     throw new Error('Invoice launch could not be confirmed. Retry the same invoice.');
                 }
-                const settled = ['attached', 'completed', 'failed', 'cancelled'].includes(status);
+                const receiptStatus = asNonEmptyString(data.status)?.trim().toLowerCase();
+                const settled = status === 'attached' || (
+                    status === receiptStatus && ['completed', 'failed', 'cancelled'].includes(status)
+                );
                 if (settled && sessionStorage.getItem(pendingInvoiceKey) === pendingInvoiceValue) {
                     sessionStorage.setItem(pendingInvoiceKey, JSON.stringify({
                         key: requestKey, owner: invoiceOwner || null, settled: true,
