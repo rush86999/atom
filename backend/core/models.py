@@ -11444,6 +11444,7 @@ class CustomComponent(Base):
     description = Column(Text, nullable=True)
     created_by = Column(String(255), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     tenant_id = Column(String(255), nullable=True, index=True)
+    workspace_id = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     is_sanitized = Column(Boolean, default=False, nullable=False)  # Security validation flag
     is_public = Column(Boolean, default=False, nullable=False)

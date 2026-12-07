@@ -144,7 +144,10 @@ class CustomComponentsService:
         dependencies: Optional[List[str]] = None,
         is_public: bool = False,
         agent_id: Optional[str] = None,
-        agent_execution_id: Optional[str] = None
+        agent_execution_id: Optional[str] = None,
+        *,
+        workspace_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Create a new custom component.
@@ -198,6 +201,8 @@ class CustomComponentsService:
         component = CustomComponent(
             id=str(uuid.uuid4()),
             created_by=user_id,
+            workspace_id=workspace_id,
+            tenant_id=tenant_id,
             name=name,
             display_name=name,
             slug=slug,

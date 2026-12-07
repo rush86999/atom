@@ -141,7 +141,9 @@ async def create_component(
             default_props=request.default_props,
             dependencies=request.dependencies,
             is_public=request.is_public,
-            agent_id=request.agent_id
+            agent_id=request.agent_id,
+            workspace_id=current_user.workspace_id,
+            tenant_id=current_user.tenant_id,
         )
 
         if "error" in result:
