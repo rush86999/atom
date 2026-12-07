@@ -567,11 +567,12 @@ async def oauth_initiate(
 @router.get("/{provider}/callback")
 async def oauth_callback(
     provider: str,
-    code: str = Query(...),
+    code: Optional[str] = None,
     state: str = Query(None),
     request: Request = None,
     db: Session = Depends(get_db),
     _rl: None = Depends(oauth_rate_limit),
+    error: Optional[str] = None,
 ):
     """Handle OAuth callback for all providers."""
     configs = {
@@ -632,12 +633,17 @@ async def oauth_callback(
             detail="OAuth state was issued for a different user",
         )
 
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:3000")
+    if error is not None:
+        return RedirectResponse(
+            url=f"{frontend_url}/oauth/error?provider={provider}&reason=provider_rejected"
+        )
+    if not code:
+        raise HTTPException(status_code=400, detail="Missing OAuth code parameter")
+
     result = await _handle_callback_logic(provider, code, configs[provider], request, db, user=user)
 
-    # Redirect to frontend. None means the exchange produced no token and
-    # none was previously stored — send the user to the failure page rather
-    # than a success page for a connect that never happened.
-    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:3000")
+    # None means the exchange produced no token and none was previously stored.
     if result is None:
         return RedirectResponse(
             url=f"{frontend_url}/oauth/error?provider={provider}&reason=token_exchange_failed"
