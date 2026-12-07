@@ -666,7 +666,16 @@ Main task delivery #1115 is merged; teaching/source freshness [draft #1116](http
 
 ### PostgreSQL manual promotion and application recovery
 
-Goal 16 remains open. The [standby and application recovery evidence](../acceptance/evidence/postgres_standby_promotion_20261206/README.md) records two disposable database-level promotion runs and a separate application restart after manual promotion. In the application run, the original account could reopen its Canvas and a new Canvas survived another API process. Its executed backend tree matches main at `18e82bd26`. Production infrastructure, automatic failover, and failback remain unverified. A controlled follow-up verified the same API process through promotion and return to a reseeded original endpoint, with three Canvas records read back from a fresh API process. Production qualification remains open.
+Goal 16 remains open. The [standby and application recovery evidence](../acceptance/evidence/postgres_standby_promotion_20261206/README.md) records two disposable database-level promotion runs and a separate application restart after manual promotion. In the application run, the original account could reopen its Canvas and a new Canvas survived another API process. Its executed backend tree matches main at `18e82bd26`. The [controlled failback follow-up](../acceptance/evidence/postgres_standby_promotion_20261206/application-controlled-failback.json) verified the same API process through promotion and return to a reseeded original endpoint, with three Canvas records read back from a fresh API process. Production infrastructure, automatic failover and failback, and sustained multi-worker operation remain unverified.
+
+### Elapsed training coordination
+
+The [elapsed training receipt](../acceptance/evidence/training_repeated_elapsed_20261207/README.md)
+records the original assignment resuming after separate venue and instructor
+waits across five distinct processes. Duplicate replies added zero operations.
+Two fresh-process DOCX downloads matched the saved digest and the formula result
+of 18. This controlled evidence extends Goal 10. Live automatic mailbox intake,
+the registered held-out benchmark, and wider release qualification remain open.
 
 ## All 18 goals plus DOCS-REF-01
 
