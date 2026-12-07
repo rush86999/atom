@@ -25,7 +25,6 @@ from core.knowledge_extractor import (
 def _extractor_with_llm(clients: dict) -> KnowledgeExtractor:
     with patch("core.knowledge_extractor.LLMService", MagicMock()):
         extractor = KnowledgeExtractor(workspace_id="default")
-    extractor.redactor = None
     extractor.llm_service = MagicMock()
     extractor.llm_service._get_handler.return_value.clients = clients
     return extractor
@@ -132,3 +131,51 @@ async def test_llm_exception_keeps_empty_knowledge_contract(monkeypatch):
     out = await extractor.extract_knowledge("text", source="email")
 
     assert out == {"entities": [], "relationships": []}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry_point", ["extract_knowledge", "process_meeting_transcript"])
+@pytest.mark.parametrize("redaction_fails", [False, True])
+async def test_extraction_holds_when_redaction_cannot_run(entry_point, redaction_fails):
+    extractor = _extractor_with_llm({})
+    extractor.llm_service.generate_structured_response = AsyncMock()
+    extractor.llm_service.generate_completion = AsyncMock()
+    extractor.redactor = None
+    if redaction_fails:
+        extractor.redactor = MagicMock()
+        extractor.redactor.redact.side_effect = RuntimeError("redaction unavailable")
+
+    result = await getattr(extractor, entry_point)("synthetic document or transcript")
+
+    assert result == {"entities": [], "relationships": []}
+    extractor.llm_service.generate_structured_response.assert_not_awaited()
+    extractor.llm_service.generate_completion.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry_point", ["extract_knowledge", "process_meeting_transcript"])
+async def test_extraction_sends_redacted_input(entry_point):
+    extractor = _extractor_with_llm({})
+    extractor.llm_service.generate_structured_response = AsyncMock(return_value=_RESULT)
+    extractor.llm_service.generate_completion = AsyncMock(
+        return_value={"content": '{"entities": [], "relationships": []}'}
+    )
+    extractor.redactor = MagicMock()
+    extractor.redactor.redact.return_value = MagicMock(
+        has_secrets=True, redactions=[object()], redacted_text="sanitized text"
+    )
+    transport = (
+        extractor.llm_service.generate_structured_response
+        if entry_point == "extract_knowledge"
+        else extractor.llm_service.generate_completion
+    )
+
+    await getattr(extractor, entry_point)("synthetic private input")
+
+    extractor.redactor.redact.assert_called_once_with("synthetic private input")
+    transport.assert_awaited_once()
+    kwargs = transport.await_args.kwargs
+    if entry_point == "extract_knowledge":
+        assert kwargs["prompt"] == "Text to analyze:\nsanitized text"
+    else:
+        assert kwargs["messages"][-1] == {"role": "user", "content": "sanitized text"}
