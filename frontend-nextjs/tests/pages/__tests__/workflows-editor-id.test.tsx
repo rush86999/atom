@@ -732,7 +732,8 @@ it.each([
   { newerIntent: false, switchedAccount: false, legacy: true },
   { newerIntent: false, switchedAccount: false, storageFailure: true },
   { newerIntent: false, switchedAccount: false, malformedKey: true },
-  { newerIntent: false, switchedAccount: false, incompleteReceipt: true },
+  { newerIntent: false, switchedAccount: false, incompleteReceipt: "missing-run" },
+  { newerIntent: false, switchedAccount: false, incompleteReceipt: "missing-status" },
 ])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy, storage failure $storageFailure, malformed key $malformedKey, incomplete receipt $incompleteReceipt)", async ({ newerIntent, switchedAccount, legacy, storageFailure, malformedKey, incompleteReceipt }) => {
   jest.restoreAllMocks();
   sessionStorage.clear();
@@ -768,7 +769,10 @@ it.each([
       keys.push((options?.headers as Record<string, string>)["Idempotency-Key"]);
       if (keys.length === 1) throw new Error("Lost response");
       if (incompleteReceipt && keys.length === 2) {
-        return okResponse({ success: true, workflow_status: "attached", execution_id: "invoice-execution" });
+        return okResponse({
+          success: true, execution_id: "invoice-execution",
+          ...(incompleteReceipt === "missing-run" ? { workflow_status: "attached" } : {}),
+        });
       }
       if (newerIntent) {
         sessionStorage.setItem(sessionStorage.key(0)!, JSON.stringify({
