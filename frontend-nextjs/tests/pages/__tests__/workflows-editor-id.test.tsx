@@ -734,7 +734,8 @@ it.each([
   { newerIntent: false, switchedAccount: false, malformedKey: true },
   { newerIntent: false, switchedAccount: false, incompleteReceipt: "missing-run" },
   { newerIntent: false, switchedAccount: false, incompleteReceipt: "missing-status" },
-])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy, storage failure $storageFailure, malformed key $malformedKey, incomplete receipt $incompleteReceipt)", async ({ newerIntent, switchedAccount, legacy, storageFailure, malformedKey, incompleteReceipt }) => {
+  { newerIntent: false, switchedAccount: false, settledReplay: true },
+])("scopes invoice retry state after reload ($newerIntent, account switch $switchedAccount, legacy $legacy, storage failure $storageFailure, malformed key $malformedKey, incomplete receipt $incompleteReceipt, settled replay $settledReplay)", async ({ newerIntent, switchedAccount, legacy, storageFailure, malformedKey, incompleteReceipt, settledReplay }) => {
   jest.restoreAllMocks();
   sessionStorage.clear();
   const { webcrypto } = await import("node:crypto");
@@ -791,7 +792,7 @@ it.each([
     return okResponse({});
   }) as jest.Mock;
 
-  async function submit(owner = "owner-original") {
+  async function submit(owner = "owner-original", button = "Run workflow") {
     fireEvent.click(await screen.findByRole("button", { name: "run-from-builder" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/Invoice number/i), {
@@ -801,7 +802,7 @@ it.each([
     fireEvent.change(within(dialog).getByLabelText("Account owner"), {
       target: { value: owner },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Run workflow" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: button }));
     return dialog;
   }
 
@@ -838,12 +839,38 @@ it.each([
       return;
     }
     const original = render(<WorkflowEditorPage />);
-    await submit();
+    const originalDialog = await submit();
     await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
       title: "Error", description: "Lost response",
     })));
     expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/);
+    if (settledReplay) {
+      fireEvent.click(within(originalDialog).getByRole("button", { name: "Start a new invoice launch" }));
+      await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+        title: "Error", description: "Confirm the current invoice launch before starting another one.",
+      })));
+      expect(keys).toHaveLength(1);
+    }
     original.unmount();
+
+    if (settledReplay) {
+      const recovered = render(<WorkflowEditorPage />);
+      await submit();
+      expect(await screen.findByRole("link", { name: "Open invoice assignment" }))
+        .toHaveAttribute("href", "/goal-runs/original-assignment");
+      recovered.unmount();
+
+      render(<WorkflowEditorPage />);
+      await submit();
+      expect(await screen.findByRole("link", { name: "Open invoice assignment" }))
+        .toHaveAttribute("href", "/goal-runs/original-assignment");
+      expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+      await submit("owner-original", "Start a new invoice launch");
+      await waitFor(() => expect(keys).toHaveLength(4));
+      expect(keys[3]).not.toBe(keys[0]);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      return;
+    }
 
     if (incompleteReceipt) {
       mockToast.mockClear();
@@ -860,7 +887,9 @@ it.each([
       expect(await screen.findByRole("link", { name: "Open invoice assignment" }))
         .toHaveAttribute("href", "/goal-runs/original-assignment");
       expect(keys).toEqual([keys[0], keys[0], keys[0]]);
-      expect(sessionStorage.getItem(storageKey)).toBeNull();
+      expect(JSON.parse(sessionStorage.getItem(storageKey)!)).toEqual({
+        key: keys[0], owner: "owner-original", settled: true,
+      });
       return;
     }
 
@@ -915,7 +944,9 @@ it.each([
         owner: "owner-original",
       });
     } else {
-      expect(sessionStorage.length).toBe(0);
+      expect(JSON.parse(sessionStorage.getItem(sessionStorage.key(0)!)!)).toEqual({
+        key: keys[0], owner: "owner-original", settled: true,
+      });
     }
   } finally {
     sessionStorage.clear();
