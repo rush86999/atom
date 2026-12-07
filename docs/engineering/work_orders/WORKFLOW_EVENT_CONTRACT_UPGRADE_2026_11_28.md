@@ -1,12 +1,12 @@
 # Explicit legacy event-contract cutover
 
-Continue the [whole-app goal map](../CURRENT_GOAL_MAP_2026_11_17.md), not a smaller source-only finish line. PR1082 remains draft. Historical runtime48743547f has a separately verified873-control/18-subtest gate; it does not by itself qualify the later legacy migration.
+Continue the [whole-app goal map](../CURRENT_GOAL_MAP_2026_11_17.md), not a smaller source-only finish line. [PR #1082](https://github.com/rush86999/atom/pull/1082) merged as `4904f170c`. The checkpoints below retain their historical scope. Historical runtime48743547f has a separately verified873-control/18-subtest gate; it does not by itself qualify the later legacy migration.
 
 ## Current progress — 2026-11-29
 
 Latest controlled checkpoint: delegated unbound ownership, explicit consent and downstream proof are implemented. The later November29 qualification section records the164-control Python3.14 gate, named cross-version successor controls and43-picker-test explanation repair. Exact-head hosted qualification/review remain open; paragraphs below retain earlier checkpoint-specific limits.
 
-Runtime `ddd7dc550` now passes the unchanged full public cutover positive: original receipt preserved, old event ignored, retained and new work complete into two scoped notifications, and replay adds no native mutation. Existing bounded maintenance and callback recovery are implemented; uncertain create waits SQL-only. Separate-process receipt proof is retained at `93d5044bb`; replay/enrollment/replacement selection62 passes at the current runtime. [Source-bound evidence](../../acceptance/evidence/workflow_event_upgrade_canonical_20261129/README.md) records exact versions and limits.
+Runtime `ddd7dc550` now passes the unchanged full public cutover positive: original receipt preserved, old event ignored, retained and new work complete into two scoped notifications, and replay adds no native mutation. Existing bounded maintenance and callback recovery are implemented; uncertain create waits SQL-only. Separate-process receipt proof is retained at `93d5044bb`; replay/enrollment/replacement selection62 passes at the current runtime. See the [runtime checkpoint](https://github.com/rush86999/atom/commit/ddd7dc55070a4967f45dd7c9501a6d0010e3d420) and the [separate-process checkpoint](https://github.com/rush86999/atom/commit/93d5044bb319d203e939721b4c55a328f3c7834d) for the source versions.
 
 Restored-grant confirmation successor `36467b3d7` now reconciles an original uncertain creation with a new token only for the same frozen actor/raw scope and independently verified native account/folder/target. Original-credential dispatch remains strict; creation/public/scope gate36 passes plus the changed-still-claimed dispatch negative. This does not implement known-none/expired-plan re-planning.
 
