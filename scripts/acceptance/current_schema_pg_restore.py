@@ -483,7 +483,6 @@ def main():
         require(b'recovery stopping at restore point "atom_qualification"' in replay_log,
                 'Named recovery target not observed')
 
-        original_primary_port = host_port
         mappings = info['NetworkSettings']['Ports']['5433/tcp']
         require(len(mappings) == 1 and mappings[0]['HostIp'] == '127.0.0.1',
                 'PITR target must bind only loopback')
@@ -545,6 +544,7 @@ def main():
     def qualify_promotion(info, principal, canvas_path, expected):
         global STAGE
         nonlocal host_port
+        original_primary_port = host_port
         def inside(*args, timeout=90):
             return subprocess.check_output(
                 ['docker', 'exec', '--user', 'postgres', container, *args], timeout=timeout,
