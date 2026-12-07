@@ -666,7 +666,7 @@ Main task delivery #1115 is merged; teaching/source freshness [draft #1116](http
 
 ### PostgreSQL manual promotion and application recovery
 
-Goal 16 remains open. The [standby and application recovery evidence](../acceptance/evidence/postgres_standby_promotion_20261206/README.md) records two disposable database-level promotion runs and a separate application restart after manual promotion. In the application run, the original account could reopen its Canvas and a new Canvas survived another API process. Its executed backend tree matches main at `18e82bd26`. Production infrastructure, automatic failover, and failback remain unverified.
+Goal 16 remains open. The [standby and application recovery evidence](../acceptance/evidence/postgres_standby_promotion_20261206/README.md) records two disposable database-level promotion runs and a separate application restart after manual promotion. In the application run, the original account could reopen its Canvas and a new Canvas survived another API process. Its executed backend tree matches main at `18e82bd26`. Production infrastructure, automatic failover, and failback remain unverified. A controlled follow-up verified the same API process through promotion and return to a reseeded original endpoint, with three Canvas records read back from a fresh API process. Production qualification remains open.
 
 ## All 18 goals plus DOCS-REF-01
 

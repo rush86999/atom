@@ -1,0 +1,43 @@
+{
+  "phase": "passed",
+  "source_prefix": "f0303c0e4028",
+  "scope": "Controlled manual PostgreSQL promotion and failback with a running Atom API",
+  "app_complete": false,
+  "public_readbacks": [],
+  "process_pids": [
+    2621,
+    3193
+  ],
+  "container": {
+    "name": "atom-pg-restore-47730625577-1",
+    "image": "postgres:15",
+    "loopback_only": true,
+    "memory_bytes": 536870912,
+    "nano_cpus": 1000000000,
+    "credential_origin": "runtime generated; private process/container environment, not Git or proof artifacts",
+    "storage": "owned tmpfs only"
+  },
+  "controlled_failback": {
+    "return_standby_reseeded": true,
+    "replay_barrier_reached": true,
+    "prior_writer_stopped": true,
+    "return_standby_promoted": true,
+    "original_api_process_reconnected": true,
+    "all_three_canvas_records_survived": true
+  },
+  "executed_source": "f0303c0e40282180f7582de4b475a8494edb581c",
+  "standby_promotion": {
+    "replay_barrier_reached": true,
+    "primary_stopped": true,
+    "standby_promoted": true,
+    "same_principal": true,
+    "authenticated_canvas_preserved": true,
+    "new_canvas_survives_fresh_api_process": true,
+    "original_api_process_reconnected": true,
+    "stable_loopback_endpoint_switched": true
+  },
+  "owned_container_cleanup": "removed_and_absent",
+  "last_stage": "promotion_fresh_application_read",
+  "catalog_roundtrip_diagnostics": {},
+  "blocked_python_network_attempts": 0
+}

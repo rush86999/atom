@@ -18,3 +18,9 @@ The [first attempt](https://github.com/rush86999/atom/actions/runs/47651330391) 
 In [hosted run 47667568876](https://github.com/rush86999/atom/actions/runs/47667568876) the original API process stayed running and reconnected at the same loopback address after a test-only relay switched to the promoted standby. The same account could reopen its Canvas. A new Canvas survived readback from a second API process. The [unchanged hosted receipt](application-running-cutover.json) records eight passing assertions, two distinct API process IDs, and disposal of the database container.
 
 The [ordered endpoint comparison](https://github.com/rush86999/atom/actions/runs/47666358514) reached the promoted endpoint directly, while the old published port caused the primary-first connection to close before fallback. The passing relay test uses a manual topology switch and synthetic data. Production orchestration, failback, and recovery objectives remain open.
+
+## Controlled return to the original endpoint
+
+[Hosted run 47730625577](https://github.com/rush86999/atom/actions/runs/47730625577) reseeded a standby from the promoted database and switched back to the original port after replay and writer shutdown. The original API process stayed running through both switches. The same account read both earlier Canvases and created a third. A fresh API process read all three. The [unchanged hosted receipt](application-controlled-failback.json) records all eight cutover and six failback assertions and confirms removal of the disposable database container.
+
+The [first attempt](https://github.com/rush86999/atom/actions/runs/47711435826) ended at the switch-back stage with a diagnostic scope error. The passing retry captured the original port inside the promotion function. This proof uses one disposable container and a test-only loopback relay. Production orchestration, failback and recovery objectives remain open.
