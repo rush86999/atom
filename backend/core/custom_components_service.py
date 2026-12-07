@@ -123,8 +123,31 @@ class CustomComponentsService:
         'https://unpkg.com/*',
     ]
 
-    def __init__(self, db: Session):
+    def __init__(
+        self, db: Session, *, caller_scope: Optional[tuple[Optional[str], Optional[str]]] = None,
+    ):
         self.db = db
+        self.caller_scope = caller_scope
+
+    def _component_query(self, user_id: Optional[str]):
+        query = self.db.query(CustomComponent)
+        if self.caller_scope is None:
+            return query
+
+        workspace_id, tenant_id = self.caller_scope
+        workspace = CustomComponent.workspace_id
+        tenant = CustomComponent.tenant_id
+        owner_legacy = and_(
+            CustomComponent.created_by == user_id,
+            or_(workspace.is_(None), tenant.is_(None)),
+            or_(workspace.is_(None), workspace == workspace_id),
+            or_(tenant.is_(None), tenant == tenant_id),
+        )
+        if workspace_id and tenant_id:
+            return query.filter(or_(
+                and_(workspace == workspace_id, tenant == tenant_id), owner_legacy,
+            ))
+        return query.filter(owner_legacy)
 
     # ========================================================================
     # Component CRUD Operations
@@ -144,7 +167,10 @@ class CustomComponentsService:
         dependencies: Optional[List[str]] = None,
         is_public: bool = False,
         agent_id: Optional[str] = None,
-        agent_execution_id: Optional[str] = None
+        agent_execution_id: Optional[str] = None,
+        *,
+        workspace_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Create a new custom component.
@@ -198,6 +224,8 @@ class CustomComponentsService:
         component = CustomComponent(
             id=str(uuid.uuid4()),
             created_by=user_id,
+            workspace_id=workspace_id,
+            tenant_id=tenant_id,
             name=name,
             display_name=name,
             slug=slug,
@@ -277,7 +305,7 @@ class CustomComponentsService:
             return {"error": "Either component_id or slug required"}
 
         # Build query
-        query = self.db.query(CustomComponent).filter(
+        query = self._component_query(user_id).filter(
             CustomComponent.is_active == True
         )
 
@@ -332,7 +360,7 @@ class CustomComponentsService:
         Returns:
             List of components
         """
-        query = self.db.query(CustomComponent).filter(
+        query = self._component_query(user_id).filter(
             CustomComponent.is_active == True
         )
 
@@ -408,7 +436,7 @@ class CustomComponentsService:
         # works on both PostgreSQL and SQLite (no SELECT ... FOR UPDATE needed),
         # so two concurrent writers cannot both claim the same next revision.
         for _ in range(self.MAX_VERSION_RETRIES):
-            component = self.db.query(CustomComponent).filter(
+            component = self._component_query(user_id).filter(
                 CustomComponent.id == component_id
             ).first()
 
@@ -454,6 +482,9 @@ class CustomComponentsService:
                 self._validate_dependencies(dependencies)
             if is_public is not None:
                 changes["is_public"] = is_public
+            if is_public is True and self.caller_scope and all(self.caller_scope):
+                if not component.workspace_id or not component.tenant_id:
+                    changes["workspace_id"], changes["tenant_id"] = self.caller_scope
 
             expected_version = component.current_version
             new_version = expected_version + 1
@@ -462,7 +493,7 @@ class CustomComponentsService:
             update_values["current_version"] = new_version
             update_values["updated_at"] = datetime.now()
 
-            updated_rows = self.db.query(CustomComponent).filter(
+            updated_rows = self._component_query(user_id).filter(
                 CustomComponent.id == component_id,
                 CustomComponent.current_version == expected_version
             ).update(update_values, synchronize_session=False)
@@ -530,7 +561,7 @@ class CustomComponentsService:
         Returns:
             Deletion result
         """
-        component = self.db.query(CustomComponent).filter(
+        component = self._component_query(user_id).filter(
             CustomComponent.id == component_id
         ).first()
 
@@ -570,7 +601,7 @@ class CustomComponentsService:
         Returns:
             List of versions
         """
-        component = self.db.query(CustomComponent).filter(
+        component = self._component_query(user_id).filter(
             CustomComponent.id == component_id
         ).first()
 
@@ -619,7 +650,7 @@ class CustomComponentsService:
         # rollbacks cannot claim the same revision, and write the parent state
         # plus its history row in a single commit.
         for _ in range(self.MAX_VERSION_RETRIES):
-            component = self.db.query(CustomComponent).filter(
+            component = self._component_query(user_id).filter(
                 CustomComponent.id == component_id
             ).first()
 
@@ -651,7 +682,7 @@ class CustomComponentsService:
                 "updated_at": datetime.now(),
             }
 
-            updated_rows = self.db.query(CustomComponent).filter(
+            updated_rows = self._component_query(user_id).filter(
                 CustomComponent.id == component_id,
                 CustomComponent.current_version == expected_version
             ).update(update_values, synchronize_session=False)
@@ -774,7 +805,7 @@ class CustomComponentsService:
         Returns:
             Usage statistics
         """
-        component = self.db.query(CustomComponent).filter(
+        component = self._component_query(user_id).filter(
             CustomComponent.id == component_id
         ).first()
 

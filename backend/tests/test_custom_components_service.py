@@ -419,3 +419,24 @@ class TestComponentUsage:
         # Verify stats are returned
         assert result is not None
         assert result["total_renders"] == 2
+
+
+def test_create_route_records_authenticated_workspace_and_tenant(db_session):
+    import asyncio
+
+    from api.custom_components import CreateComponentRequest, create_component
+
+    _chain_mock(db_session, "first", None)
+    actor = User(id="component-owner", workspace_id="workspace-a", tenant_id="tenant-a")
+    asyncio.run(create_component(
+        CreateComponentRequest(name="Scoped example", html_content="<div>Example</div>"),
+        current_user=actor,
+        db=db_session,
+    ))
+    component = next(
+        call.args[0] for call in db_session.add.call_args_list
+        if isinstance(call.args[0], CustomComponent)
+    )
+    assert (component.created_by, component.workspace_id, component.tenant_id) == (
+        "component-owner", "workspace-a", "tenant-a",
+    )
