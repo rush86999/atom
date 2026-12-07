@@ -711,7 +711,7 @@ cargo tarpaulin --verbose --config tarpaulin.toml
 ### Internal Documentation
 - Phase 140 Plan 01 Summary - Coverage infrastructure
 - Phase 140 Plan 02 Summary - Platform-specific testing
-- [Phase 139 Mobile Platform-Specific Testing](../.planning/phases/139-mobile-platform-specific-testing/) - Mobile testing patterns
+- [Archived mobile testing guide](mobile-archive.md) for React Native testing patterns
 
 ### External Resources
 - [Tarpaulin Documentation](https://github.com/rsimonv/tarpaulin)

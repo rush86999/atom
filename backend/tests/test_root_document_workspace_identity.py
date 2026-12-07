@@ -24,7 +24,7 @@ def test_identical_docx_in_two_real_workspace_stores_preserves_both_sources(
              workspace_id='doc-peer-workspace-'+uuid.uuid4().hex)
     exported.session.add(b)
     exported.session.commit()
-    content = 'Same actual DOCX content '+uuid.uuid4().hex
+    content = 'Same actual DOCX content for both fixture workspaces'
     payload = _docx_bytes(content)
     def upload(name):
         return exported.client.post('/api/documents/upload', files={

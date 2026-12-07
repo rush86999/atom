@@ -619,8 +619,8 @@ def test_timestamp_generation():
 ## Related Documentation
 
 - [TEST_COVERAGE_GUIDE.md](TEST_COVERAGE_GUIDE.md) - Coverage measurement and improvement
-- [QUALITY_RUNBOOK.md](QUALITY_RUNBOOK.md) - Troubleshooting and debugging
-- [backend/README.md](../README.md) - Project overview
+- [Quality troubleshooting](QUALITY_ASSURANCE.md#troubleshooting-quality-issues)
+- [Atom documentation](../README.md) - Project overview
 
 ---
 

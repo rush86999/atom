@@ -476,8 +476,8 @@ python tests/scripts/generate_badges.py
 ## Related Documentation
 
 - [QUALITY_STANDARDS.md](QUALITY_STANDARDS.md) - Testing patterns and conventions
-- [QUALITY_RUNBOOK.md](QUALITY_RUNBOOK.md) - Troubleshooting and debugging
-- [backend/README.md](../README.md) - Project overview and quick start
+- [Quality troubleshooting](QUALITY_ASSURANCE.md#troubleshooting-quality-issues)
+- [Atom documentation](../README.md) - Project overview and quick start
 
 ---
 
