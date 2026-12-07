@@ -17,6 +17,7 @@ from unittest.mock import patch
 os.environ.setdefault("TESTING", "1")
 
 from core.llm import byok_handler as bh
+from core.privsec.local_only_guard import LocalOnlyGuard
 from core.llm.byok_handler import (
     BYOKHandler, NoProvidersConfiguredError, QueryComplexity,
 )
@@ -39,8 +40,12 @@ def _handler(clients, serves, cooldown=lambda p, m: False,
 
 
 def _run(handler):
-    with patch.object(BYOKHandler, "get_ranked_providers",
-                      return_value=bh.AwaitableResult([])):
+    with (
+        patch.object(BYOKHandler, "get_ranked_providers",
+                     return_value=bh.AwaitableResult([])),
+        patch.object(LocalOnlyGuard, "_enabled", False),
+        patch.object(BYOKHandler, "_preference_pair", return_value=None),
+    ):
         return handler.get_optimal_provider(QueryComplexity.SIMPLE)
 
 
