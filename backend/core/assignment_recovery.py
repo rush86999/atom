@@ -35,12 +35,19 @@ async def recover_active_assignments_at_startup(
     from core.task_lifecycle import TaskLifecycle
 
     bound = max(1, min(int(limit), 200))
-    from core.invoice_launch_attachment import recover_stock_invoice_reservations
+    from core.invoice_launch_attachment import (
+        recover_stock_invoice_reservations, recover_terminal_stock_invoice_notices,
+    )
 
     try:
         await recover_stock_invoice_reservations(limit=bound)
     except Exception as exc:  # noqa: BLE001 — preserve ordinary recovery
         logger.warning("Stock invoice admission recovery failed: %s", type(exc).__name__)
+
+    try:
+        await recover_terminal_stock_invoice_notices(limit=bound)
+    except Exception as exc:  # noqa: BLE001 — preserve ordinary recovery
+        logger.warning("Stock invoice notice recovery failed: %s", type(exc).__name__)
 
     with get_db_session() as db:
         scopes = (

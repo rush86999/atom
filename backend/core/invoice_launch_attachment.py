@@ -185,6 +185,66 @@ async def advance_stock_invoice_reservation(execution_id, sessions):
             raise HTTPException(503, "Invoice assignment attachment could not be verified")
 
 
+def _stock_invoice_owner_notice_id(run_id):
+    import uuid
+
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom:invoice-owner:{run_id}"))
+
+
+async def recover_terminal_stock_invoice_notices(*, limit):
+    """Retry terminal notices without executing any assignment steps."""
+    from sqlalchemy import String, cast, or_
+
+    from core.database import get_db_session
+    from core.models import GoalRun, Notification
+
+    cursor = ""
+    remaining = limit
+    while remaining > 0:
+        with get_db_session() as db:
+            parameters = cast(GoalRun.parameters, String)
+            rows = (
+                db.query(GoalRun.id, GoalRun.parameters)
+                .filter(
+                    GoalRun.id > cursor,
+                    GoalRun.status.in_(("achieved", "failed")),
+                    parameters.contains("original_assignment_launch"),
+                    or_(
+                        parameters.contains("invoice_reply_expired"),
+                        parameters.contains("invoice_commitment_review_expired"),
+                        parameters.contains("requires_owner_attention"),
+                    ),
+                )
+                .order_by(GoalRun.id)
+                .limit(limit)
+                .all()
+            )
+            if not rows:
+                return
+            cursor = rows[-1][0]
+            eligible = [
+                run_id for run_id, material in rows
+                if stock_invoice_needs_owner_attention(
+                    ((material or {}).get("task_lifecycle") or {}).get("assignment") or {},
+                )
+            ]
+            existing = {
+                row[0] for row in db.query(Notification.id).filter(
+                    Notification.id.in_([_stock_invoice_owner_notice_id(run_id) for run_id in eligible]),
+                )
+            }
+            sessions = sessionmaker(bind=db.get_bind())
+
+        for run_id in eligible:
+            if _stock_invoice_owner_notice_id(run_id) in existing:
+                continue
+            result = await deliver_stock_invoice_owner_attention(run_id, sessions)
+            if result is not None:
+                remaining -= 1
+                if remaining <= 0:
+                    return
+
+
 async def recover_stock_invoice_reservations(*, limit):
     """Re-enter incomplete stock admission through the existing approval gate."""
     from core.database import get_db_session

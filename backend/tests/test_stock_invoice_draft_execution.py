@@ -1,6 +1,6 @@
 """Execute a stock invoice assignment against the local accounting ledger."""
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
@@ -15,6 +15,7 @@ from core.invoice_launch_attachment import attach_reserved_invoice
 from core.canvas_email_service import EmailCanvasService
 from core.models import AuditLog, Canvas, Notification, User, Workspace
 from core.notification_service import NotificationService
+from core.assignment_recovery import recover_active_assignments_at_startup
 from tests.test_assignment_routes import route_env
 
 
@@ -22,7 +23,7 @@ from tests.test_assignment_routes import route_env
 @pytest.mark.parametrize("delivery", [
     "not_approved", "changed_invoice", "accepted_only", "verified_reply",
     "recorded_paid", "replacement_paid", "owner_attention",
-    "reply_expired", "review_expired", "recipient_revoked", "notice_retry",
+    "reply_expired", "review_expired", "recipient_revoked", "notice_retry", "terminal_notice_retry",
 ])
 async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     route_env, monkeypatch, tmp_path, delivery,
@@ -30,7 +31,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     factory = route_env["factory"]
     identity = {"user_id": "lead-1", "workspace_id": "ws-1", "tenant_id": "tenant-1"}
     owner_cases = (
-        "owner_attention", "reply_expired", "review_expired", "recipient_revoked", "notice_retry",
+        "owner_attention", "reply_expired", "review_expired", "recipient_revoked", "notice_retry", "terminal_notice_retry",
     )
     verified_delivery = delivery in (*owner_cases, "verified_reply", "recorded_paid", "replacement_paid")
 
@@ -227,7 +228,7 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
                 "verdict": "confirmed",
                 "commitment_date": (now + timedelta(days=5)).date().isoformat(),
             }
-            if delivery in ("owner_attention", "recipient_revoked"):
+            if delivery in ("owner_attention", "recipient_revoked", "terminal_notice_retry"):
                 review.update(verdict="no_commitment", commitment_date=None)
             client = route_env["client"]
             route_env["current"]["user"] = route_env["users"]["member"]
@@ -238,6 +239,15 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             unrelated = client.put(review_path, json={**review, "expected_reply_id": "other-reply"})
             assert unrelated.status_code == 409, unrelated.text
             assert client.get(review_path).json()["revision"] == 0
+
+            notice_attempts = []
+            deliver_notice = NotificationService.send_workflow_notification
+            if delivery == "terminal_notice_retry":
+                async def unavailable_notice(self, **payload):
+                    notice_attempts.append(payload)
+                    return {"success": False, "error": "unavailable"}
+
+                monkeypatch.setattr(NotificationService, "send_workflow_notification", unavailable_notice)
 
             confirmed = client.put(review_path, json=review)
             assert confirmed.status_code == 200, confirmed.text
@@ -267,6 +277,29 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
                               if step["step_id"] == "ledger_payment")
             assert settlement["status"] == "waiting", settlement
             assert settlement["waiting"]["recorded_paid"] is False
+            if delivery == "terminal_notice_retry":
+                with factory.begin() as db:
+                    db.get(Invoice, "recorded-invoice").status = InvoiceStatus.PAID
+                now += timedelta(days=1, seconds=1)
+                await executor.execute(run_id)
+                assert notice_attempts
+                monkeypatch.setattr(NotificationService, "send_workflow_notification", deliver_notice)
+                assert executor.lifecycle.get_assignment(run_id)["status"] == "completed"
+                assert executor.lifecycle.runs.get_run(run_id)["status"] == "achieved"
+                assert_owner_notice(0)
+
+                @contextmanager
+                def recovery_session():
+                    with factory() as db:
+                        yield db
+
+                monkeypatch.setattr("core.database.get_db_session", recovery_session)
+                await recover_active_assignments_at_startup()
+                assert_owner_notice(1)
+                await recover_active_assignments_at_startup()
+                assert_owner_notice(1)
+                assert len(delivery_calls) == 1
+                return
             if delivery in ("recorded_paid", "replacement_paid"):
                 with factory.begin() as db:
                     paid = db.get(Invoice, "recorded-invoice")
