@@ -841,33 +841,18 @@ multi-worker failover and soak testing remain open.
 
 ## Performance & Scalability
 
-### Query Latency Breakdown
+### Query Latency
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    JIT Query Latency                            │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  Total: ~650ms (P50)                                            │
-│                                                                 │
-│  ┌────────────┐  ┌────────────┐  ┌────────────┐  ┌──────────┐ │
-│  │  Vector    │  │ Knowledge  │  │ GraphRAG   │  │  LLM     │ │
-│  │  Search    │  │  Graph     │  │  Query     │  │  Synth   │ │
-│  │            │  │            │  │            │  │          │ │
-│  │  ~50ms     │  │ ~110ms     │  │ ~180ms     │  │ ~310ms   │ │
-│  │  (8%)      │  │ (17%)      │  │ (28%)      │  │ (47%)    │ │
-│  └────────────┘  └────────────┘  └────────────┘  └──────────┘ │
-│       │                │                │             │         │
-│       ▼                ▼                ▼             ▼         │
-│  ┌────────┐      ┌────────┐      ┌────────┐    ┌────────┐    │
-│  │LanceDB │      │LanceDB │      │GraphRAG│    │OpenAI  │    │
-│  │ANN    │      │Traverse│      │Hierarchy│   │GPT-4   │    │
-│  └────────┘      └────────┘      └────────┘    └────────┘    │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-```
+End-to-end latency varies with the retrieval paths used, the data, and the
+configured model. Measure retrieval and any model synthesis separately, then
+time the complete request on the same workload.
 
 ### Storage Capacity Planning
+
+This example sizes a hypothetical dataset from assumed record and file sizes.
+Measure indexes, compression, working space, and backup overhead on the
+installation before allocating storage. The example includes an optional
+object archive. The Compose profiles above use local application volumes.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -912,6 +897,10 @@ multi-worker failover and soak testing remain open.
 
 ### Secrets Redaction Flow
 
+The knowledge extractor applies the configured redactor when available.
+Pattern coverage varies with configuration and input, so this flow cannot
+establish that arbitrary text is safe to send to a model.
+
 ```
 ┌─────────────┐
 │  Document   │
@@ -928,7 +917,7 @@ multi-worker failover and soak testing remain open.
 │                    Secrets Redactor                             │
 │  ┌───────────────────────────────────────────────────────────┐ │
 │  │  redact(text)                                              │ │
-│  │  • Detect API keys, passwords, emails, PII                 │ │
+│  │  • Match configured credential and PII patterns           │ │
 │  │  • Replace with placeholders                               │ │
 │  │  • Track redaction metadata                                │ │
 │  └───────────────────────────────────────────────────────────┘ │
@@ -943,11 +932,11 @@ multi-worker failover and soak testing remain open.
          │
          ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Safe for LLM Processing                     │
+│                    Input for Knowledge Extraction              │
 │  ┌───────────────────────────────────────────────────────────┐ │
-│  │  KnowledgeExtractor.extract_knowledge(safe_text)          │ │
-│  │  • No secrets leaked to external AI services              │ │
-│  │  • Audit trail preserved in metadata                      │ │
+│  │  _extract_via_llm(..., safe_text, ...)                     │ │
+│  │  • Matched patterns replaced before extraction              │ │
+│  │  • Matched types and counts can be recorded               │ │
 │  └───────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────┘
 ```
