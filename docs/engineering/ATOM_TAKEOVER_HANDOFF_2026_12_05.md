@@ -1,5 +1,14 @@
 # Atom takeover handoff — December 5, 2026
 
+## Latest takeover checkpoint on December 7
+
+The controlled failback retry [47730625577](https://github.com/rush86999/atom/actions/runs/47730625577) passed on `f0303c0e40282180f7582de4b475a8494edb581c`. The exact receipt passed eight cutover and six failback assertions, two distinct API PIDs, and owned container removal. The executed backend matches main at `e4e3ee4352`. The byte-identical result and Goal 16 note are in [#1261](https://github.com/rush86999/atom/pull/1261) at `66891c90e`. Production orchestration, recovery objectives and sustained multi-worker qualification remain open.
+
+[#1259](https://github.com/rush86999/atom/pull/1259) at `c00e77349` repairs the workflow event work order reference and records the verified #1082 merge. [#1260](https://github.com/rush86999/atom/pull/1260) at `8097094b3` repairs testing navigation. All three target main and have exact integration guards under `/private/tmp/atom-agent-cli/` with the suffix `-on-e4e3ee43.zsh`. Hosted checks are pending. Refresh each remaining guard after a merge.
+
+The original elapsed training process is session `19675`; its second answer is due no earlier than December 7 at 05:31 UTC. Preserve the world at `/private/tmp/atom-training-elapsed.5XEYVi` and use only the original continuation. The registered held-out workbook is still needed separately. Live connector delivery, Autonomous graduation qualification, full documentation and diagram accuracy, and deferred web profile scope still require evidence or owner input. Mobile follows the web goals.
+
+
 ## December 7 merge and failback readback
 
 The following exact heads each passed 17 trusted checks. Their squash trees and sole parents matched the reviewed integration trees.
