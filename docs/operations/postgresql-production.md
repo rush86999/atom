@@ -70,6 +70,19 @@ PostgreSQL container and a manual relay. Production routing, automatic
 orchestration, sustained multi-worker operation, and deployment-specific
 recovery time and data-loss targets still require verification.
 
+## Retain the signing key during recovery
+
+Use the same configured `SECRET_KEY` on the original and replacement Atom
+processes when restoring the same installation. Keep the key in the
+deployment's existing secret store and provision it separately from the
+database backup. Atom uses it to verify signed sessions and sealed assignment
+records. A process with a different key can open the restored database but
+cannot verify and resume the original assignment.
+
+Recheck the original assignment after startup. If Atom reports an
+unverified launch, restore the expected signing configuration and recheck
+before starting replacement work.
+
 ## Existing installations
 
 The historical migration graph currently has seven heads. `alembic heads`
