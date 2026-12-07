@@ -1,0 +1,23 @@
+{
+  "executed_source": "a083685cd3b8b621b38952b20a0cd608ef5d8345",
+  "second_answer_eligible_at": "2026-12-07T05:31:29.309737+00:00",
+  "completed_at": "2026-12-07T05:31:39.393833+00:00",
+  "operation_counts": [
+    2,
+    4,
+    4,
+    7,
+    7
+  ],
+  "same_assignment": true,
+  "distinct_phase_processes": 5,
+  "duplicate_replies_added_no_operations": true,
+  "formula_value": "18",
+  "download": {
+    "http": 200,
+    "digest_match": true,
+    "identical_downloads": true,
+    "expected_content": true,
+    "stale_date_absent": true
+  }
+}
