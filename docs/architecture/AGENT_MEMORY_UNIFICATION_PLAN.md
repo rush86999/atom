@@ -82,7 +82,7 @@ flowchart TB
     class CM,HS gap
 ```
 
-Node color = implementation status today: green live, amber partial, red gap.
+Colors and the table below record the original August 19, 2026 gap assessment. Green meant live, amber meant partial, and red marked a gap at that checkpoint. See the dated status updates above for later changes.
 
 | Node | Status | Gap |
 |---|---|---|
