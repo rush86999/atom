@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 import json
+import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -16,7 +17,7 @@ from core.assignment_launch_write_service import original_launch_allows_executio
 from core.invoice_launch_attachment import (
     attach_reserved_invoice, recover_stock_invoice_reservations,
 )
-from core.models import ActionAutonomyRule, AuditLog, GoalRun, HITLAction, User, WorkflowExecution, Workspace
+from core.models import ActionAutonomyRule, AuditLog, GoalRun, HITLAction, Notification, User, WorkflowExecution, Workspace
 from core.workflow_engine import WorkflowEngine
 from core.intervention_service import intervention_service
 from core.hitl_resume import resume_after_hitl_decision
@@ -296,6 +297,26 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
             viewer["id"] = "member-1"
             assert (await read_receipt(execution_id, surface)).status_code == 404
             viewer["id"] = actor_id
+
+        notice_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom:invoice-owner:{run_id}"))
+        with factory.begin() as db:
+            db.add(Notification(
+                id=notice_id, user_id="member-1", workspace_id=identity["workspace_id"],
+                tenant_id=identity["tenant_id"], title="Invoice follow-up needs attention",
+                message="Review the original assignment for invoice INV-041.",
+            ))
+        for surface in ("status", "results"):
+            receipt = await read_receipt(execution_id, surface)
+            assert receipt.json()["owner_notice"] == {
+                "status": "delivered", "channel": "in_app", "notification_id": notice_id,
+            }
+        with factory.begin() as db:
+            db.get(Notification, notice_id).user_id = actor_id
+        for surface in ("status", "results"):
+            receipt = await read_receipt(execution_id, surface)
+            assert receipt.json()["owner_notice"] == {"status": "unverified"}
+        with factory.begin() as db:
+            db.delete(db.get(Notification, notice_id))
         with factory.begin() as db:
             db.get(User, actor_id).is_active = False
         for surface in ("status", "results"):

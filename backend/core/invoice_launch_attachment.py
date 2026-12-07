@@ -1,6 +1,7 @@
 """Attach a verified stock invoice reservation to its original assignment."""
 
 import json
+import uuid
 
 from types import SimpleNamespace
 
@@ -255,6 +256,11 @@ def read_stock_invoice_receipt(db, row, *, actor_id, execution_id):
         if run is None:
             return {**view, "success": False, "status": "ATTACHMENT_UNVERIFIED"}
         view.update(run_id=run_id, assignment_status=run.status)
+        notice = _read_owner_attention_notice(
+            db, run, identity, account_owner, number,
+        )
+        if notice:
+            view["owner_notice"] = notice
     return view
 
 
@@ -274,9 +280,35 @@ def stock_invoice_needs_owner_attention(assignment):
     return False
 
 
+def _owner_attention_material(run_id, identity, account_owner, invoice_number):
+    return {
+        "user_id": account_owner or identity["user_id"],
+        "tenant_id": identity["tenant_id"],
+        "workspace_id": identity["workspace_id"],
+        "operation_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom:invoice-owner:{run_id}")),
+        "title": "Invoice follow-up needs attention",
+        "message": f"Review the original assignment for invoice {invoice_number}.",
+    }
+
+
+def _read_owner_attention_notice(db, run, identity, account_owner, invoice_number):
+    from core.models import Notification
+    from core.notification_service import _workflow_material_matches
+
+    material = _owner_attention_material(run.id, identity, account_owner, invoice_number)
+    row = db.get(Notification, material["operation_id"], populate_existing=True)
+    if row is not None:
+        if _workflow_material_matches(row, **material):
+            return {"status": "delivered", "channel": "in_app", "notification_id": row.id}
+        return {"status": "unverified"}
+    task = (run.parameters or {}).get("task_lifecycle") or {}
+    if stock_invoice_needs_owner_attention(task.get("assignment") or {}):
+        return {"status": "unverified"}
+    return None
+
+
 async def deliver_stock_invoice_owner_attention(run_id, sessions):
     """Deliver the existing in-app notification against the sealed stock run."""
-    import uuid
 
     from sqlalchemy import select
 
@@ -320,11 +352,8 @@ async def deliver_stock_invoice_owner_attention(run_id, sessions):
                     "workspace_id": identity["workspace_id"],
                 }, source)):
             return
-        recipient = snapshot["account_owner_user_id"] or identity["user_id"]
         return await NotificationService(db).send_workflow_notification(
-            user_id=recipient, tenant_id=identity["tenant_id"],
-            workspace_id=identity["workspace_id"],
-            operation_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"atom:invoice-owner:{run_id}")),
-            title="Invoice follow-up needs attention",
-            message=f"Review the original assignment for invoice {snapshot['invoice_number']}.",
+            **_owner_attention_material(
+                run_id, identity, snapshot["account_owner_user_id"], snapshot["invoice_number"],
+            ),
         )
