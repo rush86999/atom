@@ -106,6 +106,41 @@ describe("WorkflowEditorPage", () => {
       return Promise.resolve(okResponse({}));
     });  });
 
+  it.each(["attached", "different execution", "refused"] as const)(
+    "reads the bookmarked invoice receipt without submitting a launch (%s)",
+    async scenario => {
+      const templateId = "htn_invoice_followup";
+      const executionId = "invoice-execution";
+      const runId = "saved-run";
+      (useRouter as jest.Mock).mockReturnValue({
+        query: { id: templateId, execution: executionId }, isReady: true,
+      });
+      mockFetch.mockImplementation(async (url: string) => {
+        if (url === `/api/workflow-templates/${templateId}`) {
+          return okResponse({ ...WORKFLOW, template_id: templateId });
+        }
+        if (url === `/api/workflow-templates/executions/${executionId}/status`) {
+          if (scenario === "refused") return errResponse(404, {});
+          return okResponse({
+            success: true, workflow_id: templateId, status: "ATTACHED", run_id: runId,
+            execution_id: scenario === "attached" ? executionId : "another-execution",
+          });
+        }
+        throw new Error(`Unexpected fetch ${url}`);
+      });
+      render(<WorkflowEditorPage />);
+      if (scenario === "attached") {
+        const link = await screen.findByRole("link", { name: "Open saved assignment history" });
+        expect(link).toHaveAttribute("href", `/assignments?run=${runId}`);
+        expect(screen.getByText(`Execution ${executionId}`)).toBeInTheDocument();
+      } else {
+        expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify this invoice receipt.");
+        expect(screen.queryByRole("link", { name: "Open saved assignment history" })).not.toBeInTheDocument();
+      }
+      expect(mockFetch.mock.calls.some(([url]) => url.endsWith("/execute"))).toBe(false);
+    }
+  );
+
   it("shows the loading spinner while the workflow is fetched", () => {
     mockFetch.mockReturnValue(new Promise(() => {}));
     render(<WorkflowEditorPage />);
