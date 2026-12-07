@@ -81,7 +81,7 @@ def test_bind_verified_mailbox_to_exact_original_question(request, monkeypatch, 
     if delivery == "typed":
         plan["steps"] = [new_step(
             step_id="price", title="Await price", operation_type="retrieve",
-            adapter="assignment.wait", effect="read_only",
+            adapter="assignment.wait", effect="read_only", max_attempts=1,
             inputs={
                 "fact": "supplier unit price", "subject": "SC-1",
                 "party": "vendor@example.invalid", "correlation_id": "original-wait",
