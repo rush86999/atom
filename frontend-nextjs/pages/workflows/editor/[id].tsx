@@ -174,6 +174,43 @@ export default function WorkflowEditorPage() {
     const router = useRouter();
     const { id } = router.query;
     const isStockInvoice = id === STOCK_INVOICE_TEMPLATE;
+    const receiptExecutionId = isStockInvoice && typeof router.query.execution === 'string'
+        ? asNonEmptyString(router.query.execution) : null;
+    const [savedReceipt, setSavedReceipt] = useState<{
+        executionId: string; status: string; assignmentId: string | null;
+    } | null>(null);
+    const [failedReceiptId, setFailedReceiptId] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!receiptExecutionId) return;
+        const controller = new AbortController();
+        setSavedReceipt(null);
+        setFailedReceiptId(null);
+        const token = localStorage.getItem('auth_token');
+        fetch(`/api/workflow-templates/executions/${encodeURIComponent(receiptExecutionId)}/status`, {
+            cache: 'no-store',
+            signal: controller.signal,
+            headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        }).then(async response => {
+            if (!response.ok) throw new Error('Receipt unavailable');
+            const receipt = await response.json();
+            const status = asNonEmptyString(receipt?.status);
+            if (receipt?.success !== true || receipt.execution_id !== receiptExecutionId
+                || receipt.workflow_id !== STOCK_INVOICE_TEMPLATE || !status
+                || !Object.prototype.hasOwnProperty.call(receipt, 'run_id')) {
+                throw new Error('Receipt unavailable');
+            }
+            if (!controller.signal.aborted) {
+                setSavedReceipt({
+                    executionId: receiptExecutionId, status,
+                    assignmentId: status === 'ATTACHED' ? asNonEmptyString(receipt.run_id) : null,
+                });
+            }
+        }).catch(() => {
+            if (!controller.signal.aborted) setFailedReceiptId(receiptExecutionId);
+        });
+        return () => controller.abort();
+    }, [receiptExecutionId]);
     const { toast } = useToast();
     const [isLoading, setIsLoading] = useState(true);
     const [initialData, setInitialData] = useState<{ nodes: Node[], edges: Edge[] } | undefined>(undefined);
@@ -740,6 +777,30 @@ export default function WorkflowEditorPage() {
                 </DialogContent>
             </Dialog>
 
+            {receiptExecutionId && (
+                <section aria-label="Saved invoice receipt" className="mx-4 my-2 rounded border p-3 text-sm">
+                    <h2 className="font-medium">Saved invoice receipt</h2>
+                    {savedReceipt?.executionId === receiptExecutionId ? (
+                        <>
+                            <p>Execution {savedReceipt.executionId}</p>
+                            <p>Status {savedReceipt.status}</p>
+                            {savedReceipt.assignmentId && (
+                                <Link
+                                    className="underline"
+                                    href={`/assignments?run=${encodeURIComponent(savedReceipt.assignmentId)}`}
+                                >
+                                    Open saved assignment history
+                                </Link>
+                            )}
+                        </>
+                    ) : failedReceiptId === receiptExecutionId ? (
+                        <p role="alert">Could not verify this invoice receipt.</p>
+                    ) : (
+                        <p role="status">Loading invoice receipt…</p>
+                    )}
+                </section>
+            )}
+
             {lastRun && (
                 <div
                   data-testid="execution-status-chip"
@@ -766,6 +827,15 @@ export default function WorkflowEditorPage() {
                             {lastRun.status ?? 'starting…'}
                         </span>
                     </button>
+
+                    {isStockInvoice && (
+                        <Link
+                            className="mt-2 block underline"
+                            href={`/workflows/editor/${STOCK_INVOICE_TEMPLATE}?execution=${encodeURIComponent(lastRun.id)}`}
+                        >
+                            Reopen invoice receipt
+                        </Link>
+                    )}
 
                     {lastRun.assignmentId && (
                         <Link

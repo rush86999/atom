@@ -6,7 +6,13 @@ from pathlib import Path
 import subprocess
 import sys
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api.workflow_template_routes import router as workflow_template_router
+from core.auth import get_current_user
 from core.autonomy_policy import create_never_rule
+from core.database import get_db
 from core.models import AuditLog, GoalRun, HITLAction, WorkflowExecution, Workspace
 from tests.test_assignment_routes import route_env
 
@@ -139,5 +145,27 @@ def test_stock_invoice_recovers_after_reservation_and_approval_process_exit(rout
     assert len(attached["runs"]) == 1
     assert repeated["runs"] == attached["runs"]
     assert len({row["pid"] for row in (reserved, paused, approved, attached, repeated)}) == 5
+    app = FastAPI()
+    app.include_router(workflow_template_router)
+    app.dependency_overrides[get_current_user] = lambda: route_env["current"]["user"]
+
+    def receipt_session():
+        with route_env["factory"]() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = receipt_session
+    receipt_path = f"/api/workflow-templates/executions/{reserved['execution_id']}"
+    with TestClient(app) as client:
+        for endpoint in ("status", "results"):
+            response = client.get(f"{receipt_path}/{endpoint}")
+            assert response.status_code == 200, response.text
+            receipt = response.json()
+            assert receipt["success"] is True
+            assert receipt["workflow_id"] == "htn_invoice_followup"
+            assert receipt["execution_id"] == reserved["execution_id"]
+            assert receipt["status"] == "ATTACHED"
+            assert receipt["run_id"] == attached["runs"][0]
+
     with route_env["factory"]() as db:
         assert db.query(AuditLog).count() == 1
+        assert db.query(WorkflowExecution).count() == db.query(GoalRun).count() == 1
