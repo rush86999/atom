@@ -483,16 +483,11 @@ def fail_run(
 
 
 def recover_interrupted_runs(db: Session) -> List[str]:
-    """Interrupt running runs whose recorded owner is VERIFIED dead.
+    """Requeue a dry grading run once after verified worker death.
 
-    ``owner_liveness`` is the sole authority. Its ``live`` and ``self``
-    verdicts belong to a worker that is still running, and ``unknown`` means
-    ownership could not be established; all of those are left exactly as they
-    are. Only ``dead`` (no such pid, or a confirmed pid reuse) is recovered.
-
-    Each update is still conditional on the status and fence observed in this
-    sweep, so a concurrently finishing run is not overwritten. The caller owns
-    the transaction and may commit the whole sweep at once.
+    A fresh claim increments the fence and checks the saved source and tests
+    again before running. After a second lost claim, retain the interrupted
+    outcome for review. Live, self-owned and unverifiable claims are untouched.
     """
     rows = db.execute(
         select(CanvasGradeRun).where(
@@ -507,6 +502,9 @@ def recover_interrupted_runs(db: Session) -> List[str]:
         if owner_state != "dead":
             continue
 
+        # Only the first claim can be replayed. Keep its fence until the
+        # queued run is claimed again so the previous worker cannot settle it.
+        replay = run.fence == 1
         result = db.execute(
             update(CanvasGradeRun)
             .where(
@@ -515,9 +513,11 @@ def recover_interrupted_runs(db: Session) -> List[str]:
                 CanvasGradeRun.fence == run.fence,
             )
             .values(
-                status=CanvasGradeRunStatus.INTERRUPTED.value,
-                failure_code="worker_lost",
-                completed_at=now,
+                status=(CanvasGradeRunStatus.PENDING.value if replay
+                        else CanvasGradeRunStatus.INTERRUPTED.value),
+                failure_code=None if replay else "worker_lost",
+                completed_at=None if replay else now,
+                owner_metadata=None if replay else run.owner_metadata,
                 updated_at=now,
             )
             .execution_options(synchronize_session=False)

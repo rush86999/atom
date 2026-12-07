@@ -356,7 +356,7 @@ def test_failure_requires_the_owning_fence(session):
     assert _in_scope(session, run.id).report is None
 
 
-def test_recovery_interrupts_only_a_verified_dead_owner(session):
+def test_recovery_requeues_a_verified_dead_owner_once(session):
     dead = _admit(session, submission_id="submission-dead")
     live = _admit(session, submission_id="submission-live")
     unknown = _admit(session, submission_id="submission-unknown")
@@ -396,9 +396,11 @@ def test_recovery_interrupts_only_a_verified_dead_owner(session):
     live_row = _in_scope(session, live.id)
     unknown_row = _in_scope(session, unknown.id)
 
-    assert dead_row.status == CanvasGradeRunStatus.INTERRUPTED.value
-    assert dead_row.failure_code == "worker_lost"
-    assert dead_row.completed_at is not None
+    assert dead_row.status == CanvasGradeRunStatus.PENDING.value
+    assert dead_row.failure_code is None
+    assert dead_row.completed_at is None
+    assert dead_row.owner_metadata is None
+    assert dead_row.fence == 1
 
     assert live_row.status == CanvasGradeRunStatus.RUNNING.value
     assert live_row.completed_at is None
@@ -408,6 +410,19 @@ def test_recovery_interrupts_only_a_verified_dead_owner(session):
     assert unknown_row.completed_at is None
     assert unknown_row.failure_code is None
 
-    # Recovery is idempotent: nothing remains in a recoverable running state
-    # for the dead owner, and the live/unknown rows stay exactly where they were.
+    assert recover_interrupted_runs(session) == []
+    reclaimed = claim_run(
+        session, dead.id, **SCOPE,
+        owner_metadata={"pid": 99_999_999, "token": "lost-retry", "host": HOSTNAME},
+    )
+    assert reclaimed.fence == 2
+    session.commit()
+
+    assert recover_interrupted_runs(session) == [dead.id]
+    session.commit()
+    session.expire_all()
+    dead_row = _in_scope(session, dead.id)
+    assert dead_row.status == CanvasGradeRunStatus.INTERRUPTED.value
+    assert dead_row.failure_code == "worker_lost"
+    assert dead_row.completed_at is not None
     assert recover_interrupted_runs(session) == []

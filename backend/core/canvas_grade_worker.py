@@ -428,7 +428,7 @@ async def _execute_claimed_run(
         _finish_run(run_id, scope, fence, report=report)
     except asyncio.CancelledError:
         # Graceful shutdown: fence the run failed so a same-process lifespan
-        # restart does not strand it. Crash recovery marks it interrupted.
+        # restart does not strand it. Crash recovery can reclaim it once.
         _finish_run(run_id, scope, fence, failure_code=FAILURE_WORKER_SHUTDOWN)
         raise
     except Exception as exc:  # noqa: BLE001
@@ -513,7 +513,7 @@ def _recover_at_worker_start() -> List[str]:
             if ids:
                 db.commit()
                 logger.info(
-                    "Canvas grading recovery marked %d interrupted run(s)", len(ids)
+                    "Canvas grading recovered %d lost worker claim(s)", len(ids)
                 )
             return ids
     except Exception as exc:  # noqa: BLE001 — startup must not block/fail
@@ -527,7 +527,7 @@ _worker_requested = False
 
 
 async def canvas_grade_worker_loop() -> None:
-    """Long-lived bounded-poll worker. First pass marks interrupted runs."""
+    """Long-lived bounded-poll worker. First pass recovers lost claims."""
     global _worker_task, _worker_requested, _worker_stop
     _worker_task = asyncio.current_task()
     if _worker_stop is None:
