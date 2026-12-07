@@ -76,3 +76,57 @@ def test_component_access_uses_stored_scope_and_legacy_owner():
         assert local.get_component(component_id="legacy", user_id="peer")["component_id"] == "legacy"
         assert db.get(CustomComponent, "legacy").workspace_id == "workspace-a"
         assert db.get(CustomComponent, "legacy").tenant_id == "tenant-a"
+
+
+def test_component_routes_use_the_authenticated_scope():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import Session
+    from sqlalchemy.pool import StaticPool
+
+    from api.custom_components import get_current_user, get_db, router
+    from core.models import ComponentUsage, CustomComponent, User
+
+    engine = sa.create_engine(
+        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False},
+    )
+    CustomComponent.__table__.create(engine)
+    ComponentUsage.__table__.create(engine)
+    with Session(engine) as db:
+        db.add_all([
+            CustomComponent(
+                id=identifier, name=identifier, slug=identifier, display_name=identifier,
+                component_type="custom", created_by="creator", is_public=True,
+                workspace_id=workspace, tenant_id="tenant-a",
+            )
+            for identifier, workspace in [("in-scope", "workspace-a"), ("other", "workspace-b")]
+        ])
+        db.commit()
+
+    def database():
+        with Session(engine) as db:
+            yield db
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = database
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id="peer", workspace_id="workspace-a", tenant_id="tenant-a",
+    )
+    with TestClient(app) as client:
+        directory = client.get("/api/components")
+        assert directory.status_code == 200
+        assert [item["component_id"] for item in directory.json()["data"]] == ["in-scope"]
+        assert client.get("/api/components/in-scope").status_code == 200
+        assert client.get("/api/components/other").status_code == 404
+        assert client.post(
+            "/api/components/in-scope/record-usage", json={"canvas_id": "canvas"},
+        ).status_code == 200
+        assert client.post(
+            "/api/components/other/record-usage", json={"canvas_id": "canvas"},
+        ).status_code == 404
+
+    with Session(engine) as db:
+        usage = db.query(ComponentUsage).one()
+        assert usage.component_id == "in-scope"
+        assert usage.execution_context["user_id"] == "peer"
