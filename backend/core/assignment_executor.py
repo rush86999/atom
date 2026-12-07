@@ -3670,14 +3670,19 @@ class AssignmentExecutor:
                     run_id, assignment, "assignment budget exhausted")
                 return self.status(run_id)
 
-            assignment = self._mark_step(assignment, step["step_id"], {
+            continuation = self._accepted_wait_continuation(step)
+            intent_recorded = continuation == "admitted"
+            running = {
                 "status": "running",
                 "pre_dispatch_budget_refusal": False,
-                "accepted_wait_continuation": False,
                 "readiness": None,
                 "updated_at": _utc_now_iso(),
-            })
-            assignment = self._bump_steps_started(assignment)
+            }
+            if continuation:
+                running["accepted_wait_continuation"] = "admitted"
+            assignment = self._mark_step(assignment, step["step_id"], running)
+            if not intent_recorded:
+                assignment = self._bump_steps_started(assignment)
             self._persist_assignment(
                 run_id, assignment, f"step {step['step_id']} started")
 
@@ -4389,9 +4394,17 @@ class AssignmentExecutor:
             if assignment.get("status") in TERMINAL_ASSIGNMENT_STATES:
                 continue
             self.replay_pending_wake(run["id"])
-            await self._recover_accepted_evidence(run["id"])
+            evidence_recovery = await self._recover_accepted_evidence(run["id"])
             execution = await self.execute(
                 run["id"], max_steps=max_steps_per_assignment)
+            if evidence_recovery is None and any(
+                self._accepted_wait_continuation(step) == "admitted"
+                and step.get("status") in ("pending", "running")
+                for step in assignment.get("steps") or ()
+            ):
+                # A recovered reply step may only have produced usable evidence now.
+                if await self._recover_accepted_evidence(run["id"]) is not None:
+                    execution = self.status(run["id"])
             results.append(execution)
         return results
 
@@ -6267,7 +6280,7 @@ class AssignmentExecutor:
             if item.get("adapter") == "assignment.wait":
                 # The operation ordinal advances for a separate receipt.
                 # Turning the accepted reply into evidence is a continuation.
-                item["accepted_wait_continuation"] = True
+                item["accepted_wait_continuation"] = "pending"
             item["external_response"] = {
                 "correlation_id": correlation_id,
                 "fact": fact,
@@ -6455,6 +6468,7 @@ class AssignmentExecutor:
             else:
                 step["attempts"] = int(step.get("attempts") or 0) + 1
                 step["pre_dispatch_budget_refusal"] = False
+                step.pop("accepted_wait_continuation", None)
             step["operation_id"] = None
             step["failure"] = None
             step["waiting"] = None
@@ -7285,6 +7299,9 @@ class AssignmentExecutor:
                 "approved": "awaiting_approval",
             }
             target = mapping.get(status)
+            if (status == "pending"
+                    and self._accepted_wait_continuation(step) == "admitted"):
+                target = "pending"
             if target and step.get("status") != target:
                 # A current source gap is a live wait, not an older applied
                 # receipt. Keep the immutable operation result for audit but
@@ -7510,17 +7527,25 @@ class AssignmentExecutor:
         }
         return updated
 
+    @staticmethod
+    def _accepted_wait_continuation(step: Dict[str, Any]) -> Optional[str]:
+        if step.get("adapter") != "assignment.wait" or not step.get("external_response"):
+            return None
+        phase = step.get("accepted_wait_continuation")
+        if phase is True:
+            return "pending"
+        return phase if phase in ("pending", "admitted") else None
+
     def _budget_allows(
         self, assignment: Dict[str, Any], step: Dict[str, Any],
     ) -> bool:
         budget = assignment.get("budget") or {}
-        if int(budget.get("steps_started") or 0) >= int(
-                budget.get("max_steps") or 40):
+        continuation = self._accepted_wait_continuation(step)
+        if (continuation != "admitted" and int(budget.get("steps_started") or 0)
+                >= int(budget.get("max_steps") or 40)):
             return False
         attempts = int(step.get("attempts") or 0)
-        if (step.get("adapter") == "assignment.wait"
-                and step.get("accepted_wait_continuation")
-                and step.get("external_response")):
+        if continuation:
             attempts -= 1
         if (not step.get("pre_dispatch_budget_refusal")
                 and attempts >= int(
