@@ -241,7 +241,7 @@ def world(tmp_path):
     return World(tmp_path)
 
 
-def _request(world, refs=None, note=None):
+def _request(world, refs=None, note=None, *, target_level="INTERN"):
     refs = refs or [
         {"kind": "agent_episode", "id": "ep-1"},
         {"kind": "agent_execution", "id": "exec-1"},
@@ -251,7 +251,7 @@ def _request(world, refs=None, note=None):
         result = request_qualification_review(
             db,
             agent=agent,
-            target_level="INTERN",
+            target_level=target_level,
             evidence_refs=refs,
             rubric_version="heldout-v1",
             requested_by=SUPERVISOR,
@@ -806,3 +806,71 @@ def test_newer_nonmatching_transition_supersedes_older_matching_receipt(world):
     assert restored["ok"] is True, restored
     assert restored["promotion_id"] == established_id
     assert restored["receipt_id"] == receipt_id
+
+def test_autonomous_promotion_retains_domain_review_for_the_same_agent(world):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api import episode_routes
+    from core.autonomy_policy import create_never_rule, evaluate_task_admission
+    from core.task_classification import build_task_profile
+
+    with world.Session() as db:
+        agent = db.get(AgentRegistry, AGENT)
+        agent.status = "supervised"
+        for index in range(49):
+            db.add(AgentEpisode(
+                id=f"controlled-readiness-{index}", agent_id=AGENT,
+                tenant_id=TENANT, workspace_id=WORKSPACE,
+                task_description=f"Controlled independence trial {index}",
+                maturity_at_time="supervised", constitutional_score=1.0,
+                human_intervention_count=0, confidence_score=0.99,
+                outcome="success", success=True, status="completed",
+                started_at=world.started_at, completed_at=world.started_at + timedelta(minutes=5),
+            ))
+        db.commit()
+        create_never_rule(
+            db, SUPERVISOR, name="Support review", match={"domain": ["support"]},
+            tenant_id=TENANT, workspace_id=WORKSPACE,
+        )
+
+    receipt_id = _approve_and_write(world, _request(world, target_level="AUTONOMOUS"))
+    app = FastAPI()
+    app.include_router(episode_routes.router)
+
+    def database():
+        with world.Session() as db:
+            yield db
+
+    def supervisor():
+        with world.Session() as db:
+            return db.get(User, SUPERVISOR)
+
+    app.dependency_overrides[episode_routes.get_db] = database
+    app.dependency_overrides[episode_routes.get_current_user] = supervisor
+    with TestClient(app) as client:
+        params = {
+            "agent_id": AGENT, "new_maturity": "AUTONOMOUS",
+            "operation_id": "controlled-autonomous-domain-policy",
+        }
+        for _ in range(2):
+            response = client.post("/api/episodes/graduation/promote", params=params)
+            assert response.status_code == 200, response.text
+            assert response.json()["data"]["promoted"] is True
+
+    world.reopen()
+    with world.Session() as db:
+        agent = db.get(AgentRegistry, AGENT)
+        history = db.query(PromotionHistory).filter_by(agent_id=AGENT).one()
+        assert agent.status == "autonomous"
+        assert history.exam_id == receipt_id
+        for objective, expected in [
+            ("Draft a customer support helpdesk ticket response", "review"),
+            ("Summarize the invoice and purchase order totals", "unaffected"),
+        ]:
+            decision = evaluate_task_admission(
+                db, build_task_profile(objective, user_id=agent.user_id),
+                task_material=objective, agent_id=agent.id, user_id=agent.user_id,
+                tenant_id=agent.tenant_id, workspace_id=agent.workspace_id,
+            )
+            assert decision["outcome"] == expected, decision
