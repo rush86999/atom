@@ -56,7 +56,7 @@ type InvoiceOwnerOption = { id: string; label: string };
 
 const invoiceRetryUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const invoiceLaunchRequest = (stored: string | null, owner: string | null) => {
+const invoiceLaunchRequest = (stored: string | null, owner: string | null, startNew: boolean) => {
     if (!stored) return { key: crypto.randomUUID(), owner };
     // Previous releases stored only the request UUID and used the current user.
     const prior = invoiceRetryUuid.test(stored)
@@ -65,10 +65,16 @@ const invoiceLaunchRequest = (stored: string | null, owner: string | null) => {
     if (typeof prior?.key !== 'string' || !invoiceRetryUuid.test(prior.key)) {
         throw new Error('The saved invoice retry key is invalid. Check the invoice status before retrying.');
     }
+    if (startNew) {
+        if (prior.settled !== true) {
+            throw new Error('Confirm the current invoice launch before starting another one.');
+        }
+        return { key: crypto.randomUUID(), owner };
+    }
     if (prior.owner !== owner) {
         throw new Error('Retry the same invoice with its original account owner.');
     }
-    return { key: prior.key, owner };
+    return { key: prior.key, owner, ...(prior.settled === true ? { settled: true } : {}) };
 };
 
 const mapStepTypeToNode = (stepType: string): string => {
@@ -482,7 +488,7 @@ export default function WorkflowEditorPage() {
         setRunOpen(true);
     };
 
-    const handleRunSubmit = async () => {
+    const handleRunSubmit = async (startNew = false) => {
         const missing = templateInputs.filter(
             i => i.required && !(paramValues[i.name] ?? '').toString().trim()
                 && (i.default_value == null || i.default_value === '')
@@ -511,7 +517,7 @@ export default function WorkflowEditorPage() {
                     throw new Error('The signed-in account changed. Retry the invoice launch.');
                 }
                 const pending = invoiceLaunchRequest(
-                    sessionStorage.getItem(pendingInvoiceKey), invoiceOwner || null);
+                    sessionStorage.getItem(pendingInvoiceKey), invoiceOwner || null, startNew);
                 requestKey = pending.key;
                 pendingInvoiceValue = JSON.stringify(pending);
                 sessionStorage.setItem(pendingInvoiceKey, pendingInvoiceValue);
@@ -544,8 +550,11 @@ export default function WorkflowEditorPage() {
                     || !status || (status === 'attached' && !asNonEmptyString(data.run_id))) {
                     throw new Error('Invoice launch could not be confirmed. Retry the same invoice.');
                 }
-                if (sessionStorage.getItem(pendingInvoiceKey) === pendingInvoiceValue) {
-                    sessionStorage.removeItem(pendingInvoiceKey);
+                const settled = ['attached', 'completed', 'failed', 'cancelled'].includes(status);
+                if (settled && sessionStorage.getItem(pendingInvoiceKey) === pendingInvoiceValue) {
+                    sessionStorage.setItem(pendingInvoiceKey, JSON.stringify({
+                        key: requestKey, owner: invoiceOwner || null, settled: true,
+                    }));
                 }
             }
 
@@ -714,7 +723,13 @@ export default function WorkflowEditorPage() {
 
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setRunOpen(false)}>Cancel</Button>
-                        <Button onClick={handleRunSubmit} disabled={isRunning || (isStockInvoice && !invoiceOwners)}>
+                        {isStockInvoice && (
+                            <Button variant="outline" onClick={() => void handleRunSubmit(true)}
+                                disabled={isRunning || !invoiceOwners}>
+                                Start a new invoice launch
+                            </Button>
+                        )}
+                        <Button onClick={() => void handleRunSubmit()} disabled={isRunning || (isStockInvoice && !invoiceOwners)}>
                             {isRunning ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                             {isRunning ? 'Starting…' : 'Run workflow'}
                         </Button>
