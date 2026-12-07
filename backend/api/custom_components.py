@@ -126,7 +126,9 @@ async def create_component(
     Response:
         Created component data with ID, slug, and version
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
 
     try:
         result = service.create_component(
@@ -186,7 +188,9 @@ async def list_components(
     Response:
         List of components with summary info
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
     result = service.list_components(
         user_id=current_user.id,
         category=category,
@@ -218,7 +222,9 @@ async def get_component(
     Response:
         Full component data including code
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
     result = service.get_component(
         component_id=component_id,
         user_id=current_user.id
@@ -254,7 +260,9 @@ async def get_component_by_slug(
     Response:
         Full component data including code
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
     result = service.get_component(
         slug=slug,
         user_id=current_user.id
@@ -295,7 +303,9 @@ async def update_component(
     Response:
         Updated component data with new version number
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
 
     try:
         result = service.update_component(
@@ -364,7 +374,9 @@ async def delete_component(
     Response:
         Deletion confirmation
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
     result = service.delete_component(
         component_id=component_id,
         user_id=current_user.id
@@ -401,7 +413,9 @@ async def get_component_versions(
     Response:
         List of versions with metadata
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
     result = service.get_component_versions(
         component_id=component_id,
         user_id=current_user.id
@@ -438,7 +452,9 @@ async def rollback_component(
     Response:
         Rollback result with new version number
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
 
     try:
         result = service.rollback_component(
@@ -501,7 +517,9 @@ async def record_component_usage(
     Response:
         Usage record confirmation
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
     component = service.get_component(component_id=component_id, user_id=current_user.id)
     if "error" in component:
         raise router.not_found_error(resource="Component", resource_id=component_id)
@@ -545,7 +563,9 @@ async def get_component_stats(
     Response:
         Usage statistics
     """
-    service = CustomComponentsService(db)
+    service = CustomComponentsService(
+        db, caller_scope=(current_user.workspace_id, current_user.tenant_id),
+    )
     result = service.get_component_usage_stats(
         component_id=component_id,
         user_id=current_user.id
