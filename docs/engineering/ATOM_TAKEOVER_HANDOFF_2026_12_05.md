@@ -1,5 +1,22 @@
 # Atom takeover handoff — December 5, 2026
 
+## Blocker resolution timeline
+
+Dates are Toronto time. These are targets for the next decision or verification, with external prerequisites shown explicitly.
+
+| Blocker | Owner and next checkpoint | Resolution criterion |
+| --- | --- | --- |
+| #1259 and #1261 hosted checks | Engineering verifier, December 7 morning after hosted completion. Investigate any red jobs the same day. | All 17 trusted checks on each reviewed head, then merge and verify the squash tree. GitHub runner timing controls the actual merge time. |
+| #1260 hosted failure | Engineering verifier, December 7 morning. The failed job reported 244 passes and one DOCX identity failure. Its random fixture text included a run of digits that the existing redactor masked. Review a fixture-only change and rerun the exact control before submitting it. | Source-backed failure classification, passing DOCX identity control, then fresh exact-head CI before merge. |
+| Elapsed training continuation | Engineering verifier, first eligible December 7 at 00:31 EST. Verify the original retained run that morning. | Original assignment survives both waits, resumes from the matching input, and completes once with the expected artifact and receipt. |
+| Registered held-out benchmark | Repository owner supplies the original `price-book-heldout.xlsx` or its authorized location. Engineering verifies intake within one business day of receipt and targets a qualification run within two business days if the registered model is available. | Exact original artifact and registered benchmark provenance, with a saved passing or failing evaluation. Delivery date depends on the original file and model availability. |
+| Live connected delivery | Product owner confirms a test account, destination and permitted external actions. Engineering targets the first canary within two business days of authorization and working access. | A scoped live send and matching reply resume the original work without a duplicate external effect. |
+| Autonomous graduation | Engineering and product verification, plan the campaign by December 9. Run timing depends on held-out inputs, the permitted model and the evidence threshold. | The same agent meets the recorded Autonomous criteria and verifies policy exceptions and review boundaries. |
+| Production recovery and multi-worker operation | Engineering and infrastructure owner, agree on deployment topology, recovery thresholds and an isolated test environment by December 9. Set the exercise date once those inputs are confirmed. | Sustained multi-worker operation plus recovery measurements against agreed targets and a documented failback. |
+| Documentation and diagrams | Engineering documentation owner, next reference and diagram batch by December 9. Record a dated review checkpoint for each remaining batch. | Current references have verified destinations, rendered diagrams match behavior, and archived guidance is clearly scoped. |
+| Deferred web profile and mobile | Product owner, scope decision requested by December 9. Qualify enabled web journeys first and schedule mobile after the web scope is ready. | Agreed profile scope and accepted user journeys, with separate mobile verification. |
+
+
 ## Latest takeover checkpoint on December 7
 
 The controlled failback retry [47730625577](https://github.com/rush86999/atom/actions/runs/47730625577) passed on `f0303c0e40282180f7582de4b475a8494edb581c`. The exact receipt passed eight cutover and six failback assertions, two distinct API PIDs, and owned container removal. The executed backend matches main at `e4e3ee4352`. The byte-identical result and Goal 16 note are in [#1261](https://github.com/rush86999/atom/pull/1261) at `66891c90e`. Production orchestration, recovery objectives and sustained multi-worker qualification remain open.
