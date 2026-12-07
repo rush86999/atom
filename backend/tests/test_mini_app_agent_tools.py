@@ -896,14 +896,16 @@ def grade_table(patched_db):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("recover_worker", [False, True], ids=["first-claim", "restart-claim"])
 async def test_grade_rpc_auth_same_uuid_digest_worker_and_exact_miss(
-    grade_table, monkeypatch
+    grade_table, monkeypatch, recover_worker
 ):
-    """One controlled RPC/worker integration path; the store is tested elsewhere."""
+    """The original RPC submission yields a single report, including after worker loss."""
     from unittest.mock import AsyncMock
 
-    from core.canvas_grade_runs import CanvasGradeRun
-    from core.canvas_grade_worker import process_pending_grades_once
+    from core.canvas_grade_runs import CanvasGradeRun, claim_run
+    from core.canvas_grade_worker import _recover_at_worker_start, process_pending_grades_once
+    from core.execution_ownership import HOSTNAME
     from core.task_lifecycle import _approval_payload_hash
     from tools.mini_app_tool import mini_app_write_logic
 
@@ -986,6 +988,22 @@ async def test_grade_rpc_auth_same_uuid_digest_worker_and_exact_miss(
     )
     assert conflict["status"] == "conflict"
 
+    if recover_worker:
+        with grade_table[1]() as db:
+            old_claim = claim_run(
+                db, run_id, app_id=app_id, user_id=owner,
+                tenant_id=scope_tenant, workspace_id=scope_workspace,
+                owner_metadata={"pid": 99_999_999, "token": "lost-grade", "host": HOSTNAME},
+            )
+            assert old_claim.fence == 1
+            db.commit()
+        assert _recover_at_worker_start() == [run_id]
+        recovered = await action_registry.execute_action(
+            "mini_app_grade_status",
+            {"app_id": app_id, "submission_id": submission}, context,
+        )
+        assert recovered["run_id"] == run_id and recovered["status"] == "pending"
+
     # The worker executes and persists the exact grading report.
     report = {"passed": 1, "total": 1, "results": [{"passed": True}]}
     run_tests = AsyncMock(return_value=report)
@@ -995,6 +1013,8 @@ async def test_grade_rpc_auth_same_uuid_digest_worker_and_exact_miss(
     with grade_table[1]() as db:
         row = db.get(CanvasGradeRun, run_id)
         assert row.status == "completed" and row.report == report
+        assert row.fence == (2 if recover_worker else 1)
+        assert db.query(CanvasGradeRun).filter_by(app_id=app_id).count() == 1
 
     completed = await action_registry.execute_action(
         "mini_app_grade_status",
