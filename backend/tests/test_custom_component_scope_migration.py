@@ -2,6 +2,8 @@
 
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+import os
+import uuid
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -15,8 +17,12 @@ def test_upgrade_preserves_existing_scope_or_leaves_it_unknown(has_workspace):
     spec = spec_from_file_location("component_workspace_migration", path)
     migration = module_from_spec(spec)
     spec.loader.exec_module(migration)
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as db:
+    engine = sa.create_engine(os.getenv("ATOM_COMPONENT_SCOPE_MIGRATION_DB", "sqlite://"))
+    with engine.connect() as db, db.begin() as transaction:
+        if db.dialect.name == "postgresql":
+            schema = f"component_scope_{uuid.uuid4().hex}"
+            db.exec_driver_sql(f"CREATE SCHEMA {schema}")
+            db.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
         scope_column = ", workspace_id VARCHAR(255)" if has_workspace else ""
         db.exec_driver_sql(
             f"CREATE TABLE custom_components (id VARCHAR(255), tenant_id VARCHAR(255){scope_column})"
@@ -34,6 +40,8 @@ def test_upgrade_preserves_existing_scope_or_leaves_it_unknown(has_workspace):
         assert db.exec_driver_sql(
             "SELECT tenant_id, workspace_id FROM custom_components"
         ).one() == ("tenant", "original-workspace" if has_workspace else None)
+        transaction.rollback()
+    engine.dispose()
 
 
 def test_component_access_uses_stored_scope_and_legacy_owner():

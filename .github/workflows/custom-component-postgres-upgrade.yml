@@ -1,0 +1,50 @@
+name: Custom Components PostgreSQL upgrade
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/custom-component-postgres-upgrade.yml
+      - backend/alembic/versions/20261207_component_workspace.py
+      - backend/tests/test_custom_component_scope_migration.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atom-component-postgres-upgrade-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  component-postgres-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_DB: component_scope_test
+          POSTGRES_USER: component_test
+          POSTGRES_PASSWORD: component-local-test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U component_test -d component_scope_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install migration test dependencies
+        run: python -m pip install pytest alembic SQLAlchemy psycopg2-binary
+      - name: Verify both historical upgrade shapes
+        working-directory: backend
+        env:
+          ATOM_COMPONENT_SCOPE_MIGRATION_DB: postgresql+psycopg2://component_test:component-local-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/component_scope_test
+        run: >-
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -q
+          tests/test_custom_component_scope_migration.py
+          -k test_upgrade_preserves_existing_scope_or_leaves_it_unknown
