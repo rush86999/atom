@@ -179,6 +179,7 @@ cold-install target, not a measured guarantee.** See the
 | **Grant review** | A second business domain uses the same teaching, calculation, clarification and artifact mechanisms. |
 | **Workbook editing** | A tested 24-sheet workbook preserves identifiers and formulas through supported recalculation, export and restart/reopen. |
 | **Long-running assignment** | More than two hours waiting, real backend restarts, the same assignment resumes, completed source work is retained and one controlled effect is recorded. |
+| **Training coordination** | One assignment kept its checklist while waiting separately for a venue and an instructor. Controlled replies resumed it across five processes and produced one verified Word document. [Elapsed training evidence](docs/acceptance/evidence/training_repeated_elapsed_20261207/README.md). |
 | **Learn from conversations** | Review a persisted email thread, resolve referenced resources, confirm a lesson and apply it only in its accepted context. |
 
 The [demo guide](docs/demo/VERIFIED_WORKFLOWS.md) distinguishes reproducible
