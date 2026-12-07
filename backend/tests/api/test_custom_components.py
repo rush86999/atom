@@ -376,3 +376,21 @@ def test_manual_component_security_validation():
 
 
 # Total tests: 40
+
+
+def test_component_routes_bind_identity_to_auth_dependency():
+    """Caller identity comes from authentication on every component route."""
+    from fastapi.routing import APIRoute
+
+    from api.custom_components import get_current_user
+
+    routes = [
+        route for route in router.routes
+        if isinstance(route, APIRoute) and any(
+            dependency.call is get_current_user
+            for dependency in route.dependant.dependencies
+        )
+    ]
+    assert len(routes) == 10
+    for route in routes:
+        assert "user_id" not in {param.name for param in route.dependant.query_params}
