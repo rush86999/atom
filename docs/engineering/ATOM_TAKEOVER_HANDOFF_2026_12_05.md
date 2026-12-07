@@ -588,3 +588,11 @@ The legacy literal-default receipt case passed two public-route scenarios on mai
 - `pr1228-09168c168-on-2169e2e33.zsh`
 
 The older `-on-d6497a68d.zsh` guards reference the superseded base. The current guards retain exact PR heads and trusted required checks. The Compose guard also retains both persistence assertions. Post-merge runs for the sample squash are [CI](https://github.com/rush86999/atom/actions/runs/47571745177) and [Docker](https://github.com/rush86999/atom/actions/runs/47571745185).
+
+### Stock invoice draft reconciliation on December 7
+
+The confirmed-launch retry gap is resolved on main by [#1262](https://github.com/rush86999/atom/pull/1262). Keep [draft #1035](https://github.com/rush86999/atom/pull/1035) open as a reference while the separate account-owner delivery contract is resolved. On main `5eb98b879`, an expired reply wait creates a durable owner decision and retains its correlation and original timestamp. The draft additionally binds a notification to the selected account owner and records a delivery receipt, with recovery tests for a failed first attempt, a cancelled run, a lost actor scope, and an unverifiable link. Current in-app escalation is insufficient evidence that the selected account owner received a notice.
+
+The next engineering checkpoint is December 8 Toronto time. Trace the existing notification service and durable operation receipts, then determine how to implement and verify a scoped owner notice without importing the draft's parallel invoice launcher. Acceptance requires the correct bound owner, a verified receipt, replay and restart without duplicate notification, and refusal after cancellation or scope loss. Use a controlled delivery adapter for the first verification.
+
+The existing `NotificationService.send_workflow_notification` is a candidate for the in-app channel. It takes explicit recipient and scope plus a stable operation ID, verifies the committed row, and returns the original row on an exact replay. It has no external fan-out. Review the assignment-to-recipient binding and cancellation claim before connecting it to the escalation.
