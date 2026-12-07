@@ -1,5 +1,18 @@
 # Atom takeover handoff — December 5, 2026
 
+## December 7 merge and failback readback
+
+The following exact heads each passed 17 trusted checks. Their squash trees and sole parents matched the reviewed integration trees.
+
+| PR | Reviewed head | Main commit |
+| --- | --- | --- |
+| [#1256 cutover receipt](https://github.com/rush86999/atom/pull/1256) | `10517a707` | `a3d1e2a4c8` |
+| [#1257 elapsed procurement](https://github.com/rush86999/atom/pull/1257) | `72a2acc76` | `4961bde9b1` |
+| [#1258 invoice retry status](https://github.com/rush86999/atom/pull/1258) | `ef013869d` | `e4e3ee4352` |
+
+The first failback diagnostic ended at `failback_switch_stable_endpoint` with `NameError`. The original port was assigned inside the PITR helper and referenced inside the separate promotion helper. Its structural receipt records removal of the disposable container. The corrected source captures the original port inside promotion before the first endpoint switch. [Retry 47730625577](https://github.com/rush86999/atom/actions/runs/47730625577) is queued on `f0303c0e40282180f7582de4b475a8494edb581c`. Use that full SHA with the receipt verifier. The completed first run provides no running-API failback qualification.
+
+
 ## Controlled PostgreSQL failback follow-up
 
 [Hosted run 47711435826](https://github.com/rush86999/atom/actions/runs/47711435826) on `167d6194fc2c9250d504a185979fc233a478370f` is queued. The diagnostic reseeds a separate standby from the promoted instance, checks its replay position, stops the current writer, and switches the existing loopback endpoint back. It checks the same API process and principal, both earlier Canvas records, and a new write from a fresh reader. The test does not deploy infrastructure. Use `/private/tmp/atom-agent-cli/verify-controlled-failback-receipt.py` on the downloaded structural result and pass the full run SHA. It rejects receipts missing the six failback assertions or carrying a different source.
