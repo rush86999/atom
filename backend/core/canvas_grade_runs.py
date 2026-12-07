@@ -482,17 +482,38 @@ def fail_run(
     return run
 
 
+def interrupt_running_claim(
+    db: Session, run_id: str, fence: int, failure_code: str
+) -> bool:
+    """Release a stopped dry grader's exact claim, with one replay allowed."""
+    now = _utcnow()
+    replay = fence == 1
+    result = db.execute(
+        update(CanvasGradeRun)
+        .where(
+            CanvasGradeRun.id == run_id,
+            CanvasGradeRun.status == CanvasGradeRunStatus.RUNNING.value,
+            CanvasGradeRun.fence == fence,
+        )
+        .values(
+            status=(CanvasGradeRunStatus.PENDING.value if replay
+                    else CanvasGradeRunStatus.INTERRUPTED.value),
+            failure_code=None if replay else failure_code,
+            completed_at=None if replay else now,
+            updated_at=now,
+            **({"owner_metadata": None} if replay else {}),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
+
+
 def recover_interrupted_runs(db: Session) -> List[str]:
-    """Interrupt running runs whose recorded owner is VERIFIED dead.
+    """Requeue a dry grading run once after verified worker death.
 
-    ``owner_liveness`` is the sole authority. Its ``live`` and ``self``
-    verdicts belong to a worker that is still running, and ``unknown`` means
-    ownership could not be established; all of those are left exactly as they
-    are. Only ``dead`` (no such pid, or a confirmed pid reuse) is recovered.
-
-    Each update is still conditional on the status and fence observed in this
-    sweep, so a concurrently finishing run is not overwritten. The caller owns
-    the transaction and may commit the whole sweep at once.
+    A fresh claim increments the fence and checks the saved source and tests
+    again before running. After a second lost claim, retain the interrupted
+    outcome for review. Live, self-owned and unverifiable claims are untouched.
     """
     rows = db.execute(
         select(CanvasGradeRun).where(
@@ -500,29 +521,12 @@ def recover_interrupted_runs(db: Session) -> List[str]:
     ).scalars().all()
 
     recovered: List[str] = []
-    now = _utcnow()
     for run in rows:
         owner_state, _detail = execution_ownership.owner_liveness(
             {"owner": run.owner_metadata})
-        if owner_state != "dead":
-            continue
-
-        result = db.execute(
-            update(CanvasGradeRun)
-            .where(
-                CanvasGradeRun.id == run.id,
-                CanvasGradeRun.status == CanvasGradeRunStatus.RUNNING.value,
-                CanvasGradeRun.fence == run.fence,
-            )
-            .values(
-                status=CanvasGradeRunStatus.INTERRUPTED.value,
-                failure_code="worker_lost",
-                completed_at=now,
-                updated_at=now,
-            )
-            .execution_options(synchronize_session=False)
-        )
-        if result.rowcount == 1:
+        if owner_state == "dead" and interrupt_running_claim(
+            db, run.id, run.fence, "worker_lost"
+        ):
             recovered.append(run.id)
 
     return recovered
@@ -543,5 +547,6 @@ __all__ = [
     "fail_run",
     "get_run",
     "get_run_by_submission",
+    "interrupt_running_claim",
     "recover_interrupted_runs",
 ]

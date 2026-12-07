@@ -896,14 +896,18 @@ def grade_table(patched_db):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("recovery", [None, "crash", "shutdown"])
 async def test_grade_rpc_auth_same_uuid_digest_worker_and_exact_miss(
-    grade_table, monkeypatch
+    grade_table, monkeypatch, recovery
 ):
-    """One controlled RPC/worker integration path; the store is tested elsewhere."""
+    """The original RPC submission yields a single report, including after worker loss."""
+    import asyncio
     from unittest.mock import AsyncMock
 
-    from core.canvas_grade_runs import CanvasGradeRun
+    from core.canvas_grade_runs import CanvasGradeRun, claim_run
+    from core import canvas_grade_worker as worker
     from core.canvas_grade_worker import process_pending_grades_once
+    from core.execution_ownership import HOSTNAME
     from core.task_lifecycle import _approval_payload_hash
     from tools.mini_app_tool import mini_app_write_logic
 
@@ -986,6 +990,33 @@ async def test_grade_rpc_auth_same_uuid_digest_worker_and_exact_miss(
     )
     assert conflict["status"] == "conflict"
 
+    if recovery:
+        scope = dict(
+            app_id=app_id, user_id=owner, tenant_id=scope_tenant, workspace_id=scope_workspace,
+        )
+        owner_metadata = ({"pid": 99_999_999, "token": "lost-grade", "host": HOSTNAME}
+                          if recovery == "crash" else None)
+        with grade_table[1]() as db:
+            old_claim = claim_run(db, run_id, **scope, owner_metadata=owner_metadata)
+            assert old_claim.fence == 1
+            db.commit()
+        if recovery == "crash":
+            assert worker._recover_at_worker_start() == [run_id]
+        else:
+            stopping = asyncio.Event()
+            stopping.set()
+            monkeypatch.setattr(worker, "_worker_stop", stopping)
+            interrupted = AsyncMock(side_effect=asyncio.CancelledError)
+            monkeypatch.setattr("core.mini_app_service.run_tests", interrupted)
+            with pytest.raises(asyncio.CancelledError):
+                await worker._execute_claimed_run(run_id, scope, old_claim.fence)
+            interrupted.assert_awaited_once()
+        recovered = await action_registry.execute_action(
+            "mini_app_grade_status",
+            {"app_id": app_id, "submission_id": submission}, context,
+        )
+        assert recovered["run_id"] == run_id and recovered["status"] == "pending"
+
     # The worker executes and persists the exact grading report.
     report = {"passed": 1, "total": 1, "results": [{"passed": True}]}
     run_tests = AsyncMock(return_value=report)
@@ -995,6 +1026,8 @@ async def test_grade_rpc_auth_same_uuid_digest_worker_and_exact_miss(
     with grade_table[1]() as db:
         row = db.get(CanvasGradeRun, run_id)
         assert row.status == "completed" and row.report == report
+        assert row.fence == (2 if recovery else 1)
+        assert db.query(CanvasGradeRun).filter_by(app_id=app_id).count() == 1
 
     completed = await action_registry.execute_action(
         "mini_app_grade_status",

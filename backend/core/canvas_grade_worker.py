@@ -25,6 +25,7 @@ from core.canvas_grade_runs import (
     fail_run,
     get_run,
     get_run_by_submission,
+    interrupt_running_claim,
     recover_interrupted_runs,
 )
 
@@ -358,12 +359,15 @@ def _finish_run(
     *,
     report: Any = None,
     failure_code: Optional[str] = None,
+    shutting_down: bool = False,
 ) -> None:
     from core.database import get_db_session
 
     try:
         with get_db_session() as db:
-            if failure_code is None:
+            if shutting_down:
+                interrupt_running_claim(db, run_id, fence, FAILURE_WORKER_SHUTDOWN)
+            elif failure_code is None:
                 complete_run(db, run_id, **scope, fence=fence, report=report)
             else:
                 fail_run(
@@ -427,9 +431,10 @@ async def _execute_claimed_run(
             return
         _finish_run(run_id, scope, fence, report=report)
     except asyncio.CancelledError:
-        # Graceful shutdown: fence the run failed so a same-process lifespan
-        # restart does not strand it. Crash recovery marks it interrupted.
-        _finish_run(run_id, scope, fence, failure_code=FAILURE_WORKER_SHUTDOWN)
+        _finish_run(
+            run_id, scope, fence, failure_code=FAILURE_WORKER_SHUTDOWN,
+            shutting_down=_worker_stop is not None and _worker_stop.is_set(),
+        )
         raise
     except Exception as exc:  # noqa: BLE001
         logger.error("canvas grade execution failed for %s: %s", run_id, exc)
@@ -513,7 +518,7 @@ def _recover_at_worker_start() -> List[str]:
             if ids:
                 db.commit()
                 logger.info(
-                    "Canvas grading recovery marked %d interrupted run(s)", len(ids)
+                    "Canvas grading recovered %d lost worker claim(s)", len(ids)
                 )
             return ids
     except Exception as exc:  # noqa: BLE001 — startup must not block/fail
@@ -527,7 +532,7 @@ _worker_requested = False
 
 
 async def canvas_grade_worker_loop() -> None:
-    """Long-lived bounded-poll worker. First pass marks interrupted runs."""
+    """Long-lived bounded-poll worker. First pass recovers lost claims."""
     global _worker_task, _worker_requested, _worker_stop
     _worker_task = asyncio.current_task()
     if _worker_stop is None:
