@@ -1,0 +1,107 @@
+{
+  "source_commit": "2dab9c71f9d18c6b527a980044f9f8e943cdbcfc",
+  "coverage": "All 20 fenced Mermaid blocks detected by the reference inventory",
+  "semantic_accuracy_complete": false,
+  "diagrams": [
+    {
+      "location": ".github/workflows/README.md:22",
+      "graph_sha256_prefix": "776e0ede5750",
+      "svg_rendered": true
+    },
+    {
+      "location": ".github/workflows/README.md:116",
+      "graph_sha256_prefix": "03efadb3c7fd",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/agents/TRAINING_AND_GRADUATION.md:50",
+      "graph_sha256_prefix": "f8d26e9588ed",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/architecture/AGENT_MEMORY_UNIFICATION_PLAN.md:52",
+      "graph_sha256_prefix": "52349d1f5d90",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/architecture/API_REFERENCE.md:92",
+      "graph_sha256_prefix": "da60d4bd0ac2",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/architecture/API_REFERENCE.md:160",
+      "graph_sha256_prefix": "2881bfa86775",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/architecture/HARNESS_EVOLUTION.md:22",
+      "graph_sha256_prefix": "3aa3e4bdfe88",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/deployment/DEPLOYMENT_GUIDE.md:293",
+      "graph_sha256_prefix": "3b231c852e14",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/deployment/DEPLOYMENT_GUIDE.md:406",
+      "graph_sha256_prefix": "dc4007ed3b76",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/engineering/work_orders/SHARED_LESSON_REFERENCE_FRESHNESS_2026_12_02.md:33",
+      "graph_sha256_prefix": "e961c09e0476",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/engineering/work_orders/WORKFLOW_EVENT_RENEWAL_2026_11_28.md:273",
+      "graph_sha256_prefix": "87e159c8cac3",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/guides/ATOM_OFFICE_AUTOMATION_GUIDE.md:67",
+      "graph_sha256_prefix": "586238d6e1ca",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/operations/postgresql-production.md:57",
+      "graph_sha256_prefix": "589515969470",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/platform/architecture.md:28",
+      "graph_sha256_prefix": "75127656aca9",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/reference/ARCHITECTURE_DIAGRAMS.md:34",
+      "graph_sha256_prefix": "6720168ceb6f",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/reference/ARCHITECTURE_DIAGRAMS.md:723",
+      "graph_sha256_prefix": "97517a7d539a",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/reference/ARCHITECTURE_DIAGRAMS.md:762",
+      "graph_sha256_prefix": "f09ed7260ce7",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/reference/ARCHITECTURE_DIAGRAMS.md:781",
+      "graph_sha256_prefix": "cf8406820891",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/reference/ARCHITECTURE_DIAGRAMS.md:823",
+      "graph_sha256_prefix": "91b76e0bc4fb",
+      "svg_rendered": true
+    },
+    {
+      "location": "docs/testing/PROPERTY_TEST_DECISION_TREE.md:42",
+      "graph_sha256_prefix": "8ee4bbeeb04e",
+      "svg_rendered": true
+    }
+  ]
+}
