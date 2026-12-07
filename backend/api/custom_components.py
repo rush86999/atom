@@ -97,7 +97,6 @@ class RecordUsageRequest(BaseModel):
 @router.post("/create")
 async def create_component(
     request: CreateComponentRequest,
-    user_id: str = Query(..., description="User ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -124,9 +123,6 @@ async def create_component(
         - is_public: Share with other users
         - agent_id: Agent creating component (for governance check)
 
-    Query Parameters:
-        - user_id: Owner user ID
-
     Response:
         Created component data with ID, slug, and version
     """
@@ -134,7 +130,7 @@ async def create_component(
 
     try:
         result = service.create_component(
-            user_id=user_id,
+            user_id=current_user.id,
             name=request.name,
             html_content=request.html_content,
             css_content=request.css_content,
@@ -169,7 +165,6 @@ async def create_component(
 
 @router.get("")
 async def list_components(
-    user_id: Optional[str] = Query(None, description="User ID (for private components)"),
     category: Optional[str] = Query(None, description="Filter by category"),
     is_public: Optional[bool] = Query(None, description="Filter by public/private"),
     limit: int = Query(50, ge=1, le=100, description="Max results"),
@@ -182,7 +177,6 @@ async def list_components(
     Returns user's own components plus public components.
 
     Query Parameters:
-        - user_id: User ID (to include private components)
         - category: Filter by category
         - is_public: Filter by public/private
         - limit: Maximum results
@@ -192,7 +186,7 @@ async def list_components(
     """
     service = CustomComponentsService(db)
     result = service.list_components(
-        user_id=user_id,
+        user_id=current_user.id,
         category=category,
         is_public=is_public,
         limit=limit
@@ -207,7 +201,6 @@ async def list_components(
 @router.get("/{component_id}")
 async def get_component(
     component_id: str,
-    user_id: Optional[str] = Query(None, description="User ID for permission check"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -220,16 +213,13 @@ async def get_component(
     Path Parameters:
         - component_id: Component ID
 
-    Query Parameters:
-        - user_id: User ID (for permission check)
-
     Response:
         Full component data including code
     """
     service = CustomComponentsService(db)
     result = service.get_component(
         component_id=component_id,
-        user_id=user_id
+        user_id=current_user.id
     )
 
     if "error" in result:
@@ -248,7 +238,6 @@ async def get_component(
 @router.get("/by-slug/{slug}")
 async def get_component_by_slug(
     slug: str,
-    user_id: Optional[str] = Query(None, description="User ID for permission check"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -260,16 +249,13 @@ async def get_component_by_slug(
     Path Parameters:
         - slug: Component slug
 
-    Query Parameters:
-        - user_id: User ID (for permission check)
-
     Response:
         Full component data including code
     """
     service = CustomComponentsService(db)
     result = service.get_component(
         slug=slug,
-        user_id=user_id
+        user_id=current_user.id
     )
 
     if "error" in result:
@@ -289,7 +275,6 @@ async def get_component_by_slug(
 async def update_component(
     component_id: str,
     request: UpdateComponentRequest,
-    user_id: str = Query(..., description="User ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -302,9 +287,6 @@ async def update_component(
     Path Parameters:
         - component_id: Component to update
 
-    Query Parameters:
-        - user_id: User ID (must be owner)
-
     Request Body:
         Fields to update (same as create)
 
@@ -316,7 +298,7 @@ async def update_component(
     try:
         result = service.update_component(
             component_id=component_id,
-            user_id=user_id,
+            user_id=current_user.id,
             name=request.name,
             html_content=request.html_content,
             css_content=request.css_content,
@@ -366,7 +348,6 @@ async def update_component(
 @router.delete("/{component_id}")
 async def delete_component(
     component_id: str,
-    user_id: str = Query(..., description="User ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -378,16 +359,13 @@ async def delete_component(
     Path Parameters:
         - component_id: Component to delete
 
-    Query Parameters:
-        - user_id: User ID (must be owner)
-
     Response:
         Deletion confirmation
     """
     service = CustomComponentsService(db)
     result = service.delete_component(
         component_id=component_id,
-        user_id=user_id
+        user_id=current_user.id
     )
 
     if "error" in result:
@@ -406,7 +384,6 @@ async def delete_component(
 @router.get("/{component_id}/versions")
 async def get_component_versions(
     component_id: str,
-    user_id: str = Query(..., description="User ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -419,16 +396,13 @@ async def get_component_versions(
     Path Parameters:
         - component_id: Component ID
 
-    Query Parameters:
-        - user_id: User ID (must be owner)
-
     Response:
         List of versions with metadata
     """
     service = CustomComponentsService(db)
     result = service.get_component_versions(
         component_id=component_id,
-        user_id=user_id
+        user_id=current_user.id
     )
 
     if "error" in result:
@@ -444,7 +418,6 @@ async def get_component_versions(
 async def rollback_component(
     component_id: str,
     request: RollbackComponentRequest,
-    user_id: str = Query(..., description="User ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -456,9 +429,6 @@ async def rollback_component(
 
     Path Parameters:
         - component_id: Component to rollback
-
-    Query Parameters:
-        - user_id: User ID (must be owner)
 
     Request Body:
         - target_version: Version number to restore
@@ -472,7 +442,7 @@ async def rollback_component(
         result = service.rollback_component(
             component_id=component_id,
             target_version=request.target_version,
-            user_id=user_id
+            user_id=current_user.id
         )
     except ComponentVersionConflictError as e:
         raise router.conflict_error(
@@ -505,7 +475,6 @@ async def rollback_component(
 async def record_component_usage(
     component_id: str,
     request: RecordUsageRequest,
-    user_id: str = Query(..., description="User ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -516,9 +485,6 @@ async def record_component_usage(
 
     Path Parameters:
         - component_id: Component that was used
-
-    Query Parameters:
-        - user_id: User who rendered component
 
     Request Body:
         - canvas_id: Canvas where component was used
@@ -534,10 +500,13 @@ async def record_component_usage(
         Usage record confirmation
     """
     service = CustomComponentsService(db)
+    component = service.get_component(component_id=component_id, user_id=current_user.id)
+    if "error" in component:
+        raise router.not_found_error(resource="Component", resource_id=component_id)
     result = service.record_component_usage(
         component_id=component_id,
         canvas_id=request.canvas_id,
-        user_id=user_id,
+        user_id=current_user.id,
         session_id=request.session_id,
         agent_id=request.agent_id,
         props_passed=request.props_passed,
@@ -559,7 +528,6 @@ async def record_component_usage(
 @router.get("/{component_id}/stats")
 async def get_component_stats(
     component_id: str,
-    user_id: str = Query(..., description="User ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -572,16 +540,13 @@ async def get_component_stats(
     Path Parameters:
         - component_id: Component ID
 
-    Query Parameters:
-        - user_id: User ID (must be owner)
-
     Response:
         Usage statistics
     """
     service = CustomComponentsService(db)
     result = service.get_component_usage_stats(
         component_id=component_id,
-        user_id=user_id
+        user_id=current_user.id
     )
 
     if "error" in result:
