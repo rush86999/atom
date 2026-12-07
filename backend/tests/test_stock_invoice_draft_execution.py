@@ -14,6 +14,7 @@ import core.execution_state_manager as esm
 from core.invoice_launch_attachment import attach_reserved_invoice
 from core.canvas_email_service import EmailCanvasService
 from core.models import AuditLog, Canvas, Notification, User, Workspace
+from core.notification_service import NotificationService
 from tests.test_assignment_routes import route_env
 
 
@@ -21,14 +22,16 @@ from tests.test_assignment_routes import route_env
 @pytest.mark.parametrize("delivery", [
     "not_approved", "changed_invoice", "accepted_only", "verified_reply",
     "recorded_paid", "replacement_paid", "owner_attention",
-    "reply_expired", "review_expired", "recipient_revoked",
+    "reply_expired", "review_expired", "recipient_revoked", "notice_retry",
 ])
 async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
     route_env, monkeypatch, tmp_path, delivery,
 ):
     factory = route_env["factory"]
     identity = {"user_id": "lead-1", "workspace_id": "ws-1", "tenant_id": "tenant-1"}
-    owner_cases = ("owner_attention", "reply_expired", "review_expired", "recipient_revoked")
+    owner_cases = (
+        "owner_attention", "reply_expired", "review_expired", "recipient_revoked", "notice_retry",
+    )
     verified_delivery = delivery in (*owner_cases, "verified_reply", "recorded_paid", "replacement_paid")
 
     def assert_owner_notice(expected):
@@ -153,10 +156,32 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             await executor.execute(run_id)
             assert len(reply_probes) == 1
 
-            if delivery == "reply_expired":
+            if delivery in ("reply_expired", "notice_retry"):
                 now += timedelta(days=1, seconds=1)
-                await executor.execute(run_id)
-                await executor.execute(run_id)
+                if delivery == "notice_retry":
+                    failed_attempts = []
+
+                    async def unavailable_notice(self, **payload):
+                        failed_attempts.append(payload)
+                        return {"success": False, "error": "unavailable"}
+
+                    with monkeypatch.context() as failed_delivery:
+                        failed_delivery.setattr(
+                            NotificationService, "send_workflow_notification", unavailable_notice,
+                        )
+                        await executor.execute(run_id)
+                    assert len(failed_attempts) == 1
+                    assert failed_attempts[0]["user_id"] == "member-1"
+                    assert_owner_notice(0)
+                    restarted = type(executor)(executor.lifecycle, adapters=executor.adapters)
+                    await restarted.recover_ready_assignments()
+                    assert_owner_notice(1)
+                    with factory() as db:
+                        assert db.get(Notification, failed_attempts[0]["operation_id"])
+                    await restarted.recover_ready_assignments()
+                else:
+                    await executor.execute(run_id)
+                    await executor.execute(run_id)
                 expired = executor.lifecycle.get_task(run_id)["assignment"]
                 reply = next(step for step in expired["steps"] if step["step_id"] == "reply")
                 assert reply["waiting"]["event"] == "invoice_reply_expired"
