@@ -602,3 +602,7 @@ The recovery regression in [1267](https://github.com/rush86999/atom/pull/1267) p
 [#1266](https://github.com/rush86999/atom/pull/1266) documents the exact Outlook callback route and enrollment readback. Automatic live delivery remains contingent on an approved public HTTPS ingress and enrollment. The live test evidence remains scoped to the approved send, verified reply, and authenticated manual intake.
 
 The combined invoice tree passed 26 tests across execution, public receipts, separate-process launch recovery, and boot wiring. This local result is separate from the main-targeted hosted gates.
+
+### December 7 user and operator navigation check
+
+On main `5eb98b879`, a CommonMark parse of the 59 top-level Markdown pages in `docs/guides`, `docs/operations` and `docs/getting_started` resolved all 312 relative filesystem references, including 45 Markdown fragments. The check used tracked paths, explicit HTML anchors and heading slugs. External destinations, diagram rendering, command execution and semantic accuracy were outside this check. The full inventory refresh was interrupted because the partial checkout was retrieving unrelated missing Git objects. DOCS-REF-01 remains open.
