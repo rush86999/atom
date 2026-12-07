@@ -7,6 +7,7 @@ on both PostgreSQL (JSONB) and SQLite an unset JSON column can be a JSON
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -426,3 +427,59 @@ def test_recovery_requeues_a_verified_dead_owner_once(session):
     assert dead_row.failure_code == "worker_lost"
     assert dead_row.completed_at is not None
     assert recover_interrupted_runs(session) == []
+
+
+def test_reclaim_grade_after_a_separate_worker_exits(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'grade.db'}"
+    engine = create_engine(db_url)
+    Base.metadata.create_all(engine, tables=[CanvasGradeRun.__table__])
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    try:
+        with factory() as db:
+            run = _admit(db)
+            db.commit()
+            run_id = run.id
+
+        script = """
+import os
+import sys
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from core.canvas_grade_runs import claim_run
+
+with Session(create_engine(sys.argv[1])) as db:
+    claim_run(db, sys.argv[2], tenant_id="tenant-a", workspace_id="workspace-a",
+              user_id="user-a", app_id="app-a")
+    db.commit()
+os._exit(73)
+"""
+        child = subprocess.run(
+            [sys.executable, "-c", script, db_url, run_id],
+            cwd=BACKEND_DIR, capture_output=True, text=True, timeout=45,
+        )
+        assert child.returncode == 73, child.stdout + child.stderr
+
+        with factory() as db:
+            run = _in_scope(db, run_id)
+            assert run.status == CanvasGradeRunStatus.RUNNING.value
+            assert run.fence == 1
+            assert recover_interrupted_runs(db) == [run_id]
+            db.commit()
+
+        with factory() as db:
+            fresh = claim_run(db, run_id, **SCOPE)
+            assert fresh.fence == 2
+            assert fresh.source_digest == SOURCE_DIGEST
+            assert fresh.test_digest == TEST_DIGEST
+            report = {"passed": 1, "total": 1}
+            complete_run(db, run_id, **SCOPE, fence=fresh.fence, report=report)
+            db.commit()
+
+        with factory() as db:
+            original = _by_submission(db)
+            assert original.id == run_id
+            assert original.status == CanvasGradeRunStatus.COMPLETED.value
+            assert original.report == report
+            assert db.scalar(select(func.count()).select_from(CanvasGradeRun)) == 1
+    finally:
+        engine.dispose()
