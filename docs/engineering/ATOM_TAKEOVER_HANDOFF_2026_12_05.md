@@ -847,3 +847,11 @@ The merge preview matched the reviewed tree on `2cb960d9`. GitGuardian passed an
 ### Hosted Firecracker runner group correction
 
 Run `47969480962`, job `147151618379`, verified the pinned binary and kernel digests and successfully built Atom's guest root filesystem. The guest step stopped before the runtime ran because the hosted sudo policy required a password for the original user/group invocation. The next diagnostic commit `3821279348eb76812a909fb1644153fb464062c3` uses the verified privileged setup path only to drop to the runner UID/GID with the KVM supplementary group and no new privileges. It leaves device permissions unchanged. Run `47974831043` is queued. The prepared restart workflow uses the same invocation for both smoke and process-restart checks. Guest execution and durable state across a real guest restart remain open.
+
+### Current-main browser information wait
+
+The existing ordinary-browser scenario passed 31 stages and 200 assertions at `2cb960d92985f6074d19bbfa0d9da79ba90e782b`. Real login and onboarding preceded a task that asked for two facts. The same first question persisted across independent backend and frontend restarts. A partial answer left the missing fact outstanding, and the second question remained visible after reload. Blank and stale answers were refused. The final answer produced exactly one verified durable task, and the duplicate final answer caused no further effect. The test driver exited successfully and the three scratch listeners stopped.
+
+Only the provider responses were simulated. The browser, application services, public routes, governed tool invocation, Oracle verification, and persistence ran in the fresh scratch world. The Python 3.14 Playwright driver executable was unavailable, so the passing run used the installed Python 3.11 browser driver. Earlier setup failures remain separate. Live event enrollment, supplied real-model judgment, and multi-worker qualification remain open.
+
+The local packet is `/private/tmp/atom-wait-browser-verified.k4mKDe`. Its source readback reports the exact expected revision and zero dirty backend paths. The source and scenario SHA-256 values are retained with the packet; the raw captures, logs and scratch databases remain local.
