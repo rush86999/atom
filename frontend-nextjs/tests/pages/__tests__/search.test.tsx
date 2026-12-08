@@ -17,6 +17,16 @@ const okResponse = (body: any) => ({
   json: async () => body,
 });
 
+const headerValue = (init: any, name: string): string | null => {
+  const headers = init?.headers;
+  if (!headers) return null;
+  if (typeof headers.get === "function") return headers.get(name);
+  const key = Object.keys(headers).find(
+    (candidate) => candidate.toLowerCase() === name.toLowerCase()
+  );
+  return key ? headers[key] : null;
+};
+
 const RESULTS = [
   {
     id: "doc-1",
@@ -52,6 +62,7 @@ const mockFetch = jest.fn();
 describe("Search page (pages/search.tsx)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.localStorage.clear();
     (useRouter as jest.Mock).mockReturnValue({ push: mockPush });
     mockFetch.mockImplementation((url: string, opts?: any) => {
       if (url === "/api/lancedb-search/hybrid") {
@@ -119,15 +130,13 @@ describe("Search page (pages/search.tsx)", () => {
     await waitFor(() =>
       expect(mockFetch).toHaveBeenCalledWith(
         "/api/lancedb-search/hybrid",
-        expect.objectContaining({
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-        })
+        expect.objectContaining({ method: "POST" })
       )
     );
     const hybridCall = mockFetch.mock.calls.find(
       ([u]) => u === "/api/lancedb-search/hybrid"
     )!;
+    expect(headerValue(hybridCall[1], "Content-Type")).toBe("application/json");
     const body = JSON.parse((hybridCall[1] as any).body);
     expect(body.query).toBe("API documentation");
     expect(body.search_type).toBe("hybrid");
@@ -145,8 +154,46 @@ describe("Search page (pages/search.tsx)", () => {
     expect(screen.getByText("q3")).toBeInTheDocument();
 
     // Suggestions endpoint was hit for the partial query too
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/lancedb-search/suggestions?query=API%20documentation&limit=5"
+    expect(
+      mockFetch.mock.calls.some(
+        ([url]) =>
+          url === "/api/lancedb-search/suggestions?query=API%20documentation&limit=5"
+      )
+    ).toBe(true);
+  });
+
+  it("sends the signed-in session on both search and suggestion requests", async () => {
+    window.localStorage.setItem("auth_token", "synthetic-session-token");
+
+    render(<SearchPage />);
+
+    fireEvent.change(
+      screen.getByPlaceholderText("Search across documents, meetings, notes..."),
+      { target: { value: "project alpha" } }
+    );
+
+    await waitFor(() => {
+      const urls = mockFetch.mock.calls.map(([url]) => url);
+      expect(urls).toContain("/api/lancedb-search/hybrid");
+      expect(
+        urls.some((url) =>
+          String(url).startsWith("/api/lancedb-search/suggestions")
+        )
+      ).toBe(true);
+    });
+
+    const hybridCall = mockFetch.mock.calls.find(
+      ([url]) => url === "/api/lancedb-search/hybrid"
+    )!;
+    const suggestionCall = mockFetch.mock.calls.find(([url]) =>
+      String(url).startsWith("/api/lancedb-search/suggestions")
+    )!;
+
+    expect(headerValue(hybridCall[1], "Authorization")).toBe(
+      "Bearer synthetic-session-token"
+    );
+    expect(headerValue(suggestionCall[1], "Authorization")).toBe(
+      "Bearer synthetic-session-token"
     );
   });
 

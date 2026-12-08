@@ -9,6 +9,7 @@ import { Spinner } from "../components/ui/spinner";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Checkbox } from "../components/ui/checkbox";
 import { Slider } from "../components/ui/slider";
+import { authFetch } from "../lib/auth-headers";
 
 interface SearchResult {
   id: string;
@@ -85,7 +86,7 @@ const SearchPage: React.FC = () => {
 
   const fetchSuggestions = async (partialQuery: string) => {
     try {
-      const response = await fetch(
+      const response = await authFetch(
         `/api/lancedb-search/suggestions?query=${encodeURIComponent(partialQuery)}&limit=5`,
       );
       const data = await response.json();
@@ -105,7 +106,7 @@ const SearchPage: React.FC = () => {
     setError(null);
 
     try {
-      const response = await fetch("/api/lancedb-search/hybrid", {
+      const response = await authFetch("/api/lancedb-search/hybrid", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
