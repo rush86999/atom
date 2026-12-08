@@ -31,7 +31,7 @@ flowchart TD
 ```
 
 ### 1. Weakness Mining
-The service queries `agent_reasoning_steps` for executions with negative feedback (`feedback_score < 0`) or failed verifications (`verified == 'failed_verification'`). These failures are clustered by step type and action tool to isolate repeating model blindspots.
+The service queries `agent_reasoning_steps` for executions with negative feedback (`feedback_score < 0`) or failed verifications (`verified == 'failed_verification'`). The service groups failures by model family, step type, and action tool to identify repeated failures.
 
 ### 2. Harness Mutation
 Rather than global prompt changes, the engine proposes micro-patches targeted at specific failure categories:
