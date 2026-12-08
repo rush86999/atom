@@ -21,7 +21,10 @@ Soak tests are extended duration tests (1-4 hours) that validate system stabilit
 ### Quick Start
 
 ```bash
-# Run all soak tests
+# Run all soak tests from the repository root
+bash backend/tests/scripts/run_soak_tests.sh
+
+# Or run pytest directly
 cd backend
 pytest tests/soak/ -v
 
