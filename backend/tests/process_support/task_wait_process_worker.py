@@ -58,7 +58,16 @@ def _prepare_environment(scratch: Path) -> None:
     os.environ["PYTEST_CURRENT_TEST"] = "task_wait_process_worker"
     os.environ["SECRET_KEY"] = os.environ.get(
         "SECRET_KEY", "task-wait-process-recovery-test")
-    os.environ["DATABASE_URL"] = f"sqlite:///{scratch / 'routes.db'}"
+    postgres_url = os.environ.get("ATOM_TASK_WAIT_POSTGRES_URL")
+    if postgres_url:
+        from sqlalchemy.engine import make_url
+
+        url = make_url(postgres_url)
+        if (url.get_backend_name() != "postgresql" or url.host != "127.0.0.1"
+                or url.database != "atom_wait_overlap_test" or url.username != "fixture"
+                or url.query):
+            raise ValueError("Expected the disposable loopback wait overlap test database")
+    os.environ["DATABASE_URL"] = postgres_url or f"sqlite:///{scratch / 'routes.db'}"
     os.environ["ATOM_DATA_DIR"] = str(scratch / "data")
     os.environ["ATOM_LANCEDB_PATH"] = str(scratch / "lancedb")
     os.environ["ATOM_ASSIGNMENT_OUTBOX"] = str(scratch / "outbox.jsonl")
@@ -85,12 +94,17 @@ def _write_json(path: str, payload: dict) -> None:
 
 def _database():
     from core.database import SessionLocal, engine
-    from core.models import Base, User
+    from core.models import Base, Tenant, User, Workspace
 
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         user = db.get(User, "lead-1")
         if user is None:
+            if engine.dialect.name == "postgresql":
+                db.add(Tenant(id="tenant-1", name="Wait fixture", subdomain="wait-fixture"))
+                db.flush()
+                db.add(Workspace(id="ws-1", name="Wait fixture", tenant_id="tenant-1"))
+                db.flush()
             user = User(
                 id="lead-1", email="lead@example.com", hashed_password="x",
                 first_name="L", last_name="One", role="team_lead",
