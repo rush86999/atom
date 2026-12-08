@@ -823,3 +823,7 @@ Post-merge CI completed successfully on main `235d8b59` in [run 47957546965](htt
 ### Firecracker guide merged
 
 [#1286](https://github.com/rush86999/atom/pull/1286) merged at `f998470c574d62c1f72ba2b7baa72cb7e87880d4` after all 17 required checks passed on `0c9870a50`. The squash had sole parent `235d8b59` and the reviewed tree `8c959efb0a0cee5773fff745d948df51e2cf4bd4`. The other seven reviewed patches matched byte for byte when projected onto the new main. Their updated guards end in `-on-f998470c.zsh` under `/private/tmp/atom-agent-cli/`. The real guest diagnostic remains a separate branch and run.
+
+### Mini-app guest restart fixture
+
+The scratch opt-in test is `/private/tmp/atom-firecracker-boot.vS11TK/test_mini_app_firecracker_restart.py`. It registers a synthetic owner, saves a fixed controller, publishes and installs through the public API, and invokes the installed Canvas RPC before and after a real API process restart. It requires a persisted counter and separate Firecracker VM identities from separate API processes. A separate local calibration of the same API scenario using a simulated runtime passed in 23.31 seconds. The first local attempt failed at loopback bind permissions and the isolated retry passed. Log: `/private/tmp/atom-invoice-review-main.nnoLWk/pytest-firecracker-restart-fixture-loopback.log`. Retain the original record-only test's execution tripwire. The live guest smoke is still queued, so the prepared restart fixture supplies no live runtime or browser evidence yet.
