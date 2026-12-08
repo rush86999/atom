@@ -1,0 +1,62 @@
+name: Assignment sustained PostgreSQL diagnostic
+on:
+  push:
+    branches: [codex/assignment-postgres-sustained-auth-20261208]
+permissions:
+  contents: read
+jobs:
+  assignment-episode-postgres16:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: atom_assignment_sustained
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d atom_assignment_sustained"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Preflight paired signed assignments on PostgreSQL
+        env:
+          TESTING: '0'
+          ATOM_PROBE_DURATION_SECONDS: '30'
+          PYTHONDONTWRITEBYTECODE: '1'
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS: '1'
+          ATOM_EPISODE_POSTGRES_URL: postgresql+psycopg2://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/atom_assignment_sustained
+        run: |
+          set -o pipefail
+          export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          export DATABASE_URL="$ATOM_EPISODE_POSTGRES_URL"
+          export ATOM_EPISODE_PROBE_ROOT="$RUNNER_TEMP/assignment-episode-proof"
+          export ATOM_ASSIGNMENT_INTERNAL_FIXTURE_ROOT="$ATOM_EPISODE_PROBE_ROOT"
+          export ATOM_OFFICE_DIR="$ATOM_EPISODE_PROBE_ROOT/office"
+          export ATOM_DATA_DIR="$ATOM_EPISODE_PROBE_ROOT/data"
+          export ATOM_LANCEDB_PATH="$ATOM_EPISODE_PROBE_ROOT/lance"
+          export LANCEDB_URI="$ATOM_LANCEDB_PATH"
+          mkdir -p "$ATOM_EPISODE_PROBE_ROOT"
+          git rev-parse HEAD > "$ATOM_EPISODE_PROBE_ROOT/source.txt"
+          python -u .github/scripts/assignment_postgres_sustained_auth.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: assignment-postgres16-sustained
+          path: |
+            ${{ runner.temp }}/assignment-episode-proof/source.txt
+            ${{ runner.temp }}/assignment-episode-proof/proof.json
+          retention-days: 14
