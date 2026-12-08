@@ -171,8 +171,8 @@ flowchart TD
   F --> D[Original dispatch admission and marker]
   D --> M[Model distillation when eligible and enabled]
   D --> L[Local fallback or skipped distillation]
-  M --> L
-  M --> J[Conditional learning journal and sealed child proof]
+  M -->|Fallback or skipped| L
+  M -->|Distilled lesson| J[Conditional learning journal and sealed child proof]
   L --> J
 ```
 
