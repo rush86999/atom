@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from core.database import get_db
+from core.execution_state_manager import frozen_execution_identity
 from core.models import User
 from core.rbac_service import Permission, RBACService
 from core.security_dependencies import require_permission
@@ -3390,17 +3391,337 @@ def _export_completion_contract(
     }
 
 
+_EVENT_ADMISSION_CONTEXT_KEY = "_atom_event_admission"
+_EVENT_STEP_COMPLETED = "COMPLETED"
+_EVENT_TRIGGER_METHOD = "durable_event_admission"
+_EVENT_CONNECTOR_METHOD = "service_registry"
+_EVENT_PROVIDER_BOOLEAN_KEYS = ("provider_accepted", "effect_uncertain")
+
+
+def _event_refusal(error: str, message: str, **detail: Any) -> None:
+    raise HTTPException(status_code=409, detail={
+        "error": error,
+        "message": message,
+        **detail,
+    })
+
+
+def _event_json(value: Any) -> Any:
+    """Parse a durable JSON column without changing decoded values."""
+    if isinstance(value, str):
+        return _safe_json(value)
+    return value if value is not None else {}
+
+
+def _event_admission_from_context(context: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(context, dict):
+        return None
+    admission = context.get(_EVENT_ADMISSION_CONTEXT_KEY)
+    return admission if isinstance(admission, dict) else None
+
+
+def _event_provider_outcomes(
+        steps: Dict[str, Any], node_by_id: Dict[str, Dict[str, Any]],
+) -> Dict[str, Dict[str, bool]]:
+    """Return immediate typed booleans keyed by their exact connector step."""
+    outcomes: Dict[str, Dict[str, bool]] = {}
+    for step_id, entry in steps.items():
+        envelope = entry.get("output") if isinstance(entry, dict) else None
+        if (not isinstance(envelope, dict)
+                or envelope.get("execution_method") != _EVENT_CONNECTOR_METHOD):
+            continue
+        config = node_by_id[step_id].get("config")
+        config = config if isinstance(config, dict) else {}
+        if (str(envelope.get("service") or "").strip()
+                != str(config.get("service") or "").strip()
+                or str(envelope.get("action") or "").strip()
+                != str(config.get("action") or "").strip()):
+            _event_refusal(
+                "event_step_mismatch",
+                "a connector receipt does not match the frozen snapshot step",
+                step_id=step_id,
+            )
+        result = envelope.get("result")
+        if isinstance(result, dict):
+            step_outcomes = {
+                key: result[key]
+                for key in _EVENT_PROVIDER_BOOLEAN_KEYS
+                if isinstance(result.get(key), bool)
+            }
+            if step_outcomes:
+                outcomes[step_id] = step_outcomes
+    return outcomes
+
+
+def _export_event_receipt_contract(row: Any) -> Dict[str, Any]:
+    """Validate one completed durable ``evt_`` run against its frozen receipt.
+
+    Event executions persist their executed graph in
+    ``context._atom_event_admission`` (the same material the engine launches),
+    not in a compiled SQL ``Workflow.configuration``. This contract therefore
+    reads only the durable receipt, verifies that the receipt, row and frozen
+    scope describe the same execution, and returns a bounded projection.
+    """
+    if str(row.status or "").lower() != "completed":
+        _event_refusal(
+            "execution_not_completed",
+            "only a completed execution has a downloadable receipt",
+            status=str(row.status or "unknown"),
+        )
+    if row.error:
+        _event_refusal(
+            "execution_has_error",
+            "the execution recorded an error; no successful receipt is "
+            "available",
+        )
+
+    context = _event_json(row.context)
+    admission = _event_admission_from_context(context)
+    if admission is None:
+        _event_refusal(
+            "event_receipt_unavailable",
+            "the completed event run has no durable frozen receipt; "
+            "no receipt document is offered",
+        )
+
+    execution_id = str(row.execution_id or "").strip()
+    workflow_id = str(row.workflow_id or "").strip()
+    identity = frozen_execution_identity(_event_json(row.input_data))
+    if not isinstance(identity, dict):
+        identity = {}
+    receipt_identity = {
+        "execution_id": execution_id,
+        "workflow_id": workflow_id,
+        "owner_id": str(identity.get("user_id") or "").strip(),
+        "tenant_id": str(identity.get("tenant_id") or "").strip(),
+        "workspace_id": str(identity.get("workspace_id") or "").strip(),
+    }
+    if (not execution_id or not workflow_id
+            or not receipt_identity["owner_id"]
+            or not receipt_identity["tenant_id"]
+            or not receipt_identity["workspace_id"]
+            or any(
+                str(admission.get(key) or "").strip() != value
+                for key, value in receipt_identity.items())):
+        _event_refusal(
+            "event_receipt_mismatch",
+            "the durable receipt does not name this exact execution, "
+            "owner, workflow and frozen execution scope",
+        )
+    row_owner_id = str(row.owner_id or row.user_id or "").strip()
+    if row_owner_id and row_owner_id != receipt_identity["owner_id"]:
+        _event_refusal(
+            "event_receipt_mismatch",
+            "the frozen execution owner differs from the execution owner",
+        )
+    row_tenant_id = str(getattr(row, "tenant_id", None) or "").strip()
+    if row_tenant_id and row_tenant_id != receipt_identity["tenant_id"]:
+        _event_refusal(
+            "event_receipt_mismatch",
+            "the frozen execution tenant differs from the execution tenant",
+        )
+    row_workspace_id = str(getattr(row, "workspace_id", None) or "").strip()
+    if (row_workspace_id
+            and row_workspace_id != receipt_identity["workspace_id"]):
+        _event_refusal(
+            "event_receipt_mismatch",
+            "the frozen execution workspace differs from the execution "
+            "workspace",
+        )
+
+    snapshot = admission.get("workflow_snapshot")
+    if not isinstance(snapshot, dict):
+        _event_refusal(
+            "event_snapshot_mismatch",
+            "the durable receipt has no frozen workflow snapshot",
+        )
+    nodes = snapshot.get("nodes")
+    if not isinstance(nodes, list) or not nodes:
+        _event_refusal(
+            "event_snapshot_mismatch",
+            "the frozen workflow snapshot has no node contract",
+        )
+    node_by_id: Dict[str, Dict[str, Any]] = {}
+    for node in nodes:
+        if not isinstance(node, dict):
+            _event_refusal(
+                "event_snapshot_mismatch",
+                "the frozen workflow snapshot contains a malformed node",
+            )
+        node_id = str(node.get("id") or "").strip()
+        if not node_id or node_id in node_by_id:
+            _event_refusal(
+                "event_snapshot_mismatch",
+                "the frozen workflow snapshot has a missing or duplicate "
+                "node identity",
+            )
+        node_by_id[node_id] = node
+
+    root_id = str(admission.get("subscription_id") or "").strip()
+    root = node_by_id.get(root_id)
+    if root is None or str(root.get("type") or "") != "trigger":
+        _event_refusal(
+            "event_snapshot_mismatch",
+            "the admitted trigger is not the frozen snapshot's trigger node",
+        )
+    config = root.get("config")
+    binding = config.get("event_subscription") if isinstance(
+        config, dict) else None
+    if not isinstance(binding, dict) or binding.get("enabled") is not True:
+        _event_refusal(
+            "event_snapshot_mismatch",
+            "the admitted trigger binding is not enabled in the frozen "
+            "snapshot",
+        )
+    for key in ("connection_id", "source", "event_type"):
+        expected = str(admission.get(key) or "").strip()
+        actual = str(binding.get(key) or "").strip()
+        if not expected or actual != expected:
+            _event_refusal(
+                "event_snapshot_mismatch",
+                "the admitted trigger binding differs from the frozen snapshot",
+            )
+    connections = snapshot.get("connections")
+    if connections is None:
+        connections = []
+    if not isinstance(connections, list):
+        _event_refusal(
+            "event_snapshot_mismatch",
+            "the frozen workflow snapshot has no connection contract",
+        )
+    if any(
+            isinstance(connection, dict)
+            and str(connection.get("target") or "").strip() == root_id
+            for connection in connections):
+        _event_refusal(
+            "event_snapshot_mismatch",
+            "the admitted trigger is not a root of the frozen snapshot graph",
+        )
+
+    for key in ("id", "workflow_id"):
+        value = snapshot.get(key)
+        if value not in (None, "") and str(value) != workflow_id:
+            _event_refusal(
+                "event_snapshot_mismatch",
+                "the frozen snapshot names a different workflow",
+            )
+
+    raw_steps = _event_json(row.steps)
+    if not isinstance(raw_steps, dict) or not raw_steps:
+        _event_refusal(
+            "event_steps_missing",
+            "the completed event run has no durable step receipts",
+        )
+    steps: List[Dict[str, str]] = []
+    for raw_step_id, entry in raw_steps.items():
+        step_id = str(raw_step_id or "").strip()
+        if not step_id or step_id not in node_by_id:
+            _event_refusal(
+                "event_step_unknown",
+                "the durable steps contain a step outside the frozen snapshot",
+                step_ids=[step_id] if step_id else [],
+            )
+        if not isinstance(entry, dict):
+            _event_refusal(
+                "event_steps_malformed",
+                "a durable step receipt is not an object",
+                step_id=step_id,
+            )
+        status = str(entry.get("status") or "").strip().upper()
+        if status != _EVENT_STEP_COMPLETED:
+            _event_refusal(
+                "event_trigger_not_successful"
+                if step_id == root_id else "event_step_not_completed",
+                "a durable step did not complete successfully",
+                step_id=step_id,
+                step_status=status or "missing",
+            )
+        if not isinstance(entry.get("output"), dict):
+            _event_refusal(
+                "event_steps_malformed",
+                "a durable step has no output envelope",
+                step_id=step_id,
+            )
+        steps.append({"step_id": step_id, "status": status.lower()})
+
+    root_entry = raw_steps.get(root_id)
+    if not isinstance(root_entry, dict):
+        _event_refusal(
+            "event_trigger_not_recorded",
+            "the admitted trigger root has no recorded step receipt",
+            step_id=root_id,
+        )
+    root_output = root_entry.get("output")
+    if (not isinstance(root_output, dict)
+            or root_output.get("execution_method") != _EVENT_TRIGGER_METHOD):
+        _event_refusal(
+            "event_trigger_marker_mismatch",
+            "the admitted trigger root is not the frozen durable admission "
+            "step",
+            step_id=root_id,
+        )
+
+    try:
+        snapshot_digest = _workflow_revision(snapshot)
+    except Exception:  # noqa: BLE001 — malformed snapshot is refused
+        _event_refusal(
+            "event_snapshot_mismatch",
+            "the frozen workflow snapshot is not digestible",
+        )
+
+    return {
+        "snapshot_digest": snapshot_digest,
+        "triggered_root": root_id,
+        "steps": steps,
+        "provider_outcomes": _event_provider_outcomes(raw_steps, node_by_id),
+    }
+
+
+def _export_attachment(document: Dict[str, Any], workflow_id: Any,
+                       execution_id: Any) -> Response:
+    """Return the deterministic read-only attachment shared by both exports."""
+    body = (json.dumps(
+        document, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
+    digest = hashlib.sha256(body).hexdigest()
+    filename = (
+        "workflow-"
+        + _export_token(workflow_id, "workflow")
+        + "-execution-"
+        + _export_token(execution_id, "execution")
+        + ".json"
+    )
+    return Response(
+        content=body,
+        media_type="application/json; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Length": str(len(body)),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "ETag": f'"sha256:{digest}"',
+        },
+    )
+
+
 @router.get("/workflows/executions/{execution_id}/export")
 async def export_execution_result(
     execution_id: str,
     user: User = Depends(require_permission(Permission.WORKFLOW_VIEW)),
     db: Session = Depends(get_db),
 ):
-    """Download one completed execution's final results as a JSON document.
+    """Download one completed execution's bounded result or event receipt.
+
+    Compiled executions return ``atom.workflow.execution-result.v1``.
+    Completed durable ``evt_`` executions return the separate
+    ``atom.workflow.event-run-receipt.v1`` document, because their executed
+    graph is frozen in ``context._atom_event_admission`` rather than a
+    compiled SQL workflow configuration.
 
     This is a read-only projection of the fresh durable row. It never executes,
     forks, resumes, promotes or schedules anything, and it never exposes the
-    stored context blob, filesystem paths or credentials.
+    stored context blob, raw graph/config, event payload, step outputs,
+    filesystem paths or credentials.
     """
     from core.models import WorkflowExecution as WorkflowExecutionRow
 
@@ -3424,6 +3745,32 @@ async def export_execution_result(
             # authority; do not fall back to a workspace/global grant.
             raise HTTPException(status_code=404, detail="Execution not found")
 
+    def iso(value):
+        return value.isoformat() if value is not None else None
+
+    if str(execution_id or "").startswith("evt_"):
+        event_contract = _export_event_receipt_contract(row)
+        document = {
+            "schema": "atom.workflow.event-run-receipt.v1",
+            "execution": {
+                "execution_id": row.execution_id,
+                "workflow_id": row.workflow_id,
+                "status": str(row.status or "").lower(),
+                "created_at": iso(row.created_at),
+                "completed_at": iso(row.completed_at),
+            },
+            "workflow": {
+                "workflow_id": row.workflow_id,
+                "snapshot_digest": event_contract["snapshot_digest"],
+            },
+            "triggered_root": event_contract["triggered_root"],
+            "steps": event_contract["steps"],
+        }
+        if event_contract["provider_outcomes"]:
+            document["provider_outcomes"] = event_contract["provider_outcomes"]
+        return _export_attachment(
+            document, row.workflow_id, row.execution_id)
+
     contract = _export_completion_contract(db, row)
     outputs = contract["outputs"]
     steps = contract["steps"]
@@ -3434,9 +3781,6 @@ async def export_execution_result(
     executor_agent_id = (
         generation.get("requested_executor_agent_id")
         if isinstance(generation, dict) else None)
-
-    def iso(value):
-        return value.isoformat() if value is not None else None
 
     document = {
         "schema": "atom.workflow.execution-result.v1",
@@ -3471,28 +3815,7 @@ async def export_execution_result(
             "executor_agent_id": executor_agent_id,
         },
     }
-    body = (json.dumps(
-        document, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
-    ).encode("utf-8")
-    digest = hashlib.sha256(body).hexdigest()
-    filename = (
-        "workflow-"
-        + _export_token(row.workflow_id, "workflow")
-        + "-execution-"
-        + _export_token(row.execution_id, "execution")
-        + ".json"
-    )
-    return Response(
-        content=body,
-        media_type="application/json; charset=utf-8",
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "Content-Length": str(len(body)),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "ETag": f'"sha256:{digest}"',
-        },
-    )
+    return _export_attachment(document, row.workflow_id, row.execution_id)
 
 
 # Scheduling Endpoints
