@@ -5592,23 +5592,8 @@ async def answer_agent_job_information_wait(
     )
 
 
-@router.get("/{agent_id}/jobs/{job_id}")
-async def read_agent_job(
-    agent_id: str,
-    job_id: str,
-    user: User = Depends(require_permission(Permission.AGENT_RUN)),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Read one admitted job's current state for its own actor.
-
-    This is a pure read: it never claims the job, settles a wait, dispatches a
-    continuation or invokes a model.  The exact admitted actor, job, agent,
-    execution and frozen workspace/tenant are re-verified from durable rows;
-    a peer, a wrong scope or a forged/legacy identity resolves as not found.
-    Only status/outcome/next action, the exact currently-open question, a
-    pending action-approval presence flag and the public result are projected.
-    """
+def _load_owned_agent_job(db: Session, current_user: User, agent_id: str, job_id: str):
+    """Resolve the exact job and its current admitted owner."""
     bind = db.get_bind()
     job = db.get(AgentJob, str(job_id))
     if job is None or str(job.agent_id or "") != str(agent_id):
@@ -5665,6 +5650,133 @@ async def read_agent_job(
     if namespace is None or not _job_read_scope_allows(
             persisted, namespace):
         raise HTTPException(status_code=404, detail="Agent job not found")
+    return job, persisted, payload, namespace, execution_id
+
+
+class AgentInformationCancellation(BaseModel):
+    correlation_id: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/{agent_id}/jobs/{job_id}/cancel")
+async def cancel_agent_job_information_wait(
+    agent_id: str,
+    job_id: str,
+    cancellation: AgentInformationCancellation,
+    user: User = Depends(require_permission(Permission.AGENT_RUN)),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Cancel exactly the admitted actor's unanswered information wait."""
+    from core.models import AgentExecution
+
+    job, actor, payload, namespace, execution_id = _load_owned_agent_job(
+        db, current_user, agent_id, job_id)
+    response = {"agent_id": agent_id, "job_id": job_id, "job_status": "cancelled"}
+    if (
+        job.status == "cancelled"
+        and payload.get("cancelled_wait_correlation_id") == cancellation.correlation_id
+    ):
+        return router.success_response(data=response)
+
+    wait = _public_information_wait(
+        payload, bind=db.get_bind(), job_id=job_id, agent_id=agent_id,
+        execution_id=execution_id, namespace=namespace)
+    if (job.status not in _JOB_WAITING_STATUSES or not wait or not wait["can_answer"]
+            or wait["correlation_id"] != cancellation.correlation_id):
+        raise HTTPException(status_code=409, detail="This information wait changed")
+
+    loaded = _load_wait_record(db, wait["id"])
+    if loaded is None:
+        raise HTTPException(status_code=409, detail="This information wait changed")
+    action, snapshot_sql_null, params_sql_null = loaded
+    snapshot = action.context_snapshot if isinstance(action.context_snapshot, dict) else {}
+    binding = _wait_snapshot_binding(snapshot)
+    if any(str(binding.get(key) or "") != value for key, value in (
+        ("job_id", job_id), ("agent_id", agent_id), ("execution_id", execution_id),
+        ("actor_id", str(actor.id)), ("correlation_id", cancellation.correlation_id),
+        ("workspace_id", str(namespace.get("workspace_id") or "")),
+        ("tenant_id", str(namespace.get("tenant_id") or "")),
+    )) or any(
+        value is not None and str(value) != str(expected)
+        for value, expected in (
+            (action.workspace_id, namespace.get("workspace_id")),
+            (action.tenant_id, namespace.get("tenant_id")),
+            (action.user_id, actor.id),
+        )
+    ):
+        raise HTTPException(status_code=409, detail="This information wait changed")
+    authority = _wait_actor_authority_condition(snapshot)
+    if authority is None:
+        raise HTTPException(status_code=403, detail="Not authorized to cancel this wait")
+    material = _wait_record_material(
+        action, context_snapshot_sql_null=snapshot_sql_null, params_sql_null=params_sql_null)
+    ended_at = datetime.datetime.now(timezone.utc)
+    raw_summary = job.result_summary
+    raw_status = job.status
+    payload.update({
+        "finished": True,
+        "waiting": False,
+        "status": "cancelled",
+        "outcome": "cancelled",
+        "reason": "information_wait_cancelled",
+        "next_action": "none",
+        "requires_reconciliation": False,
+        "cancelled_wait_correlation_id": cancellation.correlation_id,
+    })
+    try:
+        decision = db.execute(
+            update(HITLAction)
+            .where(*_wait_record_cas_conditions(material), authority)
+            .values(status=HITLActionStatus.REJECTED.value, reviewed_by=str(actor.id),
+                    reviewed_at=ended_at, user_feedback="Information wait cancelled"))
+        if decision.rowcount != 1:
+            raise HTTPException(status_code=409, detail="This information wait changed")
+        cancelled = db.execute(
+            update(AgentJob)
+            .where(AgentJob.id == job_id, AgentJob.agent_id == agent_id,
+                   AgentJob.status == raw_status, AgentJob.result_summary == raw_summary,
+                   authority)
+            .values(status="cancelled", end_time=ended_at,
+                    result_summary=json.dumps(payload, sort_keys=True)))
+        if cancelled.rowcount != 1:
+            raise HTTPException(status_code=409, detail="This information wait changed")
+        execution = db.execute(
+            update(AgentExecution)
+            .where(AgentExecution.id == execution_id, AgentExecution.agent_id == agent_id,
+                   AgentExecution.workspace_id == namespace["workspace_id"],
+                   AgentExecution.tenant_id == namespace["tenant_id"],
+                   AgentExecution.status == "waiting", authority)
+            .values(status="cancelled", completed_at=ended_at))
+        if execution.rowcount != 1:
+            raise HTTPException(status_code=409, detail="This information wait changed")
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return router.success_response(data=response)
+
+
+@router.get("/{agent_id}/jobs/{job_id}")
+async def read_agent_job(
+    agent_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.AGENT_RUN)),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Read one admitted job's current state for its own actor.
+
+    This is a pure read: it never claims the job, settles a wait, dispatches a
+    continuation or invokes a model.  The exact admitted actor, job, agent,
+    execution and frozen workspace/tenant are re-verified from durable rows;
+    a peer, a wrong scope or a forged/legacy identity resolves as not found.
+    Only status/outcome/next action, the exact currently-open question, a
+    pending action-approval presence flag and the public result are projected.
+    """
+    job, persisted, payload, namespace, execution_id = _load_owned_agent_job(
+        db, current_user, agent_id, job_id)
+    bind = db.get_bind()
+    actor_id = str(persisted.id)
 
     projection = _job_outcome_projection(job_id, bind)
     if projection is None:

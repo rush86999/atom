@@ -157,6 +157,36 @@ describe("AgentJobWaitPanel", () => {
     jest.resetAllMocks();
   });
 
+  test("cancels the exact current job and reads back its terminal state", async () => {
+    const user = userEvent.setup();
+    const confirm = jest.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      fetchMock
+        .mockImplementationOnce(() => jsonResponse(waitingJob("wait-1", "What title?", "corr-1")))
+        .mockImplementationOnce(() => jsonResponse({ job_status: "cancelled" }))
+        .mockImplementationOnce(() => jsonResponse({
+          ...runningJob(),
+          job_status: "cancelled",
+          outcome: "cancelled",
+          next_action: "none",
+        }));
+
+      render(<AgentJobWaitPanel agentId="a1" jobId="job-1" />);
+      const cancel = await screen.findByRole("button", { name: "Cancel job" });
+      await user.click(cancel);
+      expect(postCalls(fetchMock)).toHaveLength(0);
+
+      await user.click(cancel);
+      expect(await screen.findByText("This job was cancelled. No further work was started.")).toBeInTheDocument();
+      const [[url, init]] = postCalls(fetchMock);
+      expect(url).toMatch(/\/api\/agents\/a1\/jobs\/job-1\/cancel$/);
+      expect(JSON.parse(init.body)).toEqual({ correlation_id: "corr-1" });
+      expect(screen.queryByRole("button", { name: "Send answer" })).not.toBeInTheDocument();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   test("answers the exact wait, shows the second question, then the durable result", async () => {
     const user = userEvent.setup();
     fetchMock

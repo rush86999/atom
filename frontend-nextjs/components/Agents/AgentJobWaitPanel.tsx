@@ -574,6 +574,43 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
     }
   }, [agentId, jobId, answer, selectedSource, submitting, apply]);
 
+  const cancelWait = useCallback(async () => {
+    const wait = jobRef.current?.wait;
+    if (!wait?.can_answer || !wait.correlation_id || submittingRef.current) return;
+    if (!window.confirm("Cancel this waiting job? It will stop waiting for an answer.")) return;
+    const key = jobKeyRef.current;
+    const generation = generationRef.current;
+    const isCurrent = () => jobKeyRef.current === key && generationRef.current === generation;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const url = `${API_BASE}/api/agents/${encodeURIComponent(agentId)}/jobs/${encodeURIComponent(jobId)}/cancel`;
+      const headers = await requestHeaders(url);
+      if (!isCurrent()) return;
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ correlation_id: wait.correlation_id }),
+      });
+      if (!isCurrent()) return;
+      await loadRef.current?.();
+      if (isCurrent() && !res.ok) {
+        setError("Cancellation could not be confirmed. Check the current job state.");
+      }
+    } catch {
+      if (!isCurrent()) return;
+      await loadRef.current?.();
+      if (isCurrent()) setError("Cancellation could not be confirmed. Check the current job state.");
+    } finally {
+      if (isCurrent()) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
+    }
+  }, [agentId, jobId]);
+
   if (!agentId || !jobId) return null;
 
   const waitingStatus = Boolean(
@@ -802,6 +839,9 @@ export default function AgentJobWaitPanel({ agentId, jobId, onForget, onMessage 
                 disabled={submitting || (!answer.trim() && !selectedSource)}
               >
                 {submitting ? "Sending…" : "Send answer"}
+              </Button>
+              <Button variant="outline" onClick={cancelWait} disabled={submitting}>
+                Cancel job
               </Button>
             </div>
           ) : deadlinePassed ? null : (

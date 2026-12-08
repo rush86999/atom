@@ -2365,6 +2365,48 @@ def _run_scenario(args: argparse.Namespace) -> int:
                 }, details={"capture_has_messages": shim_capture_path.exists()})
                 _screenshot(page, out, "01_first_question.png")
 
+                if args.cancel_wait:
+                    page.once("dialog", lambda dialog: dialog.accept())
+                    page.get_by_role("button", name="Cancel job", exact=True).click()
+                    page.get_by_text(
+                        "This job was cancelled. No further work was started."
+                    ).wait_for(timeout=30000)
+                    cancelled = _read_job(api, fixture["agent_id"], job_id)["data"]
+                    page.reload(wait_until="domcontentloaded")
+                    page.get_by_text(
+                        "This job was cancelled. No further work was started."
+                    ).wait_for(timeout=60000)
+                    late = api.post(
+                        f"/api/agents/{fixture['agent_id']}/jobs/{job_id}/answer",
+                        json={"answer": "Late fixture answer",
+                              "correlation_id": wait1["correlation_id"]},
+                    )
+                    durable = _durable_state(
+                        db_path, fixture["agent_id"], job_id, execution_id,
+                        fixture["board_id"])
+                    step("cancel_wait_durable", {
+                        "same_job_cancelled": (
+                            cancelled.get("job_status") == "cancelled"
+                            and cancelled.get("job_id") == job_id),
+                        "same_execution_cancelled": (
+                            durable["execution"]["id"] == execution_id
+                            and durable["execution"]["status"] == "cancelled"),
+                        "wait_rejected": len(durable["waits"]) == 1
+                            and durable["waits"][0]["status"] == "rejected",
+                        "late_answer_refused": late.status_code == 409,
+                        "no_task": not durable["tasks"],
+                        "no_provider_calls_after_cancel": (
+                            _shim_snapshot(args.shim_port)["calls"] == shim1["calls"]),
+                        "no_foreign_browser_origins": not net.foreign,
+                    })
+                    _write_json(out / "durable.json", durable)
+                    _screenshot(page, out, "02_cancelled_after_reload.png")
+                    context.close()
+                    browser.close()
+                    scenario["status"] = "pass"
+                    scenario["finished_at"] = _now()
+                    return 0
+
                 # ---- restart while waiting (real backend + frontend) ----
                 job_before_restart = _read_job(
                     api, fixture["agent_id"], job_id)
@@ -3015,6 +3057,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             "Preparation preflight needs TESTING=1 and explicit fresh scratch "
             "DATABASE_URL/ATOM_DATA_DIR/ATOM_OFFICE_DIR. It never launches a "
             "world, browser, app model/provider or live credential."))
+    ap.add_argument("--cancel-wait", action="store_true",
+                    help="verify ordinary browser cancellation of the first wait")
     ap.add_argument("--preflight", action="store_true",
                     help="validate source/environment/schema only (default)")
     ap.add_argument("--execute", action="store_true",
