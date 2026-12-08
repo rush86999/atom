@@ -1,5 +1,15 @@
 # Atom takeover handoff — December 5, 2026
 
+## December 8 transfer to the next agent
+
+The outgoing completion goal is paused. Use this handoff to start the successor work. The verified remote main at transfer is `881f32d909346de78d65cc9b845ce21d2d52376d`. Only the draft CI experiment #1179 is open. Refresh remote state before writing, use an isolated checkout, and keep new work on a pushed branch. Use the [canonical goal index](https://github.com/rush86999/atom/blob/881f32d909346de78d65cc9b845ce21d2d52376d/docs/engineering/APP_GOALS_INDEX.json) and its evidence map for the full 18-goal scope.
+
+1. Check [main CI](https://github.com/rush86999/atom/actions/runs/48072588452) and [Docker](https://github.com/rush86999/atom/actions/runs/48072588423) for the merged recovery commit. Preserve the candidate, baseline, and process-stop logs in `/private/tmp/atom-consumed-approval.JHkBza`. The merged workflow source and regression test match the reviewed candidate.
+2. Keep the held-out benchmark pending. Current main refused a missing workbook and a same-name substitute before any network call or result write. None of the two scratch workbook candidates or the two Git-tracked workbook candidates matched the registered SHA-1. The Seagate archive target was unavailable at the last check. If it becomes available, verify the documented volume identity before using it. Accept the registered original or its authorized location and verify the hash before qualification. Use the existing timeline below.
+3. Keep live Outlook automatic intake separate from the confirmed human reply and manual resumption. The live check needs an approved callback-only HTTPS endpoint and enrollment of the isolated synthetic source. Reuse the existing delivery evidence. The next proof is one provider-verified automatic wakeup on the original assignment and no duplicate effect on redelivery.
+4. Use OpenCode Go DeepSeek V4.1 Flash for bounded synthetic reviews and conserve credits. The second Go profile returned a review that identified the interrupted pause-write case fixed in #1308. ZCode 0.17.1 responded to local app-server calls from an isolated copy with its bundled provider file. Headless selection takes provider and model IDs. The prior subscription inference probe failed at login, and a completed response through the subscription remains unverified. Confirm the subscription route before sending a prompt through ZCode. The API provider entries in the local registry do not prove subscription billing.
+5. Prioritize production-topology and recovery qualification, registered model competence and graduation, and the web profile decision. Keep mobile after the web goals. The evidence below supports bounded claims, and the open dependencies still need their own acceptance results.
+
 ## December 8 active checkpoints
 
 | Remaining work | Next checkpoint | Evidence needed |
