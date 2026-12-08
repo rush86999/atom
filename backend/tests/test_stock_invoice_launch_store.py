@@ -132,6 +132,30 @@ async def test_readback_refuses_mutated_material_and_revoked_authority(store):
         assert await db.scalar(select(func.count()).select_from(WorkflowExecution)) == 1
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("column", ["owner_id", "user_id", "tenant_id"])
+async def test_reservation_lookup_and_replay_refuse_inconsistent_row_scope(store, column):
+    manager, sessions = store
+    options = dict(identity=IDENTITY, idempotency_key="original-click")
+    execution_id, created = await manager.reserve_invoice_launch("INV-1", **options)
+    assert created
+
+    async with sessions.begin() as db:
+        execution = await db.get(WorkflowExecution, execution_id)
+        setattr(execution, column, "inconsistent")
+
+    with pytest.raises(esm.InvoiceLaunchConflict):
+        await manager.find_invoice_launch_reservation("INV-1", **options)
+    with pytest.raises(esm.InvoiceLaunchConflict):
+        await manager.reserve_invoice_launch("INV-1", **options)
+
+    async with sessions() as db:
+        rows = (await db.scalars(select(WorkflowExecution))).all()
+        assert len(rows) == 1
+        assert rows[0].execution_id == execution_id
+        assert getattr(rows[0], column) == "inconsistent"
+
+
+@pytest.mark.asyncio
 async def test_inactive_workspace_revoked_permission_and_owner_membership_are_refused(store):
     manager, sessions = store
     options = dict(identity=IDENTITY, idempotency_key="original-click",
