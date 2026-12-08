@@ -54,7 +54,8 @@ def verify_as_owner(frontend_origin, email, password, canvas_id, expected_state,
             page.get_by_test_id("login-email-input").fill(email)
             page.get_by_test_id("login-password-input").fill(password)
             page.get_by_test_id("login-submit-button").click()
-            page.wait_for_url(lambda url: urlparse(url).path not in {"/login", "/auth/signin"}, timeout=60_000)
+            page.wait_for_url(f"{frontend_origin}/dashboard", timeout=60_000)
+            page.wait_for_function("Boolean(localStorage.getItem('auth_token'))")
             version = assert_saved_state(page, frontend_origin, canvas_id, expected_state)
             if screenshot is not None:
                 page.screenshot(path=str(screenshot))
@@ -68,10 +69,18 @@ def verify_restarted_instance(backend_origin, email, password, canvas_id, output
     """Start a fresh Next.js process pointed only at the restarted scratch API."""
     import os
     from pathlib import Path
+    import secrets
     import signal
     import subprocess
 
-    frontend = Path(__file__).resolve().parents[2] / "frontend-nextjs"
+    source = Path(__file__).resolve().parents[2] / "frontend-nextjs"
+    frontend = output_dir / "frontend"
+    subprocess.run(
+        ["rsync", "-a", "--exclude=node_modules", "--exclude=.next*", "--exclude=.env*",
+         f"{source}/", str(frontend)],
+        check=True,
+    )
+    (frontend / "node_modules").symlink_to(source / "node_modules", target_is_directory=True)
     port = 18380
     frontend_origin = f"http://127.0.0.1:{port}"
     env = {
@@ -80,12 +89,13 @@ def verify_restarted_instance(backend_origin, email, password, canvas_id, output
         "NEXT_PUBLIC_API_URL": backend_origin,
         "BACKEND_URL": backend_origin,
         "NEXTAUTH_URL": frontend_origin,
-        "NEXTAUTH_SECRET": "scratch-mini-app-browser-only",
+        "NEXTAUTH_SECRET": secrets.token_urlsafe(48),
+        "NEXT_PUBLIC_ALLOW_LOOPBACK": "1",
         "NEXT_TELEMETRY_DISABLED": "1",
     }
     with (output_dir / "next-browser.log").open("w") as log:
         server = subprocess.Popen(
-            ["node", "node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", str(port)],
+            ["node", "node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", str(port)],
             cwd=frontend,
             env=env,
             stdout=log,

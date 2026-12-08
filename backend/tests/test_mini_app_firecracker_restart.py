@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from tests import test_mini_app_records_process_restart as fixture
 
@@ -17,7 +18,7 @@ from tests import test_mini_app_records_process_restart as fixture
 )
 def test_firecracker_state_survives_api_restart(tmp_path, monkeypatch):
     from core.database import Base
-    import core.models  # noqa: F401
+    from core.models import User
     from core.auto_dev import models  # noqa: F401
 
     db_path = tmp_path / "firecracker-restart.db"
@@ -56,6 +57,13 @@ for runtime in (MiniAppDevRuntime,):'''
             base = child["base_url"]
             first_pid = child["pid"]
             token = fixture._register(base, email, password)
+            # The scratch account represents a returning user. Onboarding is
+            # covered separately and must not intercept the Canvas navigation.
+            with Session(engine) as db:
+                owner = db.query(User).filter_by(email=email).one()
+                owner.onboarding_completed = True
+                owner.onboarding_step = "completed"
+                db.commit()
             code, payload = fixture._request("POST", f"{base}/api/mini-apps/scaffold", token, {
                 "name": "Guest restart counter", "spec": {},
                 "declared_scopes": ["canvas_render"], "dependencies": [],
