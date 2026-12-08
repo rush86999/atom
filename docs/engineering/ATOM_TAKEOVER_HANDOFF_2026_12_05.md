@@ -833,3 +833,7 @@ The scratch opt-in test is `/private/tmp/atom-firecracker-boot.vS11TK/test_mini_
 The source-bound census found 94 registered tools. Of those, 27 declare mutations and all 27 have a registered verifier (10 external and 17 local). The remaining registrations are 66 read-only tools and one plan-validation tool. No registrations in this census were undeclared. The static scan returned 866 HTTP mutation routes, 383 routes matching higher-risk naming heuristics, and 313 provider write-method name matches. The November 17 map recorded 836, 371, and 311, respectively. These are inventory counts. Route and method name matches need semantic review before they can define acceptance scope. Registration of a verifier alone establishes metadata wiring, so behavioral evidence remains required for each product claim.
 
 The Outlook pilot proved outbound delivery through the user's inbox confirmation. The retained controlled record separately verifies authenticated manual intake and assignment completion. A public HTTPS callback, real source enrollment, and an approved marked exchange remain prerequisites for live automatic intake evidence.
+
+### Citation documentation merge
+
+PR #1285 merged at `2cb960d92985f6074d19bbfa0d9da79ba90e782b` after 17 trusted checks passed. Its sole changed file is `docs/reference/ARCHITECTURE_DIAGRAMS.md`. Post-merge CI run `47973211357` and Docker run `47973211307` were queued on first read. The reviewed merge guards for #1287–#1292 were refreshed against this main commit.
