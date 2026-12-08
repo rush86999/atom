@@ -335,7 +335,7 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
     if (document.get('phase')!='registered' or document.get('enabled') is not True
             or type(document.get('event_observation_version')) is not int or document['event_observation_version']!=1
             or type(document.get('event_reservation_version')) is not int or document['event_reservation_version']!=1
-            or document.get('source_options')!={'message_id_type':'immutable'}):
+            or not registry.source_options_match(document,adapter)):
         _fail('SOURCE_TRANSPORT_NOT_AVAILABLE')
     current=generation(document)
     replay_holder=None
@@ -373,7 +373,7 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
         if (document.get('phase')!='registered' or document.get('enabled') is not True
                 or type(document.get('event_observation_version')) is not int or document['event_observation_version']!=1
                 or type(document.get('event_reservation_version')) is not int or document['event_reservation_version']!=1
-                or document.get('source_options')!={'message_id_type':'immutable'} or document.get('pending_lease') is not None):
+                or not registry.source_options_match(document,adapter) or document.get('pending_lease') is not None):
             _fail('SOURCE_TRANSPORT_NOT_AVAILABLE')
         # Absence and expiry are different from an unavailable/mismatched GET.
         private=await source_credentials(document,adapter,db_factory)

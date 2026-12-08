@@ -330,7 +330,7 @@ async def _catchup_source_once(connection_id, registration_id, adapter, *, db_fa
             raise _error('SOURCE_CATCHUP_CONTRACT_REFUTED')
     if (document.get('phase') != 'registered' or document.get('event_observation_version') != 1
             or document.get('event_reservation_version') != 1
-            or document.get('source_options') != {'message_id_type': 'immutable'}
+            or not registry.source_options_match(document, adapter)
             or not callable(getattr(adapter, 'read_delta_page', None))):
         return {'status': 'unsupported'}
     with db_factory() as db:
