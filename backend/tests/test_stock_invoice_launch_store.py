@@ -54,6 +54,7 @@ def store(tmp_path, monkeypatch):
             id=IDENTITY["workspace_id"], tenant_id=IDENTITY["tenant_id"],
             name="Invoice workspace", status="active",
         ))
+        db.flush()  # Persist the workspace before its users on PostgreSQL.
         db.add(User(
             id=IDENTITY["user_id"], email="owner@example.test",
             first_name="Fixture", last_name="Owner", role="admin", status="active",
