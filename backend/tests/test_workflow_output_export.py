@@ -194,6 +194,47 @@ def test_export_fresh_process_bytes_and_hash_match(harness):
     assert harness.recorder.calls == []
 
 
+@pytest.mark.parametrize("state", ["completed", "partial"])
+def test_export_event_receipt_fresh_process_is_byte_identical(harness, state):
+    event_id, workflow_id, _snapshot, trigger_id, _history = _event_receipt_run(
+        harness)
+    if state == "partial":
+        from datetime import datetime
+
+        from core.models import WorkflowExecution
+
+        db = harness.Session()
+        try:
+            row = db.query(WorkflowExecution).filter(
+                WorkflowExecution.execution_id == event_id).one()
+            steps = json.loads(row.steps)
+            row.steps = json.dumps({trigger_id: steps[trigger_id]})
+            row.status = "PARTIAL"
+            row.error = None
+            row.completed_at = datetime.utcnow()
+            db.commit()
+        finally:
+            db.close()
+
+    parent = _export(harness, event_id)
+    assert parent.status_code == 200, parent.text
+    parent_hash = hashlib.sha256(parent.content).hexdigest()
+
+    row = next(item for item in _catalog_rows(harness)
+               if item["id"] == workflow_id)
+    deployment = row["deployment"]
+    fresh = _run_fresh_child(
+        harness, "export", workflow_id=workflow_id,
+        digest=deployment["definition_digest"], execution_id=event_id,
+        operation_id=deployment["operation_id"],
+        owner_id=deployment["owner_user_id"])
+    assert fresh["export_sha256"] == parent_hash
+    assert fresh["export_bytes"] == len(parent.content)
+    assert fresh["export_schema"] == "atom.workflow.event-run-receipt.v1"
+    assert fresh["export_execution_id"] == event_id
+    assert fresh["export_workflow_id"] == workflow_id
+
+
 def _catalog_rows(harness):
     return json.loads(harness.catalog.read_text())
 
