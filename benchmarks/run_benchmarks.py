@@ -153,10 +153,12 @@ class AtomClient:
 
     def routing_stats(self) -> dict[str, Any]:
         r = self.client.get("/api/chat/routing-stats", headers=self._h())
+        r.raise_for_status()
         return r.json() if r.text else {}
 
     def health(self) -> dict[str, Any]:
         r = self.client.get("/health")
+        r.raise_for_status()
         return r.json() if r.text else {}
 
     # Canvas -----------------------------------------------------------------
@@ -179,6 +181,7 @@ class AtomClient:
 
     def canvas_list(self) -> int:
         r = self.client.get("/api/canvas/", headers=self._h())
+        r.raise_for_status()
         return r.status_code
 
     # Excel ------------------------------------------------------------------
@@ -213,14 +216,27 @@ class AtomClient:
 # Benchmarks
 # ---------------------------------------------------------------------------
 
+def record_latency(request, result: BenchResult, iterations: int) -> None:
+    for _ in range(iterations):
+        started = time.perf_counter()
+        try:
+            request()
+        except httpx.HTTPStatusError as exc:
+            result.passed = False
+            result.note = f"HTTP {exc.response.status_code}"
+            break
+        except httpx.RequestError as exc:
+            result.passed = False
+            result.note = type(exc).__name__
+            break
+        result.samples_ms.append((time.perf_counter() - started) * 1000)
+    result.check_target()
+
+
 def bench_health(client: AtomClient, report: BenchReport) -> None:
     """Health check should be near-instant."""
     result = BenchResult(name="health_check", category="latency", target_ms=50.0)
-    for _ in range(20):
-        t0 = time.perf_counter()
-        client.health()
-        result.samples_ms.append((time.perf_counter() - t0) * 1000)
-    result.check_target()
+    record_latency(client.health, result, 20)
     report.results.append(result)
 
 
@@ -262,11 +278,7 @@ def bench_routing_accuracy(client: AtomClient, report: BenchReport) -> None:
     Also exercises the feedback → learning loop to confirm the path works.
     """
     result = BenchResult(name="routing_stats_responsive", category="routing", target_ms=500.0)
-    for _ in range(5):
-        t0 = time.perf_counter()
-        client.routing_stats()
-        result.samples_ms.append((time.perf_counter() - t0) * 1000)
-    result.check_target()
+    record_latency(client.routing_stats, result, 5)
     report.results.append(result)
 
     # Feedback path sanity (not timed — correctness check)
@@ -333,11 +345,7 @@ def bench_canvas_crud(client: AtomClient, report: BenchReport) -> None:
 
     # Canvas list latency
     list_result = BenchResult(name="canvas_list", category="canvas", target_ms=200.0)
-    for _ in range(5):
-        t0 = time.perf_counter()
-        client.canvas_list()
-        list_result.samples_ms.append((time.perf_counter() - t0) * 1000)
-    list_result.check_target()
+    record_latency(client.canvas_list, list_result, 5)
     report.results.append(list_result)
 
 
@@ -428,6 +436,7 @@ def main() -> int:
     parser.add_argument("--format", choices=["text", "markdown", "json"], default="text")
     parser.add_argument("--write", action="store_true", help="Write results to benchmarks/RESULTS.md")
     parser.add_argument("--strict", action="store_true", help="Exit non-zero if any target is missed")
+    parser.add_argument("--skip-chat", action="store_true", help="Do not call the configured generative model")
     args = parser.parse_args()
 
     client = AtomClient(args.url)
@@ -437,8 +446,10 @@ def main() -> int:
     try:
         h = client.health()
         report.notes.append(f"Health check responded: {h}")
-    except httpx.ConnectError:
-        print(f"ERROR: could not connect to {args.url}. Is Atom running?", file=sys.stderr)
+    except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+        client.close()
+        reason = f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+        print(f"ERROR: health check failed ({reason})", file=sys.stderr)
         print("  Start it with: scripts/dev.sh", file=sys.stderr)
         return 1
 
@@ -458,7 +469,8 @@ def main() -> int:
     bench_routing_accuracy(client, report)
     bench_formula_evaluation(client, report)
     bench_canvas_crud(client, report)
-    bench_chat_latency(client, report)
+    if not args.skip_chat:
+        bench_chat_latency(client, report)
     client.close()
 
     # Output
