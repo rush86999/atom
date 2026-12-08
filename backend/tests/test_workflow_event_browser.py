@@ -4,6 +4,7 @@ Run only with ATOM_EVENT_BROWSER_ACCEPTANCE=1 and an explicitly provisioned
 ATOM_WORLD_STORAGE_PATHS. No production account, credential or provider is used.
 """
 import asyncio
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import socket
 import subprocess
 import threading
 import time
+from types import SimpleNamespace
 from urllib.request import urlopen
 import pytest
 from core.models import User, Notification, WorkflowExecution
@@ -18,29 +20,22 @@ from tests.test_workflow_event_source_http import http_world, save_rule
 from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 from tests.test_workflow_event_reservation import event_db
+from tests.test_workflow_event_source_multi_domain import _drain, _rule, calendar_source
 
 pytestmark = pytest.mark.skipif(os.getenv('ATOM_EVENT_BROWSER_ACCEPTANCE') != '1', reason='explicit isolated browser world required')
 
 
-def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, tmp_path, monkeypatch):
+@contextmanager
+def _served_frontend(http_world, tmp_path, monkeypatch):
+    """Serve the real Next editor and API against the isolated scratch world."""
     import uvicorn
-    from playwright.sync_api import sync_playwright
-    from core.world_storage_guard import assert_worlds_root_usable
-    from core.workflow_engine import WorkflowEngine
-    from core.execution_state_manager import ExecutionStateManager
-    from core.workflow_event_worker import process_pending_event_executions_once
-    assert_worlds_root_usable(where='workflow event browser acceptance')
-    client, factory, provider, principal, adapter = http_world
-    save_rule(client)
-    seeded = client.get('/api/v1/workflows/workflows/mail-rule').json()
-    for index, node in enumerate(seeded['nodes']):
-        node['position'] = {'x': index * 420, 'y': 100}
-    arranged = client.put('/api/v1/workflows/workflows/mail-rule', json={
-        'revision': seeded['revision'], 'reason': 'Arrange scratch browser fixture', 'nodes': seeded['nodes']})
-    assert arranged.status_code == 200, arranged.text
-    app = client.app
     from api.product_profile_routes import router as profile_router
     from core import product_profile
+    from core.world_storage_guard import assert_worlds_root_usable
+    from starlette.middleware.cors import CORSMiddleware
+    assert_worlds_root_usable(where='workflow event browser acceptance')
+    client, factory, _, _, _ = http_world
+    app = client.app
     app.include_router(profile_router)
     monkeypatch.setenv('ATOM_PRODUCT_PROFILE', 'core')
     monkeypatch.setattr(product_profile, '_PROFILE_CACHE', None)
@@ -64,7 +59,6 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
     free = socket.socket(); free.bind(('127.0.0.1', 0)); frontend_port = free.getsockname()[1]; free.close()
     origin = f'http://127.0.0.1:{frontend_port}'
     backend = f'http://127.0.0.1:{backend_port}'
-    from starlette.middleware.cors import CORSMiddleware
     served_app = CORSMiddleware(app, allow_origins=[origin], allow_credentials=True,
         allow_methods=['*'], allow_headers=['*'])
     server = uvicorn.Server(uvicorn.Config(served_app, log_level='warning', lifespan='off'))
@@ -78,7 +72,6 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
     log = (tmp_path / 'frontend.log').open('w')
     frontend_process = subprocess.Popen(['node', 'node_modules/next/dist/bin/next', 'dev', '--webpack', '-H', '127.0.0.1', '-p', str(frontend_port)],
         cwd=frontend, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    browser = None
     try:
         deadline = time.monotonic() + 100
         while time.monotonic() < deadline:
@@ -92,6 +85,37 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
         encoded = subprocess.check_output(['node', '-e',
             "require('next-auth/jwt').encode({secret:process.env.NEXTAUTH_SECRET,token:{id:'owner',sub:'owner',backendToken:'synthetic-session'}}).then(v=>process.stdout.write(v))"],
             cwd=frontend, env=env, text=True)
+        yield SimpleNamespace(origin=origin, encoded=encoded, root=root,
+            product_profile=product_profile)
+    finally:
+        import signal
+        if frontend_process.poll() is None:
+            os.killpg(frontend_process.pid, signal.SIGTERM)
+            try: frontend_process.wait(timeout=15)
+            except subprocess.TimeoutExpired: os.killpg(frontend_process.pid, signal.SIGKILL); frontend_process.wait(timeout=5)
+        log.close()
+        server.should_exit = True; thread.join(timeout=10); backend_socket.close()
+
+
+def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, tmp_path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from core.workflow_engine import WorkflowEngine
+    from core.execution_state_manager import ExecutionStateManager
+    from core.workflow_event_worker import process_pending_event_executions_once
+    client, factory, provider, principal, adapter = http_world
+    save_rule(client)
+    seeded = client.get('/api/v1/workflows/workflows/mail-rule').json()
+    for index, node in enumerate(seeded['nodes']):
+        node['position'] = {'x': index * 420, 'y': 100}
+    arranged = client.put('/api/v1/workflows/workflows/mail-rule', json={
+        'revision': seeded['revision'], 'reason': 'Arrange scratch browser fixture', 'nodes': seeded['nodes']})
+    assert arranged.status_code == 200, arranged.text
+    with _served_frontend(http_world, tmp_path, monkeypatch) as served:
+        origin = served.origin
+        encoded = served.encoded
+        root = served.root
+        product_profile = served.product_profile
+        browser = None
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(viewport={'width': 1440, 'height': 1000})
@@ -313,11 +337,104 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'transport_restored': True, 'never_dispatched_replanned': True, 'maintenance_resumed_without_second_owner_post': True, 'reconnection': 'scratch credential update for same native account', 'provider_creates': 2, 'notifications': 1,
             'settled_panel_bounds': panel, 'viewport_width': 1440, 'core_refused': True, 'editor_profile': 'full',
             'principal_transport': 'seeded scratch session', 'provider_transport': 'controlled Graph wire'}))
-    finally:
-        import signal
-        if frontend_process.poll() is None:
-            os.killpg(frontend_process.pid, signal.SIGTERM)
-            try: frontend_process.wait(timeout=15)
-            except subprocess.TimeoutExpired: os.killpg(frontend_process.pid, signal.SIGKILL); frontend_process.wait(timeout=5)
-        log.close()
-        server.should_exit = True; thread.join(timeout=10); backend_socket.close()
+
+
+def test_calendar_source_browser_save_reload_and_one_durable_effect(http_world, calendar_source, tmp_path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from urllib.parse import urlsplit
+    client, factory, provider, principal, adapter = http_world
+    assert calendar_source.service is adapter.service
+    _rule(client, 'calendar-rule', 'calendar.event.created', 'Calendar rule ran',
+          name='Calendar source rule')
+    seeded = client.get('/api/v1/workflows/workflows/calendar-rule').json()
+    for index, node in enumerate(seeded['nodes']):
+        node['position'] = {'x': index * 420, 'y': 100}
+    arranged = client.put('/api/v1/workflows/workflows/calendar-rule', json={
+        'revision': seeded['revision'], 'reason': 'Arrange scratch browser fixture',
+        'nodes': seeded['nodes']})
+    assert arranged.status_code == 200, arranged.text
+    with _served_frontend(http_world, tmp_path, monkeypatch) as served:
+        origin = served.origin
+        encoded = served.encoded
+        product_profile = served.product_profile
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+            context.add_cookies([{'name': 'next-auth.session-token', 'value': encoded,
+                                  'url': origin, 'httpOnly': True}])
+            context.add_init_script("localStorage.setItem('auth_token','synthetic-session')")
+            page = context.new_page()
+            page.goto(origin + '/automations', wait_until='domcontentloaded', timeout=90000)
+            try:
+                page.get_by_role('heading', name='Automations is not part of this release',
+                                 exact=True).wait_for(timeout=30000)
+            except Exception:
+                page.screenshot(path=str(tmp_path / 'calendar-core-page-failure.png'))
+                (tmp_path / 'calendar-core-page-failure.txt').write_text(
+                    page.locator('body').inner_text())
+                raise
+            monkeypatch.setenv('ATOM_PRODUCT_PROFILE', 'full')
+            monkeypatch.setattr(product_profile, '_PROFILE_CACHE', None)
+            page.reload(wait_until='domcontentloaded')
+            page.get_by_role('button', name='My Workflows', exact=True).click()
+            try:
+                page.get_by_text('Calendar source rule', exact=True).wait_for(timeout=45000)
+            except Exception:
+                page.screenshot(path=str(tmp_path / 'calendar-page-failure.png'))
+                (tmp_path / 'calendar-page-failure.txt').write_text(
+                    page.locator('body').inner_text())
+                raise
+            page.get_by_role('button', name='Edit workflow', exact=True).first.click()
+            page.locator('.react-flow__node[data-id="source-trigger"]').click()
+            page.get_by_label('Event connection', exact=True).wait_for(timeout=15000)
+            page.get_by_label('Event connection', exact=True).select_option('connection')
+            page.get_by_label('Event', exact=True).select_option('calendar.event.created')
+            page.get_by_role('button', name='Connect event delivery', exact=True).click()
+            page.get_by_text('Event delivery registered', exact=True).wait_for()
+            page.get_by_role('region', name='Connected event source').evaluate(
+                "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
+            page.get_by_role('button', name='Save Step', exact=True).click()
+            with page.expect_response(
+                    lambda r: r.request.method == 'PUT' and '/workflows/calendar-rule' in r.url) as saved:
+                page.get_by_role('button', name='Save', exact=True).click()
+            assert saved.value.status == 200
+            persisted = client.get('/api/v1/workflows/workflows/calendar-rule').json()
+            assert persisted['event_subscriptions'][0]['event_type'] == 'calendar.event.created'
+            page.reload(wait_until='domcontentloaded')
+            page.get_by_role('button', name='My Workflows', exact=True).click()
+            page.get_by_text('Calendar source rule', exact=True).wait_for(timeout=30000)
+            page.get_by_role('button', name='Edit workflow', exact=True).first.click()
+            page.locator('.react-flow__node[data-id="source-trigger"]').click()
+            assert page.get_by_label('Event connection', exact=True).input_value() == 'connection'
+            assert page.get_by_label('Event', exact=True).input_value() == 'calendar.event.created'
+            page.get_by_text('Event delivery registered', exact=True).wait_for()
+            page.get_by_role('region', name='Connected event source').evaluate(
+                "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
+            page.screenshot(path=str(tmp_path / 'calendar-source-reopened.png'))
+            browser.close()
+        created = next(call[2] for call in provider['calls']
+                       if call[0] == 'POST' and call[2]['resource'].endswith('/events'))
+        callback = urlsplit(created['notificationUrl'])
+        item = {'subscriptionId': 'calendar-subscription',
+                'clientState': created['clientState'], 'changeType': 'created',
+                'resourceData': {'id': 'event-one',
+                                 '@odata.type': '#microsoft.graph.event'}}
+        principal['signed_in'] = False
+        first = client.post(callback.path + '?' + callback.query, json={'value': [item]})
+        assert first.status_code == 200 and first.json()['admitted'] == 1, first.text
+        _drain(factory)
+        with factory() as db:
+            execution = db.query(WorkflowExecution).one()
+            assert execution.workflow_id == 'calendar-rule'
+            assert execution.status == 'COMPLETED', execution.error
+            notification = db.query(Notification).one()
+            assert notification.title == 'Calendar rule ran'
+            assert notification.message == 'Synthetic calendar invoice'
+        replay = client.post(callback.path + '?' + callback.query, json={'value': [item]})
+        assert replay.status_code == 200, replay.text
+        assert replay.json()['admitted'] == 0 and replay.json()['duplicates'] == 1
+        _drain(factory)
+        with factory() as db:
+            assert db.query(WorkflowExecution).count() == 1
+            assert db.query(Notification).count() == 1
+        assert sum(call[0] == 'POST' for call in provider['calls']) == 1
