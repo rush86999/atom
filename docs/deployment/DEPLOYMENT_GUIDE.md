@@ -341,8 +341,7 @@ curl -f https://staging.atom.example.com/health/live
 curl -f https://staging.atom.example.com/health/ready
 curl -f https://staging.atom.example.com/health/db
 
-# Expected output:
-# {"status":"healthy","timestamp":"2026-02-20T10:30:00Z"}
+# Expected HTTP 200 responses report alive, ready, and healthy respectively.
 ```
 
 **Step 5: Run manual smoke tests** (optional)
@@ -499,19 +498,12 @@ curl https://staging.atom.example.com/health/live
 **Response (200 OK)**:
 ```json
 {
-  "status": "healthy",
+  "status": "alive",
   "timestamp": "2026-02-20T10:30:00.000Z"
 }
 ```
 
-**Response (503 Service Unavailable)**:
-```json
-{
-  "status": "unhealthy",
-  "timestamp": "2026-02-20T10:30:00.000Z",
-  "error": "Application not responding"
-}
-```
+If the process cannot serve the probe, use the request failure or timeout to detect it.
 
 **Kubernetes Configuration**:
 ```yaml
@@ -552,11 +544,21 @@ curl https://staging.atom.example.com/health/ready
 **Response (503 Service Unavailable)**:
 ```json
 {
-  "status": "not_ready",
-  "timestamp": "2026-02-20T10:30:00.000Z",
-  "checks": {
-    "database": {"healthy": false, "message": "Database timeout after 5.0s", "latency_ms": 5000.0},
-    "disk": {"healthy": true, "message": "10.50GB free", "free_gb": 10.50}
+  "detail": {
+    "status": "not_ready",
+    "timestamp": "2026-02-20T10:30:00.000Z",
+    "checks": {
+      "database": {
+        "healthy": false,
+        "message": "Database timeout after 5.0s",
+        "latency_ms": 5000.0
+      },
+      "disk": {
+        "healthy": true,
+        "message": "10.50GB free",
+        "free_gb": 10.5
+      }
+    }
   }
 }
 ```
@@ -608,11 +610,13 @@ curl https://staging.atom.example.com/health/db
 **Response (503 Service Unavailable)**:
 ```json
 {
-  "status": "unhealthy",
-  "timestamp": "2026-02-20T10:30:00.000Z",
-  "database": {
-    "connected": false,
-    "error": "Database connection failed"
+  "detail": {
+    "status": "unhealthy",
+    "timestamp": "2026-02-20T10:30:00.000Z",
+    "database": {
+      "connected": false,
+      "error": "Database connection failed"
+    }
   }
 }
 ```
