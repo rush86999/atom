@@ -36,6 +36,7 @@ from core.models import (
     Canvas,
     CanvasAudit,
     User,
+    Workspace,
 )
 from core.personal_scope import PERSONAL_TENANT_ID
 
@@ -142,6 +143,21 @@ class TestBlankCanvasCreate:
         )
         assert audit.action_type == "create"
         assert audit.details_json["content"] == {"content": ""}
+
+    @pytest.mark.parametrize("has_other_membership", [False, True])
+    def test_create_uses_the_active_workspace(self, env, has_other_membership):
+        client = env["client"]
+        actor = _make_user(USER_ID)
+        actor.workspace_id = "journey-active-workspace"
+        if has_other_membership:
+            actor.workspaces.append(Workspace(id="journey-other-workspace", name="Other"))
+        client.app.dependency_overrides[get_current_user] = lambda: actor
+
+        body = _create_canvas(client)
+
+        with _db(env) as db:
+            canvas = db.query(Canvas).filter_by(id=body["canvas_id"]).one()
+            assert canvas.workspace_id == actor.workspace_id
 
     def test_unsupported_type_rejected_400(self, env):
         resp = env["client"].post("/api/canvas", json={"canvas_type": "email"})

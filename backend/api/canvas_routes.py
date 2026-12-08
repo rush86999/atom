@@ -236,7 +236,7 @@ async def create_blank_canvas(
     import uuid
 
     from core.models import Canvas, CanvasAudit
-    from core.personal_scope import resolve_tenant_id
+    from core.personal_scope import resolve_tenant_id, resolve_workspace_id
 
     canvas_type = (request.canvas_type or "document").strip().lower()
     if canvas_type not in BLANK_CANVAS_TYPES:
@@ -254,10 +254,7 @@ async def create_blank_canvas(
     db.add(Canvas(
         id=canvas_id,
         tenant_id=tenant_id,
-        workspace_id=(
-            current_user.workspaces[0].id
-            if getattr(current_user, "workspaces", None) else "default"
-        ),
+        workspace_id=resolve_workspace_id(current_user),
         created_by=str(current_user.id),
         name=title,
         description=request.description,
