@@ -22,6 +22,7 @@ from core.workflow_engine import WorkflowEngine
 from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 from tests.test_workflow_event_reservation import event_db
+from tests.test_workflow_effect_uncertainty import ACCEPTED_FORWARD, _install_forward
 
 
 @pytest.fixture
@@ -339,3 +340,103 @@ def test_private_credential_read_failure_is_safe_unavailability(http_world, monk
     assert 'synthetic-private-storage-detail' not in response.text + caplog.text
     assert sum(call[0] == 'POST' for call in provider['calls']) == 1
     with factory() as db: assert db.query(WorkflowExecution).count() == 0
+
+
+MANAGER = 'manager@example.invalid'
+
+
+def save_forward_rule(client):
+    """Save a real graph rule: invoice mail forwards to the manager."""
+    def node(identifier, kind, config):
+        return {'id': identifier, 'type': kind, 'title': identifier,
+                'description': 'Synthetic forward rule',
+                'position': {'x': 0, 'y': 0}, 'config': config,
+                'connections': []}
+    response = client.post('/api/v1/workflows/workflows', json={
+        'id': 'invoice-forward-rule', 'name': 'Invoice forward rule',
+        'description': 'Forward invoice mail to the designated manager',
+        'version': '1', 'enabled': True, 'triggers': ['event'],
+        'nodes': [
+            node('source-trigger', 'trigger', {
+                'service': 'outlook', 'action': 'message.created',
+                'event_subscription': {
+                    'connection_id': 'connection', 'source': 'outlook',
+                    'event_type': 'message.created', 'enabled': True}}),
+            node('forward', 'action', {
+                'service': 'outlook', 'action': 'forward_email',
+                'parameters': {
+                    'user_id': '${input.event.owner_id}',
+                    'message_id': '${input.event.payload.message_id}',
+                    'to_recipients': [MANAGER]}}),
+        ],
+        'connections': [{'id': 'invoice-only', 'source': 'source-trigger',
+                         'target': 'forward',
+                         'condition': "${input.event.payload.subject} == 'invoice'"}],
+    })
+    assert response.status_code == 200, response.text
+
+
+def test_public_invoice_callback_forwards_once_and_other_topic_does_not(
+        http_world, monkeypatch):
+    """Invoice topic forwards once; another topic and replay forward nothing."""
+    client, factory, provider, principal, _ = http_world
+    _, callback, item = setup_source(client, provider)
+    save_forward_rule(client)
+    calls = _install_forward(monkeypatch, ACCEPTED_FORWARD)
+    provider['subject'] = 'invoice'
+    provider['message_id'] = 'message-one'
+    principal['signed_in'] = False
+
+    def drain(expected):
+        async def run():
+            engine = WorkflowEngine()
+            engine.state_manager = ExecutionStateManager()
+            processed = await worker.process_pending_event_executions_once(
+                engine=engine)
+            await asyncio.gather(*list(engine._background_tasks))
+            return processed
+        assert asyncio.run(asyncio.wait_for(run(), timeout=30)) == expected
+
+    first = client.post(callback, json={'value': [item]})
+    assert first.status_code == 200 and first.json()['admitted'] == 1, first.text
+    drain(1)
+    assert len(calls) == 1, calls
+    assert calls[0]['user_id'] == 'owner'
+    assert calls[0]['message_id'] == 'message-one'
+    assert calls[0]['to_recipients'] == [MANAGER]
+
+    with factory() as db:
+        execution = db.query(WorkflowExecution).one()
+        assert execution.status == 'COMPLETED', execution.error
+        assert json.loads(execution.input_data)['event']['payload']['subject'] == 'invoice'
+        steps = json.loads(execution.steps)
+        trigger = steps['source-trigger']['output']
+        assert trigger['execution_method'] == 'durable_event_admission'
+        assert trigger['result']['payload']['subject'] == 'invoice'
+        forward = steps['forward']['output']['result']
+        assert forward['provider_accepted'] is True
+        assert forward['outcome'] == 'provider_accepted'
+        assert forward['effect_uncertain'] is False
+
+    replay = client.post(callback, json={'value': [item]})
+    assert replay.status_code == 200 and replay.json()['duplicates'] == 1, replay.text
+    drain(0)
+    assert len(calls) == 1
+    with factory() as db:
+        assert db.query(WorkflowExecution).count() == 1
+
+    # A real second delivery with a different topic is admitted but does not
+    # satisfy the invoice-only edge, so the forward node never runs.
+    provider['subject'] = 'receipt'
+    provider['message_id'] = 'message-two'
+    other = dict(item, resourceData={'id': 'message-two'})
+    second = client.post(callback, json={'value': [other]})
+    assert second.status_code == 200 and second.json()['admitted'] == 1, second.text
+    drain(1)
+    assert len(calls) == 1, calls
+    with factory() as db:
+        rows = db.query(WorkflowExecution).all()
+        assert len(rows) == 2
+        assert sorted(row.status for row in rows) == ['COMPLETED', 'PARTIAL']
+        partial = next(row for row in rows if row.status == 'PARTIAL')
+        assert 'forward' not in json.loads(partial.steps)
