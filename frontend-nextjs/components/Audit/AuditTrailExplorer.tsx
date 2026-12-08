@@ -103,6 +103,69 @@ function verificationLabel(status: string | undefined): string {
     }
 }
 
+/**
+ * The persisted review target for an already-recorded correction request.
+ *
+ * The receipt alone is not a link: the server must have proven the exact
+ * channel/target for this subject (repair_link_proven === true), the subject
+ * id must name an event in the same returned timeline, and the href must come
+ * from that timeline's server-derived correction targets. A matching target
+ * from another event is never substituted for the subject's own target.
+ */
+function recordedReviewTarget(
+    event: AuditEvent,
+    timeline: ExecutionTimeline,
+): CorrectionTarget | null {
+    const receipt = event.correction;
+    if (!receipt || receipt.repair_link_proven !== true) return null;
+
+    const channel = receipt.channel;
+    const targetId = receipt.target_id;
+    if (!channel || !targetId) return null;
+
+    const subjectId = event.metadata?.subject_audit_id;
+    if (typeof subjectId !== "string" || !subjectId) return null;
+
+    const subject = timeline.events.find((candidate) => candidate.id === subjectId);
+    if (!subject) return null;
+
+    // Preserve the established prefill fallback: the subject event's own
+    // recorded targets first, then the execution-level targets the API proves
+    // from execution metadata. Do not merge targets from unrelated events.
+    const subjectTargets = subject.correction_targets || [];
+    const candidates = subjectTargets.length
+        ? subjectTargets
+        : timeline.execution?.correction_targets || [];
+
+    const matched = candidates.find(
+        (target) =>
+            target.channel === channel
+            && target.target_id === targetId
+            && typeof target.href === "string"
+            && target.href.length > 0,
+    );
+    if (!matched) return null;
+
+    if (!subjectTargets.length) {
+        // Execution-level targets may be an aggregate of event targets when
+        // the execution itself recorded none. In that case a target carried
+        // only by a different event is not evidence for this subject.
+        const contributedByAnotherEvent = timeline.events.some(
+            (candidate) =>
+                candidate.id !== subject.id
+                && candidate.id !== event.id
+                && (candidate.correction_targets || []).some(
+                    (target) =>
+                        target.channel === matched.channel
+                        && target.target_id === matched.target_id,
+                ),
+        );
+        if (contributedByAnotherEvent) return null;
+    }
+
+    return matched;
+}
+
 function usageLabel(usage: UsageSummary | undefined): string | null {
     if (!usage) return null;
     if (usage.status === "recorded_estimate") {
@@ -174,9 +237,11 @@ function ScopeBadge({ scope }: { scope?: ReadScope | null }) {
 /** One node in the decision timeline. */
 function TimelineEvent({
     event,
+    reviewTarget,
     onReport,
 }: {
     event: ExecutionTimeline["events"][number];
+    reviewTarget: CorrectionTarget | null;
     onReport: (event: AuditEvent) => void;
 }) {
     const [expanded, setExpanded] = useState(false);
@@ -254,9 +319,20 @@ function TimelineEvent({
                     </p>
                 )}
                 {event.correction && (
-                    <p className="mt-1 text-xs text-amber-600 dark:text-amber-400" data-testid="audit-correction-status">
-                        Recorded as a request only — applied: no, verified: no.
-                    </p>
+                    <div className="mt-1 space-y-1">
+                        <p className="text-xs text-amber-600 dark:text-amber-400" data-testid="audit-correction-status">
+                            Recorded as a request only — applied: no, verified: no.
+                        </p>
+                        {reviewTarget?.href && (
+                            <a
+                                className="inline-block text-xs font-medium text-primary underline"
+                                href={reviewTarget.href}
+                                data-testid="audit-correction-review-link"
+                            >
+                                Open {reviewTarget.label} to review a repair
+                            </a>
+                        )}
+                    </div>
                 )}
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                     <Button
@@ -1038,6 +1114,10 @@ export default function AuditTrailExplorer() {
                                     <TimelineEvent
                                         key={event.id}
                                         event={event}
+                                        reviewTarget={recordedReviewTarget(
+                                            event,
+                                            displayedTimeline,
+                                        )}
                                         onReport={(subject) =>
                                             setReporting({
                                                 event: subject,
