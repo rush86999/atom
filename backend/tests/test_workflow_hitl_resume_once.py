@@ -8,6 +8,7 @@ consuming it before dispatch.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 
@@ -122,8 +123,6 @@ def _run(engine, state, world, monkeypatch):
         with world["session"]() as db:
             yield db
 
-    import asyncio
-
     with patch("core.workflow_engine.get_connection_manager", return_value=ws), \
          patch("core.workflow_engine.get_db_session", db_session), \
          patch("core.analytics_engine.get_analytics_engine",
@@ -224,6 +223,45 @@ def test_crash_after_dispatch_does_not_resend_approved_step(world):
     assert sm.state["steps"]["s1"]["status"] == "PAUSED"
     assert "uncertain" in (sm.state["steps"]["s1"].get("error") or "").lower()
     assert sm.state["status"] == "PAUSED"
+
+
+def test_consumed_approval_with_unrecorded_result_requires_reconciliation(world):
+    with world["session"]() as db:
+        _approved_action(db)
+    state = {
+        "status": "RUNNING",
+        "steps": {"s1": {"status": "RUNNING"}},
+        "input_data": {
+            "approved": True,
+            "hitl_action_id": "hitl-1",
+            "consumed_hitl_action_ids": ["hitl-1"],
+        },
+        "outputs": {},
+    }
+
+    manager, dispatch, governance = _run(WorkflowEngine(), state, world, None)
+
+    dispatch.assert_not_called()
+    governance.request_approval.assert_not_called()
+    assert manager.state["status"] == "PAUSED"
+    assert manager.state["steps"]["s1"]["output"]["effect_uncertain"] is True
+
+    successor = WorkflowEngine()
+    successor.state_manager = manager
+    assert asyncio.run(successor.resume_workflow(
+        "ex-1", {"id": "wf-1", "steps": [_step()]},
+        {"approved": True, "hitl_action_id": "hitl-new"},
+    )) is False
+    assert manager.state["input_data"]["hitl_action_id"] == "hitl-1"
+
+    # A worker may stop between recording the step hold and pausing the run.
+    manager.state["status"] = "RUNNING"
+    recovered, dispatch, governance = _run(
+        WorkflowEngine(), manager.state, world, None)
+    dispatch.assert_not_called()
+    governance.request_approval.assert_not_called()
+    assert recovered.state["status"] == "PAUSED"
+    assert recovered.state["steps"]["s1"]["output"]["effect_uncertain"] is True
 
 
 def test_payload_drift_does_not_reuse_the_approval(world):
