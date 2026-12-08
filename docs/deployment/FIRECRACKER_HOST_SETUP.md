@@ -1,8 +1,8 @@
 # Firecracker Host Setup — Mini-App MicroVM Runtime
 
-Mini apps execute **only** in Firecracker microVMs. Docker is a build-time
-host tool for rootfs construction and is **never** the mini-app runtime. This
-guide is for the operator who provisions the host; the API never auto-builds.
+Production mini apps execute in Firecracker microVMs. Docker builds the
+root filesystem images on the host. The operator provisions those images
+before the production API can run the app.
 
 > **Developing on a MacBook?** Firecracker requires Linux KVM and cannot run
 > on macOS. For local development there is an explicitly opt-in, DEV-ONLY
@@ -34,6 +34,8 @@ guide is for the operator who provisions the host; the API never auto-builds.
 | `ATOM_SANDBOX_VM_BOOT_TIMEOUT_SECONDS` | boot timeout | `5` |
 
 ## 3. Build the base template (once)
+
+Run the shell commands in this guide from the repository's `backend/` directory.
 
 ```bash
 scripts/build_miniapp_rootfs.sh --base
@@ -85,11 +87,12 @@ scripts/build_miniapp_rootfs.sh --base
 
 # 2. Scaffold + author an app (declares e.g. pandas) via POST /api/mini-apps/scaffold
 
-# 3. Dev-run (dry) — resolves deps + verifies rootfs, no commit
-POST /api/mini-apps/{id}/dev-run
-
-# 4. Build the per-app rootfs
+# 3. Build the per-app rootfs for the app that declares dependencies
 scripts/build_miniapp_rootfs.sh <app_id>
+
+# 4. Dev-run (dry) — scans dependencies, checks the rootfs, and runs
+#    guest logic without persisting guest state or proposed operations
+POST /api/mini-apps/{id}/dev-run
 
 # 5. Publish → Install → open canvas_id in the viewer
 POST /api/mini-apps/{id}/publish
