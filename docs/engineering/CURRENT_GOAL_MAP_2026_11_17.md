@@ -1242,3 +1242,9 @@ attempts ran zero tests after dependency setup failures. No pins were relaxed.
 This delivery remains pending fresh17checks and final review. It does not close
 unfamiliar-model learning transfer, employee quality, all platform/database
 coverage or the whole app. The original143claims/18goals remain intact.
+
+### December 7 Outlook acceptance update
+
+The pilot operator confirmed that the synthetic message reached Gmail and that they replied in the same conversation. Authenticated manual intake completed the original assignment after an explicit budget update and retry, and replay returned `already_applied`. [#1265](https://github.com/rush86999/atom/pull/1265) and [#1275](https://github.com/rush86999/atom/pull/1275) add controlled coverage of the original attempt budget and fresh-process reply recovery.
+
+Live automatic resume remains open. Acceptance requires an enrolled Outlook source and an approved public HTTPS Graph callback. Deliver a marked reply to the original waiting assignment, read back its resulting state, and replay the event to confirm one durable effect. The recipient confirmation covers the email exchange and supplies no automatic callback readback.
