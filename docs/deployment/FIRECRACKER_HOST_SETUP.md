@@ -11,6 +11,21 @@ before the production API can run the app.
 > [MINIAPP_LOCAL_DEV.md](./MINIAPP_LOCAL_DEV.md). Production still requires
 > the microVM host provisioned below.
 
+## Verified host and restart
+
+A disposable Ubuntu 24.04 x86-64 runner with KVM booted two Firecracker
+v1.18.0 guests using Atom's base image and a pinned Firecracker quickstart
+kernel. Both guests returned their expected state, with distinct VM IDs.
+[Hosted guest smoke](https://github.com/rush86999/atom/actions/runs/47974831043).
+
+A follow-up test created, published, and installed a mini app through Atom's
+API. One guest persisted its counter. A fresh API process read that value, and
+a fresh guest advanced it. The test verified the two process IDs and two VM
+IDs. [Hosted API restart test](https://github.com/rush86999/atom/actions/runs/47979116372).
+
+This verifies the tested x86-64 KVM configuration and API restart path. ARM64,
+the browser journey, and production load and recovery remain separate checks.
+
 ## 1. Host requirements
 
 - **Linux** with hardware virtualization. The account running Atom needs read and write access to `/dev/kvm`.
