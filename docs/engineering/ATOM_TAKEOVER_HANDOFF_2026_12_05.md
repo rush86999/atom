@@ -837,3 +837,9 @@ The Outlook pilot proved outbound delivery through the user's inbox confirmation
 ### Citation documentation merge
 
 PR #1285 merged at `2cb960d92985f6074d19bbfa0d9da79ba90e782b` after 17 trusted checks passed. Its sole changed file is `docs/reference/ARCHITECTURE_DIAGRAMS.md`. Post-merge CI run `47973211357` and Docker run `47973211307` were queued on first read. The reviewed merge guards for #1287–#1292 were refreshed against this main commit.
+
+### Stock invoice lookup reconciliation
+
+[PR #1293](https://github.com/rush86999/atom/pull/1293) at `dff2629b92d272c2fbfdde61ff92df620f5e9ad0` carries the stock-specific lookup predicate from draft #1035 onto current main. Both public receipt endpoints use exact execution lookup for the stock workflow, preserving ordinary workflow aliases and the current owner-scoped receipt projection. The existing scenario checks both endpoints for stock workflow alias rejection. Python 3.11 passed all 23 attachment and template tests with scratch SQLite. The first attempt stopped during pytest setup because the rerun plugin tried to open a loopback socket. The passing invocation disabled that plugin. Evidence is in `/private/tmp/atom-invoice-lookup.M5O17g/results.log`.
+
+The merge preview matched the reviewed tree on `2cb960d9`. GitGuardian passed and other required checks were outstanding at first read. The merge guard is `/private/tmp/atom-agent-cli/pr1293-dff2629b-on-2cb960d9.zsh`. Keep draft #1035 open while reconciling its remaining behavior and the newer receipt UI.
