@@ -257,6 +257,55 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
         });
     }, [toast]);
 
+    // Update only the optional condition on the selected connection. All other
+    // edge fields/data are preserved, and clearing removes the key entirely so
+    // the saved connection omits an empty condition.
+    const handleEdgeConditionChange = useCallback((edgeId: string, rawCondition: string) => {
+        const nextCondition =
+            typeof rawCondition === 'string' ? rawCondition.trim() : '';
+        let changed = false;
+
+        const newEdges = edges.map((edge) => {
+            if (edge.id !== edgeId) return edge;
+
+            const legacyCondition =
+                typeof (edge as Edge & { condition?: unknown }).condition === 'string'
+                    ? (edge as Edge & { condition?: string }).condition
+                    : undefined;
+            const currentCondition =
+                typeof edge.data?.condition === 'string'
+                    ? edge.data.condition
+                    : legacyCondition ?? '';
+            if (
+                currentCondition === nextCondition &&
+                legacyCondition === undefined
+            ) return edge;
+
+            changed = true;
+            const nextData = { ...(edge.data || {}) } as Record<string, any>;
+            if (nextCondition) {
+                nextData.condition = nextCondition;
+            } else {
+                delete nextData.condition;
+            }
+
+            const nextEdge: Edge = { ...edge };
+            // Conditions are serialized nested in `data`; drop any legacy
+            // top-level value so clearing cannot leave a stale duplicate.
+            delete (nextEdge as Edge & { condition?: string }).condition;
+            if (Object.keys(nextData).length > 0) {
+                nextEdge.data = nextData;
+            } else {
+                delete nextEdge.data;
+            }
+            return nextEdge;
+        });
+
+        if (!changed) return;
+        takeSnapshot({ nodes, edges: newEdges });
+        setEdges(newEdges);
+    }, [edges, nodes, setEdges, takeSnapshot]);
+
     // Handler for adding pieces from the PiecesSidebar
     const handlePieceSelect = useCallback((piece: Piece, type: 'trigger' | 'action', item: PieceAction | PieceTrigger) => {
         const id = `${Date.now()}`;
@@ -290,18 +339,25 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                     // Snapshot before modifying
                     const newNodes = [...nodes, newNode];
 
-                    // Replace old edge with two new ones
+                    // Replace old edge with two new ones. Preserve the source
+                    // edge data (for example a guard `condition`) on the
+                    // upstream edge only, so it runs before the inserted
+                    // action and is evaluated once.
                     setEdges((eds) => {
                         const filtered = eds.filter(e => e.id !== pendingEdgeInsertion);
+                        const upstreamEdge: Edge = {
+                            ...edge,
+                            id: `e${edge.source}-${id}`,
+                            target: id,
+                            type: 'addStepEdge',
+                            sourceHandle: edge.sourceHandle
+                        };
+                        // The original target handle belongs to the original
+                        // target, not the newly inserted node.
+                        delete upstreamEdge.targetHandle;
                         const newEdgeList = [
                             ...filtered,
-                            {
-                                id: `e${edge.source}-${id}`,
-                                source: edge.source,
-                                target: id,
-                                type: 'addStepEdge',
-                                sourceHandle: edge.sourceHandle
-                            },
+                            upstreamEdge,
                             {
                                 id: `e${id}-${edge.target}`,
                                 source: id,
@@ -880,6 +936,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                                 data: {
                                     ...(edge.data || {}),
                                     onAddStep: handleAddStepClick,
+                                    onConditionChange: handleEdgeConditionChange,
                                 }
                             }))}
                             onNodesChange={onNodesChange}

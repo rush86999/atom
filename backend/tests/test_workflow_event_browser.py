@@ -103,7 +103,7 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
     from core.execution_state_manager import ExecutionStateManager
     from core.workflow_event_worker import process_pending_event_executions_once
     client, factory, provider, principal, adapter = http_world
-    save_rule(client)
+    save_rule(client, condition=None)
     seeded = client.get('/api/v1/workflows/workflows/mail-rule').json()
     for index, node in enumerate(seeded['nodes']):
         node['position'] = {'x': index * 420, 'y': 100}
@@ -151,11 +151,15 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
                 "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
             page.screenshot(path=str(tmp_path / 'source-enrolled.png'))
             page.get_by_role('button', name='Save Step', exact=True).click()
+            page.get_by_role('button', name='Add connection condition', exact=True).click(timeout=8000)
+            page.get_by_label('Connection condition', exact=True).fill("${input.event.payload.subject} == 'invoice'")
+            page.get_by_role('button', name='Apply connection condition', exact=True).click()
             with page.expect_response(lambda r: r.request.method == 'PUT' and '/workflows/mail-rule' in r.url) as saved:
                 page.get_by_role('button', name='Save', exact=True).click()
             assert saved.value.status == 200
             persisted = client.get('/api/v1/workflows/workflows/mail-rule').json()
             assert persisted['event_subscriptions'][0]['event_type'] == 'message.created'
+            assert persisted['connections'][0]['condition'] == "${input.event.payload.subject} == 'invoice'"
             page.reload(wait_until='domcontentloaded')
             page.get_by_role('button', name='My Workflows', exact=True).click()
             page.get_by_text('Mail source rule', exact=True).wait_for(timeout=30000)
@@ -163,6 +167,16 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             page.locator('.react-flow__node[data-id="source-trigger"]').click()
             assert page.get_by_label('Event connection', exact=True).input_value() == 'connection'
             assert page.get_by_label('Event', exact=True).input_value() == 'message.created'
+            page.get_by_role('button', name="Edit condition: ${input.event.payload.subject} == 'invoice'", exact=True).click()
+            assert page.get_by_label('Connection condition', exact=True).input_value() == "${input.event.payload.subject} == 'invoice'"
+            page.get_by_label('Connection condition', exact=True).fill('false')
+            page.get_by_role('button', name='Cancel connection condition', exact=True).click()
+            edit_condition = page.get_by_role('button', name="Edit condition: ${input.event.payload.subject} == 'invoice'", exact=True)
+            edit_condition.click()
+            page.get_by_role('button', name='Clear connection condition', exact=True).click()
+            page.get_by_role('button', name='Add connection condition', exact=True).wait_for()
+            page.get_by_title('Undo (Ctrl+Z)', exact=True).click()
+            edit_condition.wait_for()
             page.get_by_text('Event delivery registered', exact=True).wait_for()
             page.get_by_role('region', name='Connected event source').evaluate(
                 "async el => { const pane = el.closest('.animate-in'); if (pane) await Promise.all(pane.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)); }")
@@ -316,25 +330,38 @@ def test_real_editor_source_enrollment_save_reopen_and_event_effect(http_world, 
             assert sum(call[0] == 'POST' for call in provider['calls']) == 2
             panel = page.get_by_role('region', name='Connected event source').bounding_box()
             assert panel is not None and panel['x'] >= 0 and panel['x'] + panel['width'] <= 1441, panel
+            from urllib.parse import urlsplit
+            created = [call[2] for call in provider['calls'] if call[0] == 'POST'][-1]
+            callback = urlsplit(created['notificationUrl'])
+            event = {'subscriptionId': 'browser-successor', 'clientState': created['clientState'],
+                'changeType': 'created', 'resourceData': {'id': 'message-one'}}
+            assert client.post(callback.path + '?' + callback.query, json={'value': [event]}).status_code == 200
+            async def drain():
+                engine = WorkflowEngine(); engine.state_manager = ExecutionStateManager()
+                assert await process_pending_event_executions_once(engine=engine) == 1
+                await asyncio.gather(*list(engine._background_tasks))
+            client.portal.call(drain)
+            with factory() as db:
+                notification = db.query(Notification).one()
+                assert notification.user_id == 'owner' and notification.message == 'invoice'
+                assert db.query(WorkflowExecution).one().status == 'COMPLETED'
+            assert sum(call[0] == 'POST' for call in provider['calls']) == 2
+            page.get_by_title('Add step here', exact=True).click()
+            page.get_by_test_id('piece-search').fill('Outlook')
+            page.get_by_role('button', name='Outlook', exact=True).click()
+            page.get_by_role('button', name='Create Event Create a calendar event', exact=True).click()
+            with page.expect_response(lambda r: r.request.method == 'PUT' and '/workflows/mail-rule' in r.url) as split_save:
+                page.get_by_role('button', name='Save', exact=True).click()
+            assert split_save.value.status == 200
+            split = client.get('/api/v1/workflows/workflows/mail-rule').json()
+            upstream, = [edge for edge in split['connections'] if edge['source'] == 'source-trigger']
+            downstream, = [edge for edge in split['connections'] if edge['target'] == 'notify']
+            assert upstream['target'] == downstream['source']
+            assert upstream['condition'] == "${input.event.payload.subject} == 'invoice'"
+            assert not downstream.get('condition')
             browser.close(); browser = None
-        from urllib.parse import urlsplit
-        created = [call[2] for call in provider['calls'] if call[0] == 'POST'][-1]
-        callback = urlsplit(created['notificationUrl'])
-        event = {'subscriptionId': 'browser-successor', 'clientState': created['clientState'],
-            'changeType': 'created', 'resourceData': {'id': 'message-one'}}
-        assert client.post(callback.path + '?' + callback.query, json={'value': [event]}).status_code == 200
-        async def drain():
-            engine = WorkflowEngine(); engine.state_manager = ExecutionStateManager()
-            assert await process_pending_event_executions_once(engine=engine) == 1
-            await asyncio.gather(*list(engine._background_tasks))
-        asyncio.run(drain())
-        with factory() as db:
-            notification = db.query(Notification).one()
-            assert notification.user_id == 'owner' and notification.message == 'invoice'
-            assert db.query(WorkflowExecution).one().status == 'COMPLETED'
-        assert sum(call[0] == 'POST' for call in provider['calls']) == 2
         (tmp_path / 'browser-result.json').write_text(json.dumps({'source': subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),
-            'browser_save_reopen': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'transport_restored': True, 'never_dispatched_replanned': True, 'maintenance_resumed_without_second_owner_post': True, 'reconnection': 'scratch credential update for same native account', 'provider_creates': 2, 'notifications': 1,
+            'browser_save_reopen': True, 'browser_condition_edit': True, 'condition_preserved_on_split': True, 'owner_recovery_requested': True, 'history_gap_after_reload': True, 'transport_restored': True, 'never_dispatched_replanned': True, 'maintenance_resumed_without_second_owner_post': True, 'reconnection': 'scratch credential update for same native account', 'provider_creates': 2, 'notifications': 1,
             'settled_panel_bounds': panel, 'viewport_width': 1440, 'core_refused': True, 'editor_profile': 'full',
             'principal_transport': 'seeded scratch session', 'provider_transport': 'controlled Graph wire'}))
 

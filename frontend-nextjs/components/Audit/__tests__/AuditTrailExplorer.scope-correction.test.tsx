@@ -162,6 +162,59 @@ const TIMELINE = {
   ],
 };
 
+function timelineWithRecordedCorrection(targetId = "goal-123") {
+  return {
+    ...TIMELINE,
+    execution: {
+      ...TIMELINE.execution,
+      correction_targets: [
+        {
+          channel: "activity",
+          label: "Activity (goal run)",
+          target_id: "goal-123",
+          href: "/goal-runs/goal-123",
+        },
+      ],
+    },
+    events: [
+      ...TIMELINE.events,
+      {
+        id: "e-correction",
+        timestamp: "2026-08-24T10:01:00Z",
+        event_type: "agent_action",
+        action: "correction_requested",
+        description: "Correction request recorded",
+        agent_id: "agent-bookkeeper",
+        agent_execution_id: "exec-1",
+        user_id: "member",
+        workspace_id: "ws-1",
+        success: true,
+        error_message: null,
+        metadata: {
+          feedback_id: "fb-1",
+          subject_audit_id: "e-tool",
+          channel: "activity",
+          channel_target_id: targetId,
+          repair_link_proven: true,
+        },
+        model_identity: null,
+        correction_targets: [],
+        correction: {
+          feedback_id: "fb-1",
+          status: "recorded",
+          applied: false,
+          verified: false,
+          channel: "activity",
+          target_id: targetId,
+          channel_target_basis: "recorded_subject_target",
+          repair_link_proven: true,
+          reason: "Wrong result",
+        },
+      },
+    ],
+  };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockedSummary.mockResolvedValue({
@@ -335,6 +388,46 @@ test("report problem is prefilled and records a REQUEST with a safe channel link
     "href",
     "/goal-runs/goal-123",
   );
+});
+
+test("reopening a run restores the persisted correction review link from the same timeline", async () => {
+  mockedTimeline.mockResolvedValue(timelineWithRecordedCorrection());
+
+  render(<AuditTrailExplorer />);
+  await waitFor(() => screen.getByTestId("audit-run-row"));
+  await userEvent.click(screen.getByTestId("audit-run-row"));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("audit-timeline-event")).toHaveLength(4),
+  );
+
+  expect(await screen.findByTestId("audit-correction-status")).toHaveTextContent(
+    "applied: no, verified: no",
+  );
+  const link = screen.getByTestId("audit-correction-review-link");
+  expect(link).toHaveAttribute("href", "/goal-runs/goal-123");
+  expect(link).toHaveTextContent("Open Activity (goal run) to review a repair");
+  expect(screen.getAllByTestId("audit-correction-review-link")).toHaveLength(1);
+
+  // Readback only: no correction form, no submission, and no extra write.
+  expect(screen.queryByTestId("audit-correction-form")).not.toBeInTheDocument();
+  expect(mockedCorrection).not.toHaveBeenCalled();
+});
+
+test("a persisted correction target that does not match the receipt leaves only request status", async () => {
+  mockedTimeline.mockResolvedValue(timelineWithRecordedCorrection("goal-999"));
+
+  render(<AuditTrailExplorer />);
+  await waitFor(() => screen.getByTestId("audit-run-row"));
+  await userEvent.click(screen.getByTestId("audit-run-row"));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("audit-timeline-event")).toHaveLength(4),
+  );
+
+  expect(await screen.findByTestId("audit-correction-status")).toHaveTextContent(
+    "Recorded as a request only",
+  );
+  expect(screen.queryByTestId("audit-correction-review-link")).not.toBeInTheDocument();
+  expect(mockedCorrection).not.toHaveBeenCalled();
 });
 
 test("switching the report subject inside one run starts a fresh form, not the earlier receipt", async () => {
