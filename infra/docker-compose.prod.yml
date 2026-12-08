@@ -71,6 +71,13 @@ services:
       - SECRET_KEY=${SECRET_KEY:-${JWT_SECRET_KEY}}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
       - ENVIRONMENT=production
+      # Frontend server-side requests arrive on the Compose service DNS
+      # authority. Allow that exact internal host (while still accepting an
+      # operator-supplied public host list) and route it as the single local
+      # instance instead of treating it as a tenant subdomain. This matches the
+      # Standard and Personal Compose profiles.
+      - ALLOWED_HOSTS=atom-backend:8000${ALLOWED_HOSTS:+,${ALLOWED_HOSTS}}
+      - ATOM_INTERNAL_BACKEND_AUTHORITY=atom-backend:8000
       # Pin the application data root to the mounted volume. Production uses
       # PostgreSQL, so there is no SQLite database path to anchor fallback
       # files that resolve against ATOM_DATA_DIR.
@@ -112,10 +119,14 @@ services:
       # Runtime web auth and same-origin server requests reach the backend by
       # service DNS; this is separate from the browser-facing public URL.
       - BACKEND_URL=http://atom-backend:8000
+      - PYTHON_API_SERVICE_BASE_URL=http://atom-backend:8000
       - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
       - NEXTAUTH_URL=${NEXTAUTH_URL:-http://localhost:3000}
       - NODE_ENV=production
     restart: unless-stopped
+    depends_on:
+      atom-backend:
+        condition: service_healthy
     networks:
       - atom_network
 

@@ -26,28 +26,57 @@ jobs:
         run: |
           set -o pipefail
           unset NEXTAUTH_URL
-          for variant in standard personal; do
-            compose_file=docker-compose.yml
-            frontend_port=3000
-            if [ "$variant" = personal ]; then
-              compose_file=docker-compose-personal.yml
-              frontend_port=3001
-            fi
+          for variant in standard personal prod; do
+            case "$variant" in
+              standard)
+                compose_file=docker-compose.yml
+                frontend_port=3000
+                ;;
+              personal)
+                compose_file=docker-compose-personal.yml
+                frontend_port=3001
+                ;;
+              prod)
+                compose_file=infra/docker-compose.prod.yml
+                frontend_port=3000
+                ;;
+            esac
 
-            docker compose --env-file /dev/null -f "$compose_file" config --no-env-resolution --format json |
-              jq -e --arg origin "http://localhost:$frontend_port" '
-                .services["atom-frontend"] as $web |
-                $web.build.dockerfile == "Dockerfile.production" and
-                $web.build.args.NEXT_PUBLIC_API_URL == "http://localhost:8001" and
-                $web.build.args.NEXT_PUBLIC_ALLOW_LOOPBACK == "1" and
-                $web.build.args.BACKEND_URL == "http://atom-backend:8000" and
-                $web.environment.BACKEND_URL == $web.build.args.BACKEND_URL and
-                $web.environment.PYTHON_API_SERVICE_BASE_URL == $web.build.args.BACKEND_URL and
-                $web.environment.NEXTAUTH_URL == $origin and
-                $web.environment.NEXTAUTH_SECRET == "compose-test-auth" and
-                $web.depends_on["atom-backend"].condition == "service_healthy" and
-                ($web.build.args | has("NEXTAUTH_SECRET") | not)
-              '
+            if [ "$variant" = prod ]; then
+              docker compose --env-file /dev/null --project-directory . \
+                -f "$compose_file" config --no-env-resolution --format json |
+                jq -e --arg origin "http://localhost:$frontend_port" '
+                  .services["atom-backend"].environment as $api |
+                  .services["atom-frontend"] as $web |
+                  ($api.ALLOWED_HOSTS | split(",") | index("atom-backend:8000")) != null and
+                  $api.ATOM_INTERNAL_BACKEND_AUTHORITY == "atom-backend:8000" and
+                  $web.build.dockerfile == "Dockerfile.production" and
+                  $web.build.args.NEXT_PUBLIC_API_URL == "http://localhost:8001" and
+                  $web.build.args.NEXT_PUBLIC_ALLOW_LOOPBACK == "0" and
+                  $web.build.args.BACKEND_URL == "http://atom-backend:8000" and
+                  $web.environment.BACKEND_URL == $web.build.args.BACKEND_URL and
+                  $web.environment.PYTHON_API_SERVICE_BASE_URL == $web.build.args.BACKEND_URL and
+                  $web.environment.NEXTAUTH_URL == $origin and
+                  $web.environment.NEXTAUTH_SECRET == "compose-test-auth" and
+                  $web.depends_on["atom-backend"].condition == "service_healthy" and
+                  ($web.build.args | has("NEXTAUTH_SECRET") | not)
+                '
+            else
+              docker compose --env-file /dev/null -f "$compose_file" config --no-env-resolution --format json |
+                jq -e --arg origin "http://localhost:$frontend_port" '
+                  .services["atom-frontend"] as $web |
+                  $web.build.dockerfile == "Dockerfile.production" and
+                  $web.build.args.NEXT_PUBLIC_API_URL == "http://localhost:8001" and
+                  $web.build.args.NEXT_PUBLIC_ALLOW_LOOPBACK == "1" and
+                  $web.build.args.BACKEND_URL == "http://atom-backend:8000" and
+                  $web.environment.BACKEND_URL == $web.build.args.BACKEND_URL and
+                  $web.environment.PYTHON_API_SERVICE_BASE_URL == $web.build.args.BACKEND_URL and
+                  $web.environment.NEXTAUTH_URL == $origin and
+                  $web.environment.NEXTAUTH_SECRET == "compose-test-auth" and
+                  $web.depends_on["atom-backend"].condition == "service_healthy" and
+                  ($web.build.args | has("NEXTAUTH_SECRET") | not)
+                '
+            fi
           done
 
       - name: Set up Docker Buildx
