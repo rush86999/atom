@@ -59,7 +59,7 @@
 > All repo-measured or repo-documented; no invented data. **Test counts verified Aug 20,
 > 2026**: 84,737 test functions across 2,759 files (85k+ holds as an under-statement);
 > E2E UI suite 533 functions.
-- 0.027ms P99 governance · 616k ops/s cache · 95% hit rate (repo benchmark table)
+- Report governance API latency and cache throughput separately. The local API benchmark on `235d8b59` measured 9.09 ms and 9.46 ms medians across default and named workspaces, respectively, for one allowed search action. Each scope used 30 requests in an in-process TestClient with SQLite. Production tail latency requires a representative load test.
 - 69+ documented TDD hardening rounds; deep security sweep (R18–31) fixed ~1,100 bugs
 - 84,737 test functions (85k+); 533-test E2E suite; mypy-gated core suite
 - Readiness: `/health/{live,ready,metrics}`; audit trail emission points
