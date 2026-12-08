@@ -484,6 +484,36 @@ def test_answer_after_cancellation_cannot_revive_the_job(
         assert db.query(BoardTask).count() == 0
 
 
+def test_cancellation_refuses_wait_scope_changed_after_read(real_env, monkeypatch):
+    from api import agent_routes
+
+    data = _start_durable_wait(real_env, monkeypatch, "cancel-wait-scope-changed")
+    job_id = data["job_id"]
+    wait_id = data["wait_receipt"]["hitl_action_id"]
+    correlation = data["wait_receipt"]["correlation_id"]
+    public_wait = agent_routes._public_information_wait
+
+    def read_then_move(*args, **kwargs):
+        observed = public_wait(*args, **kwargs)
+        assert observed["id"] == wait_id
+        with real_env.SessionLocal() as peer:
+            wait = peer.get(HITLAction, wait_id)
+            wait.workspace_id = "ws2"
+            peer.commit()
+        return observed
+
+    monkeypatch.setattr(agent_routes, "_public_information_wait", read_then_move)
+    refused = _client(real_env).post(
+        f"/api/agents/a1/jobs/{job_id}/cancel", json={"correlation_id": correlation})
+    assert refused.status_code == 409, refused.text
+    with real_env.SessionLocal() as db:
+        wait = db.get(HITLAction, wait_id)
+        assert wait.workspace_id == "ws2"
+        assert wait.status == "pending"
+        assert db.get(AgentJob, job_id).status == "waiting"
+        assert db.get(AgentExecution, data["execution_id"]).status == "waiting"
+
+
 def test_cancellation_cannot_overwrite_an_accepted_answer(real_env, monkeypatch):
     data = _start_durable_wait(real_env, monkeypatch, "answer-before-cancellation")
     job_id = data["job_id"]

@@ -5694,7 +5694,16 @@ async def cancel_agent_job_information_wait(
     if any(str(binding.get(key) or "") != value for key, value in (
         ("job_id", job_id), ("agent_id", agent_id), ("execution_id", execution_id),
         ("actor_id", str(actor.id)), ("correlation_id", cancellation.correlation_id),
-    )):
+        ("workspace_id", str(namespace.get("workspace_id") or "")),
+        ("tenant_id", str(namespace.get("tenant_id") or "")),
+    )) or any(
+        value is not None and str(value) != str(expected)
+        for value, expected in (
+            (action.workspace_id, namespace.get("workspace_id")),
+            (action.tenant_id, namespace.get("tenant_id")),
+            (action.user_id, actor.id),
+        )
+    ):
         raise HTTPException(status_code=409, detail="This information wait changed")
     authority = _wait_actor_authority_condition(snapshot)
     if authority is None:
