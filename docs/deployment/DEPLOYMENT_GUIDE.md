@@ -665,15 +665,6 @@ curl "$PROMETHEUS_URL/api/v1/query?query=error_rate{environment=\"production\"}"
     ]
   }
 }
-
-# 10% canary
-# {"result": "10.0"}
-
-# 50% canary
-# {"result": "50.0"}
-
-# 100% canary
-# {"result": "100.0"}
 ```
 
 **Kubernetes Canary Configuration**:
