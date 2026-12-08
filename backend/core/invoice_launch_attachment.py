@@ -1,5 +1,6 @@
 """Attach a verified stock invoice reservation to its original assignment."""
 
+from datetime import datetime, timezone
 import json
 import uuid
 
@@ -194,20 +195,21 @@ def _stock_invoice_owner_notice_id(run_id):
 
 async def recover_terminal_stock_invoice_notices(*, limit):
     """Retry terminal notices without executing any assignment steps."""
-    from sqlalchemy import String, cast, or_
+    from sqlalchemy import String, and_, cast, func, or_, update
 
     from core.database import get_db_session
     from core.models import GoalRun, Notification
 
-    cursor = ""
+    cursor = None
+    attempted = set()
     remaining = limit
     while remaining > 0:
         with get_db_session() as db:
             parameters = cast(GoalRun.parameters, String)
-            rows = (
-                db.query(GoalRun.id, GoalRun.parameters)
+            activity = func.coalesce(GoalRun.updated_at, GoalRun.created_at)
+            query = (
+                db.query(GoalRun.id, GoalRun.parameters, GoalRun.updated_at, activity)
                 .filter(
-                    GoalRun.id > cursor,
                     GoalRun.status.in_(("achieved", "failed")),
                     parameters.contains("original_assignment_launch"),
                     or_(
@@ -216,19 +218,23 @@ async def recover_terminal_stock_invoice_notices(*, limit):
                         parameters.contains("requires_owner_attention"),
                     ),
                 )
-                .order_by(GoalRun.id)
-                .limit(limit)
-                .all()
             )
+            if cursor is not None:
+                last_activity, last_id = cursor
+                query = query.filter(or_(
+                    activity > last_activity,
+                    and_(activity == last_activity, GoalRun.id > last_id),
+                ))
+            rows = query.order_by(activity, GoalRun.id).limit(limit).all()
             if not rows:
                 return
-            cursor = rows[-1][0]
-            eligible = [
-                run_id for run_id, material in rows
-                if stock_invoice_needs_owner_attention(
+            cursor = (rows[-1][3], rows[-1][0])
+            eligible = {
+                run_id: updated_at for run_id, material, updated_at, _ in rows
+                if run_id not in attempted and stock_invoice_needs_owner_attention(
                     ((material or {}).get("task_lifecycle") or {}).get("assignment") or {},
                 )
-            ]
+            }
             existing = {
                 row[0] for row in db.query(Notification.id).filter(
                     Notification.id.in_([_stock_invoice_owner_notice_id(run_id) for run_id in eligible]),
@@ -236,11 +242,21 @@ async def recover_terminal_stock_invoice_notices(*, limit):
             }
             sessions = sessionmaker(bind=db.get_bind())
 
-        for run_id in eligible:
+        for run_id, updated_at in eligible.items():
             if _stock_invoice_owner_notice_id(run_id) in existing:
                 continue
             result = await deliver_stock_invoice_owner_attention(run_id, sessions)
             if result is not None:
+                attempted.add(run_id)
+                if result.get("success") is not True:
+                    # Move a failed attempt behind older work on the next boot.
+                    # Keep scope, task material, and concurrent updates intact.
+                    with sessions.begin() as db:
+                        db.execute(update(GoalRun).where(
+                            GoalRun.id == run_id,
+                            GoalRun.status.in_(("achieved", "failed")),
+                            GoalRun.updated_at == updated_at,
+                        ).values(updated_at=datetime.now(timezone.utc)))
                 remaining -= 1
                 if remaining <= 0:
                     return
