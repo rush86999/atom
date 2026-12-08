@@ -63,7 +63,8 @@ jobs:
         run: |
           set -euo pipefail
           assets="$RUNNER_TEMP/atom-firecracker"
-          sudo -n -u "$(id -un)" -g kvm -- env \
+          sudo -n setpriv --reuid "$(id -u)" --regid "$(id -g)" \
+            --groups "$(getent group kvm | cut -d: -f3)" --no-new-privs -- env \
             PATH="$assets/bin:$PATH" PYTHONPATH="$PWD" \
             FIRECRACKER_KERNEL_IMAGE="$assets/vmlinux" \
             FIRECRACKER_ROOTFS_TEMPLATE="$assets/miniapp-base.ext4" python3 - <<'PY'
