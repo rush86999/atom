@@ -28,7 +28,7 @@ from core.governance_cache import GovernanceCache
 
 
 @pytest.mark.soak
-@pytest.mark.timeout(3600)  # 1 hour
+@pytest.mark.timeout(3720)  # Full workload plus setup and final checks.
 def test_governance_cache_memory_stability_1hr(
     memory_monitor: Dict[str, Any],
     enable_gc_control: Dict[str, Any],
@@ -108,7 +108,7 @@ def test_governance_cache_memory_stability_1hr(
 
 
 @pytest.mark.soak
-@pytest.mark.timeout(1800)  # 30 minutes
+@pytest.mark.timeout(1920)  # Full workload plus setup and final checks.
 def test_episode_service_memory_stability_30min(
     memory_monitor: Dict[str, Any],
     enable_gc_control: Dict[str, Any],

@@ -25,7 +25,7 @@ from core.governance_cache import GovernanceCache
 
 
 @pytest.mark.soak
-@pytest.mark.timeout(1800)  # 30 minutes
+@pytest.mark.timeout(1920)  # Full workload plus setup and final checks.
 def test_cache_concurrent_operations_30min(
     memory_monitor,
     enable_gc_control,
@@ -153,7 +153,7 @@ def test_cache_concurrent_operations_30min(
 
 
 @pytest.mark.soak
-@pytest.mark.timeout(900)  # 15 minutes
+@pytest.mark.timeout(1020)  # Full workload plus setup and final checks.
 def test_cache_ttl_expiration_15min(memory_monitor, enable_gc_control):
     """
     Soak test for cache TTL expiration (15 minutes).
@@ -257,7 +257,7 @@ def test_cache_ttl_expiration_15min(memory_monitor, enable_gc_control):
 
 
 @pytest.mark.soak
-@pytest.mark.timeout(1800)  # 30 minutes
+@pytest.mark.timeout(1920)  # Full workload plus setup and final checks.
 def test_cache_lru_eviction_stability_30min(memory_monitor, enable_gc_control):
     """
     Soak test for cache LRU eviction stability (30 minutes).

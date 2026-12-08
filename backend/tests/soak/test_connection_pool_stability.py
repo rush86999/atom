@@ -25,7 +25,7 @@ from core.models import AgentRegistry
 
 
 @pytest.mark.soak
-@pytest.mark.timeout(7200)  # 2 hours
+@pytest.mark.timeout(7320)  # Full workload plus setup and final checks.
 def test_connection_pool_no_leaks_2hr(db_session, memory_monitor):
     """
     Soak test for database connection pool stability (2 hours).
@@ -145,7 +145,7 @@ def test_connection_pool_no_leaks_2hr(db_session, memory_monitor):
 
 
 @pytest.mark.soak
-@pytest.mark.timeout(3600)  # 1 hour
+@pytest.mark.timeout(3720)  # Full workload plus setup and final checks.
 def test_connection_pool_rapid_operations_1hr(db_session):
     """
     Soak test for rapid connection pool operations (1 hour).
