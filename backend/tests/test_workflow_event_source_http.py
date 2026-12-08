@@ -19,10 +19,10 @@ from core import workflow_event_worker as worker
 from core.models import User, UserConnection, Tenant, Workspace, Notification, WorkflowExecution, TenantSetting
 from core.execution_state_manager import ExecutionStateManager
 from core.workflow_engine import WorkflowEngine
+from integrations.outlook_service import OutlookService
 from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_registration import source_world
 from tests.test_workflow_event_reservation import event_db
-from tests.test_workflow_effect_uncertainty import ACCEPTED_FORWARD, _install_forward
 
 
 @pytest.fixture
@@ -345,7 +345,56 @@ def test_private_credential_read_failure_is_safe_unavailability(http_world, monk
 MANAGER = 'manager@example.invalid'
 
 
-def save_forward_rule(client):
+def install_forward_graph_wire(monkeypatch, expected_token):
+    """Double only the isolated forward action's Graph transport.
+
+    ``http_world`` already owns the source adapter's wire. The engine creates a
+    separate ``OutlookService`` for the forward action, so this class-level
+    seam observes that instance without touching the adapter.
+    """
+    calls = []
+
+    async def wire(
+        service,
+        user_id,
+        endpoint,
+        method='GET',
+        data=None,
+        access_token=None,
+        *,
+        full_url=False,
+        extra_headers=None,
+        allow_redirects=True,
+    ):
+        assert method == 'POST', (method, endpoint)
+        assert endpoint == '/me/messages/message-one/forward', endpoint
+        assert user_id == 'owner', user_id
+        assert access_token == expected_token, access_token
+        assert data == {
+            'toRecipients': [{'emailAddress': {'address': MANAGER}}],
+        }, data
+        assert full_url is False
+        assert extra_headers is None
+        assert allow_redirects is False
+        calls.append({
+            'service': service,
+            'user_id': user_id,
+            'endpoint': endpoint,
+            'method': method,
+            'access_token': access_token,
+            'data': data,
+        })
+        # The real transport records the provider status on the instance;
+        # forward_email interprets only that status.
+        service.last_graph_status = 202
+        service.last_transport_error = None
+        return {'success': True}
+
+    monkeypatch.setattr(OutlookService, '_make_graph_request', wire)
+    return calls
+
+
+def save_forward_rule(client, supplied_owner):
     """Save a real graph rule: invoice mail forwards to the manager."""
     def node(identifier, kind, config):
         return {'id': identifier, 'type': kind, 'title': identifier,
@@ -365,7 +414,7 @@ def save_forward_rule(client):
             node('forward', 'action', {
                 'service': 'outlook', 'action': 'forward_email',
                 'parameters': {
-                    'user_id': '${input.event.owner_id}',
+                    **({'user_id': supplied_owner} if supplied_owner else {}),
                     'message_id': '${input.event.payload.message_id}',
                     'to_recipients': [MANAGER]}}),
         ],
@@ -376,13 +425,15 @@ def save_forward_rule(client):
     assert response.status_code == 200, response.text
 
 
+@pytest.mark.parametrize('supplied_owner', [None, 'different-synthetic-owner'])
 def test_public_invoice_callback_forwards_once_and_other_topic_does_not(
-        http_world, monkeypatch):
+        http_world, monkeypatch, supplied_owner):
     """Invoice topic forwards once; another topic and replay forward nothing."""
-    client, factory, provider, principal, _ = http_world
+    client, factory, provider, principal, adapter = http_world
     _, callback, item = setup_source(client, provider)
-    save_forward_rule(client)
-    calls = _install_forward(monkeypatch, ACCEPTED_FORWARD)
+    save_forward_rule(client, supplied_owner)
+    expected_token = provider.get('expected_token', 'synthetic')
+    calls = install_forward_graph_wire(monkeypatch, expected_token)
     provider['subject'] = 'invoice'
     provider['message_id'] = 'message-one'
     principal['signed_in'] = False
@@ -401,9 +452,14 @@ def test_public_invoice_callback_forwards_once_and_other_topic_does_not(
     assert first.status_code == 200 and first.json()['admitted'] == 1, first.text
     drain(1)
     assert len(calls) == 1, calls
-    assert calls[0]['user_id'] == 'owner'
-    assert calls[0]['message_id'] == 'message-one'
-    assert calls[0]['to_recipients'] == [MANAGER]
+    forward_call = calls[0]
+    assert forward_call['service'] is not adapter.service
+    assert forward_call['user_id'] == 'owner'
+    assert forward_call['access_token'] == expected_token
+    assert forward_call['method'] == 'POST'
+    assert forward_call['endpoint'] == '/me/messages/message-one/forward'
+    assert forward_call['data'] == {
+        'toRecipients': [{'emailAddress': {'address': MANAGER}}]}
 
     with factory() as db:
         execution = db.query(WorkflowExecution).one()
@@ -417,6 +473,8 @@ def test_public_invoice_callback_forwards_once_and_other_topic_does_not(
         assert forward['provider_accepted'] is True
         assert forward['outcome'] == 'provider_accepted'
         assert forward['effect_uncertain'] is False
+        assert forward['result']['http_status'] == 202
+        assert forward['result']['message_id'] == 'message-one'
 
     replay = client.post(callback, json={'value': [item]})
     assert replay.status_code == 200 and replay.json()['duplicates'] == 1, replay.text
@@ -425,9 +483,9 @@ def test_public_invoice_callback_forwards_once_and_other_topic_does_not(
     with factory() as db:
         assert db.query(WorkflowExecution).count() == 1
 
-    # A real second delivery with a different topic is admitted but does not
-    # satisfy the invoice-only edge, so the forward node never runs.
-    provider['subject'] = 'receipt'
+    # A real second delivery with a near-match topic is admitted but does not
+    # satisfy the exact invoice-only edge, so the forward node never runs.
+    provider['subject'] = 'invoice receipt'
     provider['message_id'] = 'message-two'
     other = dict(item, resourceData={'id': 'message-two'})
     second = client.post(callback, json={'value': [other]})
@@ -439,4 +497,6 @@ def test_public_invoice_callback_forwards_once_and_other_topic_does_not(
         assert len(rows) == 2
         assert sorted(row.status for row in rows) == ['COMPLETED', 'PARTIAL']
         partial = next(row for row in rows if row.status == 'PARTIAL')
-        assert 'forward' not in json.loads(partial.steps)
+        partial_steps = json.loads(partial.steps)
+        assert 'forward' not in partial_steps
+        assert partial_steps['source-trigger']['output']['result']['payload']['subject'] == 'invoice receipt'

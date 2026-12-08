@@ -252,6 +252,21 @@ _WORKFLOW_DEADLINE_UNCERTAIN_ACTIONS = frozenset({
     ("outlook", "forward_email"),
 })
 
+# Server-owned same-source connector actions that may run from an admitted
+# event with the exact delegated token for that event's connection. This is a
+# deliberately small, data-only allowlist: a workflow definition cannot opt in
+# by naming a service/action or by supplying a token. ``sources`` are the
+# native event-source names handled by the existing Outlook adapter, and
+# ``provider`` is that adapter's registered OAuth provider. The first (and
+# currently only) entry keeps Outlook forward on the same connection that
+# delivered the admitted event.
+_EVENT_CONNECTOR_ACTION_BINDINGS = {
+    ("outlook", "forward_email"): {
+        "sources": frozenset({"outlook", "microsoft365"}),
+        "provider": "microsoft",
+    },
+}
+
 
 def _retry_step_failure(exc: BaseException) -> bool:
     """Retry every step failure except the model timeout subtype.
@@ -2659,10 +2674,150 @@ class WorkflowEngine:
         projected["steps"] = self._convert_nodes_to_steps(projected)
         return projected
 
+    @staticmethod
+    def _event_admission_from_state(state: Any) -> Optional[Dict[str, Any]]:
+        """Read only the server-persisted event admission from one run."""
+        if not isinstance(state, dict):
+            return None
+        context = state.get("context")
+        if isinstance(context, str):
+            try:
+                context = json.loads(context)
+            except (TypeError, ValueError):
+                return None
+        if not isinstance(context, dict):
+            return None
+        admission = context.get("_atom_event_admission")
+        return admission if isinstance(admission, dict) else None
+
+    @staticmethod
+    async def _exact_scoped_action_token(
+        *,
+        user_id: str,
+        tenant_id: str,
+        workspace_id: str,
+        connection_id: str,
+        integration_id: str,
+        provider: str,
+    ) -> str:
+        """Resolve one ephemeral delegated token for the exact admitted run.
+
+        The scoped connection service is authoritative for the current grant.
+        One ``ensure_scoped_connection_credentials`` call is the only
+        resolution attempt: it either returns the current usable grant or
+        refreshes it once through the existing operation arbiter. A failed
+        refresh is not followed by another read of a stale grant, and no
+        service-name or cross-user fallback is consulted.
+        """
+        from core.connection_service import connection_service
+
+        try:
+            credentials = await connection_service.ensure_scoped_connection_credentials(
+                user_id=user_id,
+                tenant_id=tenant_id,
+                workspace_id=workspace_id,
+                connection_id=connection_id,
+                integration_id=integration_id,
+                provider=provider,
+                db_factory=get_db_session,
+            )
+        except Exception:  # noqa: BLE001 — exact credential resolution fails closed
+            credentials = None
+
+        token = (
+            credentials.get("access_token")
+            if isinstance(credentials, dict) else None)
+        if not isinstance(token, str) or not token.strip():
+            raise AuthenticationError(
+                "Admitted event action requires an exact scoped delegated token")
+        return token.strip()
+
+    async def _event_connector_action_binding(
+        self,
+        step: Dict[str, Any],
+        state: Any,
+    ) -> Optional[Dict[str, Any]]:
+        """Return the exact admitted connection token for a supported action.
+
+        Bind only a persisted ``evt_`` run whose receipt names the same
+        execution/workflow and whose source is explicitly listed for this
+        service/action. Once those conditions match, the receipt's exact
+        connection/owner/workspace must agree with the frozen execution
+        identity; a missing or changed value fails closed instead of falling
+        back to a step-supplied connection or token. The returned binding also
+        carries the frozen owner so the bound executor never has to trust a
+        definition-supplied user id.
+        """
+        service = str(step.get("service") or "").strip()
+        action = str(step.get("action") or "").strip()
+        binding = _EVENT_CONNECTOR_ACTION_BINDINGS.get((service, action))
+        if binding is None:
+            return None
+
+        admission = self._event_admission_from_state(state)
+        if admission is None:
+            # Manual/non-event runs retain their existing connector behavior.
+            return None
+
+        execution_id = normalize_scope_token(
+            (state or {}).get("execution_id") or step.get("execution_id"))
+        if not execution_id.startswith("evt_"):
+            return None
+        if normalize_scope_token(admission.get("execution_id")) != execution_id:
+            raise AuthenticationError(
+                "Admitted event action does not match its execution")
+
+        workflow_id = normalize_scope_token(
+            (state or {}).get("workflow_id") or step.get("workflow_id"))
+        if (workflow_id
+                and normalize_scope_token(admission.get("workflow_id")) != workflow_id):
+            raise AuthenticationError(
+                "Admitted event action does not match its workflow")
+
+        source = normalize_scope_token(admission.get("source"))
+        if source.casefold() not in binding["sources"]:
+            # The action is not on the admitted event's supported source; keep
+            # its unrelated/manual behavior unchanged.
+            return None
+
+        connection_id = normalize_scope_token(admission.get("connection_id"))
+        identity = frozen_execution_identity(
+            (state or {}).get("input_data"))
+        owner_id = normalize_scope_token(identity.get("user_id"))
+        tenant_id = normalize_scope_token(identity.get("tenant_id"))
+        workspace_id = normalize_scope_token(identity.get("workspace_id"))
+        if (not connection_id or not owner_id or not tenant_id
+                or not workspace_id
+                or normalize_scope_token(admission.get("owner_id")) != owner_id
+                or normalize_scope_token(admission.get("tenant_id")) != tenant_id
+                or normalize_scope_token(admission.get("workspace_id")) != workspace_id):
+            raise AuthenticationError(
+                "Admitted event action scope is unavailable or changed")
+
+        token = await self._exact_scoped_action_token(
+            user_id=owner_id,
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            connection_id=connection_id,
+            integration_id=source,
+            provider=binding["provider"],
+        )
+        return {
+            "access_token": token,
+            "connection_id": connection_id,
+            "user_id": owner_id,
+            "source": source,
+            "provider": binding["provider"],
+        }
+
     async def _execute_dispatched_step(self, step, params, state):
         """Registered event triggers consume durable admission, never a connector call."""
         if "event_subscription" not in step:
-            return await self._execute_step(step, params)
+            binding = await self._event_connector_action_binding(step, state)
+            if binding is None:
+                return await self._execute_step(step, params)
+            return await self._execute_step(
+                step, params, event_action_binding=binding)
         from core.workflow_event_admission import payload_digest
 
         binding = step["event_subscription"]
@@ -2697,7 +2852,13 @@ class WorkflowEngine:
         return {"status": "success", "result": copy.deepcopy(event),
                 "execution_method": "durable_event_admission"}
 
-    async def _execute_step(self, step: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _execute_step(
+        self,
+        step: Dict[str, Any],
+        params: Dict[str, Any],
+        *,
+        event_action_binding: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         Execute a single step.
         This is where we would dispatch to specific service integrations.
@@ -2705,15 +2866,31 @@ class WorkflowEngine:
         """
         service = step["service"]
         action = step["action"]
-        
+
+        bound_access_token = (
+            event_action_binding.get("access_token")
+            if isinstance(event_action_binding, dict) else None)
+        bound_user_id = (
+            event_action_binding.get("user_id")
+            if isinstance(event_action_binding, dict) else None)
+        executor_connection_id = step.get("connection_id")
+        if (isinstance(event_action_binding, dict)
+                and event_action_binding.get("connection_id")):
+            # The admitted receipt, never the definition, names the exact
+            # connection used by this bound action.
+            executor_connection_id = event_action_binding["connection_id"]
+
         logger.info(f"Executing {service}.{action} with params: {params}")
         
         # Fixed: Implement actual service registry lookup and execution
         # Service registry mapping (source of truth for catalog admission).
         service_registry = self._service_registry()
 
-        # Check for fallback service
+        # Check for fallback service. An admitted event connector action is
+        # bound to exactly its own connection and never falls back.
         fallback_service = step.get("fallback_service")
+        if bound_access_token is not None:
+            fallback_service = None
         # Get timeout if specified
         timeout = step.get("timeout")
 
@@ -2772,6 +2949,15 @@ class WorkflowEngine:
                         "mcp", "main_agent", "ai", "goal_management",
                         "workflow_notification")
                     else {})
+                if bound_access_token is not None:
+                    # Ephemeral, invocation-local credential. It is passed
+                    # only as an executor keyword and never placed in params,
+                    # the workflow definition or persisted run state.
+                    step_kwargs["access_token"] = bound_access_token
+                if bound_user_id is not None:
+                    # The frozen event owner travels with the bound action and
+                    # overrides any definition-supplied connector user id.
+                    step_kwargs["user_id"] = bound_user_id
 
                 if timeout is not None and timeout > 0:
                     # A text-model dispatch gets the same configured step
@@ -2782,7 +2968,7 @@ class WorkflowEngine:
                         step_kwargs["caller_deadline"] = (
                             time.monotonic() + timeout)
                     try:
-                        result = await asyncio.wait_for(executor(action, params, connection_id=step.get("connection_id"), **step_kwargs), timeout=timeout)
+                        result = await asyncio.wait_for(executor(action, params, connection_id=executor_connection_id, **step_kwargs), timeout=timeout)
                     except _CallerDeadlineExceeded:
                         # The provider never dispatched: this is the model's
                         # configured step timeout, not a provider failure.
@@ -2792,7 +2978,7 @@ class WorkflowEngine:
                         raise _deadline_step_error(
                             service, action, step['id'], timeout)
                 else:
-                    result = await executor(action, params, connection_id=step.get("connection_id"), **step_kwargs)
+                    result = await executor(action, params, connection_id=executor_connection_id, **step_kwargs)
                 # Normalize only the Outlook forward primitive's exact
                 # transport statuses (an executor may be exercised without
                 # the adapter). No other status is interpreted.
@@ -2860,7 +3046,7 @@ class WorkflowEngine:
                         fallback_step_kwargs["caller_deadline"] = (
                             time.monotonic() + timeout)
                     try:
-                        result = await asyncio.wait_for(fallback_executor(action, params, connection_id=step.get("connection_id"), **fallback_step_kwargs), timeout=timeout)
+                        result = await asyncio.wait_for(fallback_executor(action, params, connection_id=executor_connection_id, **fallback_step_kwargs), timeout=timeout)
                     except _CallerDeadlineExceeded:
                         raise _step_timeout_error(
                             fallback_service,
@@ -2881,7 +3067,7 @@ class WorkflowEngine:
                                 f"timed out after {timeout}s"),
                         )
                 else:
-                    result = await fallback_executor(action, params, connection_id=step.get("connection_id"), **fallback_step_kwargs)
+                    result = await fallback_executor(action, params, connection_id=executor_connection_id, **fallback_step_kwargs)
                 if (
                     fallback_service == "outlook"
                     and action == "forward_email"
@@ -4271,15 +4457,33 @@ Return your response in a clear, structured format."""
             }
         return {"status": "success", "result": result}
 
-    async def _execute_outlook_action(self, action: str, params: dict, connection_id: Optional[str] = None) -> dict:
+    async def _execute_outlook_action(
+        self,
+        action: str,
+        params: dict,
+        connection_id: Optional[str] = None,
+        *,
+        access_token: Optional[str] = None,
+        user_id: Optional[str] = None,
+    ) -> dict:
         """Execute Outlook service actions"""
         try:
             from integrations.outlook_service import OutlookService
             service = OutlookService()
-            
-            token_data = token_storage.get_token(connection_id) if connection_id else None
-            token = token_data.get("access_token") if token_data else None
-            user_id = params.get("user_id", "default") # Or derive from context
+
+            if access_token is not None:
+                # Admitted event runs supply the exact ephemeral delegated
+                # token resolved for their own connection.
+                token = access_token
+            else:
+                token_data = token_storage.get_token(connection_id) if connection_id else None
+                token = token_data.get("access_token") if token_data else None
+            # An admitted event action supplies the frozen owner as an
+            # invocation-local argument; every other run keeps reading the
+            # definition's existing user id (or the legacy default).
+            resolved_user_id = (
+                user_id if user_id is not None
+                else params.get("user_id", "default"))
             
             # Helper to call service method
             async def call_service(method_name, **kwargs):
@@ -4295,7 +4499,7 @@ Return your response in a clear, structured format."""
             result = None
             if action == "send_email":
                 result = await call_service("send_email", 
-                    user_id=user_id,
+                    user_id=resolved_user_id,
                     to_recipients=params.get("to_recipients"),
                     subject=params.get("subject"),
                     body=params.get("body"),
@@ -4304,7 +4508,7 @@ Return your response in a clear, structured format."""
                 )
             elif action == "create_event":
                  result = await call_service("create_calendar_event",
-                    user_id=user_id,
+                    user_id=resolved_user_id,
                     subject=params.get("subject"),
                     body=params.get("body"),
                     start=params.get("start"),
@@ -4314,17 +4518,26 @@ Return your response in a clear, structured format."""
                  )
             elif action == "get_emails":
                 result = await call_service("get_user_emails",
-                    user_id=user_id,
+                    user_id=resolved_user_id,
                     folder=params.get("folder", "inbox"),
                     max_results=params.get("max_results", 10),
                     query=params.get("query")
                 )
+            elif action == "forward_email" and access_token is not None:
+                # The admitted connection token and frozen owner win over any
+                # definition-supplied credential alias or user id. Recipient/
+                # message selection is untouched.
+                forward_params = dict(params)
+                forward_params.pop("access_token", None)
+                forward_params.pop("token", None)
+                forward_params["user_id"] = resolved_user_id
+                result = await call_service("forward_email", **forward_params)
             else:
                 # Generic fallback if action matches method name
                 if hasattr(service, action):
                      # Add user_id if not in params
                      if "user_id" not in params:
-                         params["user_id"] = user_id
+                         params["user_id"] = resolved_user_id
                      result = await call_service(action, **params)
                 else:
                     raise ValueError(f"Unknown Outlook action: {action}")
