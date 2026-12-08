@@ -126,6 +126,45 @@ This guide covers deploying the Atom platform to production using Docker Compose
    - Frontend: http://localhost:3000
    - Backend API: http://localhost:8001/api/v1/docs
 
+## Bundled PostgreSQL TLS
+
+The production Compose file keeps the production database policy intact: the
+backend still appends `sslmode=require`, so an unencrypted PostgreSQL
+connection is refused. The bundled `postgres` service now serves TLS with a
+self-signed server certificate.
+
+- A one-shot `postgres-tls` service creates `server.crt` and `server.key` in the
+  `postgres_tls` volume on first start. There is no CA: the certificate is
+  self-signed and exists only to encrypt the connection.
+- The certificate is valid for the Compose service name `postgres` and for
+  `localhost` (the container healthcheck). `sslmode=require` encrypts without
+  verifying the chain, which is the existing production policy.
+- The server key stays in `postgres_tls` and is mounted only into the `postgres`
+  container. It is never mounted into the backend.
+- `postgres-tls` is idempotent: it leaves existing material untouched on later
+  starts, so restarts and application upgrades do not rotate the certificate.
+- The one-shot service uses `postgres:15` because that image ships the
+  `openssl` CLI. The database itself stays on the shipped `postgres:15-alpine`
+  image.
+
+The healthcheck connects over loopback with `PGSSLMODE=require`, so a container
+is not reported healthy unless TLS is actually usable. The Compose persistence
+check additionally asserts that the negotiated session is encrypted
+(`pg_stat_ssl.ssl`) and that `SHOW ssl` is `on`.
+
+### Upgrade behavior
+
+The `postgres_tls` volume is separate from `postgres_data`. Existing
+PostgreSQL data, users, and passwords are unchanged. If the TLS volume is
+missing, the next start generates a certificate; removing `postgres_tls` does
+not delete database data. Backups should include `postgres_data`;
+`postgres_tls` can be regenerated, but keeping it avoids a certificate change.
+
+External or managed PostgreSQL deployments that do not use
+`infra/docker-compose.prod.yml` are unaffected. The backend's encryption
+requirement still applies to them, but their certificate trust is configured by
+that deployment, not by this bundled service.
+
 ## Persistent application data
 
 Production Compose mounts two named volumes into the backend:

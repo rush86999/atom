@@ -11,6 +11,7 @@ on:
       - docker-compose.yml
       - docker-compose-personal.yml
       - infra/docker-compose.prod.yml
+      - infra/postgres/generate-tls.sh
       - backend/Dockerfile
       - backend/main_api_app.py
       - backend/middleware/domain_routing_middleware.py

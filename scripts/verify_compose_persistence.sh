@@ -110,6 +110,21 @@ if [ "$initialize_postgres" = true ]; then
   "${compose[@]}" up --detach --wait --wait-timeout 120 postgres
   "${compose[@]}" run --rm --no-deps --build -T atom-backend \
     python -m scripts.initialize_postgres
+  # The initializer proves the connection works; assert explicitly that the
+  # negotiated session is encrypted and that the server has TLS enabled. The
+  # client policy itself is unchanged (production appends sslmode=require).
+  "${compose[@]}" run --rm --no-deps -T atom-backend python -c '
+from sqlalchemy import text
+from core.database import engine
+
+with engine.connect() as conn:
+    row = conn.execute(text(
+        "SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
+    )).one()
+    assert row.ssl is True, row
+    assert conn.execute(text("SHOW ssl")).scalar() == "on"
+    print("PostgreSQL TLS verified:", row.version)
+'
 fi
 if [ ${#services[@]} -eq 0 ]; then
   "${compose[@]}" up --build --detach --wait --wait-timeout 240
