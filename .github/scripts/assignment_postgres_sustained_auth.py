@@ -1,14 +1,18 @@
+from contextlib import contextmanager
 from datetime import timedelta
+from threading import Thread
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+import httpx
+import uvicorn
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
@@ -122,10 +126,36 @@ with sessions() as session:
 headers = {"Authorization": f"Bearer {token}"}
 
 
+@contextmanager
+def loopback_client():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 15
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline
+                time.sleep(0.02)
+            with httpx.Client(
+                base_url=f"http://127.0.0.1:{port}",
+                headers=headers,
+                timeout=45,
+                trust_env=False,
+            ) as client:
+                yield client
+        finally:
+            server.should_exit = True
+            thread.join(timeout=15)
+            assert not thread.is_alive(), "loopback worker did not stop"
+
+
 if mode == "worker":
     number = int(sys.argv[2])
     index = 0
-    with TestClient(app, headers=headers) as client:
+    with loopback_client() as client:
         (root / f"ready-{number}").touch()
         while not (root / "stop").exists():
             trigger = root / f"begin-{index}"
@@ -145,7 +175,7 @@ assert mode == "reader"
 summary = json.loads((root / "rounds.json").read_text())
 expected = set()
 worker_pids = {1: set(), 2: set()}
-with TestClient(app, headers=headers) as client:
+with loopback_client() as client:
     for index in range(summary["rounds"]):
         attempts = []
         for number in (1, 2):
@@ -178,5 +208,5 @@ with sessions() as session:
 write_receipt(root / "proof.json", {
     **summary, "postgres_version": version, "independent_app_processes": 3,
     "distinct_completed_runs": len(expected), "verified_scoped_episodes": len(episodes),
-    "fresh_read_and_replay": True,
+    "fresh_read_and_replay": True, "transport": "loopback-http-uvicorn",
 })

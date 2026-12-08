@@ -1,7 +1,7 @@
-name: Assignment sustained PostgreSQL diagnostic
+name: Assignment loopback HTTP PostgreSQL diagnostic
 on:
   push:
-    branches: [codex/assignment-postgres-sustained-auth-20261208]
+    branches: [codex/assignment-postgres-loopback-20261208]
 permissions:
   contents: read
 jobs:
@@ -29,7 +29,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: python -m pip install -r backend/requirements.txt
-      - name: Preflight paired signed assignments on PostgreSQL
+      - name: Verify loopback HTTP signed assignments on PostgreSQL
         env:
           TESTING: '0'
           ATOM_PROBE_DURATION_SECONDS: '30'
