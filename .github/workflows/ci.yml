@@ -2306,7 +2306,7 @@ jobs:
         # must render that already-exposed error while transport/HTTP failures
         # stay generic. Guards the RPC envelope -> shared client -> harness
         # consumer class.
-        run: npx jest tests/lib/rpc-client-failure.test.ts tests/components/mini-app-harness-rpc-failure.test.tsx --runInBand --no-coverage
+        run: npx jest tests/lib/rpc-client-failure.test.ts tests/components/mini-app-harness-rpc-failure.test.tsx components/canvas/__tests__/mini-app-harness.test.tsx --runInBand --no-coverage
       - name: Run agent information question UI controls
         working-directory: frontend-nextjs
         run: npx jest components/__tests__/GlobalChatWidgetApprovalAck.test.tsx hooks/chat/__tests__/useTurnStream.test.ts components/Agents/__tests__/AgentJobWaitPanel.test.tsx components/Agents/__tests__/AgentJobWaitPanel.session.test.tsx lib/__tests__/agent-job-ref.test.ts tests/pages/agents-index.test.tsx tests/pages/agents-information-job.test.tsx --runInBand --no-coverage
