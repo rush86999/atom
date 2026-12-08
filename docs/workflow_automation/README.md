@@ -83,6 +83,14 @@ task = {
 fleet_admiral.execute_task(task)
 ```
 
+## Start a workflow from Outlook events
+
+In the workflow editor, add an event trigger and choose your connected Outlook or Microsoft 365 account. Choose **New email** or **New calendar event**, select **Connect event delivery**, then save the workflow. Both triggers can use one account. Each trigger has its own delivery registration and status.
+
+The server needs a public HTTPS callback base in `ATOM_PUBLIC_WEBHOOK_BASE_URL` for provider delivery. You can use conditions and actions already registered in Atom. For example, route email with a matching subject to the Outlook forward action and review the workflow run for the provider's acceptance result.
+
+Calendar change history covers a fixed calendar and time range. Atom shows **Coverage only** when that history cannot establish which missed events were newly created. Review the calendar before rerunning any work that may have been missed.
+
 ## 📖 Related Documentation
 
 - **[Queen Agent](../agents/QUEEN_AGENT.md)** - Structured workflow automation
