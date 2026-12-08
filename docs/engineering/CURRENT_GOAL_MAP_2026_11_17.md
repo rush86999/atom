@@ -1268,3 +1268,9 @@ after claim expiry. The disposable PostgreSQL overlap diagnostic is
 Live-provider judgment, automatic connector intake, production multi-worker
 operation, and soak testing remain open. The evidence and scope are recorded
 in the [December 7 handoff](https://github.com/rush86999/atom/commit/fd0d66abe).
+
+### December 8 Canvas saved-state recovery and waiting-task cancellation
+
+**Goal 5, Canvas and editable outputs.** [PR #1297](https://github.com/rush86999/atom/pull/1297) merged at `940ab587`. In [the isolated Linux KVM test](https://github.com/rush86999/atom/actions/runs/47996930611/job/147242469950), one Firecracker guest saved a counter, the API restarted, and a fresh authenticated Chromium session reopened the same Canvas and displayed the exact saved JSON and version. The counter remained 1 until a second distinct guest advanced it to 2. The test verified that no fallback ran. This qualifies the tested reopen and restart path with synthetic state on Linux.
+
+**Long-running work.** [PR #1295](https://github.com/rush86999/atom/pull/1295) merged at `b5e70ac8`. The controlled Chromium journey canceled one unanswered job. The job and execution remained canceled, and later answers caused no task dispatch or model calls. The test used scratch data and scripted model responses. Live Outlook callback delivery and production multi-worker qualification remain open.
