@@ -37,12 +37,12 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import statistics
 import sys
 import time
-import uuid
 from dataclasses import dataclass, field, asdict
 from typing import Any, Optional
 
@@ -162,18 +162,25 @@ class AtomClient:
         return r.json() if r.text else {}
 
     # Canvas -----------------------------------------------------------------
-    def canvas_put(self, canvas_id: str, content: Any, canvas_type: str = "sheets") -> int:
+    def canvas_create(self) -> str:
+        response = self.client.post(
+            "/api/canvas", headers=self._h(),
+            json={"canvas_type": "sheet", "title": "Benchmark canvas"},
+        )
+        response.raise_for_status()
+        return response.json()["canvas_id"]
+
+    def canvas_put(self, canvas_id: str, content: Any, canvas_type: str = "sheet") -> int:
         r = self.client.put(
             f"/api/canvas/{canvas_id}",
             headers=self._h(),
             params={"canvas_type": canvas_type, "title": f"Bench {canvas_id}"},
-            json={"content": content},
+            json=content,
         )
         return r.status_code
 
-    def canvas_get(self, canvas_id: str) -> int:
-        r = self.client.get(f"/api/canvas/{canvas_id}", headers=self._h())
-        return r.status_code
+    def canvas_get(self, canvas_id: str) -> httpx.Response:
+        return self.client.get(f"/api/canvas/{canvas_id}", headers=self._h())
 
     def canvas_delete(self, canvas_id: str) -> int:
         r = self.client.delete(f"/api/canvas/{canvas_id}", headers=self._h())
@@ -185,6 +192,21 @@ class AtomClient:
         return r.status_code
 
     # Excel ------------------------------------------------------------------
+    def upload_workbook(self) -> str:
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        workbook.active.title = "Sheet1"
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        response = self.client.post(
+            "/api/v1/office/upload", headers=self._h(),
+            files={"file": ("benchmark.xlsx", buffer.getvalue(),
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        response.raise_for_status()
+        return response.json()["file_path"]
+
     def excel_write(self, file_path: str, cell_path: str, value: Any, is_formula: bool = False) -> dict[str, Any]:
         body = {"file_path": file_path, "cell_path": cell_path, "value": value}
         if is_formula:
@@ -294,21 +316,24 @@ def bench_formula_evaluation(client: AtomClient, report: BenchReport) -> None:
     Write numbers + a SUM formula, then read the computed result back.
     Verifies the workbook runtime actually evaluates formulas (not just stores strings).
     """
-    file_path = f"data/bench_{uuid.uuid4().hex[:8]}.xlsx"
     result = BenchResult(name="formula_eval_correctness", category="formula", target_ms=2000.0)
     correct = False
     t0 = time.perf_counter()
     try:
-        client.excel_write(file_path, "/Sheet1/A1", 100)
-        client.excel_write(file_path, "/Sheet1/A2", 200)
-        client.excel_write(file_path, "/Sheet1/A3", "=SUM(A1:A2)", is_formula=True)
-        client.excel_recalculate(file_path)
+        file_path = client.upload_workbook()
+        for cell, value in (("A1", 100), ("A2", 200), ("A3", "=SUM(A1:A2)")):
+            written = client.excel_write(file_path, f"/Sheet1/{cell}", value, is_formula=(cell == "A3"))
+            if written["status"] != 200:
+                raise ValueError(f"Write {cell} returned HTTP {written['status']}")
+        recalculate_status = client.excel_recalculate(file_path)
+        if recalculate_status != 200:
+            raise ValueError(f"Recalculate returned HTTP {recalculate_status}")
         readback = client.excel_formula_result(file_path, "/Sheet1/A3")
-        body = readback.get("body", {})
-        value = body.get("value", body.get("result"))
-        correct = str(value) == "300"
+        if readback["status"] != 200:
+            raise ValueError(f"Formula read returned HTTP {readback['status']}")
+        correct = readback["body"]["values"] == [[{"cell": "A3", "value": 300}]]
         if not correct:
-            result.note = f"Expected 300, got {value!r} (raw body: {body})"
+            result.note = "Expected the computed value 300 in A3"
     except Exception as e:
         result.note = f"Exception: {e}"
         correct = False
@@ -322,24 +347,37 @@ def bench_formula_evaluation(client: AtomClient, report: BenchReport) -> None:
 def bench_canvas_crud(client: AtomClient, report: BenchReport) -> None:
     """Full canvas create → read → update → delete round-trip."""
     result = BenchResult(name="canvas_crud_round_trip", category="canvas", target_ms=1000.0)
-    canvas_id = f"bench_{uuid.uuid4().hex[:8]}"
     t0 = time.perf_counter()
+    canvas_id = None
     try:
-        put1 = client.canvas_put(canvas_id, [["Item", "Amount"], ["Rent", "3000"]])
-        got = client.canvas_get(canvas_id)
-        put2 = client.canvas_put(canvas_id, [["Item", "Amount"], ["Rent", "3200"], ["Ads", "500"]])
-        got2 = client.canvas_get(canvas_id)
-        deleted = client.canvas_delete(canvas_id)
-        elapsed = (time.perf_counter() - t0) * 1000
-        result.samples_ms.append(elapsed)
-        ok = put1 in (200, 201) and got == 200 and put2 in (200, 201) and got2 == 200 and deleted in (200, 204)
-        if not ok:
-            result.note = f"Statuses: put1={put1} get1={got} put2={put2} get2={got2} del={deleted}"
-        result.passed = ok
-    except Exception as e:
-        result.note = f"Exception: {e}"
+        canvas_id = client.canvas_create()
+        initial = client.canvas_get(canvas_id)
+        initial.raise_for_status()
+        updated_content = [["Item", "Amount"], ["Rent", "3200"], ["Ads", "500"]]
+        put_status = client.canvas_put(canvas_id, updated_content)
+        readback = client.canvas_get(canvas_id)
+        readback.raise_for_status()
+        delete_status = client.canvas_delete(canvas_id)
+        if delete_status in (200, 204):
+            deleted = client.canvas_get(canvas_id).status_code == 404
+            canvas_id = None
+        else:
+            deleted = False
+        result.passed = put_status == 200 and readback.json().get("content") == updated_content and deleted
+        if not result.passed:
+            result.note = f"Update HTTP {put_status}, delete HTTP {delete_status}, deleted readback {deleted}"
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        result.note = f"Canvas round trip failed: {type(exc).__name__}"
         result.passed = False
-        result.samples_ms.append((time.perf_counter() - t0) * 1000)
+    finally:
+        elapsed = (time.perf_counter() - t0) * 1000
+        if result.passed:
+            result.samples_ms.append(elapsed)
+        if canvas_id is not None:
+            try:
+                client.canvas_delete(canvas_id)
+            except httpx.RequestError:
+                result.note += "; cleanup request failed"
     result.check_target()
     report.results.append(result)
 
