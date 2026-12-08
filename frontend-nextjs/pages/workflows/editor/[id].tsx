@@ -178,6 +178,7 @@ export default function WorkflowEditorPage() {
         ? asNonEmptyString(router.query.execution) : null;
     const [savedReceipt, setSavedReceipt] = useState<{
         executionId: string; status: string; assignmentId: string | null;
+        ownerNotice: 'delivered' | 'unverified' | null;
     } | null>(null);
     const [failedReceiptId, setFailedReceiptId] = useState<string | null>(null);
 
@@ -200,11 +201,16 @@ export default function WorkflowEditorPage() {
                 || !Object.prototype.hasOwnProperty.call(receipt, 'run_id')) {
                 throw new Error('Receipt unavailable');
             }
+            const assignmentId = status === 'ATTACHED' ? asNonEmptyString(receipt.run_id) : null;
+            const notice = assignmentId ? receipt.owner_notice : null;
+            let ownerNotice: 'delivered' | 'unverified' | null = null;
+            if (notice != null) {
+                ownerNotice = notice.status === 'delivered' && notice.channel === 'in_app'
+                    && asNonEmptyString(notice.notification_id)?.trim()
+                    ? 'delivered' : 'unverified';
+            }
             if (!controller.signal.aborted) {
-                setSavedReceipt({
-                    executionId: receiptExecutionId, status,
-                    assignmentId: status === 'ATTACHED' ? asNonEmptyString(receipt.run_id) : null,
-                });
+                setSavedReceipt({ executionId: receiptExecutionId, status, assignmentId, ownerNotice });
             }
         }).catch(() => {
             if (!controller.signal.aborted) setFailedReceiptId(receiptExecutionId);
@@ -784,6 +790,12 @@ export default function WorkflowEditorPage() {
                         <>
                             <p>Execution {savedReceipt.executionId}</p>
                             <p>Status {savedReceipt.status}</p>
+                            {savedReceipt.ownerNotice === 'delivered' && (
+                                <p>Account owner notified in Atom.</p>
+                            )}
+                            {savedReceipt.ownerNotice === 'unverified' && (
+                                <p>Account owner notification could not be verified.</p>
+                            )}
                             {savedReceipt.assignmentId && (
                                 <Link
                                     className="underline"

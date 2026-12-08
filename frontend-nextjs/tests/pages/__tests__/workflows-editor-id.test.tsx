@@ -106,9 +106,18 @@ describe("WorkflowEditorPage", () => {
       return Promise.resolve(okResponse({}));
     });  });
 
-  it.each(["attached", "different execution", "refused"] as const)(
+  it.each([
+    ["attached", undefined, null],
+    ["delivered", { status: "delivered", channel: "in_app", notification_id: "notice-1" },
+      "Account owner notified in Atom."],
+    ["unverified", { status: "unverified" }, "Account owner notification could not be verified."],
+    ["malformed delivery", { status: "delivered", channel: "in_app", notification_id: " " },
+      "Account owner notification could not be verified."],
+    ["different execution", { status: "delivered", channel: "in_app", notification_id: "notice-1" }, null],
+    ["refused", undefined, null],
+  ] as const)(
     "reads the bookmarked invoice receipt without submitting a launch (%s)",
-    async scenario => {
+    async (scenario, ownerNotice, noticeText) => {
       const templateId = "htn_invoice_followup";
       const executionId = "invoice-execution";
       const runId = "saved-run";
@@ -123,19 +132,25 @@ describe("WorkflowEditorPage", () => {
           if (scenario === "refused") return errResponse(404, {});
           return okResponse({
             success: true, workflow_id: templateId, status: "ATTACHED", run_id: runId,
-            execution_id: scenario === "attached" ? executionId : "another-execution",
+            execution_id: scenario === "different execution" ? "another-execution" : executionId,
+            owner_notice: ownerNotice,
           });
         }
         throw new Error(`Unexpected fetch ${url}`);
       });
       render(<WorkflowEditorPage />);
-      if (scenario === "attached") {
+      if (scenario !== "different execution" && scenario !== "refused") {
         const link = await screen.findByRole("link", { name: "Open saved assignment history" });
         expect(link).toHaveAttribute("href", `/assignments?run=${runId}`);
         expect(screen.getByText(`Execution ${executionId}`)).toBeInTheDocument();
       } else {
         expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify this invoice receipt.");
         expect(screen.queryByRole("link", { name: "Open saved assignment history" })).not.toBeInTheDocument();
+      }
+      if (noticeText) {
+        expect(screen.getByText(noticeText)).toBeInTheDocument();
+      } else {
+        expect(screen.queryByText(/account owner notif/i)).not.toBeInTheDocument();
       }
       expect(mockFetch.mock.calls.some(([url]) => url.endsWith("/execute"))).toBe(false);
     }
