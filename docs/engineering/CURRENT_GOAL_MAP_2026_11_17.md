@@ -668,6 +668,14 @@ Main task delivery #1115 is merged; teaching/source freshness [draft #1116](http
 
 Goal 16 remains open. The [standby and application recovery evidence](../acceptance/evidence/postgres_standby_promotion_20261206/README.md) records two disposable database-level promotion runs and a separate application restart after manual promotion. In the application run, the original account could reopen its Canvas and a new Canvas survived another API process. Its executed backend tree matches main at `18e82bd26`. The [controlled failback follow-up](../acceptance/evidence/postgres_standby_promotion_20261206/application-controlled-failback.json) verified the same API process through promotion and return to a reseeded original endpoint, with three Canvas records read back from a fresh API process. Production infrastructure, automatic failover and failback, and sustained multi-worker operation remain unverified.
 
+### Cache soak and PostgreSQL pool verification
+
+The [soak launcher repair](https://github.com/rush86999/atom/pull/1302) merged at `f5db98371` after all 17 required checks. The repaired runner completed a 30-minute cache-eviction workload locally. The runner guide describes how to select that case again. [Soak runner guide](../../backend/tests/soak/README.md)
+
+On the backend used by this merge, a disposable PostgreSQL 14 service recorded five waves of 20 overlapping transactions through the ordinary session context manager. It retained all 100 expected updates and returned all checked-out connections after each wave. This used independent rows in one application process. [Hosted pool result](https://github.com/rush86999/atom/actions/runs/48020481593/job/147320043564)
+
+A separate 30-second preflight on disposable PostgreSQL 16.16 used signed assignment requests, two persistent worker processes and a fresh reader. Three paired requests yielded three completed assignments and three scoped episodes. The reader reopened and replayed each assignment without creating duplicates. The hour-long run is pending. Production topology and representative application soak are still open. [Signed preflight](https://github.com/rush86999/atom/actions/runs/48021527935/job/147323535256) · [One-hour run](https://github.com/rush86999/atom/actions/runs/48022818935)
+
 ### Elapsed training coordination
 
 The [elapsed training receipt](../acceptance/evidence/training_repeated_elapsed_20261207/README.md)
