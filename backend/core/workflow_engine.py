@@ -1885,6 +1885,25 @@ class WorkflowEngine:
                 if step_state.get("status") == "COMPLETED":
                     continue
                 
+                if step_state.get("status") == "RUNNING":
+                    # A prior worker crossed the dispatch boundary without
+                    # leaving a terminal receipt. Never renew its approval or
+                    # dispatch it again until the outcome is reconciled.
+                    message = (
+                        "The step's outcome is uncertain because a previous "
+                        "dispatch did not record a result. Reconcile it before retrying."
+                    )
+                    payload = _uncertainty_payload(
+                        {"reason": "interrupted_dispatch"}, message)
+                    await self.state_manager.update_step_status(
+                        execution_id, step_id, "PAUSED", output=payload, error=message)
+                    await self.state_manager.update_execution_status(
+                        execution_id, "PAUSED", error=message)
+                    await ws_manager.notify_workflow_status(
+                        user_id, execution_id, "PAUSED",
+                        {"step_id": step_id, **payload})
+                    return
+
                 # Install the same authoritative context used by the graph
                 # dispatcher. This overwrites definition/input claims and
                 # always carries the real execution id (not one taken from the
@@ -2051,8 +2070,6 @@ class WorkflowEngine:
                                 execution_inputs = (
                                     state.get("input_data")
                                     if isinstance(state, dict) else {}) or {}
-                                previous_step_status = str(
-                                    (step_state or {}).get("status") or "")
                                 approved_binding = await self._durable_step_approval(
                                     execution_id, step_id,
                                     step.get("action", "default"),
@@ -2062,30 +2079,6 @@ class WorkflowEngine:
                                     tenant_id=tenant_id,
                                 )
                                 if approved_binding is not None:
-                                    if previous_step_status == "RUNNING":
-                                        # The approved step was already
-                                        # dispatched by an earlier worker and
-                                        # never recorded a terminal state.
-                                        # Re-running it could duplicate the
-                                        # effect; stop for reconciliation.
-                                        reason = (
-                                            "Approved step was already "
-                                            "dispatched before this resume; "
-                                            "its outcome is uncertain. "
-                                            "Reconcile it before retrying.")
-                                        await self.state_manager.update_step_status(
-                                            execution_id, step_id, "PAUSED",
-                                            error=reason)
-                                        await self.state_manager.update_execution_status(
-                                            execution_id, "PAUSED", error=reason)
-                                        await ws_manager.notify_workflow_status(
-                                            user_id, execution_id, "PAUSED",
-                                            {"reason": "approval_already_consumed",
-                                             "step_id": step_id,
-                                             "hitl_action_id": approved_binding[
-                                                 "hitl_action_id"],
-                                             "error": reason})
-                                        return
                                     # Consume the approval durably BEFORE
                                     # dispatch: a crash can leave the step
                                     # ambiguous, never executable twice.
