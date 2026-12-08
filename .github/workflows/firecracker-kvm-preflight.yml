@@ -31,7 +31,7 @@ jobs:
           PY
   atom-guest-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -95,3 +95,21 @@ jobs:
 
           asyncio.run(main())
           PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Atom backend dependencies
+        working-directory: backend
+        run: python -m pip install -r requirements.txt
+      - name: Verify guest state across a real API restart
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/atom-firecracker"
+          sudo -n setpriv --reuid "$(id -u)" --regid "$(id -g)" \
+            --groups "$(getent group kvm | cut -d: -f3)" --no-new-privs -- env \
+            PATH="$assets/bin:$PATH" PYTHONPATH="$PWD" \
+            FIRECRACKER_KERNEL_IMAGE="$assets/vmlinux" \
+            FIRECRACKER_ROOTFS_TEMPLATE="$assets/miniapp-base.ext4" \
+            ATOM_REAL_FIRECRACKER_RESTART=1 "$(command -v python)" -m pytest \
+            -q tests/test_mini_app_firecracker_restart.py
