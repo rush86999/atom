@@ -37,7 +37,6 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install browser verification dependency
-        if: matrix.variant != 'prod'
         run: |
           python -m pip install playwright==1.58.0
           python -m playwright install --with-deps chromium

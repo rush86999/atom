@@ -33,6 +33,8 @@ This guide covers deploying the Atom platform to production using Docker Compose
    #   JWT_SECRET_KEY remains a documented compatibility fallback when SECRET_KEY is unset.
    # - BYOK_ENCRYPTION_KEY (openssl rand -hex 32)
    # - NEXTAUTH_SECRET (openssl rand -hex 32; runtime web auth secret)
+   # - NEXT_PUBLIC_API_URL=http://localhost:8001 for the same-host Compose example
+   # - NEXT_PUBLIC_ALLOW_LOOPBACK=1 for a same-host browser; leave it 0 for a remote browser
    # - AI provider keys (optional — LLM features disabled without; add via Settings > AI or .env)
    ```
 
@@ -49,7 +51,12 @@ This guide covers deploying the Atom platform to production using Docker Compose
    so the production build compiles the browser origin without embedding
    secrets. Inside the frontend container, server rewrites and web auth use the
    separate `BACKEND_URL=http://atom-backend:8000` service DNS over the Compose
-   network.
+   network. The backend accepts that exact authority through `ALLOWED_HOSTS`
+   and routes it as the single local instance through
+   `ATOM_INTERNAL_BACKEND_AUTHORITY`, so same-origin web sign-in does not run a
+   custom-domain tenant lookup. Production Compose always includes
+   `atom-backend:8000` in `ALLOWED_HOSTS`; if you set that variable for public
+   hosts, keep the internal authority in the comma-separated list.
 
 3. **Prepare the database before starting the application**:
 
@@ -121,6 +128,12 @@ This guide covers deploying the Atom platform to production using Docker Compose
    ```bash
    docker compose --project-directory . -f infra/docker-compose.prod.yml up -d
    ```
+
+   For the same-host example, `.env` must contain
+   `NEXT_PUBLIC_ALLOW_LOOPBACK=1` before this step; the production build
+   intentionally refuses the default loopback browser origin otherwise. For a
+   remote browser, leave it at `0` and set the public frontend and backend
+   origins as described above.
 
 5. **Access the application**:
    - Frontend: http://localhost:3000
@@ -397,6 +410,7 @@ deployment relies on the generated bootstrap administrator password, set
 | `NEXT_PUBLIC_API_URL` | — | Browser-facing backend origin compiled into the frontend. Defaults to `http://localhost:8001` for the Compose example |
 | `NEXT_PUBLIC_ALLOW_LOOPBACK` | — | Defaults to `0`; set to `1` only for a same-host browser (for example with `NEXT_PUBLIC_API_URL=http://localhost:8001`). Leave `0` for a remote public origin |
 | `NEXTAUTH_URL` | — | Public frontend origin for web auth callbacks. Defaults to `http://localhost:3000`; set to the operator's public frontend origin for remote deployments |
+| `ALLOWED_HOSTS` | — | Additional public backend hosts. Production Compose always includes the internal `atom-backend:8000` authority and appends this comma-separated list |
 | `OPENAI_API_KEY` | — | OpenAI API access (optional — LLM features disabled without) |
 | `ANTHROPIC_API_KEY` | — | Anthropic Claude access (optional) |
 | `TAVILY_API_KEY` | Optional | Web search capability |
@@ -446,6 +460,12 @@ are compiled into the browser bundle.
 
   `/api/health` is public and reports this frontend HTTP service directly; it
   does not require a session or call the backend.
+
+- The production Compose persistence check starts the frontend as well as the
+  backend and completes a browser sign-in after container recreation. It uses
+  disposable PostgreSQL and application-data volumes, supplies the documented
+  same-host loopback opt-in for its own trial, and does not change the shipped
+  public-origin defaults.
 
 ## Scaling
 

@@ -17,7 +17,7 @@ substitute for that qualification.
 
 | Area | Verified, isolated evidence | Still pending for production |
 |---|---|---|
-| Web Compose startup and persistence | Personal and Standard Compose profiles passed browser sign-in and retained app data after container recreation. See the [December 5 goal-map checkpoint](../engineering/CURRENT_GOAL_MAP_2026_11_17.md#december-5-delivery-and-verification-checkpoint). | Production deployments and sustained multi-worker operation were explicitly outside that check. Re-verify on the target host and storage. |
+| Web Compose startup and persistence | Standard, Personal and Production Compose passed browser sign-in with the retained account after container recreation. The production case also retained application files after a rehearsed migration. See the [hosted Compose verification](https://github.com/rush86999/atom/actions/runs/48097617921). | Verify the same journey on the target host and storage. Sustained multi-worker operation remains open. |
 | Cold restore to new Compose volumes | Standard and Personal passed an offline backup and restore into new volumes on disposable runners, including API/browser sign-in and restored application and scheduler markers. See [fresh-volume Compose recovery](../acceptance/evidence/compose_fresh_volume_restore_20261206/README.md). | Running scheduler jobs, live production storage, off-site recovery, failover and retention policies require separate verification. |
 | PostgreSQL fresh installation | A disposable PostgreSQL 15.19 run created 371 registered tables and recorded all seven Alembic heads. See [PostgreSQL deployment status](postgresql-production.md#fresh-installation) and [fresh bootstrap evidence](../engineering/POSTGRES_FRESH_BOOTSTRAP_2026_11_16.md). | Existing-install upgrades, async services, cluster roles, extensions, full rollback and production-size data remain unqualified. |
 | Application restart | A controlled full-app case passed normal public auth, signup/login and same-Canvas persistence across distinct API processes. See [full-app restart evidence](../engineering/POSTGRES_FULLAPP_RESTART_2026_11_16.md). | Sustained multi-worker operation, production topology and every data family remain open. |
@@ -40,7 +40,7 @@ commands from the repository root.
 |---|---|---|---|---|
 | Personal | `docker-compose-personal.yml` | `http://localhost:3001` | `http://localhost:8001` | SQLite/LanceDB in `atom-personal-data`; scheduler in `scheduler_data` |
 | Standard | `docker-compose.yml` | `http://localhost:3000` | `http://localhost:8001` | PostgreSQL in `postgres_data`; app files in `app_data`; scheduler in `scheduler_data` |
-| Production Compose | `infra/docker-compose.prod.yml` | `http://localhost:3000` | `http://localhost:8001` | PostgreSQL in `postgres_data`; scheduler in `scheduler_data` |
+| Production Compose | `infra/docker-compose.prod.yml` | `http://localhost:3000` | `http://localhost:8001` | PostgreSQL in `postgres_data`; app files in `app_data`; scheduler in `scheduler_data` |
 
 The Standard file runs the backend with `ENVIRONMENT=development`; it is a
 self-hosted profile, not the hardened production path. Use the Production
