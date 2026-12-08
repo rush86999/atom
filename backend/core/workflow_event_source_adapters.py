@@ -422,12 +422,85 @@ class OutlookMailSourceAdapter:
         return True
 
 
-def source_adapter(source):
-    if source in ('outlook', 'microsoft365'):
-        return OutlookMailSourceAdapter(source)
-    raise ValueError('Source enrollment is not supported by a registered adapter')
+_NATIVE_SOURCES = ('outlook', 'microsoft365')
+_MAIL_EVENTS = [{'key': 'message.created', 'label': 'New email'}]
+_CALENDAR_EVENTS = [{'key': 'calendar.event.created', 'label': 'New calendar event'}]
+_SOURCE_DOMAINS = {
+    'mail': {'label': 'Mail', 'events': _MAIL_EVENTS},
+    'calendar': {'label': 'Calendar', 'events': _CALENDAR_EVENTS},
+}
+# Calendar delta is a fixed, explicit observation window selected once at
+# enrollment. A durable document freezes the exact strings; later callbacks and
+# lease maintenance reuse that binding instead of recalculating it.
+CALENDAR_COVERAGE_BEFORE = timedelta(days=30)
+CALENDAR_COVERAGE_AFTER = timedelta(days=90)
+
+
+def calendar_coverage_window(now=None):
+    """Server-selected calendarView delta coverage window, never user data."""
+    at = datetime.now(timezone.utc) if now is None else now
+    if not isinstance(at, datetime) or at.tzinfo is None:
+        raise ValueError('Calendar coverage time has no timezone')
+    def stamp(value):
+        return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+    return (stamp(at - CALENDAR_COVERAGE_BEFORE), stamp(at + CALENDAR_COVERAGE_AFTER))
+
+
+def supported_source_domains(source):
+    """Explicit event domains available on one native connection."""
+    if source not in _NATIVE_SOURCES:
+        raise ValueError('Source enrollment is not supported by a registered adapter')
+    return tuple(_SOURCE_DOMAINS)
+
+
+def canonical_source_domain(source, domain):
+    """Map a requested domain to its durable name; mail is the legacy default.
+
+    ``None`` and the explicit public name ``mail`` both select the historical
+    default-domain key, digest and callback shape. No new storage is invented
+    for the existing mail path.
+    """
+    domains = supported_source_domains(source)
+    if domain is None:
+        return None
+    if (type(domain) is not str or not domain or domain != domain.strip()
+            or len(domain) > 64 or any(c.isspace() or ord(c) < 33 or ord(c) == 127
+                                       for c in domain)):
+        raise ValueError('Source event domain is invalid')
+    if domain not in domains:
+        raise ValueError('Source event domain is not supported')
+    return None if domain == 'mail' else domain
 
 
 def source_event_catalog():
-    return {source: [{'key': 'message.created', 'label': 'New email'}]
-            for source in ('outlook', 'microsoft365')}
+    """Backward-compatible default-domain event list keyed by connector."""
+    return {source: list(_SOURCE_DOMAINS['mail']['events']) for source in _NATIVE_SOURCES}
+
+
+def source_domain_catalog(source):
+    """Catalog keyed by explicit event domain for one native connector."""
+    supported_source_domains(source)
+    return {name: {'domain': name, 'label': entry['label'],
+                   'events': [dict(event) for event in entry['events']]}
+            for name, entry in _SOURCE_DOMAINS.items()}
+
+
+def source_adapter(source, domain=None):
+    """Select the native adapter for one connection's explicit event domain."""
+    selected = canonical_source_domain(source, domain)
+    if selected is None:
+        return OutlookMailSourceAdapter(source)
+    if selected == 'calendar':
+        # Imported lazily: the calendar adapter reuses this module's shared
+        # delta/id primitives and would otherwise create an import cycle.
+        from core.workflow_event_source_calendar_adapter import OutlookCalendarSourceAdapter
+        return OutlookCalendarSourceAdapter(source, window=calendar_coverage_window())
+    raise ValueError('Source event domain is not supported')
+
+
+def adapter_for_document(document):
+    """Select from a durable document without changing the legacy mail call."""
+    from core.workflow_event_source_registration import document_domain
+    domain = document_domain(document)
+    source = document['source']
+    return source_adapter(source) if domain is None else source_adapter(source, domain=domain)

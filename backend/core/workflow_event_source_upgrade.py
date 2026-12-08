@@ -64,8 +64,8 @@ def _hash(document, intent, stage):
 
 def _legacy_binding(db, document):
     """Derive successor scope without rewriting the original enrollment."""
-    from core.workflow_event_source_adapters import source_adapter
-    adapter=source_adapter(document['source'])
+    from core.workflow_event_source_adapters import adapter_for_document
+    adapter=adapter_for_document(document)
     if document.get('provider_binding'):
         return adapter.provider_binding(document['provider_binding'])
     from core.workflow_event_source_ownership import verify_ownership_proof
@@ -117,8 +117,8 @@ def verify_pending_upgrade(db, document):
         verify_enrollment_receipt(db,origin)
         # The successor material is independent of the original enrollment.
         plan = intent['plan_document']
-        from core.workflow_event_source_adapters import source_adapter
-        source_adapter(document['source']).material(plan)
+        from core.workflow_event_source_adapters import adapter_for_document
+        adapter_for_document(document).material(plan)
         if (plan.get('source_options') != {'message_id_type':'immutable'}
                 or type(plan.get('event_observation_version')) is not int or plan['event_observation_version'] != 1
                 or type(plan.get('event_reservation_version')) is not int or plan['event_reservation_version'] != 1
@@ -142,11 +142,13 @@ def _outcome(document,native_effect='none'):
 
 
 async def prepare_contract_upgrade(*, actor_id, connection_id, registration_id,
-        expected_contract_version, acknowledge_history_gap, history_mode, adapter, db_factory):
+        expected_contract_version, acknowledge_history_gap, history_mode, adapter, db_factory,
+        domain=None):
     if (type(expected_contract_version) is not int or expected_contract_version != 0
             or acknowledge_history_gap is not True or history_mode != 'from_now'):
         _fail('SOURCE_UPGRADE_REQUEST_INVALID')
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=db_factory)
     if document['identity']['user_id'] != str(actor_id): _fail('SOURCE_CONNECTION_UNAVAILABLE')
     with db_factory() as db:
         grant=snapshot(db,str(actor_id),connection_id,document['source'])
@@ -202,7 +204,8 @@ async def prepare_contract_upgrade(*, actor_id, connection_id, registration_id,
         after=dict(document,enabled=False,pending_contract_upgrade={'intent':intent,'claims':claims})
         renewal._write(db,document,after,_EVENT,_ACTION)
         db.flush();verify_pending_upgrade(db,after);db.commit()
-    current=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    current=registry.read_delivery_registration(connection_id,registration_id,
+        domain=registry.document_domain(document),db_factory=db_factory)
     with db_factory() as db:
         claim(db,grant);registry.claim_delivery_registration(db,current);verify_pending_upgrade(db,current);db.commit()
     return _outcome(current)
@@ -228,7 +231,7 @@ def _deletion_audit_fields(document):
 def _prove_deletion_audit(db,document,intent):
     record=db.get(AuditLog,_id(document,'delete-audit'))
     fields=_deletion_audit_fields(document)
-    metadata={'receipt_digest':registry._digest(_deleted_receipt(document,intent))}
+    metadata=registry.audit_metadata(document,{'receipt_digest':registry._digest(_deleted_receipt(document,intent))})
     if (record is None or any(type(getattr(record,k)) is not type(v) or getattr(record,k)!=v for k,v in fields.items())
             or json.loads(record.metadata_json)!=metadata): _fail('SOURCE_UPGRADE_DELETION_UNVERIFIED')
     changed=db.execute(update(AuditLog).where(AuditLog.id==record.id,AuditLog.metadata_json==record.metadata_json,
@@ -273,8 +276,8 @@ def _stage_factory(document,grant,stage,expected,db_factory):
         intent=verify_pending_upgrade(db,document)
         registry.claim_delivery_registration(db,document)
         if _inspect_stage(db,document,intent,stage)[1]!=expected: _fail('SOURCE_UPGRADE_STAGE_CHANGED')
-        from core.workflow_event_source_adapters import source_adapter
-        _claim_legacy_issuer(db,document,grant,source_adapter(document['source']))
+        from core.workflow_event_source_adapters import adapter_for_document
+        _claim_legacy_issuer(db,document,grant,adapter_for_document(document))
         yield db
 
 
@@ -286,13 +289,15 @@ def _deletion_outcome(document,status,native_effect):
                       'native_effect':native_effect})
 
 
-async def reconcile_legacy_deletion(*,actor_id,connection_id,registration_id,adapter,db_factory):
+async def reconcile_legacy_deletion(*,actor_id,connection_id,registration_id,adapter,db_factory,
+        domain=None):
     """At most one DELETE; interrupted dispatches reconcile by exact GET only.
 
     This is an internal continuation of persisted consent, not another public
     mutation endpoint. It does not create or activate the successor.
     """
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=db_factory)
     if document['identity']['user_id']!=str(actor_id): _fail('SOURCE_CONNECTION_UNAVAILABLE')
     with db_factory() as db:
         grant=snapshot(db,str(actor_id),connection_id,document['source'])
@@ -342,14 +347,15 @@ async def reconcile_legacy_deletion(*,actor_id,connection_id,registration_id,ada
     if status!=operations.SUCCEEDED:
         def effect(db):
             db.add(AuditLog(id=_id(document,'delete-audit'),description='Exact legacy subscription absence confirmed',
-                metadata_json=registry._json({'receipt_digest':registry._digest(_deleted_receipt(document,intent))}),
+                metadata_json=registry._json(registry.audit_metadata(document,{'receipt_digest':registry._digest(_deleted_receipt(document,intent))})),
                 **_deletion_audit_fields(document)))
         if not operations.mark_status(record_id,operations.SUCCEEDED,expected_status=status,
                 expected_payload_sha256=_hash(document,intent,'delete'),result=_deleted_receipt(document,intent),
                 db_factory=lambda:_stage_factory(document,grant,'delete',status,db_factory),transition_effect=effect):
             return _deletion_outcome(document,'delete_confirmation_pending','unknown')
     try:
-        current=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        current=registry.read_delivery_registration(connection_id,registration_id,
+            domain=registry.document_domain(document),db_factory=db_factory)
         with db_factory() as db:
             claim(db,grant);registry.claim_delivery_registration(db,current)
             verify_pending_upgrade(db,current);_prove_deletion_audit(db,current,intent);db.commit()
@@ -373,8 +379,8 @@ def _prove_preparation(db,document,intent):
     from core.workflow_event_upgrade_attempts import original_document
     document=original_document(document)
     fields=_audit_fields(document,_EVENT,_ACTION)
-    metadata=dict(operation_id=document['operation_id'],source=document['source'],
-        request_digest=document['request_digest'],result_digest=registry._digest(document))
+    metadata=registry.audit_metadata(document,dict(operation_id=document['operation_id'],source=document['source'],
+        request_digest=document['request_digest'],result_digest=registry._digest(document)))
     rows=db.query(AuditLog).filter(AuditLog.event_type==_EVENT,
         AuditLog.resource==document['connection_id']).all()
     _claim_audit(db,rows,fields,metadata)
@@ -395,7 +401,7 @@ def _creation_fields(document):
 def _prove_creation_audit(db,document,intent,receipt):
     row=db.get(AuditLog,_id(document,'create-audit'))
     _claim_audit(db,[row] if row else [],_creation_fields(document),
-        {'receipt_digest':registry._digest(receipt)})
+        registry.audit_metadata(document,{'receipt_digest':registry._digest(receipt)}))
 
 
 def verify_current_contract(db,document):
@@ -426,7 +432,7 @@ def _activate_contract(document,intent,subscription_id):
     def effect(db):
         receipt=_created_receipt(document,intent,subscription_id)
         db.add(AuditLog(id=_id(document,'create-audit'),description='Canonical native subscription verified',
-            metadata_json=registry._json({'receipt_digest':registry._digest(receipt)}),**_creation_fields(document)))
+            metadata_json=registry._json(registry.audit_metadata(document,{'receipt_digest':registry._digest(receipt)})),**_creation_fields(document)))
         db.flush()
         holder=dict(document['pending_contract_upgrade'],subscription_id=subscription_id,
                     receipt_digest=registry._digest(receipt))
@@ -447,9 +453,10 @@ def _creation_outcome(document,status,effect):
 
 
 async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,adapter,db_factory,
-        observed_subscription_id=None,observed_state=None):
+        observed_subscription_id=None,observed_state=None,domain=None):
     """Create at most once; uncertain POSTs need authenticated callback/GET proof."""
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=db_factory)
     if document['identity']['user_id']!=str(actor_id): _fail('SOURCE_CONNECTION_UNAVAILABLE')
     with db_factory() as db:
         grant=snapshot(db,str(actor_id),connection_id,document['source'])
@@ -526,7 +533,8 @@ async def reconcile_canonical_creation(*,actor_id,connection_id,registration_id,
             db_factory=lambda:_stage_factory(document,grant,'create',status,db_factory),
             transition_effect=_activate_contract(document,intent,subscription_id))
         if not saved: return _creation_outcome(document,'committed_unverified','committed')
-        current=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        current=registry.read_delivery_registration(connection_id,registration_id,
+            domain=registry.document_domain(document),db_factory=db_factory)
         with db_factory() as db:
             claim(db,grant);registry.claim_delivery_registration(db,current);verify_current_contract(db,current);db.commit()
         return _creation_outcome(current,'registered','committed')
@@ -564,14 +572,16 @@ def is_historical_observation(document,occurred_at):
 async def upgrade_source_contract(**kwargs):
     """One public consent path, reusing the same bounded internal stage calls."""
     actor_id=kwargs['actor_id'];connection_id=kwargs['connection_id'];registration_id=kwargs['registration_id']
-    adapter=kwargs['adapter'];factory=kwargs['db_factory']
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=factory)
+    adapter=kwargs['adapter'];factory=kwargs['db_factory'];domain=kwargs.get('domain')
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=factory)
     common=dict(actor_id=actor_id,connection_id=connection_id,registration_id=registration_id,
-                adapter=adapter,db_factory=factory)
+                adapter=adapter,db_factory=factory,domain=domain)
     if 'current_contract' in document:
         return await reconcile_canonical_creation(**common)
     await prepare_contract_upgrade(**kwargs)
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=registry.document_domain(document),db_factory=factory)
     with factory() as db:
         intent=verify_pending_upgrade(db,document)
         create_status=_inspect_stage(db,document,intent,'create')[1];db.commit()
@@ -589,13 +599,15 @@ async def upgrade_source_contract(**kwargs):
     return await reconcile_canonical_creation(**common)
 
 
-async def resume_source_upgrade_once(connection_id,registration_id,adapter,*,db_factory):
+async def resume_source_upgrade_once(connection_id,registration_id,adapter,*,db_factory,
+                                     domain=None):
     """Resume persisted consent on the existing bounded maintenance lane.
 
     An uncertain create without a native identity stays SQL-only until a
     signed callback supplies its identity; it never consumes another POST.
     """
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=db_factory)
     if 'pending_contract_upgrade' not in document: return {'pending':False,'status':'not_pending'}
     actor_id=document['identity']['user_id']
     with db_factory() as db:

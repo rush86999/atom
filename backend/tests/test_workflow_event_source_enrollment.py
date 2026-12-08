@@ -1,6 +1,7 @@
 """Real source/operation/audit DB chain, native adapter, doubled HTTP transport."""
 import asyncio
 import copy
+import json
 from unittest.mock import AsyncMock
 import pytest
 from core.connection_service import ConnectionService
@@ -65,6 +66,56 @@ def enrollment_world(source_world, monkeypatch):
     args = dict(actor_id=params['actor_id'], connection_id=params['connection_id'],
                 callback_base_url=params['callback_base_url'], adapter=adapter, db_factory=factory)
     return factory, params, args, provider
+
+
+def test_one_connection_enrolls_default_and_explicit_domain_independently(enrollment_world):
+    factory, params, args, provider = enrollment_world
+    # The calendar domain selects its own native adapter on the same connection;
+    # only its Graph wire is doubled.
+    from core.workflow_event_source_calendar_adapter import OutlookCalendarSourceAdapter
+    calendar_service = Microsoft365Service(config={})
+    subscriptions = {}
+    async def calendar_wire(method, url, token, data=None, **options):
+        assert token == 'synthetic'
+        if url.endswith('/me?$select=id'):
+            return {'status': 'success', 'data': {'id': 'mailbox-one'}}
+        if url.endswith('/me/calendar?$select=id'):
+            return {'status': 'success', 'data': {'id': 'calendar-one'}}
+        if url.endswith('/calendars/calendar-one?$select=id'):
+            return {'status': 'success', 'data': {'id': 'calendar-one'}}
+        if method == 'POST':
+            subscriptions['calendar-subscription'] = dict(
+                data, id='calendar-subscription', clientState=None)
+            return {'status': 'success', 'data': subscriptions['calendar-subscription']}
+        if method == 'GET':
+            return {'status': 'success', 'data': subscriptions[url.rsplit('/', 1)[-1]]}
+        raise AssertionError((method, url))
+    calendar_service._make_graph_request = AsyncMock(side_effect=calendar_wire)
+    calendar_adapter = OutlookCalendarSourceAdapter(
+        'outlook', service=calendar_service,
+        window=('2026-12-01T00:00:00Z', '2026-12-08T00:00:00Z'))
+    calendar_args = dict(args, adapter=calendar_adapter)
+    async def scenario():
+        default = await enroll_source(**args)
+        calendar = await enroll_source(**calendar_args, domain='calendar')
+        assert default['status'] == calendar['status'] == 'registered'
+        assert default['operation_id'] != calendar['operation_id']
+        assert (await enroll_source(**args))['operation_id'] == default['operation_id']
+        assert (await enroll_source(**calendar_args, domain='calendar'))['operation_id'] == calendar['operation_id']
+        return default, calendar
+    default, calendar = asyncio.run(scenario())
+    with factory() as db:
+        documents = {json.loads(row.setting_value).get('domain'): json.loads(row.setting_value)
+                     for row in db.query(TenantSetting).all()}
+        assert set(documents) == {None, 'calendar'}
+        assert {doc['phase'] for doc in documents.values()} == {'registered'}
+        assert {doc['operation_id'] for doc in documents.values()} == {
+            default['operation_id'], calendar['operation_id']}
+        assert db.query(AuditLog).filter(
+            AuditLog.event_type == 'workflow_event_source_activated').count() == 2
+    assert registrations.read_delivery_registration(
+        'connection', calendar['operation_id'], domain='calendar',
+        db_factory=factory)['domain'] == 'calendar'
 
 
 def test_enroll_readback_activate_and_replay_never_create_twice(enrollment_world):

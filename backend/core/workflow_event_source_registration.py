@@ -34,6 +34,35 @@ def _digest(value):
     return hashlib.sha256(_json(value).encode()).hexdigest()
 
 
+def _domain_value(value):
+    """Validate an explicitly selected non-default event domain.
+
+    ``None`` is the pre-existing default domain and intentionally has no
+    distinct name: every legacy key, digest and audit remains byte-identical.
+    """
+    if value is None:
+        return None
+    if (type(value) is not str or not value or value != value.strip()
+            or len(value) > 64
+            or any(c.isspace() or ord(c) < 33 or ord(c) == 127 for c in value)):
+        raise SourceRegistrationError('INVALID_SOURCE_DOMAIN')
+    return value
+
+
+def document_domain(document):
+    """Return the validated domain carried by a durable document, if selected."""
+    return _domain_value(document.get('domain')) if isinstance(document, dict) else None
+
+
+def audit_metadata(document, values):
+    """Add the domain to private source audit proof only when it is selected.
+
+    Default-domain metadata stays exactly the historical shape.
+    """
+    domain = document_domain(document)
+    return dict(values, domain=domain) if domain is not None else values
+
+
 def receiver_state_matches(document, value):
     expected = document.get('receiver_state_digest')
     return (isinstance(value, str) and isinstance(expected, str)
@@ -59,8 +88,14 @@ def source_options_match(document, adapter):
         return False
 
 
-def _key(connection_id, source):
-    return 'workflow_event_source:' + _digest([connection_id, source])
+def _key(connection_id, source, domain=None):
+    domain = _domain_value(domain)
+    material = [connection_id, source] if domain is None else [connection_id, source, domain]
+    return 'workflow_event_source:' + _digest(material)
+
+
+def _document_key(document):
+    return _key(document['connection_id'], document['source'], document_domain(document))
 
 
 def _authority(db, actor_id, connection_id, source, *, require_manage=True):
@@ -108,8 +143,10 @@ def _read_document(row):
         value = json.loads(row.setting_value)
         if not isinstance(value, dict) or value.get('schema') != 'workflow.event_source.v1':
             raise ValueError()
+        if 'domain' in value:
+            _domain_value(value['domain'])
         return value
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, SourceRegistrationError):
         raise SourceRegistrationError('SOURCE_REGISTRATION_UNREADABLE') from None
 
 
@@ -117,8 +154,8 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
     document = _read_document(row)
     if document.get('request_digest') != request_digest:
         raise SourceRegistrationError('SOURCE_REGISTRATION_CONFLICT')
-    expected = dict(operation_id=document.get('operation_id'), source=source,
-                    request_digest=request_digest, result_digest=_digest(document))
+    expected = audit_metadata(document, dict(operation_id=document.get('operation_id'), source=source,
+                    request_digest=request_digest, result_digest=_digest(document)))
     matches = 0
     for audit in db.query(AuditLog).filter(
             AuditLog.event_type.in_(['workflow_event_source_prepared', 'workflow_event_source_activated',
@@ -173,25 +210,49 @@ def _verified_replay(db, row, request_digest, identity, connection_id, source):
     return document
 
 
-def source_birth_audit_id(connection_id, source):
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, 'atom:source-birth:' + _key(connection_id, source)))
+def source_birth_audit_id(connection_id, source, domain=None):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL,
+        'atom:source-birth:' + _key(connection_id, source, domain)))
 
 
-def source_history_exists(db, connection_id, source):
+def _retained_domain(value):
+    """Historical audits without a domain belong to the legacy default domain."""
+    try:
+        material = json.loads(value)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(material, dict) or material.get('domain') is None:
+        return None
+    try:
+        return _domain_value(material['domain'])
+    except SourceRegistrationError:
+        return None
+
+
+def source_history_exists(db, connection_id, source, domain=None):
     """A missing local document does not erase a prior source intent.
 
     Connection ids are server-owned. Any retained source transition on that
-    exact physical target requires recovery, not a newly allocated provider
-    operation. Do not scope this absence proof to mutable audit actor fields.
+    exact physical target and selected domain requires recovery, not a newly
+    allocated provider operation. Do not scope this absence proof to mutable
+    audit actor fields. A non-default domain only answers for its own history;
+    legacy audits without a domain stay in the default domain.
     """
+    domain = _domain_value(domain)
+    birth_id = source_birth_audit_id(connection_id, source, domain)
     retained = ((AuditLog.resource == connection_id) &
                 AuditLog.event_type.startswith('workflow_event_source_', autoescape=True))
-    return db.query(AuditLog.id).filter((AuditLog.id == source_birth_audit_id(connection_id, source)) | retained).first() is not None
+    rows = db.query(AuditLog.id, AuditLog.metadata_json).filter(
+        (AuditLog.id == birth_id) | retained).all()
+    if any(row.id == birth_id for row in rows):
+        return True
+    return any(_retained_domain(row.metadata_json) == domain for row in rows)
 
 
 def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                                 callback_base_url, db_factory=None, lifecycle_events=None,
-                                probe_only=False, provider_binding=None, credential_snapshot=None, source_options=None, allocate_operation=False, event_observation_version=None, event_reservation_version=None):
+                                probe_only=False, provider_binding=None, credential_snapshot=None, source_options=None, allocate_operation=False, event_observation_version=None, event_reservation_version=None,
+                                domain=None):
     """Prepare once; changed enrollment material requires explicit correction.
 
     The caller supplies a server-generated callback URL and adapter-owned event
@@ -210,6 +271,7 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
         raise SourceRegistrationError('INVALID_SOURCE_LIFECYCLE_EVENTS')
     if type(probe_only) is not bool or type(allocate_operation) is not bool:
         raise SourceRegistrationError('INVALID_SOURCE_REGISTRATION')
+    domain = _domain_value(domain)
     if event_observation_version is not None and (type(event_observation_version) is not int or event_observation_version != 1):
         raise SourceRegistrationError('INVALID_SOURCE_OBSERVATION_VERSION')
     if event_reservation_version is not None and (type(event_reservation_version) is not int
@@ -233,12 +295,14 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
     if db_factory is None:
         from core.database import get_db_session
         db_factory = get_db_session
-    key = _key(connection_id, source)
+    key = _key(connection_id, source, domain)
     with db_factory() as db:
         try:
             actor, identity, connection = _authority(db, actor_id, connection_id, source)
             material = dict(identity=identity, raw_actor=actor, connection=connection,
                             event_types=sorted(event_types), callback_base_url=callback_base_url)
+            if domain is not None:
+                material['domain'] = domain
             request_digest = _digest(material)
             row = db.query(TenantSetting).filter(
                 TenantSetting.tenant_id == identity['tenant_id'], TenantSetting.setting_key == key).first()
@@ -247,7 +311,7 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                 document = _verified_replay(db, row, request_digest, identity, connection_id, source)
                 db.commit()
                 return document
-            if source_history_exists(db, connection_id, source):
+            if source_history_exists(db, connection_id, source, domain):
                 raise SourceRegistrationError('SOURCE_REGISTRATION_MISSING')
             if probe_only:
                 return None
@@ -267,6 +331,8 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                             callback_base_url=callback_base_url,
                             receiver_state_ciphertext=encrypted_state,
                             receiver_state_digest=hashlib.sha256(receiver_state.encode()).hexdigest())
+            if domain is not None:
+                document['domain'] = domain
             if lifecycle_events:
                 document['lifecycle_events'] = sorted(lifecycle_events)
             if provider_binding is not None:
@@ -282,13 +348,13 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
                 document['enrollment_claim'] = allocate_enrollment_operation(db, document)
             db.add(TenantSetting(tenant_id=identity['tenant_id'], setting_key=key,
                                  setting_value=_json(document)))
-            db.add(AuditLog(id=source_birth_audit_id(connection_id, source), event_type='workflow_event_source_prepared', security_level='INFO',
+            db.add(AuditLog(id=source_birth_audit_id(connection_id, source, domain), event_type='workflow_event_source_prepared', security_level='INFO',
                 threat_level='NONE', user_id=actor_id, tenant_id=identity['tenant_id'],
                 workspace_id=identity['workspace_id'], resource=connection_id,
                 action='prepare_workflow_event_source', description='Workflow event source prepared',
-                success=True, metadata_json=_json({'operation_id': operation_id,
+                success=True, metadata_json=_json(audit_metadata(document, {'operation_id': operation_id,
                     'source': source, 'request_digest': request_digest,
-                    'result_digest': _digest(document)})))
+                    'result_digest': _digest(document)}))))
             db.commit()
             return document
         except IntegrityError:
@@ -304,7 +370,8 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
     with db_factory() as db:
         actor, identity, connection = _authority(db, actor_id, connection_id, source)
         current_digest = _digest(dict(identity=identity, raw_actor=actor, connection=connection,
-            event_types=sorted(event_types), callback_base_url=callback_base_url))
+            event_types=sorted(event_types), callback_base_url=callback_base_url,
+            **({'domain': domain} if domain is not None else {})))
         row = db.query(TenantSetting).filter(
             TenantSetting.tenant_id == identity['tenant_id'], TenantSetting.setting_key == key).first()
         if row is not None:
@@ -318,8 +385,14 @@ def prepare_source_registration(*, actor_id, connection_id, source, event_types,
 
 def public_registration(document):
     """No receiver secret, commitment, raw authority, or operation digest leaves the service."""
-    return {key: document.get(key) for key in (
+    value = {key: document.get(key) for key in (
         'operation_id', 'source', 'connection_id', 'event_types', 'phase', 'enabled')}
+    # Keep the default mail response byte-shape unchanged; only an explicitly
+    # selected non-default domain adds its selector.
+    domain = document_domain(document)
+    if domain is not None:
+        value['domain'] = domain
+    return value
 
 
 def activate_source_registration(document, receipt, *, db_factory=None, credential_snapshot=None):
@@ -337,7 +410,7 @@ def activate_source_registration(document, receipt, *, db_factory=None, credenti
             _claim_registration_authority(db, actor, current_identity, connection, credential_snapshot)
             row = db.query(TenantSetting).filter(
                 TenantSetting.tenant_id == identity['tenant_id'],
-                TenantSetting.setting_key == _key(document['connection_id'], document['source'])).first()
+                TenantSetting.setting_key == _document_key(document)).first()
             if row is None:
                 raise SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')
             current = _verified_replay(db, row, document['request_digest'], identity,
@@ -363,9 +436,9 @@ def activate_source_registration(document, receipt, *, db_factory=None, credenti
                 threat_level='NONE', user_id=identity['user_id'], tenant_id=identity['tenant_id'],
                 workspace_id=identity['workspace_id'], resource=document['connection_id'],
                 action='activate_workflow_event_source', description='Workflow event source activated',
-                success=True, metadata_json=_json({'operation_id': document['operation_id'],
+                success=True, metadata_json=_json(audit_metadata(activated, {'operation_id': document['operation_id'],
                     'source': document['source'], 'request_digest': document['request_digest'],
-                    'result_digest': _digest(activated)})))
+                    'result_digest': _digest(activated)}))))
             db.commit()
             return activated
         except SourceRegistrationError:
@@ -376,24 +449,37 @@ def activate_source_registration(document, receipt, *, db_factory=None, credenti
             raise SourceRegistrationError('SOURCE_ACTIVATION_UNAVAILABLE') from None
 
 
-def read_delivery_registration(connection_id, registration_id, *, db_factory=None):
-    """Independent-session read of current source ownership and receipt proof."""
+def read_delivery_registration(connection_id, registration_id, *, domain=None, db_factory=None):
+    """Independent-session read of current source ownership and receipt proof.
+
+    Without an explicit domain this is the historical default-domain lookup of
+    the one legacy key. A caller that already holds a non-default document (or
+    its selected domain) passes that domain to select the exact durable row;
+    there is no tenant-wide search when the default key does not own the id.
+    """
     if db_factory is None:
         from core.database import get_db_session
         db_factory = get_db_session
     with db_factory() as db:
-        return _delivery_registration(db, connection_id, registration_id)
+        return _delivery_registration(db, connection_id, registration_id, domain=domain)
 
 
 def claim_delivery_registration(db, document):
     """Join the exact source proof to a caller-owned admission transaction."""
-    current = _delivery_registration(db, document['connection_id'], document['operation_id'])
+    current = _delivery_registration(db, document['connection_id'], document['operation_id'],
+                                     domain=document_domain(document))
     if current != document:
         raise SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')
     return current
 
 
-def _delivery_registration(db, connection_id, registration_id):
+def _registration_setting(db, tenant_id, connection_id, source, domain):
+    return db.query(TenantSetting).filter(
+        TenantSetting.tenant_id == tenant_id,
+        TenantSetting.setting_key == _key(connection_id, source, domain)).first()
+
+
+def _delivery_registration(db, connection_id, registration_id, *, domain=None):
     from core.workflow_endpoints import _caller_scope
     from core.workflow_event_worker import _load_current_actor
     row = db.query(UserConnection.id, UserConnection.user_id,
@@ -409,14 +495,17 @@ def _delivery_registration(db, connection_id, registration_id):
             tenant_id=actor.tenant_id, workspace_id=actor.workspace_id,
             connection_id=connection_id, integration_id=row.integration_id) is None:
         raise SourceRegistrationError('SOURCE_AUTHORITY_CHANGED')
-    setting = db.query(TenantSetting).filter(
-        TenantSetting.tenant_id == identity['tenant_id'],
-        TenantSetting.setting_key == _key(connection_id, row.integration_id)).first()
+    domain = _domain_value(domain)
+    setting = _registration_setting(db, identity['tenant_id'], connection_id,
+                                    row.integration_id, domain)
     if setting is None:
         raise SourceRegistrationError('SOURCE_REGISTRATION_UNAVAILABLE')
     document = _read_document(setting)
-    if (document.get('operation_id') != registration_id or document.get('identity') != identity
-            or document.get('source') != row.integration_id or document.get('connection_id') != connection_id):
+    if (document_domain(document) != domain
+            or document.get('operation_id') != registration_id
+            or document.get('identity') != identity
+            or document.get('source') != row.integration_id
+            or document.get('connection_id') != connection_id):
         raise SourceRegistrationError('SOURCE_REGISTRATION_UNAVAILABLE')
     document = _verified_replay(db, setting, document['request_digest'], identity,
                                 connection_id, row.integration_id)

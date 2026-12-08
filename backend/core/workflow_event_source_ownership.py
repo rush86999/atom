@@ -112,10 +112,10 @@ def verify_ownership_proof(db,document):
                 or holder['operation_id']!=intent['operation_id']):_fail()
         verify_enrollment_receipt(db,origin)
         _claim_issuer(db,document,intent['issuer'])
-        from core.workflow_event_source_adapters import source_adapter
-        binding=source_adapter(document['source']).provider_binding(intent['binding'])
+        from core.workflow_event_source_adapters import adapter_for_document
+        binding=adapter_for_document(document).provider_binding(intent['binding'])
         native=intent['native'];app=intent['issuer']['application']
-        if app['provider']!=source_adapter(document['source']).oauth_provider:_fail()
+        if app['provider']!=adapter_for_document(document).oauth_provider:_fail()
         if native['id']!=document['provider_subscription_id'] or native['creatorId']!=binding['user_id'] or native['applicationId']!=app['client_id']:_fail()
         renewal._time(intent['verified_at'])
         receipt=_receipt(intent)
@@ -125,7 +125,7 @@ def verify_ownership_proof(db,document):
         after=dict(origin,**{_SLOT:holder})
         audit=db.get(AuditLog,str(uuid.uuid5(uuid.NAMESPACE_URL,intent['operation_id']+':audit')))
         fields=upgrade._audit_fields(document,_EVENT,_ACTION)
-        metadata=dict(operation_id=document['operation_id'],source=document['source'],request_digest=document['request_digest'],result_digest=registry._digest(after))
+        metadata=registry.audit_metadata(document,dict(operation_id=document['operation_id'],source=document['source'],request_digest=document['request_digest'],result_digest=registry._digest(after)))
         upgrade._claim_audit(db,[audit] if audit else [],fields,metadata)
         return intent
     except registry.SourceRegistrationError:raise
@@ -143,9 +143,10 @@ def _unverified(document,intent,status,effect):
             'status':'refused' if effect=='none' else 'unverified','native_effect':'none'})
 
 
-async def verify_legacy_ownership(*,actor_id,connection_id,registration_id,expected_contract_version,adapter,db_factory):
+async def verify_legacy_ownership(*,actor_id,connection_id,registration_id,expected_contract_version,adapter,db_factory,domain=None):
     if type(expected_contract_version) is not int or expected_contract_version!=0:_fail('SOURCE_UPGRADE_REQUEST_INVALID')
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=db_factory)
     if document['identity']['user_id']!=str(actor_id):_fail('SOURCE_CONNECTION_UNAVAILABLE')
     if (document.get('phase')!='registered' or document.get('enabled') is not True
             or any(k in document for k in ('provider_binding','source_options','event_observation_version','current_transport','pending_transport','pending_lease','pending_contract_upgrade','current_contract'))):
@@ -200,7 +201,8 @@ async def verify_legacy_ownership(*,actor_id,connection_id,registration_id,expec
         return _unverified(document,intent,'effect_unknown' if commit_started else 'not_applied',
             'unknown' if commit_started else 'none')
     try:
-        current=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        current=registry.read_delivery_registration(connection_id,registration_id,
+            domain=registry.document_domain(document),db_factory=db_factory)
         with db_factory() as db:
             claim(db,grant);registry.claim_delivery_registration(db,current);verify_ownership_proof(db,current);db.commit()
     except Exception:

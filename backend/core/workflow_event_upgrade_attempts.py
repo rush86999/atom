@@ -60,7 +60,7 @@ def retirement(document,following):
 def verify(db,document,intent):
     from core import workflow_event_source_upgrade as upgrade
     from core import workflow_event_source_renewal as renewal
-    from core.workflow_event_source_adapters import source_adapter
+    from core.workflow_event_source_adapters import adapter_for_document
     for index,item in enumerate(attempts(document)):
         if not isinstance(item,dict) or set(item)!={'operation_id','authority','plan_document','claim'}:upgrade._fail()
         before=prefix(document,index);after=prefix(document,index+1)
@@ -72,19 +72,21 @@ def verify(db,document,intent):
         if renewal._time(plan['prepared_at'])<renewal._time(prior['prepared_at']):upgrade._fail()
         service=ConnectionService();secret=service._decrypt(plan['receiver_state_ciphertext']).get('client_state')
         if not registry.receiver_state_matches(plan,secret):upgrade._fail()
-        source_adapter(document['source']).material(plan)
+        adapter_for_document(document).material(plan)
         record_id=source_claim_record_id(current_claim(before),operation_id(before),upgrade._STAGES['create'],upgrade._hash(before,intent,'create'))
         claim_source_operation(db,document['identity'],operation_id(before),upgrade._STAGES['create'],upgrade._hash(before,intent,'create'),operations.FAILED_BEFORE_EFFECT,retirement(before,after),record_id)
         fields=upgrade._audit_fields(after,_EVENT,_ACTION)
-        metadata=dict(operation_id=after['operation_id'],source=after['source'],request_digest=after['request_digest'],result_digest=registry._digest(after))
+        metadata=registry.audit_metadata(after,dict(operation_id=after['operation_id'],source=after['source'],request_digest=after['request_digest'],result_digest=registry._digest(after)))
         audit=db.get(AuditLog,str(uuid.uuid5(uuid.NAMESPACE_URL,expected_id+':prepared')))
         upgrade._claim_audit(db,[audit] if audit else [],fields,metadata)
 
 
-async def replan_if_needed(*,actor_id,connection_id,registration_id,adapter,db_factory):
+async def replan_if_needed(*,actor_id,connection_id,registration_id,adapter,db_factory,
+                           domain=None):
     from core import workflow_event_source_upgrade as upgrade
     from core import workflow_event_source_renewal as renewal
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=db_factory)
     if 'pending_contract_upgrade' not in document:return document
     with db_factory() as db:
         grant=snapshot(db,str(actor_id),connection_id,document['source'])
@@ -126,4 +128,5 @@ async def replan_if_needed(*,actor_id,connection_id,registration_id,adapter,db_f
             yield db
     saved=operations.mark_status(record_id,operations.FAILED_BEFORE_EFFECT,expected_status=status,expected_payload_sha256=upgrade._hash(document,intent,'create'),result=retirement(document,after),db_factory=transaction,transition_effect=lambda db:upgrade.verify_pending_upgrade(db,after))
     if not saved:upgrade._fail('SOURCE_UPGRADE_REPLAN_UNVERIFIED')
-    return registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    return registry.read_delivery_registration(connection_id,registration_id,
+        domain=registry.document_domain(document),db_factory=db_factory)

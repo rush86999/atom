@@ -433,3 +433,112 @@ it.each(['full','core'])('explains unavailable local proof only within the enabl
     if(mode==='full')expect(screen.getByText(message)).toBeInTheDocument();
     else expect(screen.queryByText(message)).not.toBeInTheDocument();
 });
+
+// Mounted fixture: one account exposes both native trigger domains. Mail and
+// Calendar have independent registration/status state and the legacy top-level
+// mail fields remain untouched.
+const mailRegistration = { phase: 'registered', enabled: true, operation_id: 'mail-registration',
+    delivery_status: 'registered', recovery_status: 'caught_up', setup_repeat_allowed: false };
+const calendarRegistration = { phase: 'registered', enabled: true, operation_id: 'calendar-registration',
+    delivery_status: 'registered', recovery_status: 'not_started', setup_repeat_allowed: false };
+const domainRow = { ...row, registration: mailRegistration, event_domains: [
+    { domain: 'mail', label: 'Mail', selected_domain: null,
+        events: [{ key: 'message.created', label: 'New email' }], registration: mailRegistration },
+    { domain: 'calendar', label: 'Calendar', selected_domain: 'calendar',
+        events: [{ key: 'calendar.event.created', label: 'New calendar event' }], registration: null },
+] };
+const withCalendar = (registration: any) => ({ ...domainRow, event_domains: [
+    domainRow.event_domains[0], { ...domainRow.event_domains[1], registration },
+] });
+
+it('uses one account to choose the calendar trigger, enrolling that domain only', async () => {
+    const change = jest.fn();
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [domainRow] }));
+    render(<EventSourcePicker binding={{ ...binding, event_type: '', enabled: false }} onChange={change} />);
+    await screen.findByRole('option', { name: 'New calendar event' });
+    expect(screen.getAllByRole('option', { name: 'My inbox' })).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('Event'), { target: { value: 'calendar.event.created' } });
+    expect(change).toHaveBeenLastCalledWith({ connection_id: 'mail/one', source: 'outlook',
+        event_type: 'calendar.event.created', enabled: true });
+    expect(screen.getByText('Event delivery is not yet verified')).toBeInTheDocument();
+    expect(screen.queryByText('The latest event recovery check is complete.')).not.toBeInTheDocument();
+    wire.mockResolvedValueOnce(reply({ status: 'registered' }))
+        .mockResolvedValue(reply({ callback_configured: true, sources: [withCalendar(calendarRegistration)] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect event delivery' }));
+    await screen.findByText('Event delivery registered');
+    const posts = wire.mock.calls.filter(call => call[1]?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0][0]).toBe('/api/v1/workflows/event-sources/mail%2Fone/enroll');
+    expect(posts[0][1].body).toBe('{"domain":"calendar"}');
+    fireEvent.change(screen.getByLabelText('Event'), { target: { value: 'message.created' } });
+    await screen.findByText('The latest event recovery check is complete.');
+    expect(screen.queryByRole('button', { name: 'Connect event delivery' })).not.toBeInTheDocument();
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+});
+
+it('keeps calendar uncertainty independent from the registered mail trigger', async () => {
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [domainRow] }));
+    render(<EventSourcePicker binding={{ ...binding, event_type: '', enabled: false }} onChange={jest.fn()} />);
+    await screen.findByRole('option', { name: 'New calendar event' });
+    fireEvent.change(screen.getByLabelText('Event'), { target: { value: 'calendar.event.created' } });
+    wire.mockRejectedValueOnce(new Error('disconnected'));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect event delivery' }));
+    await screen.findByText('Setup confirmation was lost. Do not reconnect; refresh source status before continuing.');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Connect event delivery' })).toBeDisabled());
+    fireEvent.change(screen.getByLabelText('Event'), { target: { value: 'message.created' } });
+    await screen.findByText('The latest event recovery check is complete.');
+    expect(screen.queryByRole('button', { name: 'Connect event delivery' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Event'), { target: { value: 'calendar.event.created' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Connect event delivery' })).toBeDisabled());
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+});
+
+it('restarts calendar recovery with its own registration, never the mail registration', async () => {
+    const recoverableDomain = withCalendar({ ...calendarRegistration,
+        delivery_status: 'recovery_required', recovery_status: 'reset_required',
+        recovery_revision: 3, recovery_restart_allowed: true });
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [recoverableDomain] }));
+    render(<EventSourcePicker binding={{ ...binding, event_type: 'calendar.event.created' }} onChange={jest.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Restart event recovery' });
+    expect(screen.getByText('Event history needs review before recovery can continue.')).toBeInTheDocument();
+    expect(screen.queryByText('The latest event recovery check is complete.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox'));
+    wire.mockResolvedValueOnce(reply({ status: 'recovery_requested', verification: { status: 'verified' } }))
+        .mockResolvedValue(reply({ callback_configured: true, sources: [withCalendar({ ...calendarRegistration,
+            recovery_status: 'not_started', history_gap_acknowledged: true })] }));
+    fireEvent.click(button);
+    await screen.findByText('Recovery checks available events only. Unavailable history may be missing.');
+    const posts = wire.mock.calls.filter(call => call[1]?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0][0]).toBe('/api/v1/workflows/event-sources/mail%2Fone/recover');
+    expect(JSON.parse(posts[0][1].body)).toEqual({ registration_id: 'calendar-registration',
+        expected_revision: 3, acknowledge_history_gap: true });
+});
+
+it('labels calendar coverage-only recovery and withholds the unavailable recovery action', async () => {
+    const coverageOnly = withCalendar({ ...calendarRegistration,
+        delivery_status: 'registered', recovery_status: 'coverage_only',
+        recovery_creation_coverage: false, recovery_restart_allowed: true, recovery_revision: 2 });
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [coverageOnly] }));
+    render(<EventSourcePicker binding={{ ...binding, event_type: 'calendar.event.created' }} onChange={jest.fn()} />);
+    await screen.findByText('Coverage only: missed calendar creations could not be recovered.');
+    expect(screen.queryByText('Event history needs review before recovery can continue.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restart event recovery' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(wire.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(0);
+});
+
+it('preserves a legacy top-level mail selection and recovery status', async () => {
+    const legacy = { ...row, registration: { phase: 'registered', enabled: true,
+        operation_id: 'legacy-mail-registration', delivery_status: 'registered',
+        recovery_status: 'caught_up', setup_repeat_allowed: false } };
+    wire.mockResolvedValue(reply({ callback_configured: true, sources: [legacy] }));
+    render(<EventSourcePicker binding={binding} onChange={jest.fn()} />);
+    await screen.findByText('The latest event recovery check is complete.');
+    expect(screen.getByLabelText('Event')).toHaveValue('message.created');
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh source status' }));
+    await screen.findByText('The latest event recovery check is complete.');
+    expect(wire.mock.calls.every(call => call[1]?.method !== 'POST')).toBe(true);
+    expect(wire.mock.calls.at(-1)[1].cache).toBe('no-store');
+});

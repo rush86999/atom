@@ -104,8 +104,8 @@ def _verify_intent(document, intent):
                 or link['operation_id'] == intent['operation_id']
                 or not isinstance(link['payload_sha256'], str) or len(link['payload_sha256']) != 64):
             raise registry.SourceRegistrationError('SOURCE_RENEWAL_UNVERIFIED')
-    from core.workflow_event_source_adapters import source_adapter
-    adapter = source_adapter(document['source'])
+    from core.workflow_event_source_adapters import adapter_for_document
+    adapter = adapter_for_document(document)
     try:
         expected = adapter.renewal_material(document, now=_time(intent['requested_at']))
         adapter._renewal_plan(document, intent['previous_plan'])
@@ -140,13 +140,13 @@ from core.workflow_event_source_binding import credential_commitment as _credent
 def _row(db, document):
     return db.query(TenantSetting).filter(
         TenantSetting.tenant_id == document['identity']['tenant_id'],
-        TenantSetting.setting_key == registry._key(document['connection_id'], document['source'])).first()
+        TenantSetting.setting_key == registry._document_key(document)).first()
 
 
 def _audit(db, document, event_type, action, audit_id=None, source_predecessor=None):
     identity = document['identity']
-    metadata=dict(operation_id=document['operation_id'],source=document['source'],
-        request_digest=document['request_digest'],result_digest=registry._digest(document))
+    metadata=registry.audit_metadata(document,dict(operation_id=document['operation_id'],source=document['source'],
+        request_digest=document['request_digest'],result_digest=registry._digest(document)))
     if source_predecessor is not None:metadata['source_predecessor']=source_predecessor
     db.add(AuditLog(**({'id':audit_id} if audit_id is not None else {}),event_type=event_type,security_level='INFO',threat_level='NONE',
         user_id=identity['user_id'],tenant_id=identity['tenant_id'],workspace_id=identity['workspace_id'],resource=document['connection_id'],
@@ -201,8 +201,8 @@ def _write(db, before, after, event_type, action, audit_id=None):
             user_id=identity['user_id'],tenant_id=identity['tenant_id'],workspace_id=identity['workspace_id'],
             resource=after['connection_id'],success=True,security_level='INFO',threat_level='NONE',
             description='Cursor coverage retained across source transition',
-            metadata_json=registry._json(dict(operation_id=after['operation_id'],source=after['source'],
-                request_digest=after['request_digest'],result_digest=registry._digest(after),source_transition=bridge))))
+            metadata_json=registry._json(registry.audit_metadata(after,dict(operation_id=after['operation_id'],source=after['source'],
+                request_digest=after['request_digest'],result_digest=registry._digest(after),source_transition=bridge)))))
 
 
 def _new_intent(document, adapter, at, actor, connection, credential_commitment,
@@ -462,14 +462,16 @@ def _outcome(document, status, effect, intent=None, **extra):
                 **({'renewal_operation_id': intent['operation_id']} if intent else {}), **extra)
 
 
-async def renew_source(connection_id, registration_id, adapter, db_factory=None, now=None):
+async def renew_source(connection_id, registration_id, adapter, db_factory=None, now=None,
+                       domain=None):
     """Renew the original lease once; unresolved operations only read/reconcile."""
     if db_factory is None:
         from core.database import get_db_session
         db_factory = get_db_session
     at = _time(datetime.now(timezone.utc) if now is None else now)
     try:
-        document = registry.read_delivery_registration(connection_id, registration_id, db_factory=db_factory)
+        document = registry.read_delivery_registration(connection_id, registration_id,
+            domain=domain, db_factory=db_factory)
     except registry.SourceRegistrationError:
         raise
     except Exception:
@@ -499,7 +501,8 @@ async def renew_source(connection_id, registration_id, adapter, db_factory=None,
         except registry.SourceRegistrationError as exc:
             if exc.code != 'SOURCE_REGISTRATION_CHANGED':
                 return _outcome(document, 'refused', 'none', reason=exc.code)
-            document = registry.read_delivery_registration(connection_id, registration_id, db_factory=db_factory)
+            document = registry.read_delivery_registration(connection_id, registration_id,
+                domain=registry.document_domain(document), db_factory=db_factory)
         except Exception:
             return _outcome(document, 'registration_unavailable', 'unknown')
         intent = document.get('pending_lease')
@@ -613,7 +616,8 @@ async def renew_source(connection_id, registration_id, adapter, db_factory=None,
                 transition_effect=_finish(document, intent)):
             return _outcome(document, 'effect_unknown', 'unknown', intent)
         committed = True
-        verified = registry.read_delivery_registration(connection_id, registration_id, db_factory=db_factory)
+        verified = registry.read_delivery_registration(connection_id, registration_id,
+            domain=registry.document_domain(document), db_factory=db_factory)
         if verified.get('current_lease') != _lease(document, intent):
             return _outcome(document, 'committed_unverified', 'committed', intent)
         return _outcome(verified, 'renewed' if claim['status'] == operations.CLAIMED else

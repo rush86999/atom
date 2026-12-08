@@ -42,8 +42,11 @@ def _prove_receipt(db, document, revision):
             if not condition:
                 raise ValueError()
         material = json.loads(row.metadata_json)
+        domain = registry.document_domain(document)
+        required = {'registration_id','previous_revision','previous_digest','result_digest','reason','acknowledge_history_gap'}
         require(all(type(getattr(row,k)) is type(v) and getattr(row,k) == v for k,v in fields.items()))
-        require(set(material) == {'registration_id','previous_revision','previous_digest','result_digest','reason','acknowledge_history_gap'})
+        require(set(material) == (required | {'domain'} if domain is not None else required))
+        require(material.get('domain') == domain)
         require(material['registration_id'] == document['operation_id'])
         require(type(material['previous_revision']) is int and material['previous_revision'] == revision)
         require(material['acknowledge_history_gap'] is True)
@@ -69,11 +72,12 @@ def _prove_receipt(db, document, revision):
 
 
 def restart_source_recovery(*, actor_id, connection_id, registration_id, expected_revision,
-                            acknowledge_history_gap, adapter, db_factory):
+                            acknowledge_history_gap, adapter, db_factory, domain=None):
     if (type(expected_revision) is not int or expected_revision < 1
             or acknowledge_history_gap is not True):
         raise registry.SourceRegistrationError('SOURCE_RECOVERY_REQUEST_INVALID')
-    document = registry.read_delivery_registration(connection_id, registration_id, db_factory=db_factory)
+    document = registry.read_delivery_registration(connection_id, registration_id,
+        domain=domain, db_factory=db_factory)
     if str(actor_id) != document['identity']['user_id']:
         raise registry.SourceRegistrationError('SOURCE_CONNECTION_UNAVAILABLE')
     with db_factory() as db:
@@ -111,9 +115,10 @@ def restart_source_recovery(*, actor_id, connection_id, registration_id, expecte
                       'previous_revision':expected_revision,'history_unavailable':True})
     if catchup._state(after) != restarted:
         raise registry.SourceRegistrationError('SOURCE_RECOVERY_INVALID_STATE')
-    material = dict(registration_id=registration_id, previous_revision=expected_revision,
-        previous_digest=registry._digest(document), result_digest=registry._digest(after),
-        reason=state['reset_required'], acknowledge_history_gap=True)
+    material = registry.audit_metadata(document, dict(registration_id=registration_id,
+        previous_revision=expected_revision, previous_digest=registry._digest(document),
+        result_digest=registry._digest(after), reason=state['reset_required'],
+        acknowledge_history_gap=True))
     attempted = False
     try:
         with db_factory() as db:
@@ -132,7 +137,8 @@ def restart_source_recovery(*, actor_id, connection_id, registration_id, expecte
         if not attempted:
             raise registry.SourceRegistrationError('SOURCE_RECOVERY_NOT_APPLIED') from None
     try:
-        current = registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        current = registry.read_delivery_registration(connection_id,registration_id,
+            domain=registry.document_domain(document),db_factory=db_factory)
         with db_factory() as db:
             catchup._guard(current,grant)(db)
             if not _prove_receipt(db,current,expected_revision):

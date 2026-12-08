@@ -70,7 +70,8 @@ async def record_source_lifecycle(document, item, adapter, db_factory):
                    'record_workflow_event_source_lifecycle')
             db.commit()
         verified = registry.read_delivery_registration(document['connection_id'],
-            document['operation_id'], db_factory=db_factory)
+            document['operation_id'], domain=registry.document_domain(document),
+            db_factory=db_factory)
         if verified != updated:
             raise registry.SourceRegistrationError('SOURCE_LIFECYCLE_UNVERIFIED')
         return verified, True
