@@ -32,10 +32,39 @@ import {
 // Piece definition - each integration/service
 // These are UI-specific pieces that merge local and catalog data
 
+export type PieceActionPropType =
+    | 'SHORT_TEXT'
+    | 'TEXT'
+    | 'LONG_TEXT'
+    | 'NUMBER'
+    | 'DROPDOWN'
+    | 'STATIC_DROPDOWN'
+    | 'DYNAMIC'
+    | 'MARKDOWN'
+    | 'CHECKBOX'
+    | 'ARRAY'
+    | 'OBJECT'
+    | 'JSON_OBJECT';
+
+// Data-declared action inputs. The NodeConfigSidebar renders these directly for
+// native actions, using the same field renderer as bridge-provided properties.
+export interface PieceActionProp {
+    type: PieceActionPropType;
+    displayName: string;
+    description?: string;
+    required?: boolean;
+    defaultValue?: any;
+    placeholder?: string;
+    options?: {
+        options?: Array<{ label: string; value: string }>;
+    };
+}
+
 export interface PieceAction {
     id: string;
     name: string;
     description: string;
+    props?: Record<string, PieceActionProp>;
 }
 
 export interface PieceTrigger {
@@ -56,6 +85,35 @@ const PIECES: Piece[] = [
         actions: [],
         triggers: [{ id: 'registered_event', name: 'Connected event',
             description: 'Start when an enrolled connection delivers a supported event' }],
+    },
+    {
+        id: 'workflow_notification',
+        name: 'Workflow Notification',
+        icon: MessageSquare,
+        color: '#0EA5E9',
+        category: 'core',
+        triggers: [],
+        actions: [
+            {
+                id: 'notify_caller',
+                name: 'Notify Caller',
+                description: 'Send a notification back to the workflow caller',
+                props: {
+                    title: {
+                        type: 'SHORT_TEXT',
+                        displayName: 'Title',
+                        description: 'Short notification title',
+                        required: true,
+                    },
+                    message: {
+                        type: 'LONG_TEXT',
+                        displayName: 'Message',
+                        description: 'Notification message for the caller',
+                        required: true,
+                    },
+                },
+            },
+        ],
     },
     {
         id: 'loop',
@@ -211,6 +269,34 @@ const PIECES: Piece[] = [
         actions: [
             { id: 'send_email', name: 'Send Email', description: 'Send an email via Outlook' },
             { id: 'create_event', name: 'Create Event', description: 'Create a calendar event' },
+            {
+                id: 'forward_email',
+                name: 'Forward Email',
+                description: 'Forward an Outlook email to one or more recipients',
+                props: {
+                    message_id: {
+                        type: 'SHORT_TEXT',
+                        displayName: 'Message ID',
+                        description: 'Outlook message ID to forward',
+                        placeholder: '${input.event.payload.message_id}',
+                        defaultValue: '${input.event.payload.message_id}',
+                        required: true,
+                    },
+                    to_recipients: {
+                        type: 'ARRAY',
+                        displayName: 'To recipients',
+                        description: 'Email addresses to forward the message to',
+                        placeholder: 'recipient@example.com',
+                        required: true,
+                    },
+                    comment: {
+                        type: 'LONG_TEXT',
+                        displayName: 'Comment',
+                        description: 'Optional comment to include with the forwarded message',
+                        required: false,
+                    },
+                },
+            },
         ],
     },
     {
@@ -552,7 +638,17 @@ const CATEGORY_LABELS: Record<string, string> = {
     openclaw: 'Agent Skills',
 };
 
-
+// Generic native action lookup. External/bridge pieces are not present in
+// PIECES, so they keep using metadata from the integrations API.
+export const findNativePieceAction = (
+    serviceId?: string,
+    actionId?: string
+): PieceAction | undefined => {
+    if (!serviceId || !actionId) return undefined;
+    return PIECES
+        .find((piece) => piece.id === serviceId)
+        ?.actions.find((action) => action.id === actionId);
+};
 
 interface PiecesSidebarProps {
     onSelectPiece: (piece: Piece, type: 'trigger' | 'action', item: PieceAction | PieceTrigger) => void;

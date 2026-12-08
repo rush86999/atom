@@ -35,6 +35,7 @@ import { Node } from 'reactflow';
 import VariablePicker from './VariablePicker';
 import ManageConnectionsModal from './ManageConnectionsModal';
 import EventSourcePicker from './EventSourcePicker';
+import { findNativePieceAction } from './PiecesSidebar';
 
 interface NodeConfigSidebarProps {
     selectedNode: any;
@@ -91,6 +92,23 @@ const getEditableConfig = (node: any): Record<string, any> => {
     };
 };
 
+// Catalog inputs may declare a suggested starting value. Apply those only when
+// the node has no value yet, so an explicit empty/edited value is never replaced.
+const applyActionPropDefaults = (
+    config: Record<string, any>,
+    props?: Record<string, any>
+): Record<string, any> => {
+    if (!props) return config;
+    let withDefaults: Record<string, any> | null = null;
+    Object.entries(props).forEach(([key, prop]) => {
+        if (config[key] === undefined && prop?.defaultValue !== undefined) {
+            if (!withDefaults) withDefaults = { ...config };
+            withDefaults[key] = prop.defaultValue;
+        }
+    });
+    return withDefaults || config;
+};
+
 const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     selectedNode,
     allNodes,
@@ -99,6 +117,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 }) => {
     const [loading, setLoading] = useState(false);
     const [metadata, setMetadata] = useState<any>(null);
+    const [metadataServiceId, setMetadataServiceId] = useState<string | null>(null);
     const [config, setConfig] = useState<any>(() => getEditableConfig(selectedNode));
     const [activeTab, setActiveTab] = useState<'config' | 'test'>('config');
     const [dynamicOptions, setDynamicOptions] = useState<Record<string, { options: any[], loading: boolean }>>({});
@@ -110,6 +129,10 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     const handleConnectionChangeRef = useRef<(connectionId: string) => void>(() => {});
     const fetchAllDynamicFieldsRef = useRef<(connectionId: string) => void>(() => {});
     const configuredConnectionIdRef = useRef<string | undefined>(config.connectionId);
+    const metadataRequestRef = useRef(0);
+    const configNodeIdRef = useRef<string | null>(selectedNode?.id ?? null);
+    const getActiveConfig = () =>
+        configNodeIdRef.current === selectedNode?.id ? config : getEditableConfig(selectedNode);
     const { toast } = useToast();
 
     useEffect(() => {
@@ -117,13 +140,28 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     }, [config.connectionId]);
 
     useEffect(() => {
-        if (selectedNode?.data?.serviceId && selectedNode.data.serviceId !== 'workflow_event') {
-            fetchMetadata(selectedNode.data.serviceId);
-        }
+        // Invalidate any metadata request from the previously selected node so
+        // a late response cannot repopulate fields for the new selection.
+        const requestId = ++metadataRequestRef.current;
         setMetadata(null);
-        const nextConfig = getEditableConfig(selectedNode);
+        setMetadataServiceId(null);
+        setLoading(false);
+        setDynamicOptions({});
+        setConnections([]);
+
+        const serviceId = selectedNode?.data?.serviceId;
+        const nativeAction = findNativePieceAction(serviceId, selectedNode?.data?.action);
+        const storedConfig = getEditableConfig(selectedNode);
+        const nextConfig = applyActionPropDefaults(storedConfig, nativeAction?.props);
         setConfig(nextConfig);
+        configNodeIdRef.current = selectedNode?.id ?? null;
         setSelectedConnection(nextConfig.connectionId || null);
+
+        // Native actions with data-declared inputs do not need the bridge at
+        // all. Everything else keeps the existing metadata lookup.
+        if (serviceId && serviceId !== 'workflow_event' && !nativeAction?.props) {
+            void fetchMetadata(serviceId, requestId);
+        }
     }, [selectedNode]);
 
     // Fetch user connections for this piece
@@ -226,19 +264,25 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         }
     };
 
-    const fetchMetadata = async (pieceId: string) => {
+    const fetchMetadata = async (pieceId: string, requestId: number) => {
         setLoading(true);
         try {
             // Updated to use the new External Integrations API
             const response = await fetch(`/api/v1/external-integrations/${encodeURIComponent(pieceId)}`);
             if (response.ok) {
                 const data = await response.json();
+                if (requestId !== metadataRequestRef.current) return;
                 setMetadata(data);
+                setMetadataServiceId(pieceId);
             }
         } catch (error) {
-            console.error("Error fetching piece metadata:", error);
+            if (requestId === metadataRequestRef.current) {
+                console.error("Error fetching piece metadata:", error);
+            }
         } finally {
-            setLoading(false);
+            if (requestId === metadataRequestRef.current) {
+                setLoading(false);
+            }
         }
     };
 
@@ -246,7 +290,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 
     // RESTORED HANDLERS:
     const handleInputChange = (key: string, value: any) => {
-        const newConfig = { ...config, [key]: value };
+        const newConfig = { ...getActiveConfig(), [key]: value };
         setConfig(newConfig);
         onUpdateNode(selectedNode.id, { ...selectedNode.data, config: newConfig });
 
@@ -256,7 +300,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 
     const handleConnectionChange = useCallback((connectionId: string) => {
         setSelectedConnection(connectionId);
-        const newConfig = { ...config, connectionId };
+        const newConfig = { ...getActiveConfig(), connectionId };
         setConfig(newConfig);
         onUpdateNode(selectedNode.id, { ...selectedNode.data, config: newConfig });
 
@@ -267,7 +311,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     const triggerDependentFields = (changedKey: string, newValue: any) => {
         // Implementation for Activepieces "refreshers"
         // If this field is a refresher for other fields, trigger them
-        if (metadata) {
+        if (metadata && metadataServiceId === selectedNode.data.serviceId) {
             const currentAction = metadata.actions?.find((a: any) => a.name === selectedNode.data.action) ||
                 metadata.triggers?.find((t: any) => t.name === selectedNode.data.action);
 
@@ -282,7 +326,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     };
 
     const fetchAllDynamicFields = (connectionId: string) => {
-        if (metadata) {
+        if (metadata && metadataServiceId === selectedNode.data.serviceId) {
             const currentAction = metadata.actions?.find((a: any) => a.name === selectedNode.data.action) ||
                 metadata.triggers?.find((t: any) => t.name === selectedNode.data.action);
 
@@ -332,7 +376,8 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     });
 
     const renderField = (key: string, prop: any) => {
-        const value = config[key] || prop.defaultValue || '';
+        const value = getActiveConfig()[key] ?? prop.defaultValue ?? '';
+        const displayName = prop.displayName || key;
 
         switch (prop.type) {
             case 'SHORT_TEXT':
@@ -341,7 +386,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                     <div className="space-y-1.5">
                         <div className="flex justify-between items-center">
                             <Label className="text-xs font-semibold flex items-center gap-1">
-                                {prop.displayName}
+                                {displayName}
                                 {prop.required && <span className="text-red-500">*</span>}
                             </Label>
                             <VariablePicker
@@ -353,7 +398,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                         <Input
                             value={value}
                             onChange={(e) => handleInputChange(key, e.target.value)}
-                            placeholder={prop.description}
+                            placeholder={prop.placeholder || prop.description}
                             className="text-sm h-8"
                         />
                         {prop.description && <p className="text-[10px] text-gray-500 dark:text-gray-400">{prop.description}</p>}
@@ -364,7 +409,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                     <div className="space-y-1.5">
                         <div className="flex justify-between items-center">
                             <Label className="text-xs font-semibold flex items-center gap-1">
-                                {prop.displayName}
+                                {displayName}
                                 {prop.required && <span className="text-red-500">*</span>}
                             </Label>
                             <VariablePicker
@@ -386,7 +431,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                 return (
                     <div className="space-y-1.5">
                         <Label className="text-xs font-semibold flex items-center gap-1">
-                            {prop.displayName}
+                            {displayName}
                             {prop.required && <span className="text-red-500">*</span>}
                         </Label>
                         <Input
@@ -409,7 +454,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                 return (
                     <div className="space-y-1.5">
                         <Label className="text-xs font-semibold flex items-center gap-1">
-                            {prop.displayName}
+                            {displayName}
                             {prop.required && <span className="text-red-500">*</span>}
                             {fieldLoading && <Loader2 className="h-3 w-3 animate-spin text-purple-600 ml-1" />}
                         </Label>
@@ -446,7 +491,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                 return (
                     <div className="flex items-center justify-between py-2">
                         <div className="space-y-0.5">
-                            <Label className="text-xs font-semibold">{prop.displayName}</Label>
+                            <Label className="text-xs font-semibold">{displayName}</Label>
                             {prop.description && <p className="text-[10px] text-gray-500 dark:text-gray-400">{prop.description}</p>}
                         </div>
                         <Switch
@@ -460,13 +505,13 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                 return (
                     <div className="space-y-1.5">
                         <Label className="text-xs font-semibold flex items-center gap-1">
-                            {prop.displayName} (List)
+                            {displayName} (List)
                             {prop.required && <span className="text-red-500">*</span>}
                         </Label>
                         <Textarea
                             value={Array.isArray(value) ? value.join(', ') : value}
                             onChange={(e) => handleInputChange(key, e.target.value.split(',').map((s: string) => s.trim()))}
-                            placeholder="Item 1, Item 2..."
+                            placeholder={prop.placeholder || "Item 1, Item 2..."}
                             className="text-sm min-h-[60px]"
                         />
                         <p className="text-[10px] text-gray-500 dark:text-gray-400">Comma-separated values</p>
@@ -477,7 +522,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                 return (
                     <div className="space-y-1.5">
                         <Label className="text-xs font-semibold flex items-center gap-1">
-                            {prop.displayName} (JSON)
+                            {displayName} (JSON)
                             {prop.required && <span className="text-red-500">*</span>}
                         </Label>
                         <Textarea
@@ -501,7 +546,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                     <div className="space-y-1.5">
                         <div className="flex justify-between items-center">
                             <Label className="text-xs font-semibold flex items-center gap-1">
-                                {prop.displayName} <span className="text-gray-400 font-normal">({prop.type})</span>
+                                {displayName} <span className="text-gray-400 font-normal">({prop.type})</span>
                                 {prop.required && <span className="text-red-500">*</span>}
                             </Label>
                         </div>
@@ -518,8 +563,28 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 
     if (!selectedNode) return null;
 
-    const currentAction = metadata?.actions?.find((a: any) => a.name === selectedNode.data.action) ||
-        metadata?.triggers?.find((t: any) => t.name === selectedNode.data.action);
+    const selectedServiceId = selectedNode.data?.serviceId;
+    const selectedActionId = selectedNode.data?.action;
+    const nativeAction = findNativePieceAction(selectedServiceId, selectedActionId);
+
+    // Never fall back to metadata loaded for a different node. This keeps a
+    // newly selected action from briefly showing the previous action's fields.
+    const metadataForSelection =
+        metadata && metadataServiceId === selectedServiceId ? metadata : null;
+    const bridgeAction =
+        metadataForSelection?.actions?.find((a: any) => a.name === selectedActionId) ||
+        metadataForSelection?.triggers?.find((t: any) => t.name === selectedActionId);
+
+    // Native catalog inputs are data-declared and render without waiting for the
+    // bridge. Bridge-provided actions keep their existing metadata behavior.
+    const actionProps = nativeAction?.props || bridgeAction?.props;
+    const actionDisplayName =
+        nativeAction?.name || bridgeAction?.displayName || selectedNode.data.label;
+    const actionDescription =
+        nativeAction?.description ||
+        bridgeAction?.description ||
+        selectedNode.data.description ||
+        "Configure the parameters for this step.";
 
     return (
         <div className="w-96 border-l bg-white dark:bg-gray-900 flex flex-col h-full shadow-2xl relative z-50 animate-in slide-in-from-right duration-300">
@@ -527,14 +592,14 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
             <div className="p-4 border-b flex items-center justify-between bg-gray-50 dark:bg-gray-800/50">
                 <div className="flex items-center gap-2">
                     <div className="p-1.5 bg-white dark:bg-gray-900 rounded border shadow-sm">
-                        {metadata?.icon ? (
-                            <Image src={metadata.icon} alt={metadata.name} width={20} height={20} className="w-5 h-5 object-contain" />
+                        {metadataForSelection?.icon ? (
+                            <Image src={metadataForSelection.icon} alt={metadataForSelection.name} width={20} height={20} className="w-5 h-5 object-contain" />
                         ) : (
                             <Zap className="w-5 h-5 text-purple-600" />
                         )}
                     </div>
                     <div>
-                        <h3 className="font-bold text-sm text-gray-900 dark:text-gray-100">{metadata?.name || selectedNode.data.service}</h3>
+                        <h3 className="font-bold text-sm text-gray-900 dark:text-gray-100">{metadataForSelection?.name || selectedNode.data.service}</h3>
                         <p className="text-[10px] text-gray-500 dark:text-gray-400 font-medium uppercase tracking-wider">{selectedNode.type}</p>
                     </div>
                 </div>
@@ -551,7 +616,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                             onChange={(binding) => handleInputChange('event_subscription', binding)} />
                     )}
                     {/* Connection Selection */}
-                    {metadata?.auth && (
+                    {metadataForSelection?.auth && (
                         <div className="space-y-3 p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800">
                             <div className="flex items-center justify-between">
                                 <Label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Connection</Label>
@@ -612,7 +677,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                             </div>
                             <p className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
                                 <Link2 className="h-3 w-3" />
-                                Manage your {metadata.name} authentication
+                                Manage your {metadataForSelection.name} authentication
                             </p>
                         </div>
                     )}
@@ -623,9 +688,9 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                             <Zap className="h-4 w-4 text-purple-600" />
                         </div>
                         <div className="space-y-1">
-                            <h4 className="text-xs font-bold text-purple-900">{currentAction?.displayName || selectedNode.data.label}</h4>
+                            <h4 className="text-xs font-bold text-purple-900">{actionDisplayName}</h4>
                             <p className="text-[10px] text-purple-700 leading-relaxed">
-                                {currentAction?.description || selectedNode.data.description || "Configure the parameters for this step."}
+                                {actionDescription}
                             </p>
                         </div>
                     </div>
@@ -639,17 +704,17 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 
                         {selectedNode.data.serviceId === 'workflow_event' ? (
                             <p className="text-xs text-gray-500">Event content is available to later steps as input.event.payload. Save the workflow to apply this trigger.</p>
+                        ) : actionProps ? (
+                            Object.entries(actionProps).map(([key, prop]) => (
+                                <div key={key}>
+                                    {renderField(key, prop)}
+                                </div>
+                            ))
                         ) : loading ? (
                             <div className="flex flex-col items-center justify-center py-12 text-gray-400 gap-3">
                                 <Loader2 className="h-6 w-6 animate-spin" />
                                 <span className="text-xs font-medium">Loading parameters...</span>
                             </div>
-                        ) : currentAction?.props ? (
-                            Object.entries(currentAction.props).map(([key, prop]) => (
-                                <div key={key}>
-                                    {renderField(key, prop)}
-                                </div>
-                            ))
                         ) : (
                             <div className="flex flex-col items-center justify-center py-8 text-center bg-gray-50 dark:bg-gray-800 rounded-lg border border-dashed border-gray-200 dark:border-gray-700">
                                 <AlertCircle className="h-5 w-5 text-gray-400 mb-2" />
@@ -676,12 +741,12 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
             </div>
 
             {/* Manage Connections Modal */}
-            {metadata && (
+            {metadataForSelection && (
                 <ManageConnectionsModal
                     isOpen={isManageModalOpen}
                     onClose={() => setIsManageModalOpen(false)}
-                    integrationId={metadata.serviceId}
-                    integrationName={metadata.name}
+                    integrationId={metadataForSelection.serviceId || selectedServiceId}
+                    integrationName={metadataForSelection.name}
                     onConnectionsUpdated={fetchConnections}
                 />
             )}

@@ -780,6 +780,138 @@ describe('WorkflowAutomation', () => {
     });
   });
 
+  // Native action props are resolved through the PiecesSidebar catalog: the
+  // builder uses a display name (Outlook) plus a canonical service id
+  // (outlook), but the engine only understands the canonical id.
+  test('serializes the canonical service id for native actions with props', async () => {
+    let savedPayload: any = null;
+    server.use(
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        savedPayload = req.body;
+        return res(
+          ctx.status(200),
+          ctx.json({
+            id: 'native-wf',
+            name: savedPayload.name,
+            nodes: savedPayload.nodes,
+            connections: savedPayload.connections,
+            triggers: [],
+            enabled: true,
+          })
+        );
+      })
+    );
+
+    mockRouter.query.draft = JSON.stringify({
+      nodes: [
+        {
+          id: 'forward-1',
+          type: 'action',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Forward Email',
+            service: 'Outlook',
+            serviceId: 'outlook',
+            action: 'forward_email',
+            message_id: 'message-1',
+            to_recipients: ['team@example.com'],
+            comment: 'FYI',
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    render(<WorkflowAutomation />);
+    await screen.findByTestId('workflow-builder');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(savedPayload).not.toBeNull();
+    });
+
+    const node = savedPayload.nodes[0];
+    expect(node.config).toEqual(
+      expect.objectContaining({
+        service: 'outlook',
+        action: 'forward_email',
+        parameters: {
+          message_id: 'message-1',
+          to_recipients: ['team@example.com'],
+          comment: 'FYI',
+        },
+      })
+    );
+    expect(node.config.serviceId).toBeUndefined();
+    expect(node.config.parameters.serviceId).toBeUndefined();
+  });
+
+  // Test 18b2: reopening a canonical native action must mark the builder node
+  // with serviceId so its catalog-driven props can be resolved again.
+  test('restores serviceId for canonical native actions when reopening', async () => {
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json([
+            {
+              id: 'native-saved-wf',
+              name: 'Native Saved Workflow',
+              description: '',
+              version: '1.0',
+              nodes: [
+                {
+                  id: 'forward-1',
+                  type: 'action',
+                  title: 'Forward Email',
+                  description: '',
+                  position: { x: 0, y: 0 },
+                  config: {
+                    service: 'outlook',
+                    action: 'forward_email',
+                    parameters: {
+                      message_id: 'message-1',
+                      to_recipients: ['team@example.com'],
+                    },
+                  },
+                  connections: [],
+                },
+              ],
+              connections: [],
+              triggers: [],
+              enabled: true,
+            },
+          ])
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
+    await screen.findByRole('heading', {
+      name: /execute workflow: native saved workflow/i,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /visual builder/i }));
+
+    await waitFor(() => {
+      const initialData = JSON.parse(
+        screen.getByTestId('builder-initial-data').textContent || 'null'
+      );
+      expect(initialData.nodes[0].data).toEqual(
+        expect.objectContaining({
+          label: 'Forward Email',
+          service: 'outlook',
+          serviceId: 'outlook',
+          action: 'forward_email',
+          message_id: 'message-1',
+          to_recipients: ['team@example.com'],
+        })
+      );
+    });
+  });
+
   // Test 18c: saving a reused graph POSTs a create (there is no update
   // contract), but preserves the saved triggers/enabled verbatim, plus node
   // descriptions/config and connection conditions.

@@ -270,6 +270,54 @@ const getBuilderNodeAction = (data: any): any =>
     ? data.config.action
     : data?.action;
 
+// Native pieces are declared in the sidebar catalog. Only actions that expose
+// input props need the builder's canonical service id when persisted: their
+// config UI is rehydrated by looking the action up in that catalog. Actions
+// without declared props, metadata, and external integrations keep the
+// service value the builder supplied.
+const getNativePieceActionWithProps = (
+  service: any,
+  action: any
+): ReturnType<typeof findNativePieceAction> => {
+  if (typeof service !== 'string' || typeof action !== 'string') {
+    return undefined;
+  }
+  const nativeAction = findNativePieceAction(service, action);
+  if (
+    !nativeAction ||
+    !isRecord(nativeAction.props) ||
+    Object.keys(nativeAction.props).length === 0
+  ) {
+    return undefined;
+  }
+  return nativeAction;
+};
+
+const getBuilderNodeCanonicalService = (
+  data: any,
+  action: any
+): string | undefined => {
+  if (typeof action !== 'string') return undefined;
+
+  const serviceId = isRecord(data) ? data.serviceId : undefined;
+  if (
+    typeof serviceId === 'string' &&
+    getNativePieceActionWithProps(serviceId, action)
+  ) {
+    return serviceId;
+  }
+
+  const service = getBuilderNodeService(data);
+  if (
+    typeof service === 'string' &&
+    getNativePieceActionWithProps(service, action)
+  ) {
+    return service;
+  }
+
+  return undefined;
+};
+
 const getBuilderNodeDescription = (data: any): string =>
   data?.description ??
   (isRecord(data?.config) ? data.config.description : undefined) ??
@@ -290,8 +338,13 @@ const getBuilderNodeRootConfig = (data: any): Record<string, any> => {
 };
 
 const builderNodeToSavedConfig = (data: any): Record<string, any> => {
-  const service = getBuilderNodeService(data);
   const action = getBuilderNodeAction(data);
+  // The engine does an exact service lookup. For a declared native action with
+  // props, persist the catalog's canonical service id instead of the
+  // human-readable name the builder uses for display.
+  const service =
+    getBuilderNodeCanonicalService(data, action) ??
+    getBuilderNodeService(data);
   return {
     ...(service !== undefined ? { service } : {}),
     ...(action !== undefined ? { action } : {}),
@@ -313,6 +366,14 @@ const savedNodeToBuilderNode = (node: WorkflowNodeDefinition): any => {
   const service = config.service ?? nestedParameters.service;
   const action = config.action ?? nestedParameters.action;
   const description = node.description ?? config.description ?? '';
+  // Persisted configs store the canonical service id for native actions with
+  // props. Mark the builder node with that id so its catalog-driven config UI
+  // can still resolve the action after a reopen.
+  const serviceId =
+    typeof service === 'string' &&
+    getNativePieceActionWithProps(service, action)
+      ? service
+      : undefined;
 
   return {
     id: node.id,
@@ -323,6 +384,7 @@ const savedNodeToBuilderNode = (node: WorkflowNodeDefinition): any => {
       label: node.title ?? node.id,
       description,
       ...(service !== undefined ? { service } : {}),
+      ...(serviceId !== undefined ? { serviceId } : {}),
       ...(action !== undefined ? { action } : {}),
     },
   };
@@ -393,6 +455,7 @@ interface ServiceInfo {
 }
 
 import WorkflowBuilder from "./Automations/WorkflowBuilder";
+import { findNativePieceAction } from "./Automations/PiecesSidebar";
 import { extractApiErrorMessage } from "@/lib/api-error";
 
 
