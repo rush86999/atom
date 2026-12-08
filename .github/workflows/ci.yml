@@ -367,6 +367,7 @@ jobs:
         run: >-
           python -m pytest -p tests.canvas_no_model_gate
           tests/test_canvas_context_write_authority_contract.py
+          tests/test_canvas_agent_journey.py
           tests/test_canvas_context_source_material_contract.py
           tests/test_canvas_chat_binding_authority_contract.py
           tests/test_canvas_correction_receipt_contract.py
