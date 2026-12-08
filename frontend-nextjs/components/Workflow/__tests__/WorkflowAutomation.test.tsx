@@ -2915,4 +2915,108 @@ describe('WorkflowAutomation', () => {
 
     clickSpy.mockRestore();
   });
+
+  test('allows a partial event run receipt but keeps an ordinary partial download disabled', async () => {
+    const exportRequests: string[] = [];
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'evt_partial_123',
+                workflow_id: 'w1',
+                status: 'partial',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+              {
+                execution_id: 'partial_123',
+                workflow_id: 'w1',
+                status: 'partial',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+            ],
+          })
+        )
+      ),
+      rest.get(
+        '/api/v1/workflows/workflows/executions/evt_partial_123/export',
+        (req, res, ctx) => {
+          exportRequests.push(req.url.toString());
+          return res(
+            ctx.status(200),
+            ctx.set('Content-Type', 'application/json'),
+            ctx.set(
+              'Content-Disposition',
+              'attachment; filename="workflow-w1-run-evt_partial_123.json"'
+            ),
+            ctx.body('{"schema":"atom.workflow.execution-result.v1"}')
+          );
+        }
+      )
+    );
+
+    const createObjectURL = jest.fn(() => 'blob:partial-event-receipt');
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    const partialStatuses = await screen.findAllByText('partial');
+    expect(partialStatuses).toHaveLength(2);
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'View execution details' })[0]
+    );
+
+    const eventButton = await screen.findByRole('button', {
+      name: 'Download run receipt',
+    });
+    expect(eventButton).not.toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Download results' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(eventButton);
+
+    await waitFor(() => {
+      expect(exportRequests).toHaveLength(1);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+    });
+    expect(exportRequests[0]).toContain(
+      '/api/v1/workflows/workflows/executions/evt_partial_123/export'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'View execution details' })[1]
+    );
+    const ordinaryButton = await screen.findByRole('button', {
+      name: 'Download results',
+    });
+    expect(ordinaryButton).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Download run receipt' })
+    ).not.toBeInTheDocument();
+
+    clickSpy.mockRestore();
+  });
 });

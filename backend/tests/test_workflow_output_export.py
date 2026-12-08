@@ -694,6 +694,60 @@ def test_export_event_receipt_refuses_step_marker_mismatch(harness):
         "event_trigger_marker_mismatch")
 
 
+def test_export_event_receipt_allows_admitted_root_only_partial(harness):
+    from datetime import datetime
+
+    event_id, _workflow_id, _snapshot, trigger_id, _history = (
+        _event_receipt_run(harness))
+    from core.models import WorkflowExecution
+
+    db = harness.Session()
+    try:
+        row = db.query(WorkflowExecution).filter(
+            WorkflowExecution.execution_id == event_id).one()
+        steps = json.loads(row.steps)
+        row.steps = json.dumps({trigger_id: steps[trigger_id]})
+        row.status = "PARTIAL"
+        row.error = None
+        row.completed_at = datetime.utcnow()
+        db.commit()
+        assert row.completed_at is not None
+    finally:
+        db.close()
+
+    response = _export(harness, event_id)
+    assert response.status_code == 200, response.text
+    document = json.loads(response.content.decode("utf-8"))
+    assert document["schema"] == "atom.workflow.event-run-receipt.v1"
+    assert document["execution"]["execution_id"] == event_id
+    assert document["execution"]["status"] == "partial"
+    assert document["execution"]["completed_at"] is not None
+    assert document["triggered_root"] == trigger_id
+    assert document["steps"] == [
+        {"step_id": trigger_id, "status": "completed"}]
+    assert "provider_outcomes" not in document
+
+
+def test_export_event_receipt_refuses_error_bearing_partial(harness):
+    event_id, _workflow_id, _snapshot, _trigger_id, _history = (
+        _event_receipt_run(harness))
+    from core.models import WorkflowExecution
+
+    db = harness.Session()
+    try:
+        row = db.query(WorkflowExecution).filter(
+            WorkflowExecution.execution_id == event_id).one()
+        row.status = "PARTIAL"
+        row.error = "condition evaluation failed"
+        db.commit()
+    finally:
+        db.close()
+
+    response = _export(harness, event_id)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["error"] == "execution_has_error"
+
+
 def test_export_event_receipt_refuses_missing_receipt_and_manual_run_stays_compiled(
         harness):
     manual_workflow_id, _digest, manual_execution_id = _completed_run(harness)

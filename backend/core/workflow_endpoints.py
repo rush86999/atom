@@ -3454,7 +3454,7 @@ def _event_provider_outcomes(
 
 
 def _export_event_receipt_contract(row: Any) -> Dict[str, Any]:
-    """Validate one completed durable ``evt_`` run against its frozen receipt.
+    """Validate one completed or partial durable ``evt_`` run against its frozen receipt.
 
     Event executions persist their executed graph in
     ``context._atom_event_admission`` (the same material the engine launches),
@@ -3462,11 +3462,12 @@ def _export_event_receipt_contract(row: Any) -> Dict[str, Any]:
     reads only the durable receipt, verifies that the receipt, row and frozen
     scope describe the same execution, and returns a bounded projection.
     """
-    if str(row.status or "").lower() != "completed":
+    execution_status = str(row.status or "").lower()
+    if execution_status not in {"completed", "partial"}:
         _event_refusal(
             "execution_not_completed",
-            "only a completed execution has a downloadable receipt",
-            status=str(row.status or "unknown"),
+            "only a completed or partial execution has a downloadable receipt",
+            status=execution_status or "unknown",
         )
     if row.error:
         _event_refusal(
@@ -3710,10 +3711,10 @@ async def export_execution_result(
     user: User = Depends(require_permission(Permission.WORKFLOW_VIEW)),
     db: Session = Depends(get_db),
 ):
-    """Download one completed execution's bounded result or event receipt.
+    """Download completed results or a completed or partial event receipt.
 
     Compiled executions return ``atom.workflow.execution-result.v1``.
-    Completed durable ``evt_`` executions return the separate
+    Completed and partial durable ``evt_`` executions return the separate
     ``atom.workflow.event-run-receipt.v1`` document, because their executed
     graph is frozen in ``context._atom_event_admission`` rather than a
     compiled SQL workflow configuration.

@@ -144,6 +144,9 @@ const isRecord = (value: any): value is Record<string, any> =>
 const isCompletedStatus = (status: string | undefined): boolean =>
   String(status || '').toLowerCase() === 'completed';
 
+const isPartialStatus = (status: string | undefined): boolean =>
+  String(status || '').toLowerCase() === 'partial';
+
 const isEventExecutionId = (executionId: string | undefined): boolean =>
   typeof executionId === 'string' && executionId.startsWith('evt_');
 
@@ -1455,12 +1458,17 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   const activeExecutionIsEvent = isEventExecutionId(
     activeExecution?.execution_id
   );
+  const activeExecutionCanDownload =
+    activeExecutionCompleted ||
+    (activeExecutionIsEvent && isPartialStatus(activeExecution?.status));
   const activeDownloadLabel = activeExecutionIsEvent
     ? 'Download run receipt'
     : 'Download results';
-  const activeDownloadTitle = activeExecutionCompleted
+  const activeDownloadTitle = activeExecutionCanDownload
     ? activeExecutionIsEvent
-      ? 'Download the completed event run receipt as JSON'
+      ? activeExecutionCompleted
+        ? 'Download the completed event run receipt as JSON'
+        : 'Download the partial event run receipt as JSON'
       : 'Download the completed execution results as JSON'
     : 'Only a completed execution has downloadable results';
 
@@ -2196,7 +2204,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                     size="sm"
                     variant="outline"
                     onClick={handleExportExecution}
-                    disabled={exportingExecution || !activeExecutionCompleted}
+                    disabled={exportingExecution || !activeExecutionCanDownload}
                     title={activeDownloadTitle}
                   >
                     {exportingExecution ? (

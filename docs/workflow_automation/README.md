@@ -96,6 +96,8 @@ The server needs a public HTTPS callback base in `ATOM_PUBLIC_WEBHOOK_BASE_URL` 
 3. On the connection from the trigger to the forward action, select **Add condition**. Enter `${input.event.payload.subject} == 'invoice'` and select **Apply**. This expression matches the exact subject `invoice`.
 4. Select **Save** on the workflow. Reopen the workflow to check the connection condition and recipient list. After a matching event arrives, review the workflow run for the forwarding result. **Provider accepted** means Outlook accepted the request. Recipient delivery requires its own confirmation.
 
+Open **Executions** and select **View execution details** on the run you want to review. **Download run receipt** records the steps Atom observed, their statuses, and any recorded provider outcomes. When the subject does not match in this example, the run is marked **partial** and the receipt records the trigger without a forward step.
+
 Connection conditions also work with other registered actions. The trigger and its event data, the condition, and the action each stay editable in the workflow.
 
 Calendar change history covers a fixed calendar and time range. Atom shows **Coverage only** when that history cannot establish which missed events were newly created. Review the calendar before rerunning any work that may have been missed.
