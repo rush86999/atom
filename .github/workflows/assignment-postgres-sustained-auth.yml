@@ -29,10 +29,10 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: python -m pip install -r backend/requirements.txt
-      - name: Preflight paired signed assignments on PostgreSQL
+      - name: Verify one hour of paired signed assignments on PostgreSQL
         env:
           TESTING: '0'
-          ATOM_PROBE_DURATION_SECONDS: '30'
+          ATOM_PROBE_DURATION_SECONDS: '3600'
           PYTHONDONTWRITEBYTECODE: '1'
           HF_HUB_OFFLINE: '1'
           TRANSFORMERS_OFFLINE: '1'
