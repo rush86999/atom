@@ -25,7 +25,7 @@ Usage:
   python benchmarks/run_benchmarks.py --write
 
 Requirements:
-  pip install httpx
+  pip install httpx openpyxl
   (The host Atom instance must be running and reachable.)
 
 Exit codes:
@@ -49,7 +49,7 @@ from typing import Any, Optional
 try:
     import httpx
 except ImportError:
-    print("ERROR: httpx is required. Install with: pip install httpx", file=sys.stderr)
+    print("ERROR: httpx is required. Install with: pip install httpx openpyxl", file=sys.stderr)
     sys.exit(1)
 
 
@@ -84,6 +84,8 @@ class BenchResult:
 
     def check_target(self) -> None:
         if self.target_ms is not None and self.p50 > self.target_ms:
+            if self.passed:
+                self.note = f"Median {self.p50:.1f} ms exceeded the {self.target_ms:.1f} ms target"
             self.passed = False
 
 
@@ -357,10 +359,10 @@ def bench_canvas_crud(client: AtomClient, report: BenchReport) -> None:
         put_status = client.canvas_put(canvas_id, updated_content)
         readback = client.canvas_get(canvas_id)
         readback.raise_for_status()
-        delete_status = client.canvas_delete(canvas_id)
+        deleted_canvas_id, canvas_id = canvas_id, None
+        delete_status = client.canvas_delete(deleted_canvas_id)
         if delete_status in (200, 204):
-            deleted = client.canvas_get(canvas_id).status_code == 404
-            canvas_id = None
+            deleted = client.canvas_get(deleted_canvas_id).status_code == 404
         else:
             deleted = False
         result.passed = put_status == 200 and readback.json().get("content") == updated_content and deleted
@@ -398,7 +400,7 @@ def render_markdown(report: BenchReport) -> str:
         f"- **Instance:** `{report.base_url}`",
         f"- **Run:** {report.started_at}",
         f"- **Auth:** {'OK' if report.auth_ok else 'FAILED (ran unauthenticated where possible)'}",
-        f"- **Overall:** {'PASS' if report.all_passed else 'SOME TARGETS MISSED'}",
+        f"- **Overall:** {'PASS' if report.all_passed else 'ONE OR MORE CHECKS FAILED'}",
         "",
     ]
     if report.notes:
