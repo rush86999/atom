@@ -9,6 +9,7 @@ services=()
 initialize_postgres=false
 migration_rehearsal=false
 check_frontend=true
+production_frontend=false
 case "${1:-}" in
   standard)
     compose_file=docker-compose.yml
@@ -21,13 +22,21 @@ case "${1:-}" in
   prod)
     compose_file=infra/docker-compose.prod.yml
     frontend_port=3000
-    # This case targets the backend app_data volume. Start only the services
-    # needed to exercise account and app-data persistence; production frontend
-    # routing is deployed and verified separately.
-    services=(postgres atom-backend)
+    # Include the frontend so the production trial exercises the same browser
+    # sign-in path as the Standard and Personal profiles, not only the backend
+    # app_data volume.
+    services=(postgres atom-backend atom-frontend)
     initialize_postgres=true
     migration_rehearsal=true
-    check_frontend=false
+    check_frontend=true
+    production_frontend=true
+    # Production keeps the browser origin and web-auth origin operator
+    # controlled and requires an explicit loopback opt-in. This disposable
+    # same-host trial supplies the documented local values only when the caller
+    # has not configured them.
+    export NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL:-http://localhost:8001}"
+    export NEXT_PUBLIC_ALLOW_LOOPBACK="${NEXT_PUBLIC_ALLOW_LOOPBACK:-1}"
+    export NEXTAUTH_URL="${NEXTAUTH_URL:-http://localhost:3000}"
     ;;
   *)
     echo 'Usage: verify_compose_persistence.sh standard|personal|prod' >&2
@@ -38,6 +47,9 @@ esac
 if [ "$initialize_postgres" = true ]; then
   : "${SECRET_KEY:?SECRET_KEY is required for production Compose verification}"
   : "${JWT_SECRET_KEY:?JWT_SECRET_KEY is required for production Compose verification}"
+fi
+if [ "$production_frontend" = true ]; then
+  : "${NEXTAUTH_SECRET:?NEXTAUTH_SECRET is required for production Compose web verification}"
 fi
 
 project="atom-persistence-$1-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
@@ -299,6 +311,12 @@ else
   if [ "$check_frontend" = true ]; then
     check_web
   fi
+fi
+if [ "$production_frontend" = true ]; then
+  # The migration rehearsal starts only the backend. Build the frontend before
+  # the recreated full stack is started with --no-build, so the backend image
+  # identity check below remains meaningful.
+  "${compose[@]}" build atom-frontend
 fi
 # The migration rehearsal registers the account against the legacy backend so
 # the same PostgreSQL row must be usable again afterwards.
