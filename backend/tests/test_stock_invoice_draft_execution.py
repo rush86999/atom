@@ -356,3 +356,52 @@ async def test_stock_invoice_uses_recorded_ledger_and_exact_send_review(
             ).count() == 1
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_terminal_notice_recovery_does_not_starve_later_runs(route_env, monkeypatch):
+    from core.invoice_launch_attachment import recover_terminal_stock_invoice_notices
+    from core.models import GoalRun
+
+    factory = route_env["factory"]
+    started = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    parameters = {
+        "original_assignment_launch": {"operation_id": "fixture"},
+        "task_lifecycle": {"assignment": {"steps": [{
+            "adapter": "invoice.wait_for_reply",
+            "waiting": {"event": "invoice_reply_expired"},
+        }]}},
+    }
+    with factory.begin() as db:
+        for offset, run_id in enumerate(("notice-a", "notice-b")):
+            db.add(GoalRun(
+                id=run_id, goal_id="fixture-goal", status="achieved",
+                workspace_id="ws-1", tenant_id="tenant-1", parameters=parameters,
+                updated_at=started + timedelta(seconds=offset),
+            ))
+
+    @contextmanager
+    def recovery_session():
+        with factory() as db:
+            yield db
+
+    monkeypatch.setattr("core.database.get_db_session", recovery_session)
+    attempts = []
+
+    async def deliver(run_id, sessions):
+        attempts.append(run_id)
+        return {"success": False, "error": "unavailable"}
+
+    monkeypatch.setattr("core.invoice_launch_attachment.deliver_stock_invoice_owner_attention", deliver)
+    await recover_terminal_stock_invoice_notices(limit=1)
+    assert attempts == ["notice-a"]
+    await recover_terminal_stock_invoice_notices(limit=1)
+    assert attempts == ["notice-a", "notice-b"]
+    await recover_terminal_stock_invoice_notices(limit=1)
+    assert attempts == ["notice-a", "notice-b", "notice-a"]
+    with factory() as db:
+        assert db.query(Notification).count() == 0
+        for run in db.query(GoalRun).all():
+            assert run.status == "achieved"
+            assert run.parameters == parameters
+            assert run.material_revision == 0
