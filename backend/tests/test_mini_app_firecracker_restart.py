@@ -88,10 +88,12 @@ for runtime in (MiniAppDevRuntime,):'''
             assert child["pid"] != first_pid
             base = child["base_url"]
             token = fixture._login(base, email, password)
-            _check_state(base, token, "mini_app_get_state", canvas_id, 1)
+            saved = _check_state(base, token, "mini_app_get_state", canvas_id, 1)
             from tests.miniapp_browser_readback import verify_restarted_instance
-            version = verify_restarted_instance(base, email, password, canvas_id, tmp_path)
-            assert version >= 1
+            version = verify_restarted_instance(
+                base, email, password, canvas_id, saved["state"], tmp_path
+            )
+            assert version == saved["version"] >= 1
             assert len(Path(env["ATOM_FIRECRACKER_TEST_PROOF"]).read_text().splitlines()) == 1
             _check_state(base, token, "mini_app_run", canvas_id, 2)
             _check_state(base, token, "mini_app_get_state", canvas_id, 2)
@@ -115,3 +117,4 @@ def _check_state(base, token, action, canvas_id, count):
     result = envelope["data"]
     assert result["success"], result
     assert result["state"]["boot_count"] == count, result
+    return result

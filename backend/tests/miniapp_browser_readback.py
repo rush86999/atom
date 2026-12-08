@@ -65,7 +65,7 @@ def verify_as_owner(frontend_origin, email, password, canvas_id, expected_state,
             browser.close()
 
 
-def verify_restarted_instance(backend_origin, email, password, canvas_id, output_dir):
+def verify_restarted_instance(backend_origin, email, password, canvas_id, expected_state, output_dir):
     """Start a fresh Next.js process pointed only at the restarted scratch API."""
     import os
     from pathlib import Path
@@ -121,7 +121,7 @@ def verify_restarted_instance(backend_origin, email, password, canvas_id, output
             else:
                 raise TimeoutError("Next.js did not listen within 60 seconds")
             return verify_as_owner(
-                frontend_origin, email, password, canvas_id, {"boot_count": 1},
+                frontend_origin, email, password, canvas_id, expected_state,
                 output_dir / "canvas-saved-instance.png",
             )
         finally:
