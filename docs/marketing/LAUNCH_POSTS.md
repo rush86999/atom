@@ -13,7 +13,7 @@
 
 **Title options:**
 - `Show HN: Atom – an agent platform where autonomy is earned, not assumed (verified outcomes + sandbox)`
-- `Show HN: Atom – I built the agent platform for the 88% of pilots that die (0.027ms governance)`
+- `Show HN: Atom – Self-hosted AI agents with approval rules and an audit trail`
 - `Show HN: Atom – agents that graduate before they act (Rust-style borrow checker for agent permissions)` ← if engineering angle
 
 **Body:**
@@ -43,7 +43,7 @@
 > agent-security checklist as a subscription dashboard; it ships in our code.
 >
 > **Numbers we publish (each repo-measured or externally sourced, see RESEARCH_NOTES.md):**
-> - 0.027ms P99 per-agent governance checks, 616k ops/s cache throughput (repo benchmark table)
+> - A local governance API benchmark measured 9.1–9.5 ms median for one allowed search action across two workspace configurations, with 30 requests each. Production latency depends on the deployment and workload.
 > - 69+ documented TDD hardening rounds; deep security sweep (R18–31) fixed ~1,100 bugs
 > - 486-test E2E UI suite (533 statically counted, Aug 2026); 85k+ test functions repo-wide (84,737 across 2,759 files — verify at post time via `rg "def test_" backend/tests/ | wc -l`)
 > - ~90% LLM cost reduction via caching tiers + learning router (repo-documented); free fully-local Ollama tier
