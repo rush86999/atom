@@ -2,7 +2,10 @@ name: Firecracker Canvas browser restart
 on:
   push:
     branches: [codex/firecracker-canvas-browser-20261207]
-    paths: [.github/workflows/firecracker-canvas-browser.yml]
+    paths:
+      - .github/workflows/firecracker-canvas-browser.yml
+      - backend/tests/miniapp_browser_readback.py
+      - backend/tests/test_mini_app_firecracker_restart.py
 permissions: {}
 jobs:
   kvm-preflight:
