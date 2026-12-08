@@ -98,8 +98,15 @@ export default function AddStepEdge({
                     style={{
                         position: 'absolute',
                         transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+                        // Stay above node wrappers, including the selected-node
+                        // layer, but remain scoped to the transformed viewport so
+                        // panels and sidebar overlays keep their existing stack.
+                        zIndex: 1001,
                         fontSize: 12,
-                        pointerEvents: 'all',
+                        // The wrapper is only a positioning layer. Keep it out of
+                        // hit-testing so its empty area does not block the node
+                        // underneath; the interactive children opt back in below.
+                        pointerEvents: 'none',
                     }}
                     className="nodrag nopan flex flex-col items-center gap-1"
                     onClick={(event) => event.stopPropagation()}
@@ -108,6 +115,7 @@ export default function AddStepEdge({
                         variant="outline"
                         size="icon"
                         className="w-6 h-6 rounded-full bg-white dark:bg-gray-900 border-2 border-primary hover:bg-primary hover:text-white transition-all shadow-sm flex items-center justify-center p-0"
+                        style={{ pointerEvents: 'auto' }}
                         onClick={onAddStep}
                         title="Add step here"
                     >
@@ -125,6 +133,7 @@ export default function AddStepEdge({
                                 variant="outline"
                                 size="sm"
                                 className="h-6 max-w-[220px] gap-1 rounded-full bg-white px-2 text-[11px] shadow-sm dark:bg-gray-900"
+                                style={{ pointerEvents: 'auto' }}
                                 title={
                                     currentCondition
                                         ? `Condition: ${currentCondition}`
@@ -142,7 +151,10 @@ export default function AddStepEdge({
                                 </span>
                             </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="w-64 p-2 text-left">
+                        <PopoverContent
+                            className="pointer-events-auto w-64 p-2 text-left"
+                            style={{ pointerEvents: 'auto' }}
+                        >
                             <form onSubmit={applyCondition}>
                                 <label
                                     htmlFor={conditionInputId}

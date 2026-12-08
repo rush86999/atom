@@ -138,7 +138,7 @@ export const ActionNode = memo(function ActionNode({ data, isConnectable }: any)
     const branding = serviceBranding[serviceName] || { color: 'border-l-green-500', bgColor: '' };
 
     return (
-        <Card className={`min-w-[220px] border-l-4 ${branding.color} ${branding.bgColor} shadow-sm relative overflow-visible`}>
+        <Card className={`w-[260px] min-w-[220px] max-w-[260px] border-l-4 ${branding.color} ${branding.bgColor} shadow-sm relative overflow-visible`}>
             {data._analytics && <PerformanceBadge analytics={data._analytics} />}
             <Handle
                 type="target"
@@ -148,9 +148,9 @@ export const ActionNode = memo(function ActionNode({ data, isConnectable }: any)
             />
             <CardHeader className="p-3 pb-0">
                 <div className="flex items-center justify-between space-x-2">
-                    <div className="flex items-center space-x-2">
-                        <Play className="w-4 h-4 text-green-500" />
-                        <CardTitle className="text-sm font-bold">{serviceName}</CardTitle>
+                    <div className="flex min-w-0 items-center space-x-2">
+                        <Play className="w-4 h-4 shrink-0 text-green-500" />
+                        <CardTitle className="truncate text-sm font-bold">{serviceName}</CardTitle>
                     </div>
                     {/* Connection Status Indicator */}
                     {isConnected !== null && (
@@ -171,7 +171,7 @@ export const ActionNode = memo(function ActionNode({ data, isConnectable }: any)
                 </div>
             </CardHeader>
             <CardContent className="p-3 text-xs">
-                <p className="font-medium text-gray-700 dark:text-gray-300">{actionName}</p>
+                <p className="truncate font-medium text-gray-700 dark:text-gray-300">{actionName}</p>
                 {description && (
                     <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 truncate">{description}</p>
                 )}
