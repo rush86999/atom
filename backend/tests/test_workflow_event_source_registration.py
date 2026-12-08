@@ -1,5 +1,7 @@
 """Source preparation uses real scoped rows, encrypted state, and atomic audit."""
+import hashlib
 import json
+import uuid
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -46,6 +48,155 @@ def test_preparation_is_durable_replay_with_private_encrypted_receiver_state(sou
         assert first['receiver_state_ciphertext'] not in audit.metadata_json
         assert first['receiver_state_digest'] not in audit.metadata_json
         assert json.loads(audit.metadata_json)['operation_id'] == first['operation_id']
+
+
+def test_default_domain_key_digest_and_audit_remain_historical(source_world):
+    factory, params = source_world
+    first = service.prepare_source_registration(**params)
+    expected_key = 'workflow_event_source:' + hashlib.sha256(
+        json.dumps(['connection', 'synthetic-source'], sort_keys=True,
+                   separators=(',', ':')).encode()).hexdigest()
+    expected_birth = str(uuid.uuid5(uuid.NAMESPACE_URL, 'atom:source-birth:' + expected_key))
+    assert service._key('connection', 'synthetic-source') == expected_key
+    assert service.source_birth_audit_id('connection', 'synthetic-source') == expected_birth
+    assert service.prepare_source_registration(**params) == first
+    with factory() as db:
+        row = db.query(TenantSetting).one()
+        audit = db.query(AuditLog).one()
+        assert row.setting_key == expected_key
+        assert 'domain' not in json.loads(row.setting_value)
+        assert audit.id == expected_birth
+        assert set(json.loads(audit.metadata_json)) == {
+            'operation_id', 'source', 'request_digest', 'result_digest'}
+
+
+def test_one_connection_owns_independent_domain_documents_and_selected_reads(source_world, monkeypatch):
+    factory, params = source_world
+    default = service.prepare_source_registration(**params)
+    calendar = service.prepare_source_registration(**params, domain='calendar')
+    assert default['operation_id'] != calendar['operation_id']
+    assert 'domain' not in default and calendar['domain'] == 'calendar'
+    assert service._key('connection', 'synthetic-source') != service._key(
+        'connection', 'synthetic-source', 'calendar')
+    assert service.prepare_source_registration(**params, domain='calendar') == calendar
+    with factory() as db:
+        assert db.query(TenantSetting).count() == 2
+        assert db.query(AuditLog).count() == 2
+        assert db.get(AuditLog, service.source_birth_audit_id(
+            'connection', 'synthetic-source')).id != db.get(AuditLog,
+            service.source_birth_audit_id('connection', 'synthetic-source', 'calendar')).id
+    # Unqualified delivery lookup is only the historical legacy mail key. A
+    # calendar registration id is not discoverable without its domain.
+    assert service.read_delivery_registration(
+        'connection', default['operation_id'], db_factory=factory) == default
+    with pytest.raises(service.SourceRegistrationError,
+                       match='SOURCE_REGISTRATION_UNAVAILABLE'):
+        service.read_delivery_registration(
+            'connection', calendar['operation_id'], db_factory=factory)
+    # A caller holding the domain selects the exact row directly. Observing
+    # only that key proves the read never scans sibling registrations.
+    read_keys = []
+    original_read = service._read_document
+    def selected_read(row):
+        read_keys.append(row.setting_key)
+        return original_read(row)
+    monkeypatch.setattr(service, '_read_document', selected_read)
+    assert service.read_delivery_registration(
+        'connection', calendar['operation_id'], domain='calendar',
+        db_factory=factory) == calendar
+    assert read_keys and set(read_keys) == {
+        service._key('connection', 'synthetic-source', 'calendar')}
+    with pytest.raises(service.SourceRegistrationError,
+                       match='SOURCE_REGISTRATION_UNAVAILABLE'):
+        service.read_delivery_registration(
+            'connection', calendar['operation_id'], domain='tasks', db_factory=factory)
+    with pytest.raises(service.SourceRegistrationError,
+                       match='SOURCE_REGISTRATION_CONFLICT'):
+        service.prepare_source_registration(
+            **dict(params, event_types=['record.updated']), domain='calendar')
+    assert service.prepare_source_registration(**params) == default
+
+
+def test_unqualified_read_never_falls_back_to_an_existing_domain_document(source_world):
+    factory, params = source_world
+    calendar = service.prepare_source_registration(**params, domain='calendar')
+    with pytest.raises(service.SourceRegistrationError,
+                       match='SOURCE_REGISTRATION_UNAVAILABLE'):
+        service.read_delivery_registration(
+            'connection', calendar['operation_id'], db_factory=factory)
+    assert service.read_delivery_registration(
+        'connection', calendar['operation_id'], domain='calendar',
+        db_factory=factory) == calendar
+
+
+@pytest.mark.parametrize('first_domain', [None, 'calendar'])
+def test_domain_history_is_isolated_from_default_and_sibling_domains(source_world, first_domain):
+    factory, params = source_world
+    first = service.prepare_source_registration(
+        **params, **({'domain': first_domain} if first_domain else {}))
+    with factory() as db:
+        db.query(TenantSetting).filter(TenantSetting.setting_key == service._key(
+            'connection', 'synthetic-source', first_domain)).delete()
+        db.commit()
+    with pytest.raises(service.SourceRegistrationError, match='SOURCE_REGISTRATION_MISSING'):
+        service.prepare_source_registration(
+            **params, **({'domain': first_domain} if first_domain else {}))
+    second_domain = 'tasks' if first_domain == 'calendar' else 'calendar'
+    second = service.prepare_source_registration(**params, domain=second_domain)
+    assert second['domain'] == second_domain
+    # The retained first-domain audit is still present, but it does not claim
+    # the default domain or a sibling domain.
+    with factory() as db:
+        assert db.get(AuditLog, service.source_birth_audit_id(
+            'connection', 'synthetic-source', first_domain)) is not None
+        assert db.query(TenantSetting).count() == 1
+
+
+def test_retained_domain_history_does_not_suppress_the_default_domain(source_world):
+    factory, params = source_world
+    calendar = service.prepare_source_registration(**params, domain='calendar')
+    with factory() as db:
+        db.query(TenantSetting).filter(TenantSetting.setting_key == service._key(
+            'connection', 'synthetic-source', 'calendar')).delete()
+        db.commit()
+    default = service.prepare_source_registration(**params)
+    assert 'domain' not in default
+    with factory() as db:
+        assert db.get(AuditLog, service.source_birth_audit_id(
+            'connection', 'synthetic-source', 'calendar')) is not None
+        default_birth = db.get(AuditLog, service.source_birth_audit_id(
+            'connection', 'synthetic-source'))
+        assert default_birth is not None
+        assert 'domain' not in json.loads(default_birth.metadata_json)
+        assert calendar['operation_id'] != default['operation_id']
+
+
+def test_worker_accepts_only_the_domain_key_its_document_names(source_world):
+    from core import workflow_event_worker as worker
+    factory, params = source_world
+    calendar = service.prepare_source_registration(**params, domain='calendar')
+    with factory() as db:
+        row = db.query(TenantSetting).filter(TenantSetting.setting_key == service._key(
+            'connection', 'synthetic-source', 'calendar')).one()
+        document = json.loads(row.setting_value)
+        document.update(phase='registered', enabled=True)
+        row.setting_value = json.dumps(document)
+        db.commit()
+        assert worker._source_reference(row) == (
+            'connection', calendar['operation_id'], 'synthetic-source', 'calendar')
+        document.pop('domain')
+        row.setting_value = json.dumps(document)
+        db.commit()
+        assert worker._source_reference(row) is None
+
+
+def test_invalid_explicit_domain_writes_nothing(source_world):
+    factory, params = source_world
+    with pytest.raises(service.SourceRegistrationError, match='INVALID_SOURCE_DOMAIN'):
+        service.prepare_source_registration(**params, domain=' ')
+    with factory() as db:
+        assert db.query(TenantSetting).count() == 0
+        assert db.query(AuditLog).count() == 0
 
 
 def test_changed_material_does_not_overwrite_registration(source_world):

@@ -101,18 +101,26 @@ def source_status(document, adapter, *, db_factory, now=None):
             else:
                 if type(document.get('event_observation_version')) is not int or document['event_observation_version'] != 1:
                     return dict(UNVERIFIED)
-                from core.workflow_event_source_catchup import _prove_checkpoint, _state
-                _prove_checkpoint(db, document)
-                state = _state(document)
-                if state['cursor'] is not None:
-                    adapter.validate_delta_cursor(document['provider_binding'], state['cursor'])
-                if state['pending'] is not None:
-                    adapter.validate_delta_cursor(document['provider_binding'], state['pending']['cursor'])
-                recovery = ('reset_required' if state['reset_required'] else
-                    'catching_up' if state['pending'] is not None else
-                    'pending' if 'missed' in requests else
-                    'caught_up' if state['complete'] else 'not_started')
+                if getattr(adapter, 'delta_proves_creation', True) is not True:
+                    # Calendar-view delta is observation coverage only. It never
+                    # proves recovery of a missed creation, and a pending
+                    # ``missed`` challenge remains visible.
+                    recovery = 'coverage_only'
+                else:
+                    from core.workflow_event_source_catchup import _prove_checkpoint, _state
+                    _prove_checkpoint(db, document)
+                    state = _state(document)
+                    if state['cursor'] is not None:
+                        adapter.validate_delta_cursor(document['provider_binding'], state['cursor'])
+                    if state['pending'] is not None:
+                        adapter.validate_delta_cursor(document['provider_binding'], state['pending']['cursor'])
+                    recovery = ('reset_required' if state['reset_required'] else
+                        'catching_up' if state['pending'] is not None else
+                        'pending' if 'missed' in requests else
+                        'caught_up' if state['complete'] else 'not_started')
             result = dict(delivery_status=delivery, recovery_status=recovery, setup_repeat_allowed=False)
+            if getattr(adapter, 'delta_proves_creation', True) is not True:
+                result['recovery_creation_coverage'] = False
             result['event_contract_version'] = 0 if contract is None else 1
             from core.workflow_event_source_upgrade import contract_epoch
             result['contract_upgrade_completed'] = contract_epoch(document) is not None

@@ -26,7 +26,10 @@ async def source_credentials(document, adapter, db_factory):
             provider=adapter.oauth_provider, db_factory=db_factory)
         if isinstance(private, dict) and 'provider_binding' in document:
             expected = adapter.provider_binding(document['provider_binding'])
-            if await adapter.resolve_delta_binding(private) != expected:
+            resolver = getattr(adapter, 'resolve_document_binding', None)
+            observed = (await resolver(private, document) if callable(resolver)
+                        else await adapter.resolve_delta_binding(private))
+            if observed != expected:
                 raise ValueError('Provider identity changed')
         return private
     except Exception as exc:
@@ -40,7 +43,8 @@ def verify_source_subscription(adapter, document, receipt, observed, db_factory)
     if document.get('current_lease') is None:
         return adapter.verify(document, receipt, observed)
     verified = registrations.read_delivery_registration(document['connection_id'],
-        document['operation_id'], db_factory=db_factory)
+        document['operation_id'], domain=registrations.document_domain(document),
+        db_factory=db_factory)
     if verified != document:
         return False
     return adapter.verify_renewal(document, receipt, observed,
@@ -48,7 +52,7 @@ def verify_source_subscription(adapter, document, receipt, observed, db_factory)
 
 
 async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
-                        db_factory=None, observed_subscription_id=None):
+                        db_factory=None, observed_subscription_id=None, domain=None):
     """No transport retry: a dispatching/uncertain claim needs reconciliation."""
     if db_factory is None:
         from core.database import get_db_session
@@ -56,6 +60,8 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
     params = dict(actor_id=actor_id, connection_id=connection_id, source=adapter.source,
                   event_types=list(adapter.event_types), callback_base_url=callback_base_url,
                   db_factory=db_factory, allocate_operation=True)
+    if domain is not None:
+        params['domain'] = domain
     observation_version = getattr(adapter, 'event_observation_version', None)
     if observation_version is not None:
         params['event_observation_version'] = observation_version
@@ -124,7 +130,7 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
         with db_factory() as db:
             row = db.query(TenantSetting).filter(
                 TenantSetting.tenant_id == identity['tenant_id'],
-                TenantSetting.setting_key == registrations._key(connection_id, adapter.source)).first()
+                TenantSetting.setting_key == registrations._document_key(document)).first()
             if row is None or registrations._verified_replay(db, row, document['request_digest'],
                     identity, connection_id, adapter.source) != document:
                 raise registrations.SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')
@@ -196,7 +202,7 @@ async def enroll_source(*, actor_id, connection_id, callback_base_url, adapter,
                     registrations._claim(db, actor, connection)
                 row = db.query(TenantSetting).filter(
                     TenantSetting.tenant_id == identity['tenant_id'],
-                    TenantSetting.setting_key == registrations._key(connection_id, adapter.source)).first()
+                    TenantSetting.setting_key == registrations._document_key(document)).first()
                 if row is None or registrations._verified_replay(
                         db, row, document['request_digest'], identity, connection_id, adapter.source) != document:
                     raise registrations.SourceRegistrationError('SOURCE_REGISTRATION_CHANGED')

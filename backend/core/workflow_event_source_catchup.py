@@ -29,8 +29,12 @@ def _error(code='SOURCE_CATCHUP_UNVERIFIED'):
 
 
 def _binding(document):
-    return {key: document[key] for key in ('identity', 'connection_id', 'source',
+    binding = {key: document[key] for key in ('identity', 'connection_id', 'source',
             'operation_id', 'provider_binding', 'source_options')}
+    domain = registry.document_domain(document)
+    if domain is not None:
+        binding['domain'] = domain
+    return binding
 
 
 def _checkpoint_id(document, revision):
@@ -58,8 +62,8 @@ def _claim_checkpoint_audit(db, document, revision, result_digest):
         action='checkpoint_workflow_event_source_catchup', user_id=document['identity']['user_id'],
         tenant_id=document['identity']['tenant_id'], workspace_id=document['identity']['workspace_id'],
         resource=document['connection_id'], success=True, security_level='INFO', threat_level='NONE')
-    expected = dict(operation_id=document['operation_id'], source=document['source'],
-        request_digest=document['request_digest'], result_digest=result_digest)
+    expected = registry.audit_metadata(document, dict(operation_id=document['operation_id'], source=document['source'],
+        request_digest=document['request_digest'], result_digest=result_digest))
     def claim_row(record, predicates, metadata):
         if (record is None or any(type(getattr(record,k)) is not type(v) or getattr(record,k) != v
                                   for k,v in predicates.items())
@@ -249,7 +253,8 @@ def _save(document, state, grant, factory, coverage=None):
         if not committed:
             raise _error('SOURCE_CATCHUP_UNAVAILABLE') from None
     verified = registry.read_delivery_registration(document['connection_id'],
-        document['operation_id'], db_factory=factory)
+        document['operation_id'], domain=registry.document_domain(document),
+        db_factory=factory)
     if verified != after:
         raise _error('SOURCE_CATCHUP_COMMIT_UNVERIFIED')
     with factory() as db:
@@ -322,9 +327,11 @@ def _coverage(document, grant, observations, receipts, catalog_digest, assignmen
     return verify
 
 
-async def _catchup_source_once(connection_id, registration_id, adapter, *, db_factory):
+async def _catchup_source_once(connection_id, registration_id, adapter, *, db_factory,
+                               domain=None):
     """Read/process at most one native page; existing worker owns scheduling."""
-    document = registry.read_delivery_registration(connection_id, registration_id, db_factory=db_factory)
+    document = registry.read_delivery_registration(connection_id, registration_id,
+        domain=domain, db_factory=db_factory)
     for field in ('event_observation_version', 'event_reservation_version'):
         if field in document and (type(document[field]) is not int or document[field] != 1):
             raise _error('SOURCE_CATCHUP_CONTRACT_REFUTED')
@@ -333,6 +340,11 @@ async def _catchup_source_once(connection_id, registration_id, adapter, *, db_fa
             or not registry.source_options_match(document, adapter)
             or not callable(getattr(adapter, 'read_delta_page', None))):
         return {'status': 'unsupported'}
+    if getattr(adapter, 'delta_proves_creation', True) is not True:
+        # The shared catch-up lane owns creation recovery. Calendar-view delta
+        # cannot prove a creation, so it must not run that path or satisfy a
+        # ``missed`` lifecycle challenge. The observation gap stays explicit.
+        return {'status': 'coverage_only'}
     with db_factory() as db:
         registry.claim_delivery_registration(db, document)
         _prove_checkpoint(db, document)
@@ -437,9 +449,11 @@ async def _catchup_source_once(connection_id, registration_id, adapter, *, db_fa
             'items': len(page['items']), 'reservations': len(page['coverage']['receipts'])}
 
 
-async def catchup_source_once(connection_id, registration_id, adapter, *, db_factory):
+async def catchup_source_once(connection_id, registration_id, adapter, *, db_factory,
+                              domain=None):
     try:
-        return await _catchup_source_once(connection_id, registration_id, adapter, db_factory=db_factory)
+        return await _catchup_source_once(connection_id, registration_id, adapter,
+                                          db_factory=db_factory, domain=domain)
     except registry.SourceRegistrationError:
         raise
     except Exception:

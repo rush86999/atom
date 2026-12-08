@@ -97,10 +97,12 @@ def prove_preparation(db,document,intent):
     row=db.get(AuditLog,preparation_audit_id(intent))
     if row is None:_fail('SOURCE_TRANSPORT_PREPARATION_MISSING')
     metadata=json.loads(row.metadata_json)
+    expected=registry.audit_metadata(document,dict(operation_id=document['operation_id'],
+        source=document['source'],request_digest=document['request_digest'],
+        source_predecessor=expected_predecessor(intent)))
     if (any(type(getattr(row,k)) is not type(v) or getattr(row,k)!=v for k,v in fields.items())
-            or not isinstance(metadata,dict) or set(metadata)!={'operation_id','source','request_digest','result_digest','source_predecessor'}
-            or metadata['operation_id']!=document['operation_id'] or metadata['source']!=document['source']
-            or metadata['request_digest']!=document['request_digest']
+            or not isinstance(metadata,dict) or set(metadata)!=set(expected)|{'result_digest'}
+            or any(metadata[key]!=value for key,value in expected.items())
             or type(metadata['result_digest']) is not str or len(metadata['result_digest'])!=64
             or registry._json(validate_predecessor(metadata['source_predecessor']))!=registry._json(expected_predecessor(intent))):
         _fail('SOURCE_TRANSPORT_PREPARATION_REFUTED')
@@ -328,9 +330,11 @@ def _finish(document,subscription_id,preparation_digest):
 
 
 async def _replace_source_transport(*,actor_id,connection_id,registration_id,expected_generation,
-        acknowledge_history_gap,adapter,db_factory,observed_subscription_id=None,observed_state=None):
+        acknowledge_history_gap,adapter,db_factory,observed_subscription_id=None,observed_state=None,
+        domain=None):
     if type(expected_generation) is not int or expected_generation<0 or acknowledge_history_gap is not True:_fail('SOURCE_TRANSPORT_REQUEST_INVALID')
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=db_factory)
     if document['identity']['user_id']!=str(actor_id):_fail('SOURCE_CONNECTION_UNAVAILABLE')
     if (document.get('phase')!='registered' or document.get('enabled') is not True
             or type(document.get('event_observation_version')) is not int or document['event_observation_version']!=1
@@ -388,7 +392,8 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
         with db_factory() as db:
             claim(db,grant);registry.claim_delivery_registration(db,document);catchup._prove_checkpoint(db,document)
             after=_prepare(db,document,intent);db.commit()
-        document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        document=registry.read_delivery_registration(connection_id,registration_id,
+            domain=registry.document_domain(document),db_factory=db_factory)
         if document!=after:_fail()
     intent=document['pending_transport']['intent']
     with db_factory() as db:
@@ -414,7 +419,8 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
                 return _outcome(document,'transport_unavailable','none',intent)
             updated=_supersede(document,intent,record_id,status,preparation_digest,grant,db_factory)
             if updated is None:return _outcome(document,'effect_unknown','unknown',intent)
-            document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+            document=registry.read_delivery_registration(connection_id,registration_id,
+                domain=registry.document_domain(document),db_factory=db_factory)
             if document!=updated:_fail()
             intent=document['pending_transport']['intent']
             with db_factory() as db:
@@ -455,7 +461,8 @@ async def _replace_source_transport(*,actor_id,connection_id,registration_id,exp
             expected_payload_sha256=_hash(document,intent),result=receipt,
             db_factory=lambda:_factory(document,status,db_factory,grant),transition_effect=_finish(document,subscription_id,preparation_digest))
         if not saved:return _outcome(document,'committed_unverified','committed',intent)
-        verified=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+        verified=registry.read_delivery_registration(connection_id,registration_id,
+            domain=registry.document_domain(document),db_factory=db_factory)
         with db_factory() as db:verify_current_transport(db,verified,adapter);db.commit()
         return _outcome(verified,'registered','committed',intent)
     except Exception:return _outcome(document,'committed_unverified','committed',intent)
@@ -470,7 +477,7 @@ async def replace_source_transport(**kwargs):
     except Exception:
         try:
             document=registry.read_delivery_registration(kwargs['connection_id'],kwargs['registration_id'],
-                db_factory=kwargs['db_factory'])
+                domain=kwargs.get('domain'),db_factory=kwargs['db_factory'])
             pending=document.get('pending_transport',{})
             intent=pending.get('intent') if isinstance(pending,dict) else None
             if intent is not None:
@@ -481,7 +488,8 @@ async def replace_source_transport(**kwargs):
         _fail('SOURCE_TRANSPORT_UNAVAILABLE')
 
 
-async def resume_source_transport_once(connection_id,registration_id,adapter,*,db_factory):
+async def resume_source_transport_once(connection_id,registration_id,adapter,*,db_factory,
+                                       domain=None):
     """Resume persisted owner consent on the existing bounded maintenance lane.
 
     An uncertain create has no retryable transport authority. It remains a
@@ -489,7 +497,8 @@ async def resume_source_transport_once(connection_id,registration_id,adapter,*,d
     returns. Known-none work may continue after the same scoped grant returns;
     the public operation implementation still owns every claim and native check.
     """
-    document=registry.read_delivery_registration(connection_id,registration_id,db_factory=db_factory)
+    document=registry.read_delivery_registration(connection_id,registration_id,
+        domain=domain,db_factory=db_factory)
     if 'pending_transport' not in document:return {'status':'transport_not_pending'}
     with db_factory() as db:
         registry.claim_delivery_registration(db,document)

@@ -1,4 +1,5 @@
 """Authenticated setup and provider callbacks for registered workflow sources."""
+import json
 import os
 from typing import Optional, Literal
 from urllib.parse import quote, urlsplit
@@ -10,7 +11,12 @@ from core.rbac_service import Permission, RBACService
 from core.security_dependencies import require_permission
 from core.connection_service import ConnectionService
 from core import workflow_event_source_registration as registrations
-from core.workflow_event_source_adapters import source_adapter, source_event_catalog
+from core.workflow_event_source_adapters import (
+    canonical_source_domain,
+    source_adapter,
+    source_domain_catalog,
+    source_event_catalog,
+)
 from core.workflow_event_source_enrollment import enroll_source, source_credentials
 from core.workflow_event_intake import admit_verified_source_event, admit_verified_observation
 from core.workflow_event_admission import EventPayloadConflict, EventScopeConflict
@@ -55,8 +61,98 @@ def _source_error(exc):
     return HTTPException(status, detail=detail)
 
 
-class EnrollmentRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid')
+def _selected_adapter(source, domain):
+    """Select by explicit domain while keeping the default call shape legacy."""
+    return source_adapter(source) if domain is None else source_adapter(source, domain=domain)
+
+
+def _registration_view(db, factory, connection_id, source, domain, tenant_id):
+    """Exact per-(connection, domain) durable registration display view."""
+    setting = db.query(TenantSetting).filter(
+        TenantSetting.tenant_id == tenant_id,
+        TenantSetting.setting_key == registrations._key(connection_id, source, domain)).first()
+    if setting is None:
+        try:
+            historical = registrations.source_history_exists(db, connection_id, source, domain)
+        except Exception:
+            historical = True
+        return ({'phase': 'unverified', 'enabled': False,
+                 'delivery_status': 'unverified', 'recovery_status': 'unverified',
+                 'setup_repeat_allowed': False} if historical else None)
+    try:
+        raw = registrations._read_document(setting)
+        verified = registrations.read_delivery_registration(
+            connection_id, raw['operation_id'], domain=registrations.document_domain(raw),
+            db_factory=factory)
+        registration = registrations.public_registration(verified)
+        from core.workflow_event_source_status import source_status
+        registration.update(source_status(verified, _selected_adapter(source, domain),
+                                          db_factory=factory))
+        return registration
+    except Exception:
+        return {'phase': 'unverified', 'enabled': False,
+                'delivery_status': 'unverified', 'recovery_status': 'unverified',
+                'setup_repeat_allowed': False}
+
+
+def _registration_domain_hint(factory, connection_id, source, registration_id):
+    """Select the action adapter keyed by (connection, explicit domain).
+
+    Only the candidate settings key is inspected; the action itself performs
+    the full authority/lease verification and remains the only writer. This
+    preserves the historical one-read effect boundary for default-domain
+    actions while still locating a non-default document.
+    """
+    with factory() as db:
+        for name in source_domain_catalog(source):
+            domain = canonical_source_domain(source, name)
+            setting = db.query(TenantSetting.setting_value).filter(
+                TenantSetting.setting_key == registrations._key(
+                    connection_id, source, domain)).first()
+            if setting is None:
+                continue
+            try:
+                parsed = json.loads(setting.setting_value)
+            except (TypeError, ValueError):
+                continue
+            # Valid JSON can be a list, scalar or null; such a row carries no
+            # operation id and is an unavailable hint, not a candidate.
+            if not isinstance(parsed, dict):
+                continue
+            if parsed.get('operation_id') == registration_id:
+                return domain
+    return None
+
+
+def _read_registration(factory, connection_id, registration_id):
+    """Resolve a callback/action target by its server-issued registration id.
+
+    The historical default key is tried first with its unchanged semantics.
+    Only catalogued explicit domains for this exact connection are then tried;
+    no tenant-wide scan or caller-supplied domain inference is used.
+    """
+    try:
+        return registrations.read_delivery_registration(
+            connection_id, registration_id, db_factory=factory)
+    except registrations.SourceRegistrationError as exc:
+        if exc.code != 'SOURCE_REGISTRATION_UNAVAILABLE':
+            raise
+        failure = exc
+    with factory() as db:
+        source = db.query(UserConnection.integration_id).filter(
+            UserConnection.id == connection_id, UserConnection.status == 'active').scalar()
+    if source:
+        for name in source_domain_catalog(source):
+            domain = canonical_source_domain(source, name)
+            if domain is None:
+                continue
+            try:
+                return registrations.read_delivery_registration(
+                    connection_id, registration_id, domain=domain, db_factory=factory)
+            except registrations.SourceRegistrationError as candidate:
+                if candidate.code != 'SOURCE_REGISTRATION_UNAVAILABLE':
+                    raise
+    raise failure
 
 
 @router.get('')
@@ -78,33 +174,61 @@ async def available_sources(user: User = Depends(require_permission(Permission.W
         for row in rows:
             if row.integration_id not in catalog:
                 continue
-            registration = None
-            setting = db.query(TenantSetting).filter(TenantSetting.tenant_id == identity['tenant_id'],
-                TenantSetting.setting_key == registrations._key(row.id, row.integration_id)).first()
-            if setting is None:
-                try:
-                    if registrations.source_history_exists(db, row.id, row.integration_id):
-                        registration = {'phase': 'unverified', 'enabled': False,
-                                        'delivery_status': 'unverified', 'recovery_status': 'unverified',
-                                        'setup_repeat_allowed': False}
-                except Exception:
-                    registration = {'phase': 'unverified', 'enabled': False,
-                                    'delivery_status': 'unverified', 'recovery_status': 'unverified',
-                                    'setup_repeat_allowed': False}
-            else:
-                try:
-                    raw = registrations._read_document(setting)
-                    verified = registrations.read_delivery_registration(row.id, raw['operation_id'], db_factory=factory)
-                    registration = registrations.public_registration(verified)
-                    from core.workflow_event_source_status import source_status
-                    registration.update(source_status(verified, source_adapter(row.integration_id), db_factory=factory))
-                except Exception:
-                    registration = {'phase': 'unverified', 'enabled': False,
-                                    'delivery_status': 'unverified', 'recovery_status': 'unverified',
-                                    'setup_repeat_allowed': False}
-            result.append({'connection_id': row.id, 'name': row.connection_name, 'source': row.integration_id,
-                           'events': catalog[row.integration_id], 'registration': registration})
+            # Keep the historical top-level mail view unchanged and expose the
+            # per-domain catalog separately for the picker.
+            registration = _registration_view(db, factory, row.id, row.integration_id,
+                                              None, identity['tenant_id'])
+            domains = []
+            for name, descriptor in source_domain_catalog(row.integration_id).items():
+                domain = canonical_source_domain(row.integration_id, name)
+                domains.append(dict(descriptor,
+                    selected_domain=domain,
+                    registration=_registration_view(db, factory, row.id, row.integration_id,
+                                                    domain, identity['tenant_id'])))
+            result.append({'connection_id': row.id, 'name': row.connection_name,
+                           'source': row.integration_id,
+                           'events': catalog[row.integration_id], 'registration': registration,
+                           'event_domains': domains})
     return {'callback_configured': configured, 'sources': result}
+
+
+@router.get('/{connection_id}/catalog')
+async def connection_source_catalog(connection_id: str,
+        user: User = Depends(require_permission(Permission.WORKFLOW_MANAGE))):
+    """Per-connection catalog keyed by explicit source event domain."""
+    from core.workflow_endpoints import _caller_scope
+    factory = _database_factory()
+    with factory() as db:
+        actor = _managed_actor(db, user)
+        identity = _caller_scope(actor)
+        row = db.query(UserConnection.id, UserConnection.connection_name,
+                       UserConnection.integration_id).filter(
+            UserConnection.id == connection_id, UserConnection.user_id == str(actor.id),
+            UserConnection.tenant_id == actor.tenant_id,
+            UserConnection.workspace_id == actor.workspace_id,
+            UserConnection.status == 'active').first()
+        if row is None:
+            raise HTTPException(404, detail={'code': 'SOURCE_CONNECTION_UNAVAILABLE'})
+        try:
+            catalog = source_domain_catalog(row.integration_id)
+        except ValueError:
+            raise HTTPException(400, detail={'code': 'SOURCE_NOT_SUPPORTED'}) from None
+        domains = []
+        for name, descriptor in catalog.items():
+            domain = canonical_source_domain(row.integration_id, name)
+            domains.append(dict(descriptor, selected_domain=domain,
+                registration=_registration_view(db, factory, row.id, row.integration_id,
+                                                domain, identity['tenant_id'])))
+    return {'connection_id': row.id, 'name': row.connection_name,
+            'source': row.integration_id, 'domains': domains}
+
+
+class EnrollmentRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    # Omitted retains the historical default mail registration. ``mail`` is an
+    # explicit alias for that same legacy target; ``calendar`` selects the
+    # second adapter without changing this connection's integration id.
+    domain: Optional[str] = None
 
 
 @router.post('/{connection_id}/enroll')
@@ -121,13 +245,16 @@ async def enroll_event_source(connection_id: str, body: Optional[EnrollmentReque
             raise HTTPException(404, detail={'code': 'SOURCE_CONNECTION_UNAVAILABLE'})
         source = row.integration_id
     try:
-        adapter = source_adapter(source)
+        domain = canonical_source_domain(source, body.domain if body is not None else None)
+        adapter = _selected_adapter(source, domain)
     except ValueError:
-        raise HTTPException(400, detail={'code': 'SOURCE_NOT_SUPPORTED'}) from None
+        raise HTTPException(400, detail={'code': 'SOURCE_DOMAIN_UNSUPPORTED'}) from None
+    # Callback URLs remain exactly the historical server-generated target; the
+    # registration id alone selects the durable document in either domain.
     callback = base + '/api/v1/workflows/event-sources/' + quote(connection_id, safe='') + '/notifications'
     try:
         result = await enroll_source(actor_id=str(user.id), connection_id=connection_id,
-            callback_base_url=callback, adapter=adapter, db_factory=factory)
+            callback_base_url=callback, adapter=adapter, db_factory=factory, domain=domain)
     except registrations.SourceRegistrationError as exc:
         raise _source_error(exc) from None
     code = 200 if result['status'] in ('registered', 'already_applied') else (
@@ -195,9 +322,11 @@ async def verify_upgrade_ownership(connection_id:str,body:OwnershipVerificationR
             UserConnection.workspace_id==actor.workspace_id,UserConnection.status=='active').first()
         if row is None:raise HTTPException(404,detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
         source=row.integration_id
+    domain = _registration_domain_hint(factory, connection_id, source, body.registration_id)
     try:
         result=await verify_legacy_ownership(actor_id=str(user.id),connection_id=connection_id,
-            adapter=source_adapter(source),db_factory=factory,**body.model_dump())
+            adapter=_selected_adapter(source, domain),db_factory=factory,domain=domain,
+            **body.model_dump())
     except registrations.SourceRegistrationError as exc:
         if exc.code=='SOURCE_OWNERSHIP_REFUTED':
             raise HTTPException(409,detail={'code':exc.code,'verification':{'effect':'none','status':'refuted'}}) from None
@@ -222,9 +351,11 @@ async def upgrade_event_source(connection_id: str, body: ContractUpgradeRequest,
             UserConnection.workspace_id==actor.workspace_id,UserConnection.status=='active').first()
         if row is None: raise HTTPException(404,detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
         source=row.integration_id
+    domain = _registration_domain_hint(factory, connection_id, source, body.registration_id)
     try:
         result=await upgrade_source_contract(actor_id=str(user.id),connection_id=connection_id,
-            adapter=source_adapter(source),db_factory=factory,**body.model_dump())
+            adapter=_selected_adapter(source, domain),db_factory=factory,domain=domain,
+            **body.model_dump())
     except registrations.SourceRegistrationError as exc:
         raise _source_error(exc) from None
     except Exception:
@@ -255,11 +386,12 @@ async def recover_event_source(connection_id: str, body: RecoveryRequest,
         if row is None:
             raise HTTPException(404, detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
         source = row.integration_id
+    domain = _registration_domain_hint(factory, connection_id, source, body.registration_id)
     try:
         result = restart_source_recovery(actor_id=str(user.id),connection_id=connection_id,
             registration_id=body.registration_id, expected_revision=body.expected_revision,
-            acknowledge_history_gap=body.acknowledge_history_gap,
-            adapter=source_adapter(source), db_factory=factory)
+            acknowledge_history_gap=body.acknowledge_history_gap, domain=domain,
+            adapter=_selected_adapter(source, domain), db_factory=factory)
     except registrations.SourceRegistrationError as exc:
         if exc.code in ('SOURCE_RECOVERY_STALE','SOURCE_RECOVERY_NOT_AVAILABLE',
                         'SOURCE_RECOVERY_NOT_APPLIED','SOURCE_RECOVERY_REQUEST_INVALID'):
@@ -289,10 +421,12 @@ async def replace_event_source(connection_id: str, body: TransportRequest,
         if row is None:
             raise HTTPException(404,detail={'code':'SOURCE_CONNECTION_UNAVAILABLE'})
         source=row.integration_id
+    domain = _registration_domain_hint(factory, connection_id, source, body.registration_id)
     try:
         result = await replace_source_transport(actor_id=str(user.id),connection_id=connection_id,
             registration_id=body.registration_id,expected_generation=body.expected_generation,
-            acknowledge_history_gap=body.acknowledge_history_gap,adapter=source_adapter(source),db_factory=factory)
+            acknowledge_history_gap=body.acknowledge_history_gap,domain=domain,
+            adapter=_selected_adapter(source, domain),db_factory=factory)
     except registrations.SourceRegistrationError as exc:
         if exc.code in ('SOURCE_TRANSPORT_REQUEST_INVALID','SOURCE_TRANSPORT_STALE','SOURCE_TRANSPORT_NOT_AVAILABLE'):
             raise HTTPException(409,detail={'code':exc.code,'verification':{'effect':'none','status':'refused'}}) from None
@@ -306,9 +440,10 @@ async def receive_source_notification(connection_id: str, request: Request,
         registration: Optional[str] = Query(None), validation_token: Optional[str] = Query(None, alias='validationToken')):
     factory = _database_factory()
     try:
-        document = registrations.read_delivery_registration(connection_id, registration, db_factory=factory)
+        document = _read_registration(factory, connection_id, registration)
     except registrations.SourceRegistrationError as exc:
         raise _source_error(exc) from None
+    domain = registrations.document_domain(document)
     if validation_token is not None:
         return PlainTextResponse(validation_token)
     try:
@@ -317,7 +452,7 @@ async def receive_source_notification(connection_id: str, request: Request,
         raise HTTPException(400, detail={'code': 'INVALID_SOURCE_NOTIFICATION'}) from None
     if not isinstance(payload, dict) or not isinstance(payload.get('value'), list):
         raise HTTPException(400, detail={'code': 'INVALID_SOURCE_NOTIFICATION'})
-    adapter = source_adapter(document['source'])
+    adapter = _selected_adapter(document['source'], domain)
     admitted = duplicates = ignored = assignment_replies = 0
     lifecycle_received = lifecycle_duplicates = 0
     for item in payload['value']:
@@ -333,11 +468,12 @@ async def receive_source_notification(connection_id: str, request: Request,
                     recovered = await replace_source_transport(actor_id=document['identity']['user_id'],
                         connection_id=connection_id,registration_id=document['operation_id'],
                         expected_generation=pending['intent']['previous_generation'],acknowledge_history_gap=True,
-                        adapter=source_adapter(document['source']),db_factory=factory,
+                        adapter=adapter,domain=domain,db_factory=factory,
                         observed_subscription_id=item.get('subscriptionId'),observed_state=state)
                     if recovered['status'] not in ('registered','already_applied'):
                         raise ValueError()
-                    document = registrations.read_delivery_registration(connection_id,registration,db_factory=factory)
+                    document = registrations.read_delivery_registration(connection_id,registration,
+                        domain=registrations.document_domain(document),db_factory=factory)
                 except Exception:
                     raise HTTPException(503,detail={'code':'SOURCE_TRANSPORT_UNVERIFIED','do_not_repeat':True}) from None
         if 'pending_contract_upgrade' in document:
@@ -347,10 +483,12 @@ async def receive_source_notification(connection_id: str, request: Request,
                 from core.workflow_event_source_upgrade import reconcile_canonical_creation
                 try:
                     recovered=await reconcile_canonical_creation(actor_id=document['identity']['user_id'],
-                        connection_id=connection_id,registration_id=registration,adapter=adapter,db_factory=factory,
+                        connection_id=connection_id,registration_id=registration,adapter=adapter,
+                        domain=domain,db_factory=factory,
                         observed_subscription_id=item.get('subscriptionId'),observed_state=state)
                     if recovered['status'] not in ('registered','already_applied'): raise ValueError()
-                    document=registrations.read_delivery_registration(connection_id,registration,db_factory=factory)
+                    document=registrations.read_delivery_registration(connection_id,registration,
+                        domain=registrations.document_domain(document),db_factory=factory)
                 except Exception:
                     raise HTTPException(503,detail={'code':'SOURCE_UPGRADE_PENDING','do_not_repeat':True}) from None
             else:
@@ -366,10 +504,11 @@ async def receive_source_notification(connection_id: str, request: Request,
             try:
                 recovered = await enroll_source(actor_id=document['identity']['user_id'], connection_id=connection_id,
                     callback_base_url=document['callback_base_url'], adapter=adapter, db_factory=factory,
-                    observed_subscription_id=subscription_id)
+                    observed_subscription_id=subscription_id, domain=domain)
                 if recovered['status'] not in ('registered', 'already_applied'):
                     raise ValueError('enrollment is not verified')
-                document = registrations.read_delivery_registration(connection_id, registration, db_factory=factory)
+                document = registrations.read_delivery_registration(connection_id, registration,
+                    domain=domain, db_factory=factory)
             except Exception:
                 raise HTTPException(503, detail={'code': 'SOURCE_ENROLLMENT_UNVERIFIED', 'do_not_repeat': True}) from None
         if subscription_id != document.get('provider_subscription_id'):

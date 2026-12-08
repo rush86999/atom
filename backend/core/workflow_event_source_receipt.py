@@ -22,8 +22,8 @@ def enrollment_material(document, adapter=None):
     """Use only the frozen source and its exact original actor identity."""
     try:
         if adapter is None:
-            from core.workflow_event_source_adapters import source_adapter
-            adapter = source_adapter(document['source'])
+            from core.workflow_event_source_adapters import adapter_for_document
+            adapter = adapter_for_document(document)
         identity = document['identity']
         if adapter.source != document['source']:
             _fail()

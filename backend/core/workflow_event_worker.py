@@ -224,9 +224,11 @@ EVENT_POLL_INTERVAL_SECONDS = 2.0
 
 
 def _source_reference(row):
-    from core.workflow_event_source_registration import _key
+    from core.workflow_event_source_registration import (_key, document_domain,
+        SourceRegistrationError)
     try:
         document = json.loads(row.setting_value)
+        domain = document_domain(document)
         if (not isinstance(document, dict) or document.get('schema') != 'workflow.event_source.v1'
                 or document.get('phase') != 'registered' or (document.get('enabled') is not True
                     and not (document.get('enabled') is False and isinstance(document.get('pending_contract_upgrade'),dict)))
@@ -234,10 +236,10 @@ def _source_reference(row):
                 or document['identity'].get('tenant_id') != row.tenant_id
                 or any(not isinstance(document.get(k), str) or not document[k].strip()
                        for k in ('connection_id', 'source', 'operation_id'))
-                or row.setting_key != _key(document['connection_id'], document['source'])):
+                or row.setting_key != _key(document['connection_id'], document['source'], domain)):
             return None
-        return document['connection_id'], document['operation_id'], document['source']
-    except (ValueError, TypeError, KeyError):
+        return document['connection_id'], document['operation_id'], document['source'], domain
+    except (ValueError, TypeError, KeyError, SourceRegistrationError):
         return None
 
 
@@ -268,19 +270,26 @@ async def maintain_source_leases_once(after_id=None, limit=SOURCE_LEASE_BATCH_LI
         references = [ref for ref in (_source_reference(row) for row in rows) if ref is not None]
         scanned = len(rows)
     attempted = 0
-    for connection_id, operation_id, source in references:
+    for connection_id, operation_id, source, domain in references:
         try:
-            adapter = adapter_factory(source)
+            # The durable document's explicit domain selects its adapter. The
+            # historical default keeps the single-argument factory call.
+            adapter = (adapter_factory(source) if domain is None
+                       else adapter_factory(source, domain=domain))
             attempted += 1
             async def maintain():
                 from core.workflow_event_source_upgrade import resume_source_upgrade_once
-                upgrade=await resume_source_upgrade_once(connection_id,operation_id,adapter,db_factory=db_factory)
+                upgrade=await resume_source_upgrade_once(connection_id,operation_id,adapter,
+                    domain=domain,db_factory=db_factory)
                 if upgrade['pending']: return
                 from core.workflow_event_source_transport import resume_source_transport_once
-                await resume_source_transport_once(connection_id, operation_id, adapter, db_factory=db_factory)
-                await renew_source(connection_id, operation_id, adapter, db_factory=db_factory)
+                await resume_source_transport_once(connection_id, operation_id, adapter,
+                    domain=domain, db_factory=db_factory)
+                await renew_source(connection_id, operation_id, adapter,
+                    domain=domain, db_factory=db_factory)
                 from core.workflow_event_source_catchup import catchup_source_once
-                await catchup_source_once(connection_id, operation_id, adapter, db_factory=db_factory)
+                await catchup_source_once(connection_id, operation_id, adapter,
+                    domain=domain, db_factory=db_factory)
             await asyncio.wait_for(maintain(), timeout=SOURCE_LEASE_SOURCE_TIMEOUT_SECONDS)
         except asyncio.CancelledError:
             raise
