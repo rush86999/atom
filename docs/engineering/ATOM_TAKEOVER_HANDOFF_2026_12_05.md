@@ -903,3 +903,9 @@ The revised [Firecracker diagnostic](https://github.com/rush86999/atom/actions/r
 ### Governance cache reproduction
 
 The public `scripts/benchmark_governance.py` command ran on Python 3.11 and 3.14 with five batches of 200,000 hits and five batches of 200,000 empty misses per interpreter. The script, cache, and asyncio compatibility sources were byte-identical to main at `db01564c` before execution. All hit, miss, and loaded-source checks passed. Warm-hit median was 1.59M lookups per second on Python 3.11 and 1.68M on 3.14. Empty-miss median was 2.22M and 2.83M respectively. Raw source-bound results are in `/private/tmp/atom-cache-reproducer.8xdX4E/`. This is bounded PERF-02 reproduction. Full governance, production throughput, and API P99 remain unqualified.
+
+### Cancellation and graduation integration
+
+[PR #1291](https://github.com/rush86999/atom/pull/1291) merged at `db01564c` and [PR #1292](https://github.com/rush86999/atom/pull/1292) at `3327209d`, each after all 17 trusted checks and an exact reviewed-tree readback. Graduation guidance distinguishes evidence-based qualification from the manual Autonomous promotion route. Genuine held-out qualification remains open.
+
+The current [#1295](https://github.com/rush86999/atom/pull/1295) cancellation head `94c4dd2f` integrates with `3327209d` as tree `2bc2278a5e42e37d27c33600312d5357289fd57c`. The cancellation patch hunks are byte-identical to the prior reviewed preview. An archive of that integrated backend passed 64 tests across `test_agent_generic_information_wait.py` and `test_graduation_qualification_join.py` on Python 3.11, using scratch SQLite. Retained log `/private/tmp/atom-wait-graduation-merge.QajIFX/tests.log`. Hosted checks remain required before merge.
