@@ -566,6 +566,10 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     const selectedServiceId = selectedNode.data?.serviceId;
     const selectedActionId = selectedNode.data?.action;
     const nativeAction = findNativePieceAction(selectedServiceId, selectedActionId);
+    // Only native entries that declare their own inputs drive the sidebar.
+    // Static catalog entries are display metadata only; they must keep using
+    // bridge metadata (with the legacy fallback copy) instead.
+    const nativeActionWithProps = nativeAction?.props ? nativeAction : undefined;
 
     // Never fall back to metadata loaded for a different node. This keeps a
     // newly selected action from briefly showing the previous action's fields.
@@ -577,11 +581,11 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 
     // Native catalog inputs are data-declared and render without waiting for the
     // bridge. Bridge-provided actions keep their existing metadata behavior.
-    const actionProps = nativeAction?.props || bridgeAction?.props;
+    const actionProps = nativeActionWithProps?.props || bridgeAction?.props;
     const actionDisplayName =
-        nativeAction?.name || bridgeAction?.displayName || selectedNode.data.label;
+        nativeActionWithProps?.name || bridgeAction?.displayName || selectedNode.data.label;
     const actionDescription =
-        nativeAction?.description ||
+        nativeActionWithProps?.description ||
         bridgeAction?.description ||
         selectedNode.data.description ||
         "Configure the parameters for this step.";
