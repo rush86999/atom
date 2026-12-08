@@ -876,8 +876,8 @@ async def promote_agent(
 ):
     """Promote agent to Autonomous mode in the caller's tenant/workspace scope.
 
-    Manual promotion bypasses the graduation framework — use for agents
-    that have demonstrated readiness outside the episodic memory system.
+    Manual promotion skips the episode-readiness calculation. The shared
+    capability qualification policy still governs the transition.
     """
     result = _promote_agent_decision(
         db,
