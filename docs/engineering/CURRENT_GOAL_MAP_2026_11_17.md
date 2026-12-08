@@ -17,6 +17,12 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December 8 browser verification
+
+- **Full-profile board and task workspaces.** A synthetic account used the served web UI to create a board and task, link a Canvas, and reload the same Canvas link. After both servers stopped, a fresh backend and browser used a SQLite backup of that world to reopen the original Canvas through the board. Both browser runs used frontend and backend runtime files identical to main at `14350c8da`. Further Full-profile journeys and the release-profile decision remain open.
+- **Audit correction and evidence.** A synthetic workspace supervisor opened a recorded run in Audit Trail and reported a problem on one event. After reload, the original event and its correction request remained linked. The browser download contained three scoped rows and recorded `applied: false` and `verified: false`. The export identifies itself as unsigned and does not certify completeness. The retained synthetic JSON has SHA-256 `32d6209a409827deb5f1659da51811766a4385eedbaa892c61a4997ccfca1579`.
+- **Production Compose.** Application-file persistence and migration are on main through [#1310](https://github.com/rush86999/atom/pull/1310). The separate [browser follow-up #1315](https://github.com/rush86999/atom/pull/1315) passed all three variants in its [hosted Compose run](https://github.com/rush86999/atom/actions/runs/48114448533), including production browser sign-in with the retained account. The run used disposable storage. Qualification on the intended production infrastructure remains open.
+
 ## December 6 presentation verification
 
 - **Presentation from a workbook.** A signed-in browser selected one synthetic workbook and used a configured local model to create a presentation. The renderer, merged through [#1234](https://github.com/rush86999/atom/pull/1234) at `09a32ce33`, produced labeled quantity, unit price and net values, and a calculation audit. Reopening the same assignment retained the exact PPTX. The browser verification passed 23 checks. The scratch server did not report a Git revision. The measured renderer file matches the merged renderer byte for byte. [Sanitized result](https://github.com/rush86999/atom/blob/fb6c2485ca/docs/acceptance/evidence/assignment-presentation-browser-dec6/verification.json). The registered held-out benchmark and general live-model quality remain open.
