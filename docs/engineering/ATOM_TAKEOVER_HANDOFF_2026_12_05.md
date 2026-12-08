@@ -769,3 +769,7 @@ The scratch probe adds the following code just before the final `if startup` att
 ### Outlook delivery confirmation
 
 The pilot operator confirmed the synthetic Outlook message arrived in Gmail and that they replied “Confirmed!” in the same conversation. This is recipient-side evidence. The local pilot health probe on port 8001 refused the connection during follow-up, so no fresh automatic intake or assignment readback was available. Keep automatic resumption open pending approved Graph callback enrollment, delivery to the original waiting assignment and one durable effect on replay.
+
+### Governance API latency on current main
+
+The checked-in governance benchmark passed both scope variants on main `235d8b59` with Python 3.11, isolated SQLite and an in-process TestClient. Each variant timed 30 Student search decisions after warmup. Default workspace median was 9.09 ms and maximum was 9.55 ms. Named workspace median was 9.46 ms and maximum was 10.47 ms. The setup checks also exercised deletion refusal, foreign-scope nondisclosure and shared-agent guardrails. PERF-01 remains open. These measurements cover one action and do not establish a production P99 or the 0.027 ms target. Scratch results are in `/private/tmp/atom-invoice-review-main.nnoLWk/governance-bench.json`.
