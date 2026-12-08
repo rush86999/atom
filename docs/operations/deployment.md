@@ -171,43 +171,94 @@ configuration, stored provider keys, and retrieval data. Do **not** run
 before completing the copy below. `down` removes the old container and its
 writable layer; `down --volumes` also destroys the named volumes.
 
-Run these commands from the repository root. They assume the documented
-repo-root Compose project. If the existing deployment used a different project
-name or working directory, add the same `-p` and `--project-directory` values
-so `ps` finds the existing `atom-backend` container.
+Run the blocks below with Bash from the repository root. Use the same
+Compose project for capture and restore. The commands assume
+the documented repo-root Compose project. If the existing deployment used a
+different project name or working directory, add the same `-p` and
+`--project-directory` values so `ps` finds the existing `atom-backend`
+container. A scaled service or a leftover one-off container makes that lookup
+ambiguous, so the block refuses to guess rather than copying from the wrong
+container.
 
 ```bash
+set -euo pipefail
+
+compose=(docker compose --project-directory . -f infra/docker-compose.prod.yml)
+
 # 1. Stop application writes but keep the old backend container.
-docker compose --project-directory . -f infra/docker-compose.prod.yml \
-  stop atom-backend
+"${compose[@]}" stop -t 60 atom-backend
 
-# 2. Copy the complete data directory out of the stopped container.
-old_backend=$(docker compose --project-directory . \
-  -f infra/docker-compose.prod.yml ps -a -q atom-backend)
-test -n "$old_backend"
-mkdir -p ./atom-prod-app-data-backup
-docker cp "$old_backend:/app/backend/data/." ./atom-prod-app-data-backup/
+# 2. Resolve exactly one stopped container. A missing or ambiguous match
+#    fails the block before anything is copied.
+old_backend_ids=$("${compose[@]}" ps -a -q atom-backend)
+if [ -z "$old_backend_ids" ]; then
+  echo "no atom-backend container for this Compose project" >&2
+  false
+elif [ "$(printf '%s\n' "$old_backend_ids" | wc -l)" -ne 1 ]; then
+  echo "refusing: expected one atom-backend container, found:" >&2
+  printf '%s\n' "$old_backend_ids" >&2
+  false
+else
+  old_backend=$old_backend_ids
 
-# 3. Verify the copy before changing storage.
-test -d ./atom-prod-app-data-backup
-find ./atom-prod-app-data-backup -type f | wc -l
-du -sh ./atom-prod-app-data-backup
+  # 3. Read back the stopped container's mounts. A Source for
+  #    /app/backend/data means the data is already persistent.
+  docker inspect "$old_backend" --format \
+    '{{range .Mounts}}{{.Type}} {{.Name}} {{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+  existing_source=$(docker inspect "$old_backend" --format \
+    '{{range .Mounts}}{{if eq .Destination "/app/backend/data"}}{{.Source}}{{end}}{{end}}')
+
+  if [ -n "$existing_source" ]; then
+    echo "app_data is already persistent at: $existing_source" >&2
+    echo "keep that source with the Compose override below; nothing is copied" >&2
+  else
+    # 4. Copy into a fresh private directory. mktemp -d creates the directory
+    #    atomically with mode 0700, so a rerun never merges with an old copy.
+    backup_dir=$(mktemp -d "${TMPDIR:-/tmp}/atom-prod-app-data-backup.XXXXXX")
+    chmod 700 "$backup_dir"
+    docker cp "$old_backend:/app/backend/data/." "$backup_dir/"
+
+    # 5. Verify the copy before changing storage.
+    test -d "$backup_dir"
+    find "$backup_dir" -type f | wc -l
+    du -sh "$backup_dir"
+    echo "backup_dir=$backup_dir"
+  fi
+fi
 ```
 
-Use a fresh backup directory. If one already exists from an earlier attempt,
-rename it instead of merging two copies.
+Save this block as a script (for example `capture-app-data.sh`) and run it with
+`bash capture-app-data.sh`, so the guards exit non-zero on a missing or
+ambiguous container. Continue only after it succeeds and prints a
+`backup_dir=` line. A child Bash process cannot set variables in the parent
+shell, so copy the printed path into the restore assignment below.
+If it printed `app_data is already persistent at:`, stop here and follow
+[Keep an existing mount instead of migrating](#keep-an-existing-mount-instead-of-migrating)
+instead of the copy and restore steps.
 
-Compare the file count and size with the old container, and confirm expected
-files such as `byok_encryption_key`, `atom_memory/`, or `sheet_datasets/` are
-present when the deployment used them. Do not print the contents of key files.
+`mktemp -d` creates a new path per run, so a rerun cannot merge with an earlier
+copy; an earlier attempt stays untouched at its own path. The backup directory
+holds secret material and is mode `0700`: keep its path in `$backup_dir` and do
+not delete it until the restored data is verified below. If `${TMPDIR:-/tmp}`
+is a small tmpfs, set `TMPDIR` to a private directory on the data disk before
+running the block.
+
+Compare the file count and size against a pre-upgrade inventory of the old
+container, and confirm expected files such as `byok_encryption_key`,
+`atom_memory/`, or `sheet_datasets/` are present when the deployment used them.
+Do not print the contents of key files.
 
 With the updated Compose file, create the volume and restore the copy as the
-backend runtime user. This starts a one-off container, not a service:
+backend runtime user. This starts a one-off container, not a service, and
+uses the verified backup directory from the capture block.
 
 ```bash
+backup_dir='/absolute/path/printed/by/the/capture/script'
+test -d "$backup_dir" || exit 1
+
 docker compose --project-directory . -f infra/docker-compose.prod.yml \
   run --rm --no-deps --user root -T \
-  -v "$PWD/atom-prod-app-data-backup:/restore:ro" \
+  -v "$backup_dir:/restore:ro" \
   atom-backend sh -ec '
     test -z "$(ls -A /app/backend/data)" || {
       echo "refusing: app_data is not empty" >&2; exit 1; };
@@ -217,8 +268,8 @@ docker compose --project-directory . -f infra/docker-compose.prod.yml \
 ```
 
 If the volume is not empty, stop and inspect it instead of overwriting. On an
-SELinux host, append `,z` to the read-only backup mount if the container cannot
-read it. Verify the restored tree as the runtime user before serving traffic:
+SELinux host, use `-v "$backup_dir:/restore:ro,z"` if the container cannot read
+the backup. Verify the restored tree as the runtime user before serving traffic:
 
 ```bash
 docker compose --project-directory . -f infra/docker-compose.prod.yml \
@@ -232,13 +283,61 @@ docker compose --project-directory . -f infra/docker-compose.prod.yml \
 The `id` output must show the backend account (UID `1000`), and the file count
 must match the backup. Then start the deployment and repeat the health checks
 above. Confirm a persisted setting or retrieval result survives a backend
-restart. Retain the host copy and the database backup until that verification
-passes.
+restart. Retain the backup directory and the database backup until that
+verification passes.
 
-If `docker inspect "$old_backend"` shows `/app/backend/data` was already a
-volume or bind mount, that data is already persistent. Keep the existing mount
-instead of migrating it; do not add a second mount at the same container path.
-Use a Compose override to retain the existing source.
+#### Keep an existing mount instead of migrating
+
+If the mount readback in step 3 printed a `Source` for `/app/backend/data`, that
+data is already on persistent storage. Do not copy it and do not add the
+`app_data` volume at the same container path. Keep the existing source with a
+Compose override file, for example `infra/docker-compose.app-data.override.yml`:
+
+```yaml
+services:
+  atom-backend:
+    volumes:
+      - /srv/atom/app-data:/app/backend/data
+```
+
+For a bind mount, replace `/srv/atom/app-data` with the inspected `Source`.
+For a named volume, use the inspected `Name` as the external volume name.
+Docker's inspected `Source` for a named volume is its internal mountpoint.
+
+```yaml
+services:
+  atom-backend:
+    volumes:
+      - existing_app_data:/app/backend/data
+volumes:
+  existing_app_data:
+    external: true
+    name: replace-with-inspected-volume-name
+```
+
+Run every Compose command with both files and list the override last:
+
+```bash
+docker compose --project-directory . \
+  -f infra/docker-compose.prod.yml \
+  -f infra/docker-compose.app-data.override.yml up -d
+```
+
+A later `-f` file replaces a service volume that has the same container target,
+so `/app/backend/data` keeps its prior source and Compose does not also mount
+`app_data` there. `scheduler_data` stays in the base file; do not repeat it in
+the override unless you mean to relocate it. Confirm the merged configuration
+before starting:
+
+```bash
+docker compose --project-directory . \
+  -f infra/docker-compose.prod.yml \
+  -f infra/docker-compose.app-data.override.yml config
+```
+
+It must show exactly one `/app/backend/data` mount for `atom-backend`, pointing
+at the existing source. The override contains only a path, so keep it with the
+deployment and use the same two `-f` files for later restarts and upgrades.
 
 Logs and `backend/analytics_data` metrics are written outside
 `/app/backend/data` and are not covered by `app_data`. Treat logs as
