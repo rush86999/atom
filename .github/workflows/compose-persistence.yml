@@ -10,9 +10,11 @@ on:
       - scripts/verify_compose_browser_login.py
       - docker-compose.yml
       - docker-compose-personal.yml
+      - infra/docker-compose.prod.yml
       - backend/Dockerfile
       - backend/main_api_app.py
       - backend/middleware/domain_routing_middleware.py
+      - backend/scripts/initialize_postgres.py
       - frontend-nextjs/Dockerfile.production
       - frontend-nextjs/pages/api/product/profile.ts
       - frontend-nextjs/lib/web-auth-config.ts
@@ -27,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [standard, personal]
+        variant: [standard, personal, prod]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

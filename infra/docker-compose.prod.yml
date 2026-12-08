@@ -40,6 +40,10 @@ services:
       - SECRET_KEY=${SECRET_KEY:-${JWT_SECRET_KEY}}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
       - ENVIRONMENT=production
+      # Pin the application data root to the mounted volume. Production uses
+      # PostgreSQL, so there is no SQLite database path to anchor fallback
+      # files that resolve against ATOM_DATA_DIR.
+      - ATOM_DATA_DIR=/app/backend/data
       - LOG_LEVEL=INFO
       - NODE_ENGINE_URL=http://atom-piece-engine:3003
       - SCHEDULER_JOB_STORE_URL=${SCHEDULER_JOB_STORE_URL:-sqlite:////app/backend/scheduler-data/jobs.sqlite}
@@ -49,6 +53,10 @@ services:
       postgres:
         condition: service_healthy
     volumes:
+      # Application files and retrieval data must survive container
+      # replacement: BYOK vault, LanceDB memory, pricing caches, datasets,
+      # workspace skills, and office uploads/assignments.
+      - app_data:/app/backend/data
       - scheduler_data:/app/backend/scheduler-data
     networks:
       - atom_network
@@ -109,6 +117,7 @@ services:
 
 volumes:
   postgres_data:
+  app_data:
   scheduler_data:
 
 

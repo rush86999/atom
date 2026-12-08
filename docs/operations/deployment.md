@@ -126,6 +126,127 @@ This guide covers deploying the Atom platform to production using Docker Compose
    - Frontend: http://localhost:3000
    - Backend API: http://localhost:8001/api/v1/docs
 
+## Persistent application data
+
+Production Compose mounts two named volumes into the backend:
+
+| Volume | Container path | Contents |
+| --- | --- | --- |
+| `app_data` | `/app/backend/data` | BYOK vault and encryption key, LanceDB/agent memory, pricing caches, embedding registry, sheet datasets, BPE workspaces, workspace skills, office uploads/assignments, local backups |
+| `scheduler_data` | `/app/backend/scheduler-data` | APScheduler SQLite job store |
+
+PostgreSQL data is kept separately in `postgres_data`. Include all three in the
+deployment backup plan.
+
+`app_data` is host-local: it survives container replacement but not host loss.
+Include it in off-site backups. Multiple backend replicas need shared storage or
+an object-store retrieval backend, and the SQLite scheduler store remains
+single-owner.
+
+The backend image creates `/app/backend/data` and
+`/app/backend/scheduler-data` owned by `atomuser` (UID/GID `1000`) and runs as
+that user. Docker initializes a new named volume from the image directory, so a
+fresh `app_data` volume is writable by the backend. Do not pre-create it as
+root. If you replace the named volume with a bind mount, the host directory
+must be writable by UID/GID `1000`.
+
+Production Compose sets `ATOM_DATA_DIR=/app/backend/data`. Because production
+uses PostgreSQL rather than a SQLite file, this pins fallback files that have no
+database path to anchor against (for example the capability-routing journal)
+onto the same volume. If you override `ATOM_DATA_DIR`, also set
+`LANCEDB_URI`/`LANCEDB_URI_BASE` and `ATOM_OFFICE_DIR` to the corresponding
+paths so retrieval and office files remain on the intended volume.
+
+`app_data` contains secret material (`byok_encryption_key` and encrypted
+provider keys) as well as user files. Protect backups like credentials: keep
+them off shared storage, restrict their permissions, and delete temporary copies
+after verification.
+
+### Upgrade an existing deployment that has no `app_data`
+
+An existing production backend stores these files in the container writable
+layer. Recreating the container without first copying them loses application
+configuration, stored provider keys, and retrieval data. Do **not** run
+`docker compose up`, `docker compose down`, or `docker compose down --volumes`
+before completing the copy below. `down` removes the old container and its
+writable layer; `down --volumes` also destroys the named volumes.
+
+Run these commands from the repository root. They assume the documented
+repo-root Compose project. If the existing deployment used a different project
+name or working directory, add the same `-p` and `--project-directory` values
+so `ps` finds the existing `atom-backend` container.
+
+```bash
+# 1. Stop application writes but keep the old backend container.
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  stop atom-backend
+
+# 2. Copy the complete data directory out of the stopped container.
+old_backend=$(docker compose --project-directory . \
+  -f infra/docker-compose.prod.yml ps -a -q atom-backend)
+test -n "$old_backend"
+mkdir -p ./atom-prod-app-data-backup
+docker cp "$old_backend:/app/backend/data/." ./atom-prod-app-data-backup/
+
+# 3. Verify the copy before changing storage.
+test -d ./atom-prod-app-data-backup
+find ./atom-prod-app-data-backup -type f | wc -l
+du -sh ./atom-prod-app-data-backup
+```
+
+Use a fresh backup directory. If one already exists from an earlier attempt,
+rename it instead of merging two copies.
+
+Compare the file count and size with the old container, and confirm expected
+files such as `byok_encryption_key`, `atom_memory/`, or `sheet_datasets/` are
+present when the deployment used them. Do not print the contents of key files.
+
+With the updated Compose file, create the volume and restore the copy as the
+backend runtime user. This starts a one-off container, not a service:
+
+```bash
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm --no-deps --user root -T \
+  -v "$PWD/atom-prod-app-data-backup:/restore:ro" \
+  atom-backend sh -ec '
+    test -z "$(ls -A /app/backend/data)" || {
+      echo "refusing: app_data is not empty" >&2; exit 1; };
+    cp -a /restore/. /app/backend/data/
+    chown -R 1000:1000 /app/backend/data
+  '
+```
+
+If the volume is not empty, stop and inspect it instead of overwriting. On an
+SELinux host, append `,z` to the read-only backup mount if the container cannot
+read it. Verify the restored tree as the runtime user before serving traffic:
+
+```bash
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm --no-deps -T atom-backend sh -ec '
+    id
+    test -w /app/backend/data
+    find /app/backend/data -type f | wc -l
+  '
+```
+
+The `id` output must show the backend account (UID `1000`), and the file count
+must match the backup. Then start the deployment and repeat the health checks
+above. Confirm a persisted setting or retrieval result survives a backend
+restart. Retain the host copy and the database backup until that verification
+passes.
+
+If `docker inspect "$old_backend"` shows `/app/backend/data` was already a
+volume or bind mount, that data is already persistent. Keep the existing mount
+instead of migrating it; do not add a second mount at the same container path.
+Use a Compose override to retain the existing source.
+
+Logs and `backend/analytics_data` metrics are written outside
+`/app/backend/data` and are not covered by `app_data`. Treat logs as
+non-durable diagnostics, and treat analytics metrics as regenerable. If the
+deployment relies on the generated bootstrap administrator password, set
+`ADMIN_PASSWORD` explicitly instead of relying on
+`backend/logs/bootstrap_admin_password.txt`.
+
 ## Environment Variables
 
 | Variable | Required | Description |

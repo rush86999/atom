@@ -2,14 +2,45 @@
 # Run only on a disposable runner. The published ports belong to this trial.
 set -euo pipefail
 
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$repo_root"
+
+services=()
+initialize_postgres=false
+check_frontend=true
 case "${1:-}" in
-  standard) compose_file=docker-compose.yml; frontend_port=3000 ;;
-  personal) compose_file=docker-compose-personal.yml; frontend_port=3001 ;;
-  *) echo 'Usage: verify_compose_persistence.sh standard|personal' >&2; exit 2 ;;
+  standard)
+    compose_file=docker-compose.yml
+    frontend_port=3000
+    ;;
+  personal)
+    compose_file=docker-compose-personal.yml
+    frontend_port=3001
+    ;;
+  prod)
+    compose_file=infra/docker-compose.prod.yml
+    frontend_port=3000
+    # This case targets the backend app_data volume. Start only the services
+    # needed to exercise account and app-data persistence; production frontend
+    # routing is deployed and verified separately.
+    services=(postgres atom-backend)
+    initialize_postgres=true
+    check_frontend=false
+    ;;
+  *)
+    echo 'Usage: verify_compose_persistence.sh standard|personal|prod' >&2
+    exit 2
+    ;;
 esac
 
+if [ "$initialize_postgres" = true ]; then
+  : "${SECRET_KEY:?SECRET_KEY is required for production Compose verification}"
+  : "${JWT_SECRET_KEY:?JWT_SECRET_KEY is required for production Compose verification}"
+fi
+
 project="atom-persistence-$1-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
-compose=(docker compose --env-file /dev/null -p "$project" -f "$compose_file")
+compose=(docker compose --env-file /dev/null -p "$project" \
+  --project-directory . -f "$compose_file")
 export BYOK_ENCRYPTION_KEY="$(openssl rand -base64 32)"
 cleanup() {
   if [ "$?" -ne 0 ]; then
@@ -75,14 +106,29 @@ account_id() {
     jq -er --arg email "$email" 'select(.email == $email) | .id | select(type == "string" and length > 0)'
 }
 
-"${compose[@]}" up --build --detach --wait --wait-timeout 240
-check_web
+if [ "$initialize_postgres" = true ]; then
+  "${compose[@]}" up --detach --wait --wait-timeout 120 postgres
+  "${compose[@]}" run --rm --no-deps --build -T atom-backend \
+    python -m scripts.initialize_postgres
+fi
+if [ ${#services[@]} -eq 0 ]; then
+  "${compose[@]}" up --build --detach --wait --wait-timeout 240
+else
+  "${compose[@]}" up --build --detach --wait --wait-timeout 240 "${services[@]}"
+fi
+if [ "$check_frontend" = true ]; then
+  check_web
+fi
 registered_id=$(account_id register)
 test "$(account_id login)" = "$registered_id"
 marker=$(openssl rand -hex 16)
 "${compose[@]}" exec -T atom-backend python -c '
 from pathlib import Path
+import os
 import sys
+data_dir = Path("data").resolve()
+assert str(data_dir) == "/app/backend/data", data_dir
+assert os.getuid() == 1000, os.getuid()
 Path("data/compose-persistence-marker").write_text(sys.argv[1])
 ' "$marker"
 
@@ -90,17 +136,25 @@ first_backend=$("${compose[@]}" ps -q atom-backend)
 test -n "$first_backend"
 # Remove the containers but retain the Compose volumes.
 "${compose[@]}" down
-"${compose[@]}" up --no-build --detach --wait --wait-timeout 240
+if [ ${#services[@]} -eq 0 ]; then
+  "${compose[@]}" up --no-build --detach --wait --wait-timeout 240
+else
+  "${compose[@]}" up --no-build --detach --wait --wait-timeout 240 "${services[@]}"
+fi
 second_backend=$("${compose[@]}" ps -q atom-backend)
 test -n "$second_backend"
 test "$first_backend" != "$second_backend"
-check_web
+if [ "$check_frontend" = true ]; then
+  check_web
+fi
 test "$(account_id login)" = "$registered_id"
-COMPOSE_TEST_PASSWORD="$password" python scripts/verify_compose_browser_login.py \
-  "http://localhost:$frontend_port" "$backend" "$email" "$registered_id"
+if [ "$check_frontend" = true ]; then
+  COMPOSE_TEST_PASSWORD="$password" python scripts/verify_compose_browser_login.py \
+    "http://localhost:$frontend_port" "$backend" "$email" "$registered_id"
+fi
 retained_marker=$("${compose[@]}" exec -T atom-backend python -c '
 from pathlib import Path
 print(Path("data/compose-persistence-marker").read_text())
 ')
 test "$retained_marker" = "$marker"
-echo "$1 Compose forwarding, account and app-data persistence verified across container recreation"
+echo "$1 Compose account and app-data persistence verified across container recreation"
