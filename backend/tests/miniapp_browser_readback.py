@@ -1,7 +1,6 @@
 """Check saved mini-app state through the ordinary, authenticated Canvas UI."""
 
 import json
-import re
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect
@@ -32,12 +31,10 @@ def assert_saved_state(page, frontend_origin, canvas_id, expected_state):
     result = envelope["data"]
     assert result["canvas_id"] == canvas_id
     assert result["state"] == expected_state
-    expect(page.get_by_text(
-        f'Live instance state (v{result["version"]})', exact=True
-    )).to_be_visible()
-    for key, value in expected_state.items():
-        entry = re.escape(json.dumps(key)) + r":\s*" + re.escape(json.dumps(value))
-        expect(page.locator("pre").filter(has_text=re.compile(entry))).to_be_visible()
+    heading = page.get_by_text(f'Live instance state (v{result["version"]})', exact=True)
+    preview = heading.locator("xpath=following-sibling::pre[1]")
+    expect(preview).to_be_visible()
+    assert json.loads(preview.inner_text()) == expected_state
     return result["version"]
 
 
