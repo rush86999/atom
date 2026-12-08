@@ -1,20 +1,51 @@
 version: '3.8'
 
 services:
+  # One-shot generation of the self-signed server certificate used by the
+  # bundled PostgreSQL service. The material persists in postgres_tls, so
+  # restarts and upgrades reuse the same certificate instead of rotating it
+  # underneath a running backend. Uses the Debian image because it ships the
+  # openssl CLI that the Alpine server image lacks.
+  postgres-tls:
+    image: postgres:15
+    entrypoint: [ "/bin/sh", "/usr/local/share/postgres-tls/generate-tls.sh" ]
+    volumes:
+      - postgres_tls:/var/lib/postgresql/tls
+      - ./infra/postgres/generate-tls.sh:/usr/local/share/postgres-tls/generate-tls.sh:ro
+    restart: "no"
+    networks:
+      - atom_network
+
   # PostgreSQL Database
   postgres:
     image: postgres:15-alpine
     restart: always
+    # Serve TLS only. Production appends sslmode=require (backend/core/
+    # database.py), so an unencrypted connection would be refused.
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/var/lib/postgresql/tls/server.crt
+      - -c
+      - ssl_key_file=/var/lib/postgresql/tls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-atom_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atom_password}
       POSTGRES_DB: ${POSTGRES_DB:-atom_db}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - postgres_tls:/var/lib/postgresql/tls:ro
+    depends_on:
+      postgres-tls:
+        condition: service_completed_successfully
     networks:
       - atom_network
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-atom_user} -d ${POSTGRES_DB:-atom_db}" ]
+      test: [ "CMD-SHELL", "PGSSLMODE=require pg_isready -h localhost -U ${POSTGRES_USER:-atom_user} -d ${POSTGRES_DB:-atom_db}" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -40,6 +71,10 @@ services:
       - SECRET_KEY=${SECRET_KEY:-${JWT_SECRET_KEY}}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
       - ENVIRONMENT=production
+      # Pin the application data root to the mounted volume. Production uses
+      # PostgreSQL, so there is no SQLite database path to anchor fallback
+      # files that resolve against ATOM_DATA_DIR.
+      - ATOM_DATA_DIR=/app/backend/data
       - LOG_LEVEL=INFO
       - NODE_ENGINE_URL=http://atom-piece-engine:3003
       - SCHEDULER_JOB_STORE_URL=${SCHEDULER_JOB_STORE_URL:-sqlite:////app/backend/scheduler-data/jobs.sqlite}
@@ -49,6 +84,10 @@ services:
       postgres:
         condition: service_healthy
     volumes:
+      # Application files and retrieval data must survive container
+      # replacement: BYOK vault, LanceDB memory, pricing caches, datasets,
+      # workspace skills, and office uploads/assignments.
+      - app_data:/app/backend/data
       - scheduler_data:/app/backend/scheduler-data
     networks:
       - atom_network
@@ -109,6 +148,8 @@ services:
 
 volumes:
   postgres_data:
+  postgres_tls:
+  app_data:
   scheduler_data:
 
 

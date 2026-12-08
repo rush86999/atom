@@ -51,7 +51,11 @@ before allowing remote access.
 
 Standard Compose keeps PostgreSQL in `postgres_data`, local application
 files and retrieval data in `app_data`, and scheduler jobs in
-`scheduler_data`. Include all three in the deployment's backup plan.
+`scheduler_data`. Include all three in the deployment's backup plan. The
+production Compose file (`infra/docker-compose.prod.yml`) uses the same
+`app_data` and `scheduler_data` mounts; see the
+[production deployment guide](../operations/deployment.md#persistent-application-data)
+for its upgrade procedure.
 
 Before recreating an existing Standard deployment that lacks `app_data`,
 stop application writes and copy `/app/backend/data` out of the old

@@ -28,6 +28,10 @@ configurations differ.
 | --- | --- | --- | --- |
 | [Personal Compose](../../docker-compose-personal.yml) | 3001 | SQLite by default, with the app data volume also holding local retrieval data | Separate `scheduler_data` volume by default |
 | [Standard Compose](../../docker-compose.yml) | 3000 | PostgreSQL service with a persistent data volume | Separate `scheduler_data` volume by default |
+| [Production Compose](../../infra/docker-compose.prod.yml) | 3000 | PostgreSQL service with a persistent data volume | Separate `scheduler_data` volume |
+
+Standard and production Compose also keep backend application files and
+retrieval data in `app_data` at `/app/backend/data`.
 
 Use the [deployment guide](../deployment/DOCKER_DEPLOYMENT.md) for current
 commands. Review the [deployment and recovery diagrams](../reference/ARCHITECTURE_DIAGRAMS.md#self-hosted-single-tenant-deployment)
