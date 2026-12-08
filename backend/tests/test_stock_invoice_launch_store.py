@@ -4,9 +4,11 @@ import asyncio
 from contextlib import asynccontextmanager
 import json
 import os
+import sqlite3
 
 import pytest
 from sqlalchemy import create_engine, delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -15,6 +17,39 @@ import core.execution_state_manager as esm
 from core.models import Team, Tenant, User, WorkflowExecution, Workspace, user_workspaces
 
 IDENTITY = {"user_id": "owner-1", "tenant_id": "tenant-1", "workspace_id": "workspace-1"}
+
+
+@pytest.mark.parametrize("column, expected", [("execution_id", True), ("status", False)])
+def test_sqlite_reservation_conflict_requires_the_exact_primary_key(column, expected):
+    with sqlite3.connect(":memory:") as connection:
+        connection.execute("CREATE TABLE workflow_executions (execution_id TEXT PRIMARY KEY, status TEXT UNIQUE)")
+        connection.execute("INSERT INTO workflow_executions VALUES (?, ?)", ("old", "pending"))
+        duplicate = ("old", "running") if column == "execution_id" else ("new", "pending")
+        with pytest.raises(sqlite3.IntegrityError) as raised:
+            connection.execute("INSERT INTO workflow_executions VALUES (?, ?)", duplicate)
+
+    error = IntegrityError("INSERT INTO workflow_executions (execution_id, status)", duplicate, raised.value)
+    assert esm._is_execution_id_primary_key_violation(error) is expected
+
+
+@pytest.mark.parametrize(
+    "sqlstate, constraint_name, expected",
+    [
+        ("23505", "workflow_executions_pkey", True),
+        ("23505", "workflow_executions_other_unique", False),
+        ("23503", "workflow_executions_pkey", False),
+    ],
+)
+def test_postgres_reservation_conflict_requires_duplicate_key_and_exact_constraint(
+    sqlstate, constraint_name, expected,
+):
+    driver_error = Exception("synthetic asyncpg diagnostic")
+    driver_error.sqlstate = sqlstate
+    driver_error.constraint_name = constraint_name
+    wrapper = Exception("synthetic adapter error")
+    wrapper.__cause__ = driver_error
+    error = IntegrityError("INSERT INTO workflow_executions (execution_id, status)", {}, wrapper)
+    assert esm._is_execution_id_primary_key_violation(error) is expected
 
 
 @pytest.fixture
