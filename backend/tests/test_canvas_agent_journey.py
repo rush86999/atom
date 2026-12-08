@@ -72,13 +72,18 @@ def _client_for(user_id: str, SessionLocal) -> TestClient:
 @pytest.fixture
 def env(worker_database):
     """Scratch DB + an authenticated client for the journey user."""
+    with worker_database() as db:
+        for user_id in (USER_ID, OTHER_ID):
+            if db.get(User, user_id) is None:
+                db.add(_make_user(user_id))
+        db.commit()
     client = _client_for(USER_ID, worker_database)
     yield {"client": client, "db_factory": worker_database}
     ingest_jobs.registry.clear()
 
 
 @pytest.fixture
-def other_client(worker_database):
+def other_client(worker_database, env):
     return _client_for(OTHER_ID, worker_database)
 
 
