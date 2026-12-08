@@ -761,3 +761,5 @@ The scratch probe adds the following code just before the final `if startup` att
             assert db.get(WorkflowExecution, execution_id).status == "PAUSED"
             assert db.get(HITLAction, action_id).status == "approved"
 ```
+
+**Citation overview correction.** [#1285](https://github.com/rush86999/atom/pull/1285) at `6b354211` updates one Markdown file against the exact frontend page, workspace-admin Facts router, and upload, world-model, and source existence calls on main `235d8b59`. Its preview tree is `af5bf489b9e3a26dca4e8a874d14981daf799b38`. The 157-page inventory on this precise candidate again resolved all 594 local destinations and 99 checked fragments. The local guard is `pr1285-6b354211-on-235d8b59.zsh`; its hosted [CI](https://github.com/rush86999/atom/actions/runs/47959660131) and [Docker](https://github.com/rush86999/atom/actions/runs/47959660119) runs remain separate required evidence. The read-only watcher tracks this head. The stock invoice diagram was also compared with the current plan and controlled tests, preserving the explicit live delivery and settlement limitations.
