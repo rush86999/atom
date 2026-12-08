@@ -270,7 +270,13 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
   const [baseType, setBaseType] = useState<string>(canvasType || "mini_app");
 
   // Live instance state previewed from the WS mini_app_state broadcast.
-  const [liveState, setLiveState] = useState<{ version: number; data: Record<string, unknown> } | null>(null);
+  const [instanceState, setInstanceState] = useState<{
+    canvasId: string;
+    version: number;
+    data: Record<string, unknown>;
+  } | null>(null);
+  const instanceCanvasId = installedCanvasId ?? canvasId;
+  const liveState = instanceState?.canvasId === instanceCanvasId ? instanceState : null;
 
   // The revision this editor read back. null = no baseline (legacy save).
   const [baseline, setBaseline] = useState<LogicBaseline | null>(null);
@@ -640,18 +646,41 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
     refreshEditorFor,
   ]);
 
+  const applyInstanceState = useCallback((version: number, data: Record<string, unknown>) => {
+    setInstanceState((current) => {
+      if (current?.canvasId === instanceCanvasId && current.version >= version) return current;
+      return { canvasId: instanceCanvasId, version, data };
+    });
+  }, [instanceCanvasId]);
+
+  // Reopening a canvas should show its saved state even before the next event.
+  useEffect(() => {
+    if (collapsed || !instanceCanvasId) return;
+    let obsolete = false;
+    Promise.resolve(rpc.call<{
+      success: boolean;
+      canvas_id: string;
+      version: number;
+      state: Record<string, unknown>;
+    }>("mini_app_get_state", { canvas_id: instanceCanvasId })).then((result) => {
+      if (!obsolete && result?.success && result.canvas_id === instanceCanvasId) {
+        applyInstanceState(result.version, result.state);
+      }
+    }).catch(() => {
+      // Ordinary canvases have no mini-app instance state.
+    });
+    return () => { obsolete = true; };
+  }, [collapsed, instanceCanvasId, applyInstanceState]);
+
   // Consume live mini-app state broadcasts from the WS stream.
   const applyLiveState = useCallback((msg: any) => {
     const data = msg?.data ?? msg;
-    if (
-      msg?.type === "canvas:update" &&
-      data?.action === "mini_app_state" &&
-      data?.canvas_id &&
-      data.canvas_id === (installedCanvasId ?? canvasId)
-    ) {
-      setLiveState({ version: data.version ?? 0, data: data.data ?? {} });
+    if (msg?.type === "canvas:update" &&
+        data?.action === "mini_app_state" &&
+        data?.canvas_id === instanceCanvasId) {
+      applyInstanceState(data.version ?? 0, data.data ?? {});
     }
-  }, [canvasId, installedCanvasId]);
+  }, [instanceCanvasId, applyInstanceState]);
 
   // Live broadcasts, losslessly — see the note on CanvasPanel's listener.
   useEffect(() => {
@@ -858,7 +887,7 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
       if (targetRef.current !== runTarget) return;
       setResult(res);
       if (res?.success && res.state) {
-        setLiveState({ version: res.version ?? 0, data: res.state });
+        applyInstanceState(res.version ?? 0, res.state);
       }
     } catch (e) {
       const err = e as { message?: string };
@@ -911,7 +940,7 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
         return;
       }
       setInstalledCanvasId(res.canvas_id ?? null);
-      setLiveState(null);
+      setInstanceState(null);
       setNotice(`Installed → instance canvas ${res.canvas_id}. Runs will broadcast state here.`);
     } catch (e) {
       const err = e as { message?: string };

@@ -126,6 +126,40 @@ describe("MiniAppHarness", () => {
     });
   });
 
+  it("reads the saved instance state when reopened without a broadcast", async () => {
+    rpcMock.call.mockImplementation(async (action: string) => {
+      if (action === "mini_app_get_state") {
+        return { success: true, canvas_id: "canvas-1", version: 4, state: { runs: 4 } };
+      }
+      return { success: true, apps: [] };
+    });
+    renderHarness();
+    expect(rpcMock.call).not.toHaveBeenCalledWith("mini_app_get_state", expect.anything());
+    expand();
+    expect(await screen.findByText(/Live instance state \(v4\)/)).toBeInTheDocument();
+    expect(screen.getByText(/"runs": 4/)).toBeInTheDocument();
+    expect(rpcMock.call).toHaveBeenCalledWith("mini_app_get_state", { canvas_id: "canvas-1" });
+  });
+
+  it("keeps a newer live update when the saved-state read finishes late", async () => {
+    const savedState = { success: true, canvas_id: "canvas-1", version: 4, state: { runs: 4 } };
+    let finishRead!: (value: typeof savedState) => void;
+    const pendingRead = new Promise<typeof savedState>((resolve) => { finishRead = resolve; });
+    rpcMock.call.mockImplementation(async (action: string) =>
+      action === "mini_app_get_state" ? pendingRead : { success: true, apps: [] },
+    );
+    const { rerender } = renderHarness();
+    expand();
+    rerender(<MiniAppHarness canvasId="canvas-1" lastMessage={{
+      type: "canvas:update",
+      data: { action: "mini_app_state", canvas_id: "canvas-1", version: 5, data: { runs: 5 } },
+    }} />);
+    await act(async () => { finishRead(savedState); });
+    expect(screen.getByText(/Live instance state \(v5\)/)).toBeInTheDocument();
+    expect(screen.getByText(/"runs": 5/)).toBeInTheDocument();
+    expect(screen.queryByText(/"runs": 4/)).not.toBeInTheDocument();
+  });
+
   it("previews live instance state from the WS mini_app_state broadcast", async () => {
     renderHarness({ lastMessage: { type: "canvas:update", data: { action: "mini_app_state", canvas_id: "canvas-1", version: 2, data: { runs: 2 } } } });
     expand();
