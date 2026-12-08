@@ -126,43 +126,26 @@ graph TB
 
 ### Component Overview
 
+The Business Facts admin page is at `/admin/business-facts`. Its REST API
+is rooted at `/api/admin/governance/facts` and requires workspace-admin
+authority.
+
+```text
+Business Facts admin UI
+  └─ Workspace-admin Facts API
+       ├─ List, read, and edit facts → WorldModelService
+       ├─ POST /upload → configured storage + PolicyFactExtractor
+       │                  └─ extracted facts → WorldModelService.bulk_record_facts
+       └─ POST /{fact_id}/verify-citation
+                          ├─ WorldModelService.get_fact_by_id
+                          └─ stored citation existence checks
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          CITATION SYSTEM                                     │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                              │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │                        API Layer                                     │   │
-│  │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐  │   │
-│  │  │ REST API         │  │  MCP Tools       │  │  Admin UI        │  │   │
-│  │  │ /facts/*         │  │  save_fact       │  │  /admin/facts    │  │   │
-│  │  │ /upload          │  │  verify_citation │  │                  │  │   │
-│  │  └──────────────────┘  └──────────────────┘  └──────────────────┘  │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                                    │                                        │
-│                                    ▼                                        │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │                     WorldModelService                                │   │
-│  │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐  │   │
-│  │  │  Fact Recording  │  │  Fact Retrieval  │  │  Verification    │  │   │
-│  │  │  record_fact()   │  │  get_facts()     │  │  verify_citation()│  │   │
-│  │  └──────────────────┘  └──────────────────┘  └──────────────────┘  │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                                    │                                        │
-│        ┌───────────────────────────┼───────────────────────────┐          │
-│        ▼                           ▼                           ▼          │
-│  ┌──────────────┐          ┌──────────────┐          ┌──────────────┐    │
-│  │  LanceDB     │          │  Docling     │          │   R2/S3      │    │
-│  │  Vector      │          │  Processor   │          │   Storage    │    │
-│  │  Store       │          │              │          │              │    │
-│  │              │          │              │          │              │    │
-│  │ • Facts      │          │ • PDF/DOCX   │          │ • Documents  │    │
-│  │ • Embeddings │          │ • OCR        │          │ • Archives   │    │
-│  │ • Metadata   │          │ • Tables     │          │ • Citations  │    │
-│  └──────────────┘          └──────────────┘          └──────────────┘    │
-│                                                                              │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+
+The upload handler stores the source, extracts facts, and records them with
+citations through the workspace's world model. Citation verification checks
+whether the referenced source still exists. The endpoint checks the
+configured bucket for S3-style citations and checks the legacy local
+locations for other citations.
 
 ### Data Flow: Fact Upload & Extraction
 
