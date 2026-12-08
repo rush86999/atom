@@ -24,13 +24,13 @@ from tests.test_workflow_event_reservation import event_db  # noqa: F401 - fixtu
 from tests.test_workflow_event_source_http import http_world  # noqa: F401 - fixture
 
 
-def _rule(client, workflow_id, event_type, title):
+def _rule(client, workflow_id, event_type, title, name=None):
     def node(identifier, kind, config):
         return {'id': identifier, 'type': kind, 'title': identifier,
                 'description': 'Synthetic rule', 'position': {'x': 0, 'y': 0},
                 'config': config, 'connections': []}
     response = client.post('/api/v1/workflows/workflows', json={
-        'id': workflow_id, 'name': workflow_id, 'description': 'Synthetic rule',
+        'id': workflow_id, 'name': name or workflow_id, 'description': 'Synthetic rule',
         'version': '1', 'enabled': True, 'triggers': ['event'],
         'nodes': [
             node('source-trigger', 'trigger', {
@@ -66,18 +66,8 @@ def _drain(factory):
     asyncio.run(asyncio.wait_for(run(), timeout=30))
 
 
-def test_one_outlook_connection_delivers_mail_and_calendar_independently(http_world, monkeypatch):
-    client, factory, provider, principal, mail_adapter = http_world
-    service = mail_adapter.service
-    # Freeze a synthetic calendarView coverage window; the durable document
-    # keeps exactly this binding for callbacks and later lease reads.
-    calendar_adapter = OutlookCalendarSourceAdapter(
-        'outlook', service=service,
-        window=('2026-12-01T00:00:00Z', '2026-12-08T00:00:00Z'))
-    monkeypatch.setattr(routes, 'source_adapter',
-        lambda source, domain=None: calendar_adapter if domain == 'calendar' else mail_adapter)
-
-    original_wire = service._make_graph_request.side_effect
+def install_calendar_wire(service, provider, original_wire):
+    """Install the synthetic Graph wire shared by calendar acceptance paths."""
     subscriptions = {}
 
     async def wire(method, url, token, data=None, **options):
@@ -115,6 +105,27 @@ def test_one_outlook_connection_delivers_mail_and_calendar_independently(http_wo
         return await original_wire(method, url, token, data, **options)
 
     service._make_graph_request.side_effect = wire
+    return subscriptions
+
+
+@pytest.fixture
+def calendar_source(http_world, monkeypatch):
+    # Freeze a synthetic calendarView coverage window; the durable document
+    # keeps exactly this binding for callbacks and later lease reads.
+    _, _, provider, _, mail_adapter = http_world
+    calendar_adapter = OutlookCalendarSourceAdapter(
+        'outlook', service=mail_adapter.service,
+        window=('2026-12-01T00:00:00Z', '2026-12-08T00:00:00Z'))
+    monkeypatch.setattr(routes, 'source_adapter',
+        lambda source, domain=None: calendar_adapter if domain == 'calendar' else mail_adapter)
+    install_calendar_wire(mail_adapter.service, provider,
+        mail_adapter.service._make_graph_request.side_effect)
+    return calendar_adapter
+
+
+def test_one_outlook_connection_delivers_mail_and_calendar_independently(http_world, calendar_source):
+    client, factory, provider, principal, mail_adapter = http_world
+    assert calendar_source.service is mail_adapter.service
     _rule(client, 'mail-rule', 'message.created', 'Mail rule ran')
     _rule(client, 'calendar-rule', 'calendar.event.created', 'Calendar rule ran')
 
