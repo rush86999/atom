@@ -912,6 +912,272 @@ describe('WorkflowAutomation', () => {
     });
   });
 
+  // The native Atom AI classifier is a catalog-declared action with props, so
+  // its editable text template and category list must persist under the
+  // canonical `ai` service id. Downstream expressions referencing the step's
+  // `classify.result.result.category` / `.matched` output, and the outgoing
+  // edge condition that uses them, must survive the same save.
+  test('saves native ai.classify_text inputs and outgoing condition from a draft', async () => {
+    let savedPayload: any = null;
+    server.use(
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        savedPayload = req.body;
+        return res(
+          ctx.status(200),
+          ctx.json({
+            id: 'classify-wf',
+            name: savedPayload.name,
+            nodes: savedPayload.nodes,
+            connections: savedPayload.connections,
+            triggers: [],
+            enabled: true,
+          })
+        );
+      })
+    );
+
+    const textTemplate = 'Classify this request: ${trigger.result.result.text}';
+    const outgoingCondition =
+      '${classify.result.result.matched} && ${classify.result.result.category} == "billing"';
+
+    mockRouter.query.draft = JSON.stringify({
+      nodes: [
+        {
+          id: 'classify',
+          type: 'action',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Classify Text',
+            service: 'Atom AI',
+            serviceId: 'ai',
+            action: 'classify_text',
+            text: textTemplate,
+            categories: ['billing', 'support'],
+          },
+        },
+        {
+          id: 'notify',
+          type: 'action',
+          position: { x: 0, y: 200 },
+          data: {
+            label: 'Notify Billing',
+            service: 'slack',
+            action: 'post',
+            message:
+              'Matched ${classify.result.result.matched}: ${classify.result.result.category}',
+          },
+        },
+      ],
+      edges: [
+        {
+          id: 'edge-classify-notify',
+          source: 'classify',
+          target: 'notify',
+          type: 'addStepEdge',
+          data: { condition: outgoingCondition },
+        },
+      ],
+    });
+
+    render(<WorkflowAutomation />);
+    await screen.findByTestId('workflow-builder');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(savedPayload).not.toBeNull();
+    });
+
+    const classifyNode = savedPayload.nodes.find(
+      (n: any) => n.id === 'classify'
+    );
+    expect(classifyNode.config).toEqual(
+      expect.objectContaining({
+        service: 'ai',
+        action: 'classify_text',
+        parameters: {
+          text: textTemplate,
+          categories: ['billing', 'support'],
+        },
+      })
+    );
+    expect(classifyNode.config.serviceId).toBeUndefined();
+    expect(classifyNode.config.parameters.serviceId).toBeUndefined();
+
+    const notifyNode = savedPayload.nodes.find((n: any) => n.id === 'notify');
+    expect(notifyNode.config.parameters.message).toBe(
+      'Matched ${classify.result.result.matched}: ${classify.result.result.category}'
+    );
+    expect(savedPayload.connections).toEqual([
+      {
+        id: 'edge-classify-notify',
+        source: 'classify',
+        target: 'notify',
+        condition: outgoingCondition,
+      },
+    ]);
+  });
+
+  // Reopening a saved classifier workflow must rehydrate the canonical `ai`
+  // service id plus the text template/category list, keep the outgoing
+  // condition, and re-save all of it unchanged.
+  test('reopens and re-saves native ai.classify_text inputs and outgoing condition', async () => {
+    const textTemplate = 'Classify this request: ${trigger.result.result.text}';
+    const outgoingCondition =
+      '${classify.result.result.matched} && ${classify.result.result.category} == "billing"';
+    const detailWorkflow = {
+      id: 'classify-saved-wf',
+      name: 'Saved Classifier Workflow',
+      description: 'Routes classified requests',
+      version: '1.0',
+      revision: 3,
+      nodes: [
+        {
+          id: 'classify',
+          type: 'action',
+          title: 'Classify Text',
+          description: 'Classify the incoming request',
+          position: { x: 0, y: 0 },
+          config: {
+            service: 'ai',
+            action: 'classify_text',
+            parameters: {
+              text: textTemplate,
+              categories: ['billing', 'support'],
+            },
+          },
+          connections: [],
+        },
+        {
+          id: 'notify',
+          type: 'action',
+          title: 'Notify Billing',
+          description: '',
+          position: { x: 0, y: 200 },
+          config: {
+            service: 'slack',
+            action: 'post',
+            parameters: {
+              message:
+                'Matched ${classify.result.result.matched}: ${classify.result.result.category}',
+            },
+          },
+          connections: [],
+        },
+      ],
+      connections: [
+        {
+          id: 'edge-classify-notify',
+          source: 'classify',
+          target: 'notify',
+          condition: outgoingCondition,
+        },
+      ],
+      triggers: ['schedule.daily'],
+      enabled: true,
+    };
+    const puts: any[] = [];
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json([detailWorkflow]))
+      ),
+      rest.get('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json(detailWorkflow))
+      ),
+      rest.put('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        puts.push({ id: req.params.workflow_id, body: req.body });
+        return res(
+          ctx.status(200),
+          ctx.json({
+            ...detailWorkflow,
+            ...req.body,
+            id: 'classify-saved-wf',
+            revision: 4,
+          })
+        );
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+    await screen.findByText('Saved Classifier Workflow');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit workflow' }));
+    await screen.findByTestId('workflow-builder');
+
+    await waitFor(() => {
+      const initialData = JSON.parse(
+        screen.getByTestId('builder-initial-data').textContent || 'null'
+      );
+      const classifyNode = initialData.nodes.find(
+        (n: any) => n.id === 'classify'
+      );
+      expect(classifyNode.data).toEqual(
+        expect.objectContaining({
+          label: 'Classify Text',
+          service: 'ai',
+          serviceId: 'ai',
+          action: 'classify_text',
+          text: textTemplate,
+          categories: ['billing', 'support'],
+        })
+      );
+      const notifyNode = initialData.nodes.find((n: any) => n.id === 'notify');
+      expect(notifyNode.data).toEqual(
+        expect.objectContaining({
+          message:
+            'Matched ${classify.result.result.matched}: ${classify.result.result.category}',
+        })
+      );
+      expect(initialData.edges).toEqual([
+        {
+          id: 'edge-classify-notify',
+          source: 'classify',
+          target: 'notify',
+          type: 'addStepEdge',
+          data: { condition: outgoingCondition },
+        },
+      ]);
+    });
+
+    fireEvent.change(screen.getByLabelText('Save reason'), {
+      target: { value: 'Preserve classifier config' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(puts).toHaveLength(1);
+    });
+    expect(puts[0].id).toBe('classify-saved-wf');
+    expect(puts[0].body.revision).toBe(3);
+    const savedClassifyNode = puts[0].body.nodes.find(
+      (n: any) => n.id === 'classify'
+    );
+    expect(savedClassifyNode.config).toEqual(
+      expect.objectContaining({
+        service: 'ai',
+        action: 'classify_text',
+        parameters: {
+          text: textTemplate,
+          categories: ['billing', 'support'],
+        },
+      })
+    );
+    const savedNotifyNode = puts[0].body.nodes.find(
+      (n: any) => n.id === 'notify'
+    );
+    expect(savedNotifyNode.config.parameters.message).toBe(
+      'Matched ${classify.result.result.matched}: ${classify.result.result.category}'
+    );
+    expect(puts[0].body.connections).toEqual([
+      {
+        id: 'edge-classify-notify',
+        source: 'classify',
+        target: 'notify',
+        condition: outgoingCondition,
+      },
+    ]);
+  });
+
   // Test 18c: saving a reused graph POSTs a create (there is no update
   // contract), but preserves the saved triggers/enabled verbatim, plus node
   // descriptions/config and connection conditions.

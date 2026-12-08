@@ -556,6 +556,36 @@ const PIECES: Piece[] = [
 
     // AI
     {
+        id: 'ai',
+        name: 'Atom AI',
+        icon: Sparkles,
+        color: '#7C3AED',
+        category: 'ai',
+        triggers: [],
+        actions: [
+            {
+                id: 'classify_text',
+                name: 'Classify Text',
+                description: 'Classify text into one of the provided categories. Returns the matching category (result.category) and the matched flag (result.matched). Returns null when no category matches (unmatched text); in that case result.category is null and result.matched is false.',
+                props: {
+                    text: {
+                        type: 'LONG_TEXT',
+                        displayName: 'Text',
+                        description: 'Text to classify. Supports workflow template variables.',
+                        required: true,
+                    },
+                    categories: {
+                        type: 'ARRAY',
+                        displayName: 'Categories',
+                        description: 'Categories to classify the text into',
+                        placeholder: 'Category 1, Category 2...',
+                        required: true,
+                    },
+                },
+            },
+        ],
+    },
+    {
         id: 'openai',
         name: 'OpenAI',
         icon: Zap,

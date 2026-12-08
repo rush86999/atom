@@ -184,7 +184,7 @@ MOCK_SERVICES = {
     "asana": ServiceInfo(name="Asana", actions=["get_tasks", "create_task"], description="Project management"),
     "slack": ServiceInfo(name="Slack", actions=["send_message", "create_channel"], description="Team communication"),
     "gmail": ServiceInfo(name="Gmail", actions=["send_email", "read_email"], description="Email service"),
-    "ai": ServiceInfo(name="Atom AI", actions=["generate_content", "summarize", "analyze"], description="AI capabilities"),
+    "ai": ServiceInfo(name="Atom AI", actions=["generate_content", "summarize", "analyze", "classify_text"], description="AI text generation, summarization, and classification"),
     "onedrive": ServiceInfo(name="OneDrive", actions=["list_files", "get_content"], description="File storage"),
     "excel": ServiceInfo(name="Excel", actions=["update_range", "append_row"], description="Spreadsheet automation"),
     "powerbi": ServiceInfo(name="Power BI", actions=["refresh_dataset"], description="Business intelligence"),

@@ -12,6 +12,7 @@ contract) — repaired to assert the new contract.
 """
 import asyncio
 import json
+import logging
 import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -645,6 +646,146 @@ class TestAiTextExecutor:
 
         assert result["status"] == "error"
         assert result["failure_reason"] == "empty_response"
+
+    async def test_classify_text_valid_category_returns_only_category(self):
+        engine = make_engine()
+        llm_service, generate = self._llm({
+            "success": True, "content": '{"category": "Billing"}',
+            "provider": "local", "model": "synthetic"})
+        params = {
+            "text": "I was charged twice this month.",
+            "categories": ["Billing", "Support"],
+        }
+        with patch("core.database.get_db_session") as mock_session, \
+             patch("core.llm_service.get_llm_service", return_value=llm_service):
+            mock_session.return_value.__enter__.return_value = MagicMock()
+            result = await engine._execute_ai_action(
+                "classify_text", params, None,
+                step=self._step(action="classify_text"),
+                caller_deadline=123.5)
+
+        assert result == {
+            "action": "classify_text",
+            "status": "success",
+            "result": {"category": "Billing", "matched": True},
+            "provider": "local",
+            "model": "synthetic",
+        }
+        # No raw completion, and the input text stays framed as data.
+        assert "content" not in result
+        assert "agent_response" not in result
+        prompt = generate.call_args.kwargs["messages"][0]["content"]
+        assert json.dumps(params["text"]) in prompt
+        assert "Billing" in prompt
+        assert generate.call_args.kwargs["temperature"] == 0.0
+        assert generate.call_args.kwargs["caller_deadline"] == 123.5
+        assert generate.call_args.kwargs["workspace_id"] == "ws-1"
+        assert generate.call_args.kwargs["tenant_id"] == "tenant-1"
+
+    async def test_classify_text_dispatch_log_omits_source_text(self, caplog):
+        engine = make_engine()
+        source_text = "private billing dispute source sentence"
+        params = {
+            "text": source_text,
+            "categories": ["Billing", "Support"],
+        }
+
+        async def fake_ai(action, params, connection_id=None, step=None):
+            return {
+                "action": action,
+                "status": "success",
+                "result": {"category": "Billing", "matched": True},
+            }
+
+        with caplog.at_level(logging.INFO), \
+             patch.object(engine, "_execute_ai_action", new=fake_ai):
+            await engine._execute_step(
+                self._step(action="classify_text"), params)
+
+        # The dispatch still names the service and action, but the source text
+        # is withheld from the resolved-params log line.
+        assert "ai.classify_text" in caplog.text
+        assert source_text not in caplog.text
+
+    async def test_classify_text_null_means_unmatched(self):
+        engine = make_engine()
+        llm_service, _ = self._llm({
+            "success": True, "content": '{"category": null}',
+            "provider": "local", "model": "synthetic"})
+        with patch("core.database.get_db_session") as mock_session, \
+             patch("core.llm_service.get_llm_service", return_value=llm_service):
+            mock_session.return_value.__enter__.return_value = MagicMock()
+            result = await engine._execute_ai_action(
+                "classify_text",
+                {"text": "unrelated text", "categories": ["Billing"]},
+                None, step=self._step(action="classify_text"))
+
+        assert result["status"] == "success"
+        assert result["result"] == {"category": None, "matched": False}
+
+    @pytest.mark.parametrize("content", [
+        "not json",
+        "[]",
+        '{"category": "Billing", "action": "send_email"}',
+        '{"category": 3}',
+        '{"category": "Billing", "category": "Support"}',
+    ])
+    async def test_classify_text_malformed_output_is_rejected(self, content):
+        engine = make_engine()
+        llm_service, _ = self._llm({
+            "success": True, "content": content,
+            "provider": "local", "model": "synthetic"})
+        with patch("core.database.get_db_session") as mock_session, \
+             patch("core.llm_service.get_llm_service", return_value=llm_service):
+            mock_session.return_value.__enter__.return_value = MagicMock()
+            result = await engine._execute_ai_action(
+                "classify_text",
+                {"text": "x", "categories": ["Billing", "Support"]},
+                None, step=self._step(action="classify_text"))
+
+        assert result["status"] == "error"
+        assert result["failure_reason"] == "invalid_output"
+        assert "result" not in result
+
+    async def test_classify_text_unknown_category_is_rejected(self):
+        engine = make_engine()
+        llm_service, _ = self._llm({
+            "success": True, "content": '{"category": "Refunds"}',
+            "provider": "local", "model": "synthetic"})
+        with patch("core.database.get_db_session") as mock_session, \
+             patch("core.llm_service.get_llm_service", return_value=llm_service):
+            mock_session.return_value.__enter__.return_value = MagicMock()
+            result = await engine._execute_ai_action(
+                "classify_text",
+                {"text": "x", "categories": ["Billing", "Support"]},
+                None, step=self._step(action="classify_text"))
+
+        assert result["status"] == "error"
+        assert result["failure_reason"] == "unknown_category"
+        assert "Refunds" not in result["error"]
+        assert "result" not in result
+
+    @pytest.mark.parametrize("params", [
+        {"categories": ["Billing"]},
+        {"text": "   ", "categories": ["Billing"]},
+        {"text": "x", "categories": []},
+        {"text": "x", "categories": "Billing"},
+        {"text": "x", "categories": ["Billing", "billing"]},
+        {"text": "x", "categories": ["Billing", "  "]},
+        {"text": "x", "categories": ["Billing", 1]},
+        {"text": "x", "categories": [f"Category {i}" for i in range(51)]},
+    ])
+    async def test_classify_text_invalid_input_is_rejected_before_provider(
+            self, params):
+        engine = make_engine()
+        with patch("core.llm_service.get_llm_service") as get_llm:
+            result = await engine._execute_ai_action(
+                "classify_text", params, None,
+                step=self._step(action="classify_text"))
+
+        assert result["status"] == "error"
+        assert "result" not in result
+        get_llm.assert_not_called()
 
     async def test_ai_primary_failure_uses_fallback_service(self):
         engine = make_engine()
