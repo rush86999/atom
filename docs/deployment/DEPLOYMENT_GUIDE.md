@@ -12,6 +12,9 @@
 > to main is not deployment approval. The commands below are historical examples,
 > not verified instructions for a configured environment.
 >
+> The Kubernetes examples assume operator-supplied manifests. The repository
+> does not ship the `k8s/staging/` and `k8s/production/` directories shown below.
+>
 > For the supported local setup, use [Quick Start](../getting_started/quick-start.md).
 > For deployment prerequisites and unresolved database qualification, use
 > [Operations](../operations/OPERATIONS_GUIDE.md) and
@@ -229,29 +232,12 @@ alembic current
 alembic history | tail -5
 ```
 
-**Verify smoke test user**:
-```bash
-# Check if smoke test user exists
-psql -c "SELECT username, is_smoke_test_user FROM users WHERE username='smoke_test'"
+**Verify authentication after startup**
 
-# If not exists, create manually
-python -c "
-from backend.core.models import User
-from backend.core.security import get_password_hash
-from backend.core.database import SessionLocal
-
-db = SessionLocal()
-user = User(
-    username='smoke_test',
-    email='smoke-test@example.com',
-    hashed_password=get_password_hash('smoke_test_password_change_in_prod'),
-    is_smoke_test_user=True
-)
-db.add(user)
-db.commit()
-print('Smoke test user created successfully')
-"
-```
+In the approved test environment, sign in through the web UI with a test
+account provisioned through the normal setup flow. Open a protected page and
+verify the expected account and workspace after reloading. Use a disposable
+account and the credential store for that environment.
 
 ### Monitoring Setup
 
