@@ -1,305 +1,368 @@
-# ATOM Platform - Production Readiness Checklist
+# ATOM Platform — Production Readiness
 
-## 🚀 Overview
+> **Status: production readiness is not verified.** This page is an operator
+> gate and qualification checklist, not a claim that Atom is ready for
+> production. The current [goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md)
+> preserves 143 claim identities, 18 canonical goals, the historical 111/123
+> functional result (90.2%) and `app_complete: false`. The evidence summarized
+> below is isolated, source-bound and profile-bound. It must not be added up
+> into a readiness score or inherited by a different deployment.
 
-This document outlines the steps required to deploy the ATOM platform to production. The platform is currently in a **development-ready** state with all core infrastructure operational.
+Production readiness requires evidence from **your** deployment topology:
+your storage, network, TLS termination, worker count, backup destination and
+recovery objectives. A passing isolated run is a useful starting point, not a
+substitute for that qualification.
 
-## ✅ Current Status
+## Verified isolated evidence vs. pending production qualification
 
-### **Infrastructure Status**
-- ✅ **Backend API**: FastAPI running on port 5058
-- ✅ **Frontend**: Next.js running on port 3000  
-- ✅ **Integration Services**: 25+ services loaded and registered
-- ✅ **Database**: SQLite configured (development)
-- ✅ **Authentication**: Basic JWT auth available
-- ✅ **Documentation**: API docs available at `/docs`
+| Area | Verified, isolated evidence | Still pending for production |
+|---|---|---|
+| Web Compose startup and persistence | Personal and Standard Compose profiles passed browser sign-in and retained app data after container recreation. See the [December 5 goal-map checkpoint](../engineering/CURRENT_GOAL_MAP_2026_11_17.md#december-5-delivery-and-verification-checkpoint). | Production deployments and sustained multi-worker operation were explicitly outside that check. Re-verify on the target host and storage. |
+| Cold restore to new Compose volumes | Standard and Personal passed an offline backup and restore into new volumes on disposable runners, including API/browser sign-in and restored application and scheduler markers. See [fresh-volume Compose recovery](../acceptance/evidence/compose_fresh_volume_restore_20261206/README.md). | Running scheduler jobs, live production storage, off-site recovery, failover and retention policies require separate verification. |
+| PostgreSQL fresh installation | A disposable PostgreSQL 15.19 run created 371 registered tables and recorded all seven Alembic heads. See [PostgreSQL deployment status](postgresql-production.md#fresh-installation) and [fresh bootstrap evidence](../engineering/POSTGRES_FRESH_BOOTSTRAP_2026_11_16.md). | Existing-install upgrades, async services, cluster roles, extensions, full rollback and production-size data remain unqualified. |
+| Application restart | A controlled full-app case passed normal public auth, signup/login and same-Canvas persistence across distinct API processes. See [full-app restart evidence](../engineering/POSTGRES_FULLAPP_RESTART_2026_11_16.md). | Sustained multi-worker operation, production topology and every data family remain open. |
+| Logical restore | A stopped-writer dump/restore matched 372 public tables by exact row counts and row-content fingerprints, preserved seven heads, then passed login and same-Canvas readback after another API restart. See [logical restore evidence](../engineering/POSTGRES_LOGICAL_RESTORE_2026_11_16.md). | Production volumes, roles/ACLs/extensions, production-size data and deployment-specific RPO/RTO require qualification. |
+| Named-point recovery | A physical backup, `pg_verifybackup`, WAL replay to a named point and a separate restored data directory produced 200/404/401 readbacks from fresh API processes. See [named-point recovery](../acceptance/evidence/postgres_named_point_restore_df762f125/README.md). | Time-based targets, continuous archive monitoring, backup retention, production recovery objectives and complete application-data recovery remain open. |
+| Standby promotion and failback | Controlled PostgreSQL 16.16 promotion, manual relay switch, API reconnection and failback retained all three synthetic Canvases across processes. See [standby promotion evidence](../acceptance/evidence/postgres_standby_promotion_20261206/README.md). | Automatic orchestration, production routing, sustained multi-worker operation and deployment-specific RTO/RPO remain unverified. |
+| Web production build and HTTPS | A production Node build and verified-HTTPS restart exercised Secure/`__Host` cookie policy, logout generation isolation and public API readback. See [production HTTPS evidence](../acceptance/evidence/web_production_https_8e1e9e823/README.md) and [production build evidence](../acceptance/evidence/web_production_build_cec303be5/README.md). | This was not a browser journey, live OAuth/SSO, a send or a deployment. Ordinary production browser journeys and type-enforcement policy remain separate work. |
 
-### **Integration Services Available**
-- ✅ **Document Storage**: Google Drive, OneDrive, Dropbox, Box
-- ✅ **Communication**: Slack, Teams, Outlook, Gmail, Discord
-- ✅ **Productivity**: Asana, Notion, Linear, Monday.com, Trello
-- ✅ **Development**: GitHub, GitLab, Jira
-- ✅ **CRM & Business**: Salesforce, HubSpot, Zendesk, Freshdesk
-- ✅ **Financial**: Stripe, QuickBooks, Xero
+Integration breadth is also not readiness. Dozens of integrations are
+registered behind `UniversalIntegrationService`, but a registered integration
+is not a verified live connection. Qualify the providers you enable, including
+OAuth callbacks, scopes, rate limits and data-handling expectations.
 
-## 🔧 Production Deployment Steps
+## Current deployment paths
 
-### **1. Database Setup**
+The shipped web Compose files are the supported self-hosted paths. Run Compose
+commands from the repository root.
+
+| Profile | Compose file | Web on this host | API on this host | Persistent data |
+|---|---|---|---|---|
+| Personal | `docker-compose-personal.yml` | `http://localhost:3001` | `http://localhost:8001` | SQLite/LanceDB in `atom-personal-data`; scheduler in `scheduler_data` |
+| Standard | `docker-compose.yml` | `http://localhost:3000` | `http://localhost:8001` | PostgreSQL in `postgres_data`; app files in `app_data`; scheduler in `scheduler_data` |
+| Production Compose | `infra/docker-compose.prod.yml` | `http://localhost:3000` | `http://localhost:8001` | PostgreSQL in `postgres_data`; scheduler in `scheduler_data` |
+
+The Standard file runs the backend with `ENVIRONMENT=development`; it is a
+self-hosted profile, not the hardened production path. Use the Production
+Compose file and the full procedure in the [deployment guide](deployment.md)
+for a production-oriented deployment. See also [Docker Compose
+deployment](../deployment/DOCKER_DEPLOYMENT.md) and [Personal
+Edition](personal-edition.md).
+
+## Configure the deployment
+
+1. **Install prerequisites.** Docker 24+ with Compose V2, Git, and a host with
+   at least 4 GB of RAM. A domain and TLS certificate are recommended for
+   remote access and are required before exposing authenticated sessions
+   beyond a trusted network.
+
+2. **Create the environment file.** From the repository root:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Edit `.env` and replace every placeholder. At minimum:
+
+   | Variable | Purpose |
+   |---|---|
+   | `POSTGRES_PASSWORD` | Strong database password for Standard/Production Compose. Do not keep the example default. |
+   | `SECRET_KEY` | Backend session and signing secret. Generate with `openssl rand -hex 32`. |
+   | `JWT_SECRET_KEY` | Legacy compatibility name. The Production Compose file falls back to it only when `SECRET_KEY` is unset; prefer `SECRET_KEY`. |
+   | `BYOK_ENCRYPTION_KEY` | Encryption key for stored AI-provider keys. Generate separately. |
+   | `NEXTAUTH_SECRET` | Runtime web-auth secret. Generate separately; never bake it into an image. |
+   | `NEXTAUTH_URL` | Public frontend origin used for web-auth callbacks. Use the actual scheme and host, not `localhost`, for a remote deployment. |
+   | `NEXT_PUBLIC_API_URL` | Public browser-facing API origin compiled into the frontend. Defaults to `http://localhost:8001` for the example. |
+   | `NEXT_PUBLIC_ALLOW_LOOPBACK` | Defaults to `0`. Set to `1` only when the browser runs on the same host as the deployment. Leave `0` for a remote public origin. |
+
+   AI-provider keys are optional. Without a configured provider or local model,
+   model-backed features are unavailable; the rest of the app can still run.
+   Keep the same secrets across restarts, replicas and database restores. Do
+   not commit `.env` or copy another installation's secrets.
+
+   `NEXT_PUBLIC_*` values are compiled into the browser bundle. Rebuild the
+   frontend after changing them.
+
+3. **Check the Compose file before starting.**
+
+   ```bash
+   # Personal
+   docker compose -f docker-compose-personal.yml config --quiet
+
+   # Standard
+   docker compose -f docker-compose.yml config --quiet
+   ```
+
+## Start Personal Edition
+
+Personal Edition is the single-machine SQLite/LanceDB path.
+
 ```bash
-# Option A: PostgreSQL (Recommended for Production)
-brew install postgresql
-brew services start postgresql
-createdb atom_production
-
-# Option B: Continue with SQLite (Development only)
-# Update DATABASE_URL in .env.production
+docker compose -f docker-compose-personal.yml up -d --build
+docker compose -f docker-compose-personal.yml ps
+curl -fsS http://localhost:8001/alive
 ```
 
-### **2. Environment Configuration**
-Create `.env.production` file with:
+Open <http://localhost:3001>. The shipped file publishes the backend and
+frontend ports on all host interfaces. For local-only use, change the port
+mappings to `127.0.0.1:3001:3000` and `127.0.0.1:8001:8000` in the Compose
+file. See [Personal Edition](personal-edition.md) for volumes, health checks
+and backup notes.
+
+## Start Standard (self-hosted)
+
 ```bash
-# Database
-DATABASE_URL=postgresql://username:password@localhost:5432/atom_production
-
-# Security
-SECRET_KEY=your-secure-production-key-here
-JWT_SECRET=your-jwt-secret-key-here
-
-# API Keys for Integrations
-GOOGLE_CLIENT_ID=your-google-client-id
-GOOGLE_CLIENT_SECRET=your-google-client-secret
-MICROSOFT_CLIENT_ID=your-microsoft-client-id
-MICROSOFT_CLIENT_SECRET=your-microsoft-client-secret
-# OPENAI_API_KEY=your-openai-api-key   # optional — LLM features disabled without
-
-# Server Configuration
-DEBUG=false
-LOG_LEVEL=INFO
-CORS_ORIGINS=https://your-domain.com
-HOST=0.0.0.0
-PORT=8000
+docker compose -f docker-compose.yml up -d --build
+docker compose -f docker-compose.yml ps
+curl -fsS http://localhost:8001/alive
 ```
 
-### **3. Backend Deployment**
-```bash
-# Using deployment script
-make backend
+Open <http://localhost:3000>. Review [plan a Standard
+deployment](../deployment/DOCKER_DEPLOYMENT.md#plan-a-standard-deployment)
+before putting persistent business data in this profile. It is not the
+production-hardened Compose path.
 
-# Or manually
-cd backend
-python -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-python main_api_app.py
+## Start Production Compose
+
+Production Compose is `infra/docker-compose.prod.yml`, not a repository-root
+`docker-compose.prod.yml`. Always pass `--project-directory .` so Compose
+resolves the `backend/`, `frontend-nextjs/` and `backend/piece-engine/` build
+contexts against the repository instead of `infra/`.
+
+The database must be initialized **before** the application starts.
+
+```bash
+# 1. Start only PostgreSQL.
+docker compose --project-directory . -f infra/docker-compose.prod.yml up -d postgres
+
+# 2. Confirm the database encoding is UTF8.
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  exec postgres psql -U "${POSTGRES_USER:-atom_user}" -d "${POSTGRES_DB:-atom_db}" \
+  -c "SHOW server_encoding;"
 ```
 
-### **4. Frontend Deployment**
-```bash
-# Using deployment script
-make frontend
+**Fresh, empty database.** Do not run raw `alembic upgrade heads` against an
+empty database. The historical chain fails before it creates tables that a
+later revision alters. Bootstrap transactionally with the application's own
+initializer, using the same `DATABASE_URL` as the application:
 
-# Or manually
-cd frontend-nextjs
-npm install
-npm run build
-npm start
+```bash
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm atom-backend python -m scripts.initialize_postgres
+
+# Verify that every head is applied.
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm -e PYTHONPATH= atom-backend alembic heads
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm -e PYTHONPATH= atom-backend alembic current
 ```
 
-### **5. Docker Deployment (Recommended)**
+`alembic current` must report every revision returned by `alembic heads`. If
+the initializer fails, do not start the application and do not fall back to
+`alembic upgrade heads` on the empty database.
+
+**Existing Alembic-managed database.** Back up first and rehearse on a staging
+copy. Run the read-only compatibility check, then the ordinary upgrade:
+
 ```bash
-# Build and start all services
-docker-compose up -d
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm atom-backend python -m scripts.initialize_postgres --check-upgrade
 
-# Check status
-docker-compose ps
-
-# View logs
-docker-compose logs -f
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm -e PYTHONPATH= atom-backend alembic heads
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm -e PYTHONPATH= atom-backend alembic upgrade heads
+docker compose --project-directory . -f infra/docker-compose.prod.yml \
+  run --rm -e PYTHONPATH= atom-backend alembic current
 ```
 
-## 🛡️ Security Checklist
+If the target history is unknown, stop. Do not bootstrap, stamp or upgrade an
+unknown target. Do not substitute `create_all` or an ad-hoc stamp. The
+historical migration graph currently has seven heads; the old instruction
+`alembic upgrade head` is ambiguous and is not a valid general deployment
+procedure. Read [PostgreSQL deployment status and
+operations](postgresql-production.md#existing-installations) before changing
+an existing database.
 
-### **Authentication & Authorization**
-- [ ] Configure JWT secret in production
-- [ ] Set up OAuth 2.0 for all integrations
-- [ ] Implement rate limiting
-- [ ] Configure CORS for production domains
-- [ ] Set up HTTPS/SSL certificates
+The initializer has been verified in PostgreSQL 15 and 16 **core database**
+rehearsals. Those rehearsals do not establish that a full Docker Compose
+deployment is verified.
 
-### **Data Protection**
-- [ ] Encrypt sensitive data at rest
-- [ ] Secure database connections
-- [ ] Implement data backup strategy
-- [ ] Set up data retention policies
+After PostgreSQL and the initializer succeed, start the application:
 
-### **API Security**
-- [ ] Enable request validation
-- [ ] Implement input sanitization
-- [ ] Set up API rate limiting
-- [ ] Monitor for suspicious activity
-
-## 📊 Monitoring & Logging
-
-### **Application Monitoring**
-- [ ] Set up application performance monitoring (APM)
-- [ ] Configure error tracking (Sentry, etc.)
-- [ ] Monitor API response times
-- [ ] Track integration service health
-
-### **Logging Configuration**
-- [ ] Configure structured logging
-- [ ] Set up log aggregation (ELK stack, etc.)
-- [ ] Implement log rotation
-- [ ] Monitor for security events
-
-### **Health Checks**
 ```bash
-# Test backend health
-curl http://your-domain.com/api/v1/health
-
-# Test integration services
-curl http://your-domain.com/api/linear/health
-curl http://your-domain.com/api/google_drive/health
+docker compose --project-directory . -f infra/docker-compose.prod.yml up -d
+docker compose --project-directory . -f infra/docker-compose.prod.yml ps
 ```
 
-## 🔄 CI/CD Pipeline
+## Health and smoke checks
 
-### **Build Pipeline**
-- [ ] Set up automated testing
-- [ ] Configure build verification
-- [ ] Implement security scanning
-- [ ] Set up dependency updates
-
-### **Deployment Pipeline**
-- [ ] Configure automated deployments
-- [ ] Set up blue-green deployment
-- [ ] Implement rollback procedures
-- [ ] Configure environment promotion
-
-## 🗄️ Database Migration
-
-### **Schema Management**
-- [ ] Set up database migrations
-- [ ] Configure schema versioning
-- [ ] Test migration rollbacks
-- [ ] Set up database backups
-
-### **Data Migration**
-- [ ] Plan data migration strategy
-- [ ] Test migration procedures
-- [ ] Set up data validation
-- [ ] Configure data rollback procedures
-
-## 🔌 Integration Configuration
-
-### **OAuth Setup**
-- [ ] Configure OAuth for all integrations
-- [ ] Set up callback URLs
-- [ ] Test authentication flows
-- [ ] Monitor token refresh
-
-### **API Rate Limits**
-- [ ] Configure rate limits per integration
-- [ ] Set up quota management
-- [ ] Monitor API usage
-- [ ] Implement graceful degradation
-
-## 📈 Performance Optimization
-
-### **Backend Optimization**
-- [ ] Configure database connection pooling
-- [ ] Implement caching strategies
-- [ ] Optimize API response times
-- [ ] Set up background job processing
-
-### **Frontend Optimization**
-- [ ] Enable code splitting
-- [ ] Configure asset optimization
-- [ ] Set up CDN for static assets
-- [ ] Implement service worker caching
-
-## 🚨 Disaster Recovery
-
-### **Backup Strategy**
-- [ ] Set up automated database backups
-- [ ] Configure application state backups
-- [ ] Test backup restoration
-- [ ] Set up cross-region replication
-
-### **Recovery Procedures**
-- [ ] Document recovery procedures
-- [ ] Set up monitoring alerts
-- [ ] Configure automatic failover
-- [ ] Test disaster recovery scenarios
-
-## 📋 Testing Checklist
-
-### **Integration Testing**
-- [ ] Test all integration endpoints
-- [ ] Verify OAuth flows
-- [ ] Test error scenarios
-- [ ] Validate data synchronization
-
-### **Load Testing**
-- [ ] Test API performance under load
-- [ ] Verify database performance
-- [ ] Test concurrent user scenarios
-- [ ] Validate scaling capabilities
-
-### **Security Testing**
-- [ ] Conduct penetration testing
-- [ ] Test authentication flows
-- [ ] Validate input sanitization
-- [ ] Test API security measures
-
-## 🎯 Go-Live Checklist
-
-### **Pre-Deployment**
-- [ ] Complete all security configurations
-- [ ] Set up monitoring and alerting
-- [ ] Configure backup procedures
-- [ ] Test disaster recovery
-
-### **Deployment Day**
-- [ ] Final code review completed
-- [ ] Database migrations tested
-- [ ] Integration services verified
-- [ ] Monitoring dashboards active
-
-### **Post-Deployment**
-- [ ] Monitor application performance
-- [ ] Verify integration functionality
-- [ ] Test user authentication
-- [ ] Validate data integrity
-
-## 📞 Support & Maintenance
-
-### **Support Procedures**
-- [ ] Set up support ticketing system
-- [ ] Document common issues
-- [ ] Create escalation procedures
-- [ ] Set up user documentation
-
-### **Maintenance Schedule**
-- [ ] Plan regular security updates
-- [ ] Schedule database maintenance
-- [ ] Plan integration updates
-- [ ] Set up performance reviews
-
-## 🔗 Useful Commands
-
-### **Development**
 ```bash
-# Start backend
-cd backend && python main_api_app.py
+# Backend reachability only.
+curl -fsS http://localhost:8001/alive
 
-# Start frontend  
-cd frontend-nextjs && npm run dev
+# Liveness, readiness and metrics.
+curl -fsS http://localhost:8001/health/live
+curl -fsS http://localhost:8001/health/ready
+curl -fsS http://localhost:8001/health/metrics
 
-# Run tests
-cd backend && python -m pytest
-cd frontend-nextjs && npm test
+# Frontend HTTP service.
+curl -fsS http://localhost:3000/api/health
 ```
 
-### **Production**
+`/alive` returning success proves only that the API is reachable. It does not
+prove that startup seed data was written. After signing in as the bootstrap
+user, request the bundled starter templates with the session token, then
+repeat the read after an orderly restart and compare the template IDs:
+
 ```bash
-# Full deployment
-make docker-build
-
-# Docker deployment
-docker-compose up -d
-
-# Health checks
-curl http://localhost:8001/api/v1/health
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8001/api/user/templates
 ```
 
-## 📝 Notes
+The full fresh-install and existing-target procedures, including this seed
+read, are in the [deployment guide](deployment.md#health-checks) and the
+[deployment runbook](../deployment/DEPLOYMENT_RUNBOOK.md#step-2-run-database-migrations).
 
-- **Current State**: Development-ready with mock data
-- **Next Priority**: Configure production database and API keys
-- **Timeline**: Ready for production deployment within 1-2 weeks
-- **Risk Level**: Low - Core infrastructure is stable and tested
+## Data, backup and recovery gates
+
+The Compose files use named volumes. Protect them before upgrades, container
+replacement or host maintenance.
+
+| Profile | Volumes to capture |
+|---|---|
+| Personal | `atom-personal-data` (SQLite database, vector store, local artifacts) and `scheduler_data` |
+| Standard | `postgres_data`, `app_data` and `scheduler_data` |
+| Production Compose | `postgres_data` and `scheduler_data` — **plus a verified persistence path for `/app/backend/data`** |
+
+> **Production Compose persistence gap:** `infra/docker-compose.prod.yml`
+> declares `postgres_data` and `scheduler_data` but no named volume for the
+> backend's `/app/backend/data` directory. Unless an operator adds a volume or
+> external mount there, container recreation can discard local application
+> files and retrieval data. Resolve and verify this before serving production
+> traffic.
+
+Stop application writes before archiving. Keep the configuration and
+encryption keys in a separate secure store; a database backup alone cannot
+restore access to sealed records. Rehearse the restore in a separate
+installation before relying on it.
+
+- Cold restore to new volumes for both profiles is recorded in [fresh-volume
+  Compose recovery](../acceptance/evidence/compose_fresh_volume_restore_20261206/README.md).
+- PostgreSQL backup, restore and recovery boundaries are recorded in
+  [PostgreSQL deployment status and operations](postgresql-production.md).
+- Keep the same configured `SECRET_KEY` on the original and replacement
+  processes when restoring the same installation. A different key can open the
+  restored database but cannot verify and resume signed sessions or sealed
+  assignment records. See [retain the signing key during
+  recovery](postgresql-production.md#retain-the-signing-key-during-recovery).
+
+Off-site copies, retention policy, encryption at rest, restore time and
+acceptable data loss must be defined and measured for the actual deployment.
+The isolated records do not qualify those objectives.
+
+## Exposure and security gate
+
+These are deployment checks, not claims that the code already enforces them.
+Complete them before exposing the app outside a trusted host or network.
+
+- [ ] Set `NEXT_PUBLIC_API_URL` and `NEXTAUTH_URL` to the real public origins;
+      leave `NEXT_PUBLIC_ALLOW_LOOPBACK=0` for a remote browser.
+- [ ] Terminate TLS at a reviewed reverse proxy or load balancer; redirect
+      HTTP to HTTPS and verify the certificate chain from a remote client.
+- [ ] Publish only the ports the deployment needs. Review the shipped mappings
+      for the frontend (`3000`), backend (`8001`), piece engine (`3003`) and
+      browser service (`3001`). Do not expose PostgreSQL; the Production
+      Compose file does not publish it.
+- [ ] Keep `.env` and all secrets out of Git, logs, screenshots and evidence
+      packets. Store them in the deployment's secret store.
+- [ ] Keep `SECRET_KEY`, `BYOK_ENCRYPTION_KEY` and `NEXTAUTH_SECRET` stable
+      across restarts and replicas. Plan rotation and recovery.
+- [ ] Configure OAuth redirect/callback URLs for the real domain and verify
+      each provider you enable.
+- [ ] Configure `CORS_ORIGINS`/`ALLOWED_ORIGINS` for the real frontend origin.
+      Do not broaden them merely to make a test pass.
+- [ ] Add rate limiting at the proxy or application layer and verify the
+      limits against the deployment's expected traffic.
+- [ ] Confirm database connections use the deployment's intended TLS mode and
+      least-privilege account.
+- [ ] Review authentication, session and cookie behavior with a real browser
+      at the public origin. The isolated HTTPS record is not a full browser,
+      OAuth or SSO qualification.
+
+## Monitoring and logging
+
+The application exposes `/health/live`, `/health/ready` and `/health/metrics`.
+`/health/ready` checks database connectivity and disk space. Embedding
+initialization logs show the configured provider and storage connection.
+
+`infra/docker-compose.prod.yml` does not include Prometheus, Grafana or Redis.
+Deploy monitoring separately and configure alerting for the services you
+actually run. At minimum, collect container logs, backend readiness failures,
+database availability, disk usage and scheduler-job failures.
+
+- [Operations guide](OPERATIONS_GUIDE.md)
+- [Monitoring](monitoring.md)
+- [Health monitoring](health-monitoring.md)
+- [Performance monitoring](perf-monitoring.md)
+- [Integration health](integration-health.md)
+- [Troubleshooting](TROUBLESHOOTING.md)
+
+## CI/CD and release gate
+
+Hosted CI and Docker checks validate code and image construction for the
+reviewed revision. They are not a production deployment qualification. Bind
+any evidence you rely on to the exact Git revision you deploy, and re-run the
+checks that matter on the merged revision.
+
+Before promotion, verify that the deployed image, Compose file, environment
+and migration state are the ones you qualified. Record the source revision,
+schema heads, configuration profile and evidence links in the release record.
+
+## Go-live checklist
+
+Do not mark the deployment production-ready until every applicable item has
+evidence from the target environment.
+
+- [ ] A full Production Compose deployment from an empty database succeeds,
+      including the transactional initializer and `alembic heads`/`current`.
+- [ ] An existing installation is upgraded and rolled back on a copy that
+      matches the production starting revision.
+- [ ] The app restarts cleanly and retains sign-in, Canvases, documents,
+      templates and scheduler state.
+- [ ] Sustained multi-worker/soak operation passes, including scheduler jobs
+      and concurrent requests.
+- [ ] Backup and restore are exercised on the production storage, with an
+      off-site copy and documented retention.
+- [ ] Recovery time and acceptable data loss are measured against the
+      deployment's objectives; named-point and failback procedures are
+      rehearsed for this topology.
+- [ ] TLS, DNS, reverse proxy, OAuth callbacks and public browser sign-in are
+      verified from a remote client.
+- [ ] The integrations and model providers you enable are qualified for the
+      intended workflows; live connector and model quality are not assumed
+      from registration or scripted fixtures.
+- [ ] Monitoring, alerting and on-call ownership are active.
+- [ ] A security review covers secrets, exposed ports, database access,
+      backups and authentication.
+- [ ] The release record names the source revision, evidence and accountable
+      approver.
+
+## References
+
+- [Production deployment guide](deployment.md)
+- [PostgreSQL deployment status and operations](postgresql-production.md)
+- [Docker Compose deployment](../deployment/DOCKER_DEPLOYMENT.md)
+- [Deployment runbook](../deployment/DEPLOYMENT_RUNBOOK.md)
+- [Personal Edition](personal-edition.md)
+- [Current goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md)
+- [Current readiness evidence index](../engineering/CURRENT_READINESS_EVIDENCE_INDEX_2026_11_14.md)
+- [Compose fresh-volume recovery](../acceptance/evidence/compose_fresh_volume_restore_20261206/README.md)
+- [PostgreSQL named-point recovery](../acceptance/evidence/postgres_named_point_restore_df762f125/README.md)
+- [PostgreSQL standby promotion](../acceptance/evidence/postgres_standby_promotion_20261206/README.md)
+- [Production HTTPS evidence](../acceptance/evidence/web_production_https_8e1e9e823/README.md)
 
 ---
-**Last Updated**: $(date +%Y-%m-%d)
-**Version**: 1.0.0
+
+**Last reviewed:** December 8, 2026
+**Document version:** 2.0
