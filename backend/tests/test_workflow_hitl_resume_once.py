@@ -254,6 +254,15 @@ def test_consumed_approval_with_unrecorded_result_requires_reconciliation(world)
     )) is False
     assert manager.state["input_data"]["hitl_action_id"] == "hitl-1"
 
+    # A worker may stop between recording the step hold and pausing the run.
+    manager.state["status"] = "RUNNING"
+    recovered, dispatch, governance = _run(
+        WorkflowEngine(), manager.state, world, None)
+    dispatch.assert_not_called()
+    governance.request_approval.assert_not_called()
+    assert recovered.state["status"] == "PAUSED"
+    assert recovered.state["steps"]["s1"]["output"]["effect_uncertain"] is True
+
 
 def test_payload_drift_does_not_reuse_the_approval(world):
     """The approved payload is the executable payload; a change re-pauses."""

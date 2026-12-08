@@ -1816,9 +1816,17 @@ class WorkflowEngine:
                     "Workflow %s RUNNING write rejected by durable "
                     "cancellation", execution_id)
                 return
-            await ws_manager.notify_workflow_status(user_id, execution_id, "RUNNING")
-            
             state = await self.state_manager.get_execution_state(execution_id)
+            uncertain_step_id = _paused_uncertain_step_id(state)
+            if uncertain_step_id is not None:
+                # A worker can stop after recording step uncertainty but
+                # before pausing the execution. Keep the step hold authoritative.
+                message = state["steps"][uncertain_step_id].get("error")
+                await self.state_manager.update_execution_status(
+                    execution_id, "PAUSED", error=message)
+                return
+            await ws_manager.notify_workflow_status(user_id, execution_id, "RUNNING")
+
             # Prefer the scope frozen at start (durable across restarts);
             # fall back to the definition's own scope for seeded/scheduled runs.
             workspace_id, tenant_id = self._execution_scope(workflow, state)
