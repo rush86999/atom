@@ -728,3 +728,36 @@ Canvas #1278 remains at `d481edd8ac`. The current guard is `pr1278-d481edd8-on-b
 **Invoice notice scan and neighboring tests.** Main `235d8b59` passed 48 neighboring launch-store, draft execution, reminder identity and template-readiness cases in `pytest-broader.log` under `/private/tmp/atom-invoice-review-main.nnoLWk`. The controlled terminal notice-retry and revoked-recipient cases are included. A separate scratch test in that snapshot, `backend/tests/test_invoice_notice_scan_scratch.py`, exercised the real SQLite scanner with simulated delivery and a limit of one. It skipped a cancelled row, continued past a failed delivery, reached the next eligible row, and stopped before the over-budget row. `pytest-notice.log` records one pass. Both runs recorded zero blocked Python network attempts. No runtime bytes changed. These results supplement the five passing review and restart cases above. The draft's other historical attachment and operation receipt contracts remain under reconciliation.
 
 **Invoice lookup, workflow admission and Stripe contracts.** Main `235d8b59` passed 100 selected cases on Python 3.11 with disposable SQLite and zero blocked Python network attempts. The five files cover invoice assignment lookup, workflow template execution admission, Stripe invoice allocation lineage, payout routing and payout membership. The log is `/private/tmp/atom-invoice-review-main.nnoLWk/pytest-lineage.log`. This run verifies local contracts and adds no live settlement evidence. The #1284 post-merge CI and Docker handles remain active.
+
+**Invoice attachment rollback.** Four Python 3.11 SQLite cases passed on main `235d8b59` with zero blocked Python network attempts. A scratch wrapper raised after the real source-link callback staged its writes. The failure preserved the paused execution and approved review, with zero GoalRun and AuditLog rows. A clean retry attached once under named and literal default scope, through approval and startup. The log is `/private/tmp/atom-invoice-review-main.nnoLWk/pytest-rollback.log`. [Post-merge Docker for #1284](https://github.com/rush86999/atom/actions/runs/47957546929) passed.
+
+The scratch probe adds the following code just before the final `if startup` attachment branch in `backend/tests/test_stock_invoice_launch_attachment.py`. It runs with `pytest -o addopts= -p no:rerunfailures -p no:randomly` and the same isolated SQLite and network guard described above.
+
+```python
+        from core import invoice_launch_attachment as attachment
+
+        original_admit = attachment.admit_original_launch
+        injected = []
+
+        async def admit_with_link_failure(db, **kwargs):
+            stage = kwargs["stage_source_link"]
+
+            def fail_after_stage(run_id):
+                stage(run_id)
+                injected.append(run_id)
+                raise RuntimeError("synthetic failure after staging invoice link")
+
+            return await original_admit(db, **{**kwargs, "stage_source_link": fail_after_stage})
+
+        with monkeypatch.context() as patch:
+            patch.setattr(attachment, "admit_original_launch", admit_with_link_failure)
+            failed = await resume_after_hitl_decision(
+                action_id, approved=True, reviewer_id=actor_id, bind=bind,
+            )
+        assert failed["status"] == "ATTACHMENT_UNVERIFIED", failed
+        assert len(injected) == 1
+        with factory() as db:
+            assert db.query(GoalRun).count() == db.query(AuditLog).count() == 0
+            assert db.get(WorkflowExecution, execution_id).status == "PAUSED"
+            assert db.get(HITLAction, action_id).status == "approved"
+```
