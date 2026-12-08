@@ -291,7 +291,7 @@ This is a design/template section. No staging deployment workflow is configured 
 ### Deployment Workflow (design example)
 
 ```mermaid
-graph LR
+graph TD
     A[Push to main] --> B[CI Workflow]
     B --> C{Tests Pass?}
     C -->|No| D[Fail CI]
@@ -404,7 +404,7 @@ This is a design/template section. The canary percentages and recovery paths bel
 ### Deployment Workflow (design example)
 
 ```mermaid
-graph LR
+graph TD
     A[Staging Verified] --> B[Manual Approval]
     B --> C[Deploy to Production]
     C --> D[Canary 10%]
