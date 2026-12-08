@@ -141,6 +141,74 @@ interface WorkflowDefinition {
 const isRecord = (value: any): value is Record<string, any> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+const isCompletedStatus = (status: string | undefined): boolean =>
+  String(status || '').toLowerCase() === 'completed';
+
+const isEventExecutionId = (executionId: string | undefined): boolean =>
+  typeof executionId === 'string' && executionId.startsWith('evt_');
+
+// Durable engine outputs persist each step as
+// {status, service, action, result, timestamp, execution_method}. Only a real
+// service_registry connector envelope may carry outcome flags, and the Outlook
+// flags live directly on that envelope's immediate `result`. Never recurse:
+// nested payloads, arrays, supplied input, and other user data are not proof of
+// a provider outcome.
+const getConnectorOutcomeFlags = (
+  stepOutput: any
+): { providerAccepted: boolean; effectUncertain: boolean } => {
+  const flags = { providerAccepted: false, effectUncertain: false };
+
+  if (
+    !isRecord(stepOutput) ||
+    stepOutput.execution_method !== 'service_registry' ||
+    typeof stepOutput.service !== 'string' ||
+    stepOutput.service.trim() === '' ||
+    typeof stepOutput.action !== 'string' ||
+    stepOutput.action.trim() === ''
+  ) {
+    return flags;
+  }
+
+  const connectorResult = stepOutput.result;
+  if (!isRecord(connectorResult)) {
+    return flags;
+  }
+
+  if (connectorResult.provider_accepted === true) flags.providerAccepted = true;
+  if (connectorResult.effect_uncertain === true) flags.effectUncertain = true;
+
+  return flags;
+};
+
+const getStepOutcomeLabel = (
+  stepOutput: any
+): { title: string; description: string; uncertain: boolean } | null => {
+  const { providerAccepted, effectUncertain } =
+    getConnectorOutcomeFlags(stepOutput);
+
+  // An uncertain effect must never be presented as an accepted outcome, even
+  // when the envelope also records provider_accepted=true.
+  if (effectUncertain) {
+    return {
+      title: 'Effect uncertain',
+      description:
+        'Outcome uncertain: the provider may have processed this request. Check before retrying.',
+      uncertain: true,
+    };
+  }
+
+  if (providerAccepted) {
+    return {
+      title: 'Provider accepted',
+      description:
+        'The provider accepted the request. Final effect is not confirmed.',
+      uncertain: false,
+    };
+  }
+
+  return null;
+};
+
 // Normalize only the fields the workflow audit contract declares. Missing
 // fields stay missing so the UI can show a neutral fallback instead of
 // inventing sample history.
@@ -1383,6 +1451,19 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     }
   };
 
+  const activeExecutionCompleted = isCompletedStatus(activeExecution?.status);
+  const activeExecutionIsEvent = isEventExecutionId(
+    activeExecution?.execution_id
+  );
+  const activeDownloadLabel = activeExecutionIsEvent
+    ? 'Download run receipt'
+    : 'Download results';
+  const activeDownloadTitle = activeExecutionCompleted
+    ? activeExecutionIsEvent
+      ? 'Download the completed event run receipt as JSON'
+      : 'Download the completed execution results as JSON'
+    : 'Only a completed execution has downloadable results';
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center p-8 space-y-4">
@@ -1802,6 +1883,8 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label="View execution details"
+                            title={`View execution details for ${execution.execution_id}`}
                             onClick={() => {
                               setActiveExecution(execution);
                               setIsExecutionModalOpen(true);
@@ -2113,22 +2196,15 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                     size="sm"
                     variant="outline"
                     onClick={handleExportExecution}
-                    disabled={
-                      exportingExecution ||
-                      String(activeExecution.status || "").toLowerCase() !== "completed"
-                    }
-                    title={
-                      String(activeExecution.status || "").toLowerCase() === "completed"
-                        ? "Download the completed execution results as JSON"
-                        : "Only a completed execution has downloadable results"
-                    }
+                    disabled={exportingExecution || !activeExecutionCompleted}
+                    title={activeDownloadTitle}
                   >
                     {exportingExecution ? (
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                     ) : (
                       <Download className="w-4 h-4 mr-2" />
                     )}
-                    Download results
+                    {activeDownloadLabel}
                   </Button>
                   <Badge className={getStatusColor(activeExecution.status)}>
                     {activeExecution.status}
@@ -2181,10 +2257,30 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                     <h3 className="font-semibold">Step Results:</h3>
                     <Accordion type="multiple" className="w-full">
                       {Object.entries(activeExecution.results).map(
-                        ([stepId, result]) => (
+                        ([stepId, result]) => {
+                          const outcomeLabel = getStepOutcomeLabel(result);
+                          return (
                           <AccordionItem key={stepId} value={stepId}>
                             <AccordionTrigger>Step: {stepId}</AccordionTrigger>
                             <AccordionContent>
+                              {outcomeLabel && (
+                                <div
+                                  data-testid="step-outcome-label"
+                                  role="status"
+                                  className={`mb-3 rounded-md border px-3 py-2 text-xs ${
+                                    outcomeLabel.uncertain
+                                      ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'
+                                      : 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100'
+                                  }`}
+                                >
+                                  <p className="font-semibold">
+                                    {outcomeLabel.title}
+                                  </p>
+                                  <p className="mt-0.5">
+                                    {outcomeLabel.description}
+                                  </p>
+                                </div>
+                              )}
                               <div className="flex justify-between items-center mb-2">
                                 <span className="font-semibold text-xs text-gray-500 dark:text-gray-400">
                                   Captured State
@@ -2215,7 +2311,8 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                               </pre>
                             </AccordionContent >
                           </AccordionItem >
-                        ),
+                          );
+                        },
                       )}
                     </Accordion >
                   </div >
