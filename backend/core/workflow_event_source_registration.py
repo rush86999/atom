@@ -40,6 +40,25 @@ def receiver_state_matches(document, value):
             and hmac.compare_digest(hashlib.sha256(value.encode()).hexdigest(), expected))
 
 
+def source_options_match(document, adapter):
+    """Strictly compare persisted options to the adapter's selected declaration.
+
+    ``registration_options`` is the single value already selected at enrollment.
+    Missing, empty or malformed declarations and every stored shape that is not
+    an exact canonical match are refused; this never supplies a default.
+    """
+    declared = getattr(adapter, 'registration_options', None)
+    if type(declared) is not dict or not declared:
+        return False
+    stored = document.get('source_options') if isinstance(document, dict) else None
+    if type(stored) is not dict or not stored:
+        return False
+    try:
+        return _json(stored) == _json(declared)
+    except (TypeError, ValueError):
+        return False
+
+
 def _key(connection_id, source):
     return 'workflow_event_source:' + _digest([connection_id, source])
 

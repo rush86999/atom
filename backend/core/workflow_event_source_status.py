@@ -166,7 +166,7 @@ def source_status(document, adapter, *, db_factory, now=None):
                     and document.get('pending_lease') is None
                     and document.get('event_observation_version') == 1
                     and document.get('event_reservation_version') == 1
-                    and document.get('source_options') == {'message_id_type':'immutable'}
+                    and registry.source_options_match(document, adapter)
                     and callable(getattr(adapter,'inspect_subscription',None))):
                 result['replacement_allowed'] = True
                 result['delivery_generation'] = current_generation
@@ -178,7 +178,7 @@ def source_status(document, adapter, *, db_factory, now=None):
                     and document.get('pending_transport') is None
                     and document.get('pending_lease') is None and state['pending'] is None
                     and document.get('event_observation_version') == 1
-                    and document.get('source_options') == {'message_id_type':'immutable'}
+                    and registry.source_options_match(document, adapter)
                     and callable(getattr(adapter,'read_delta_page',None)))
             if 'recovery_gap' in document:
                 from core.workflow_event_source_recovery import prove_current_gap
