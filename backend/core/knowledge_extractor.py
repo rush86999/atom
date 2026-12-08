@@ -53,6 +53,20 @@ class KnowledgeExtractor:
             self.redactor = None
             logger.warning("Secrets redactor not available in KnowledgeExtractor")
 
+    def _redact_for_extraction(self, text: str) -> Optional[str]:
+        """Return redacted input, or hold extraction when it cannot be prepared."""
+        if self.redactor is None:
+            logger.warning("Knowledge extraction held because redaction is unavailable")
+            return None
+        try:
+            result = self.redactor.redact(text)
+        except Exception:
+            logger.warning("Knowledge extraction held because redaction failed")
+            return None
+        if result.has_secrets:
+            logger.info("Redacted %d matches before knowledge extraction", len(result.redactions))
+        return result.redacted_text
+
     async def _get_custom_entity_types(self, workspace_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Fetch active custom entity types for the workspace."""
         wid = workspace_id or self.workspace_id
@@ -281,14 +295,9 @@ class KnowledgeExtractor:
         """
         
         try:
-            # SECURITY: Redact secrets before sending to LLM
-            # This prevents API keys, passwords, and PII from being sent to external AI services
-            safe_text = text
-            if self.redactor:
-                redaction_result = self.redactor.redact(text)
-                if redaction_result.has_secrets:
-                    logger.warning(f"Redacted {len(redaction_result.redactions)} secrets before LLM extraction")
-                    safe_text = redaction_result.redacted_text
+            safe_text = self._redact_for_extraction(text)
+            if safe_text is None:
+                return {"entities": [], "relationships": []}
 
             extracted_data = await self._extract_via_llm(system_prompt, safe_text, wid)
             if extracted_data is None:
@@ -321,10 +330,13 @@ class KnowledgeExtractor:
         
         Output only JSON with "entities" and "relationships" keys.
         """
+        safe_text = self._redact_for_extraction(transcript)
+        if safe_text is None:
+            return {"entities": [], "relationships": []}
         response = await self.llm_service.generate_completion(
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": transcript[:10000]}
+                {"role": "user", "content": safe_text[:10000]}
             ],
             temperature=0.1
         )
