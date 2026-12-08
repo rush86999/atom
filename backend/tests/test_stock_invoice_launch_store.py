@@ -3,30 +3,40 @@
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import os
 
 import pytest
 from sqlalchemy import create_engine, delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 import core.execution_state_manager as esm
-from core.models import User, WorkflowExecution, Workspace, user_workspaces
+from core.models import Team, Tenant, User, WorkflowExecution, Workspace, user_workspaces
 
 IDENTITY = {"user_id": "owner-1", "tenant_id": "tenant-1", "workspace_id": "workspace-1"}
 
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    db_path = tmp_path / "invoice-reservations.db"
-    schema_engine = create_engine(f"sqlite:///{db_path}")
-    engine = create_async_engine(
-        f"sqlite+aiosqlite:///{db_path}",
-        connect_args={"timeout": 30},
-    )
-    with schema_engine.begin() as connection:
-        for table in (Workspace.__table__, User.__table__, user_workspaces,
-                      WorkflowExecution.__table__):
-            table.create(connection)
+    postgres_url = os.environ.get("ATOM_INVOICE_RACE_POSTGRES_URL")
+    tables = [Workspace.__table__, User.__table__, user_workspaces,
+              WorkflowExecution.__table__]
+    if postgres_url:
+        url = make_url(postgres_url)
+        assert url.drivername == "postgresql+psycopg2"
+        assert url.host == "127.0.0.1" and url.database == "invoice_race_test"
+        schema_engine = create_engine(url)
+        engine = create_async_engine(url.set(drivername="postgresql+asyncpg"))
+        tables.extend((Tenant.__table__, Team.__table__))
+    else:
+        db_path = tmp_path / "invoice-reservations.db"
+        schema_engine = create_engine(f"sqlite:///{db_path}")
+        engine = create_async_engine(
+            f"sqlite+aiosqlite:///{db_path}",
+            connect_args={"timeout": 30},
+        )
+    Workspace.metadata.create_all(schema_engine, tables=tables, checkfirst=False)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     @asynccontextmanager
@@ -36,6 +46,10 @@ def store(tmp_path, monkeypatch):
 
     monkeypatch.setattr(esm, "get_async_db_session", session)
     with Session(schema_engine) as db, db.begin():
+        if postgres_url:
+            db.add(Tenant(id=IDENTITY["tenant_id"], name="Invoice tenant",
+                          subdomain="invoice-race-fixture"))
+            db.flush()
         db.add(Workspace(
             id=IDENTITY["workspace_id"], tenant_id=IDENTITY["tenant_id"],
             name="Invoice workspace", status="active",
