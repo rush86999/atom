@@ -25,7 +25,7 @@ Usage:
   python benchmarks/run_benchmarks.py --write
 
 Requirements:
-  pip install httpx
+  pip install httpx openpyxl
   (The host Atom instance must be running and reachable.)
 
 Exit codes:
@@ -37,19 +37,19 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import statistics
 import sys
 import time
-import uuid
 from dataclasses import dataclass, field, asdict
 from typing import Any, Optional
 
 try:
     import httpx
 except ImportError:
-    print("ERROR: httpx is required. Install with: pip install httpx", file=sys.stderr)
+    print("ERROR: httpx is required. Install with: pip install httpx openpyxl", file=sys.stderr)
     sys.exit(1)
 
 
@@ -84,6 +84,8 @@ class BenchResult:
 
     def check_target(self) -> None:
         if self.target_ms is not None and self.p50 > self.target_ms:
+            if self.passed:
+                self.note = f"Median {self.p50:.1f} ms exceeded the {self.target_ms:.1f} ms target"
             self.passed = False
 
 
@@ -153,25 +155,34 @@ class AtomClient:
 
     def routing_stats(self) -> dict[str, Any]:
         r = self.client.get("/api/chat/routing-stats", headers=self._h())
+        r.raise_for_status()
         return r.json() if r.text else {}
 
     def health(self) -> dict[str, Any]:
         r = self.client.get("/health")
+        r.raise_for_status()
         return r.json() if r.text else {}
 
     # Canvas -----------------------------------------------------------------
-    def canvas_put(self, canvas_id: str, content: Any, canvas_type: str = "sheets") -> int:
+    def canvas_create(self) -> str:
+        response = self.client.post(
+            "/api/canvas", headers=self._h(),
+            json={"canvas_type": "sheet", "title": "Benchmark canvas"},
+        )
+        response.raise_for_status()
+        return response.json()["canvas_id"]
+
+    def canvas_put(self, canvas_id: str, content: Any, canvas_type: str = "sheet") -> int:
         r = self.client.put(
             f"/api/canvas/{canvas_id}",
             headers=self._h(),
             params={"canvas_type": canvas_type, "title": f"Bench {canvas_id}"},
-            json={"content": content},
+            json=content,
         )
         return r.status_code
 
-    def canvas_get(self, canvas_id: str) -> int:
-        r = self.client.get(f"/api/canvas/{canvas_id}", headers=self._h())
-        return r.status_code
+    def canvas_get(self, canvas_id: str) -> httpx.Response:
+        return self.client.get(f"/api/canvas/{canvas_id}", headers=self._h())
 
     def canvas_delete(self, canvas_id: str) -> int:
         r = self.client.delete(f"/api/canvas/{canvas_id}", headers=self._h())
@@ -179,9 +190,25 @@ class AtomClient:
 
     def canvas_list(self) -> int:
         r = self.client.get("/api/canvas/", headers=self._h())
+        r.raise_for_status()
         return r.status_code
 
     # Excel ------------------------------------------------------------------
+    def upload_workbook(self) -> str:
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        workbook.active.title = "Sheet1"
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        response = self.client.post(
+            "/api/v1/office/upload", headers=self._h(),
+            files={"file": ("benchmark.xlsx", buffer.getvalue(),
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        response.raise_for_status()
+        return response.json()["file_path"]
+
     def excel_write(self, file_path: str, cell_path: str, value: Any, is_formula: bool = False) -> dict[str, Any]:
         body = {"file_path": file_path, "cell_path": cell_path, "value": value}
         if is_formula:
@@ -213,14 +240,27 @@ class AtomClient:
 # Benchmarks
 # ---------------------------------------------------------------------------
 
+def record_latency(request, result: BenchResult, iterations: int) -> None:
+    for _ in range(iterations):
+        started = time.perf_counter()
+        try:
+            request()
+        except httpx.HTTPStatusError as exc:
+            result.passed = False
+            result.note = f"HTTP {exc.response.status_code}"
+            break
+        except httpx.RequestError as exc:
+            result.passed = False
+            result.note = type(exc).__name__
+            break
+        result.samples_ms.append((time.perf_counter() - started) * 1000)
+    result.check_target()
+
+
 def bench_health(client: AtomClient, report: BenchReport) -> None:
     """Health check should be near-instant."""
     result = BenchResult(name="health_check", category="latency", target_ms=50.0)
-    for _ in range(20):
-        t0 = time.perf_counter()
-        client.health()
-        result.samples_ms.append((time.perf_counter() - t0) * 1000)
-    result.check_target()
+    record_latency(client.health, result, 20)
     report.results.append(result)
 
 
@@ -262,11 +302,7 @@ def bench_routing_accuracy(client: AtomClient, report: BenchReport) -> None:
     Also exercises the feedback → learning loop to confirm the path works.
     """
     result = BenchResult(name="routing_stats_responsive", category="routing", target_ms=500.0)
-    for _ in range(5):
-        t0 = time.perf_counter()
-        client.routing_stats()
-        result.samples_ms.append((time.perf_counter() - t0) * 1000)
-    result.check_target()
+    record_latency(client.routing_stats, result, 5)
     report.results.append(result)
 
     # Feedback path sanity (not timed — correctness check)
@@ -282,21 +318,24 @@ def bench_formula_evaluation(client: AtomClient, report: BenchReport) -> None:
     Write numbers + a SUM formula, then read the computed result back.
     Verifies the workbook runtime actually evaluates formulas (not just stores strings).
     """
-    file_path = f"data/bench_{uuid.uuid4().hex[:8]}.xlsx"
     result = BenchResult(name="formula_eval_correctness", category="formula", target_ms=2000.0)
     correct = False
     t0 = time.perf_counter()
     try:
-        client.excel_write(file_path, "/Sheet1/A1", 100)
-        client.excel_write(file_path, "/Sheet1/A2", 200)
-        client.excel_write(file_path, "/Sheet1/A3", "=SUM(A1:A2)", is_formula=True)
-        client.excel_recalculate(file_path)
+        file_path = client.upload_workbook()
+        for cell, value in (("A1", 100), ("A2", 200), ("A3", "=SUM(A1:A2)")):
+            written = client.excel_write(file_path, f"/Sheet1/{cell}", value, is_formula=(cell == "A3"))
+            if written["status"] != 200:
+                raise ValueError(f"Write {cell} returned HTTP {written['status']}")
+        recalculate_status = client.excel_recalculate(file_path)
+        if recalculate_status != 200:
+            raise ValueError(f"Recalculate returned HTTP {recalculate_status}")
         readback = client.excel_formula_result(file_path, "/Sheet1/A3")
-        body = readback.get("body", {})
-        value = body.get("value", body.get("result"))
-        correct = str(value) == "300"
+        if readback["status"] != 200:
+            raise ValueError(f"Formula read returned HTTP {readback['status']}")
+        correct = readback["body"]["values"] == [[{"cell": "A3", "value": 300}]]
         if not correct:
-            result.note = f"Expected 300, got {value!r} (raw body: {body})"
+            result.note = "Expected the computed value 300 in A3"
     except Exception as e:
         result.note = f"Exception: {e}"
         correct = False
@@ -310,34 +349,43 @@ def bench_formula_evaluation(client: AtomClient, report: BenchReport) -> None:
 def bench_canvas_crud(client: AtomClient, report: BenchReport) -> None:
     """Full canvas create → read → update → delete round-trip."""
     result = BenchResult(name="canvas_crud_round_trip", category="canvas", target_ms=1000.0)
-    canvas_id = f"bench_{uuid.uuid4().hex[:8]}"
     t0 = time.perf_counter()
+    canvas_id = None
     try:
-        put1 = client.canvas_put(canvas_id, [["Item", "Amount"], ["Rent", "3000"]])
-        got = client.canvas_get(canvas_id)
-        put2 = client.canvas_put(canvas_id, [["Item", "Amount"], ["Rent", "3200"], ["Ads", "500"]])
-        got2 = client.canvas_get(canvas_id)
-        deleted = client.canvas_delete(canvas_id)
-        elapsed = (time.perf_counter() - t0) * 1000
-        result.samples_ms.append(elapsed)
-        ok = put1 in (200, 201) and got == 200 and put2 in (200, 201) and got2 == 200 and deleted in (200, 204)
-        if not ok:
-            result.note = f"Statuses: put1={put1} get1={got} put2={put2} get2={got2} del={deleted}"
-        result.passed = ok
-    except Exception as e:
-        result.note = f"Exception: {e}"
+        canvas_id = client.canvas_create()
+        initial = client.canvas_get(canvas_id)
+        initial.raise_for_status()
+        updated_content = [["Item", "Amount"], ["Rent", "3200"], ["Ads", "500"]]
+        put_status = client.canvas_put(canvas_id, updated_content)
+        readback = client.canvas_get(canvas_id)
+        readback.raise_for_status()
+        deleted_canvas_id, canvas_id = canvas_id, None
+        delete_status = client.canvas_delete(deleted_canvas_id)
+        if delete_status in (200, 204):
+            deleted = client.canvas_get(deleted_canvas_id).status_code == 404
+        else:
+            deleted = False
+        result.passed = put_status == 200 and readback.json().get("content") == updated_content and deleted
+        if not result.passed:
+            result.note = f"Update HTTP {put_status}, delete HTTP {delete_status}, deleted readback {deleted}"
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        result.note = f"Canvas round trip failed: {type(exc).__name__}"
         result.passed = False
-        result.samples_ms.append((time.perf_counter() - t0) * 1000)
+    finally:
+        elapsed = (time.perf_counter() - t0) * 1000
+        if result.passed:
+            result.samples_ms.append(elapsed)
+        if canvas_id is not None:
+            try:
+                client.canvas_delete(canvas_id)
+            except httpx.RequestError:
+                result.note += "; cleanup request failed"
     result.check_target()
     report.results.append(result)
 
     # Canvas list latency
     list_result = BenchResult(name="canvas_list", category="canvas", target_ms=200.0)
-    for _ in range(5):
-        t0 = time.perf_counter()
-        client.canvas_list()
-        list_result.samples_ms.append((time.perf_counter() - t0) * 1000)
-    list_result.check_target()
+    record_latency(client.canvas_list, list_result, 5)
     report.results.append(list_result)
 
 
@@ -352,7 +400,7 @@ def render_markdown(report: BenchReport) -> str:
         f"- **Instance:** `{report.base_url}`",
         f"- **Run:** {report.started_at}",
         f"- **Auth:** {'OK' if report.auth_ok else 'FAILED (ran unauthenticated where possible)'}",
-        f"- **Overall:** {'PASS' if report.all_passed else 'SOME TARGETS MISSED'}",
+        f"- **Overall:** {'PASS' if report.all_passed else 'ONE OR MORE CHECKS FAILED'}",
         "",
     ]
     if report.notes:
@@ -428,6 +476,7 @@ def main() -> int:
     parser.add_argument("--format", choices=["text", "markdown", "json"], default="text")
     parser.add_argument("--write", action="store_true", help="Write results to benchmarks/RESULTS.md")
     parser.add_argument("--strict", action="store_true", help="Exit non-zero if any target is missed")
+    parser.add_argument("--skip-chat", action="store_true", help="Do not call the configured generative model")
     args = parser.parse_args()
 
     client = AtomClient(args.url)
@@ -437,8 +486,10 @@ def main() -> int:
     try:
         h = client.health()
         report.notes.append(f"Health check responded: {h}")
-    except httpx.ConnectError:
-        print(f"ERROR: could not connect to {args.url}. Is Atom running?", file=sys.stderr)
+    except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+        client.close()
+        reason = f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+        print(f"ERROR: health check failed ({reason})", file=sys.stderr)
         print("  Start it with: scripts/dev.sh", file=sys.stderr)
         return 1
 
@@ -458,7 +509,8 @@ def main() -> int:
     bench_routing_accuracy(client, report)
     bench_formula_evaluation(client, report)
     bench_canvas_crud(client, report)
-    bench_chat_latency(client, report)
+    if not args.skip_chat:
+        bench_chat_latency(client, report)
     client.close()
 
     # Output
