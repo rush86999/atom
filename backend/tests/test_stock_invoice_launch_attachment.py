@@ -133,7 +133,8 @@ async def test_stock_invoice_attaches_once_after_transactional_review(
         assert pending_receipt.status_code == 200, pending_receipt.text
         assert pending_receipt.json()["status"] == "PENDING"
         assert pending_receipt.json()["run_id"] is None
-        assert (await read_receipt(esm.INVOICE_LAUNCH_WORKFLOW_ID)).status_code == 404
+        for surface in ("status", "results"):
+            assert (await read_receipt(esm.INVOICE_LAUNCH_WORKFLOW_ID, surface)).status_code == 404
 
         async def attach(material):
             with factory() as db:

@@ -606,10 +606,7 @@ async def get_execution_status(
 
     row = (
         db.query(WorkflowExecution)
-        .filter(
-            (WorkflowExecution.execution_id == execution_id)
-            | (WorkflowExecution.workflow_id == execution_id)
-        )
+        .filter(_execution_lookup_filter(execution_id))
         .filter(_execution_access_filter(current_user))
         .order_by(WorkflowExecution.created_at.desc())
         .first()
@@ -941,6 +938,17 @@ def _project_normal_execution_results(row: Any):
     return steps, (outputs or None)
 
 
+def _execution_lookup_filter(execution_id: str):
+    """Allow workflow aliases for ordinary executions only."""
+    from core.execution_state_manager import INVOICE_LAUNCH_WORKFLOW_ID
+    from core.models import WorkflowExecution
+
+    exact = WorkflowExecution.execution_id == execution_id
+    if execution_id == INVOICE_LAUNCH_WORKFLOW_ID:
+        return exact
+    return exact | (WorkflowExecution.workflow_id == execution_id)
+
+
 def _execution_access_filter(current_user: User):
     """R89: scope execution reads to their owner (or the caller's tenant for
     legacy unattributed rows).
@@ -999,10 +1007,7 @@ async def get_execution_results(
 
     row = (
         db.query(WorkflowExecution)
-        .filter(
-            (WorkflowExecution.execution_id == execution_id)
-            | (WorkflowExecution.workflow_id == execution_id)
-        )
+        .filter(_execution_lookup_filter(execution_id))
         .filter(_execution_access_filter(current_user))
         .order_by(WorkflowExecution.created_at.desc())
         .first()
