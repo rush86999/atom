@@ -90,7 +90,7 @@ schemas, result and lifecycle material participate in the target claim. A later
 role/source change cannot be certified by an earlier dependency grant.
 
 ```mermaid
-flowchart LR
+flowchart TD
   P[Authenticated principal] --> G[Current User, Canvas and both Agent claims]
   G --> I[Create pending handoff]
   G --> C[Transition: claim exact prior handoff state]
@@ -160,7 +160,7 @@ The primary SQL decision and model-derived follow-through have different proof
 boundaries. This diagram describes the bounded contract above:
 
 ```mermaid
-flowchart LR
+flowchart TD
   R[Authenticated request and original operation] --> A[Current User and Canvas or Agent scope]
   A --> C[Claim exact authority, source and prior material]
   C --> T[SQL target, audit and sealed original receipt]
@@ -171,8 +171,8 @@ flowchart LR
   F --> D[Original dispatch admission and marker]
   D --> M[Model distillation when eligible and enabled]
   D --> L[Local fallback or skipped distillation]
-  M --> L
-  M --> J[Conditional learning journal and sealed child proof]
+  M -->|Fallback or skipped| L
+  M -->|Distilled lesson| J[Conditional learning journal and sealed child proof]
   L --> J
 ```
 
