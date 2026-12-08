@@ -1,5 +1,16 @@
 # Atom takeover handoff — December 5, 2026
 
+## December 8 active checkpoints
+
+| Remaining work | Next checkpoint | Evidence needed |
+| --- | --- | --- |
+| Documentation and benchmark PRs | Follow #1303 and #1304 through their current runs. After either merges, recompute the reviewed integration tree for the other. | Seventeen trusted checks on each reviewed head, with the merged tree and parent verified. |
+| Sustained assignment workload | [Run 48022818935](https://github.com/rush86999/atom/actions/runs/48022818935) began the timed workload at 08:49:57 UTC. The earliest workload end is 09:49:57 UTC December 8, followed by replay and artifact upload. | Exact source receipt, at least 3,600 seconds, three distinct app processes, matching assignment and scoped-episode counts, and fresh replay without duplicates. |
+| Automatic Outlook replies | Reuse the verified manual-send/reply record. Schedule one controlled synthetic automatic-intake check after the owner approves a callback-only HTTPS URL or ingress and source enrollment. | A live signed Graph notification wakes the original assignment and redelivery produces no duplicate effect. |
+| Held-out model competence and graduation | Check the registered workbook within one business day of receipt. Target the registered campaign within two business days when the entitled model route is available. Freeze evaluation criteria before the run. | Exact registered input and independent score, plus same-agent promotion, scoped autonomy and domain exception evidence. |
+| Operations and performance | Review the disposable topology and recovery thresholds at the December 9 checkpoint. Current SQL restore, signed loopback, scheduler handoff and read-only latency are already recorded below. | Representative signed requests through the shipped frontend and distinct workers, bounded recovery during dispatch, agreed load and failover thresholds, and fresh reproducible measurements. |
+| Web release scope and mobile | Obtain the product profile decision at the December 9 checkpoint. Prioritize accepted web journeys before mobile. | An agreed web capability matrix, evidence for each enabled journey, and a separate mobile verification plan. |
+
 ## Blocker resolution timeline
 
 Dates are Toronto time. These are targets for the next decision or verification, with external prerequisites shown explicitly.
