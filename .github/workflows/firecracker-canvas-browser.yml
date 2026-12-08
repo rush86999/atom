@@ -69,6 +69,7 @@ jobs:
           sudo -n setpriv --reuid "$(id -u)" --regid "$(id -g)" \
             --groups "$(getent group kvm | cut -d: -f3)" --no-new-privs -- env \
             PATH="$assets/bin:$PATH" PYTHONPATH="$PWD" \
+            HOME="$HOME" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/atom-playwright" \
             FIRECRACKER_KERNEL_IMAGE="$assets/vmlinux" \
             FIRECRACKER_ROOTFS_TEMPLATE="$assets/miniapp-base.ext4" python3 - <<'PY'
           import asyncio
@@ -111,6 +112,8 @@ jobs:
         working-directory: frontend-nextjs
         run: npm ci --no-audit --no-fund
       - name: Install the Chromium browser test runtime
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/atom-playwright
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
@@ -122,6 +125,7 @@ jobs:
           sudo -n setpriv --reuid "$(id -u)" --regid "$(id -g)" \
             --groups "$(getent group kvm | cut -d: -f3)" --no-new-privs -- env \
             PATH="$assets/bin:$PATH" PYTHONPATH="$PWD" \
+            HOME="$HOME" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/atom-playwright" \
             FIRECRACKER_KERNEL_IMAGE="$assets/vmlinux" \
             FIRECRACKER_ROOTFS_TEMPLATE="$assets/miniapp-base.ext4" \
             ATOM_REAL_FIRECRACKER_RESTART=1 "$(command -v python)" -m pytest \
