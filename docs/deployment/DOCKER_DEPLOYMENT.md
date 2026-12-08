@@ -67,8 +67,10 @@ copy.
 The [Compose recovery evidence](../acceptance/evidence/compose_fresh_volume_restore_20261206/README.md) covers a clean shutdown,
 offline archives and restored-volume comparison for both profiles. Both
 restored apps returned the original account through API and browser sign-in
-and retained application and scheduler files. A production rollout needs
-separate verification on its own storage and deployment topology.
+and retained application and scheduler files. The Compose persistence
+workflow now starts the production frontend too and completes browser sign-in
+after container recreation on disposable volumes. A production rollout still
+needs separate verification on its own storage and deployment topology.
 
 ---
 

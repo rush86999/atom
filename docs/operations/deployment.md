@@ -33,6 +33,8 @@ This guide covers deploying the Atom platform to production using Docker Compose
    #   JWT_SECRET_KEY remains a documented compatibility fallback when SECRET_KEY is unset.
    # - BYOK_ENCRYPTION_KEY (openssl rand -hex 32)
    # - NEXTAUTH_SECRET (openssl rand -hex 32; runtime web auth secret)
+   # - NEXT_PUBLIC_API_URL=http://localhost:8001 for the same-host Compose example
+   # - NEXT_PUBLIC_ALLOW_LOOPBACK=1 for a same-host browser; leave it 0 for a remote browser
    # - AI provider keys (optional — LLM features disabled without; add via Settings > AI or .env)
    ```
 
@@ -126,6 +128,12 @@ This guide covers deploying the Atom platform to production using Docker Compose
    ```bash
    docker compose --project-directory . -f infra/docker-compose.prod.yml up -d
    ```
+
+   For the same-host example, `.env` must contain
+   `NEXT_PUBLIC_ALLOW_LOOPBACK=1` before this step; the production build
+   intentionally refuses the default loopback browser origin otherwise. For a
+   remote browser, leave it at `0` and set the public frontend and backend
+   origins as described above.
 
 5. **Access the application**:
    - Frontend: http://localhost:3000
