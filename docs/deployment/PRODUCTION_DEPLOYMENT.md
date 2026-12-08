@@ -1,6 +1,14 @@
-# 🚀 Atom Production Deployment Guide
+# Atom production deployment reference
 
-## ✅ Live Status: PRODUCTION READY
+## Current qualification
+
+The [app goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md) tracks production readiness. A controlled PostgreSQL exercise verified cutover and failback with two API processes. [The retained result](../acceptance/evidence/postgres_standby_promotion_20261206/application-controlled-failback.json) records the checks and cleanup. Production ingress, live provider delivery, and recovery in the intended deployment topology remain open.
+
+The repository includes a [DigitalOcean single-app example](../../deploy/digitalocean/app.yaml) and a [Docker Compose example](../../infra/docker-compose.prod.yml). Use the environment's approved deployment configuration and recovery objectives for a production exercise.
+
+## Historical Fly.io deployment notes
+
+The commands and status entries below describe the earlier Fly.io setup. Verify them against the approved environment before use.
 
 ### 🔧 Current State
 - **Architecture**: AWS Fly.io + Docker multi-service
