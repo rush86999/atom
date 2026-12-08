@@ -38,14 +38,21 @@ tracks which steps have been demonstrated and what still needs verification.
    output evidence and request a scoped capability qualification review. A
    current authorized reviewer decides it in the ordinary Approvals queue.
    Historical statistics and a legacy exam pass are not a qualification.
-5. **Apply an authorized promotion.** The public promotion route requires a
-   current supervisor-grade reviewer, checks the reviewed agent, experience
-   readiness and the qualification receipt (or an explicit current owner
-   exception), then records the decision. Refresh the authoritative result
-   before relying on the new status.
+5. **Apply an authorized promotion.** The episode-based graduation route checks
+   reviewer authority, the reviewed agent and scoped experience readiness. The
+   shared capability policy can require a current qualification receipt or an
+   applicable owner exception. Refresh the authoritative result before relying
+   on the new status.
 6. **Continue oversight.** Corrections and regressions can restrict capability
    maturity. More autonomy does not remove data access checks, action policy,
    budgets, required human checkpoints or execution boundaries.
+
+The diagram follows episode-based graduation. The separate manual
+`POST /api/agents/{agent_id}/promote` route can request Autonomous status
+without running the episode-readiness calculation. It still checks current
+management authority, agent scope and the shared qualification policy. An
+owner exception permits progression within its defined scope and records no
+capability qualification.
 
 ```mermaid
 flowchart TD
@@ -54,8 +61,9 @@ flowchart TD
     C --> D[Verify scoped experience readiness]
     C --> E[Select actual task and output evidence]
     E --> F[Authorized qualification review]
-    F -->|Current passed receipt| G[Require readiness and receipt or exception]
+    F -->|Current passed receipt| G[Require readiness and satisfy qualification policy]
     O[Applicable explicit owner policy exception] --> G
+    P[Owner policy does not require this tier's qualification] --> G
     D -->|Ready| G
     G --> S[Supervisor-authorized promotion decision]
     S -->|Promoted| H[Governed work at the new maturity]
