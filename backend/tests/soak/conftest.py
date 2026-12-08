@@ -51,7 +51,7 @@ def memory_monitor() -> Dict[str, Any]:
 
 
 @pytest.fixture
-def enable_gc_control() -> Dict[str, Any]:
+def enable_gc_control():
     """
     Fixture enabling garbage collection control for leak detection.
 
@@ -68,13 +68,12 @@ def enable_gc_control() -> Dict[str, Any]:
             enable_gc_control["collect"]()  # Force GC
             # Check memory usage after GC
     """
-    # Enable GC debug stats to track collection cycles
-    gc.set_debug(gc.DEBUG_STATS)
-
-    return {
-        "collect": lambda: gc.collect(),
-        "stats_enabled": True
-    }
+    previous_debug = gc.get_debug()
+    gc.set_debug(previous_debug | gc.DEBUG_STATS)
+    try:
+        yield {"collect": gc.collect, "stats_enabled": True}
+    finally:
+        gc.set_debug(previous_debug)
 
 
 @pytest.fixture
