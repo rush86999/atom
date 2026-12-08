@@ -47,6 +47,35 @@ enrollment reports a registered source before binding a reply. An OAuth
 success page confirms the sign-in flow reached its redirect. Enrollment and
 callback delivery have their own readbacks.
 
+## Follow a reply through Atom
+
+```mermaid
+sequenceDiagram
+    participant Owner
+    participant Assignment
+    participant Graph as Microsoft Graph
+    participant Intake as Atom reply intake
+    Owner->>Assignment: Bind an enrolled mailbox, sender and deadline
+    Owner->>Graph: Send the request with its reply marker
+    Graph->>Intake: Notify Atom of a new message
+    Intake->>Intake: Verify registration, client state and subscription
+    Intake->>Graph: Read the subscription and message
+    Graph-->>Intake: Return message evidence
+    Intake->>Intake: Store verified observation and match the bound wait
+    alt First eligible answer
+        Intake->>Assignment: Resume the original assignment with the answer
+    else Already applied
+        Intake-->>Graph: Acknowledge without a second resumption
+    else Reply fails the wait match
+        Intake-->>Graph: Acknowledge without satisfying the wait
+    end
+```
+
+Subscription validation happens separately during enrollment. If Atom cannot
+read or persist provider evidence, the callback returns an error so delivery
+can be retried. When a notification is replayed, Atom can reuse its stored
+observation.
+
 ## Recover and check the result
 
 If setup reports that it could not confirm the response, use **Retry reply
