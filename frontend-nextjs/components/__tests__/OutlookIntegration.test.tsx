@@ -385,6 +385,11 @@ describe('OutlookIntegration Component', () => {
 
       renderWithProviders(<OutlookIntegration />);
 
+      // The profile only loads after connection-status reports Outlook
+      // connected, so wait for it before interacting with the loaded view.
+      await waitFor(() => {
+        expect(screen.getByText('Rushi Parikh')).toBeInTheDocument();
+      });
       await waitFor(() => {
         expect(screen.getByText('No emails found')).toBeInTheDocument();
       });
@@ -399,7 +404,19 @@ describe('OutlookIntegration Component', () => {
       // click elements it deems hidden (offsetParent null) even with force,
       // and in full-file runs the empty-state button can report hidden.
       fireEvent.click(btn);
-      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      const dialog = await screen.findByRole('dialog');
+      expect(
+        within(dialog).getByRole('heading', { name: /compose new email/i })
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByPlaceholderText('recipient@example.com')
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByPlaceholderText('Email subject')
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByPlaceholderText('Email content')
+      ).toBeInTheDocument();
     });
   });
 
