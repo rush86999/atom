@@ -411,7 +411,17 @@ async def update_template_endpoint(
                     "parameters": step.get("parameters", []),
                     "depends_on": step.get("depends_on", []),
                     "condition": step.get("condition"),
-                    # Add other fields as needed
+                    # Preserve explicitly supplied declared fields without
+                    # adding absent keys: older PUT payloads stay byte-for-
+                    # byte compatible for operation replay/idempotency.
+                    **{
+                        field: step[field]
+                        for field in (
+                            "service", "action", "estimated_duration",
+                            "is_optional", "retry_config",
+                        )
+                        if field in step
+                    },
                  })
             updates["steps"] = processed_steps
 

@@ -176,7 +176,8 @@ def test_create_template_with_audit_and_no_raw_content(env, caplog):
 
 
 def test_create_persists_declared_step_fields(env):
-    response = env.client(env.actors["lead-1"]).post(
+    client = env.client(env.actors["lead-1"])
+    response = client.post(
         "/api/workflow-templates/?operation_id=create-step-fields",
         json={
             "name": "Declared Step Fields",
@@ -210,8 +211,9 @@ def test_create_persists_declared_step_fields(env):
             ],
         })
     assert response.status_code == 200, response.text
+    template_id = response.json()["template_id"]
 
-    steps = _payload(env, response.json()["template_id"])["steps"]
+    steps = _payload(env, template_id)["steps"]
     assert [step["step_id"] for step in steps] == ["prepare", "deliver"]
     prepare, deliver = steps
     assert prepare["service"] == "ai"
@@ -223,6 +225,51 @@ def test_create_persists_declared_step_fields(env):
     assert prepare["parameters"][0]["name"] == "prompt"
     assert prepare["parameters"][0]["options"] == ["brief", "detailed"]
     assert "unexpected" not in prepare
+    assert deliver["depends_on"] == ["prepare"]
+    assert deliver["parameters"] == {"mode": "safe"}
+
+    update = client.put(
+        f"/api/workflow-templates/{template_id}?operation_id=update-step-fields",
+        json={
+            "steps": [
+                {
+                    "id": "prepare",
+                    "name": "Prepare",
+                    "step_type": "action",
+                    "service": "ai",
+                    "action": "summarize",
+                    "parameters": [{
+                        "name": "prompt",
+                        "options": ["brief", "detailed"],
+                    }],
+                    "condition": "inputs.enabled == true",
+                    "estimated_duration": 30,
+                    "is_optional": True,
+                    "retry_config": {"max_attempts": 2},
+                },
+                {
+                    "step_id": "deliver",
+                    "name": "Deliver Updated",
+                    "parameters": {"mode": "safe"},
+                    "depends_on": ["prepare"],
+                },
+            ],
+        })
+    assert update.status_code == 200, update.text
+
+    steps = _payload(env, template_id)["steps"]
+    assert [step["step_id"] for step in steps] == ["prepare", "deliver"]
+    prepare, deliver = steps
+    assert prepare["name"] == "Prepare"
+    assert prepare["service"] == "ai"
+    assert prepare["action"] == "summarize"
+    assert prepare["condition"] == "inputs.enabled == true"
+    assert prepare["is_optional"] is True
+    assert prepare["estimated_duration"] == 30
+    assert prepare["retry_config"] == {"max_attempts": 2}
+    assert prepare["parameters"][0]["name"] == "prompt"
+    assert prepare["parameters"][0]["options"] == ["brief", "detailed"]
+    assert deliver["name"] == "Deliver Updated"
     assert deliver["depends_on"] == ["prepare"]
     assert deliver["parameters"] == {"mode": "safe"}
 
