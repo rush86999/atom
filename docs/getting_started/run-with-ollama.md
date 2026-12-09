@@ -122,6 +122,18 @@ controls to inspect availability. Discovery and user-entered capability labels
 are not themselves task-quality or compatibility qualifications. Current
 routing policy, context limits and actual capability evidence still apply.
 
+**Troubleshooting a context-window refusal.** Atom uses
+`OLLAMA_CONTEXT_WINDOW` to declare the available context of an automatically
+discovered Ollama route. It defaults to 8,192 tokens. This setting describes
+capacity to Atom's router. Configure Ollama's runtime capacity separately.
+
+If Atom refuses a healthy route before inference, compare its context requirement
+with the context reported for the loaded model by `ollama ps`. In a controlled
+workflow-blueprint run, Atom required 16,000 tokens and the loaded model reported
+32,768. Setting `OLLAMA_CONTEXT_WINDOW=16384` on the Atom backend admitted that
+run. Use a value the loaded runtime supports or choose a model and runtime that
+meet the workload's requirements. Other routing criteria still apply.
+
 ## 4. Verify an authorized request
 
 Use a small known-input task through the supported UI after the operator has
