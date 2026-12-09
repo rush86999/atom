@@ -120,6 +120,14 @@ def main():
         'scope': 'Current-source single-database logical SQL recovery and canonical authenticated API readback in controlled test mode',
         'app_complete': False, 'public_readbacks': [], 'process_pids': []}
     pitr = os.environ.get('ATOM_RESTORE_PITR_PROBE') == '1'
+    failback = os.environ.get('ATOM_RESTORE_FAILBACK_PROBE') == '1'
+    promotion = failback or os.environ.get('ATOM_RESTORE_PROMOTION_PROBE') == '1'
+    reconnect = failback or os.environ.get('ATOM_RESTORE_RECONNECT_PROBE') == '1'
+    require(not reconnect or promotion, 'Live reconnection requires standby promotion')
+    database_endpoint = None
+    endpoint_thread = None
+    require(not promotion or not (pitr or office_probe or vector_probe),
+            'Run standby promotion separately')
     container = None
     host_port = None
     run_id, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
@@ -505,19 +513,247 @@ def main():
                   'restored_distinct_data_directory': True},
         )
 
+    def start_database_endpoint(target_port):
+        import select
+        import socketserver
+        import threading
+
+        class Relay(socketserver.BaseRequestHandler):
+            def handle(self):
+                try:
+                    with socket.create_connection(('127.0.0.1', self.server.target_port), timeout=3) as upstream:
+                        upstream.settimeout(None)
+                        pair = {self.request: upstream, upstream: self.request}
+                        while True:
+                            readable, _, _ = select.select(list(pair), [], [], 30)
+                            for source in readable:
+                                payload = source.recv(65536)
+                                if not payload:
+                                    return
+                                pair[source].sendall(payload)
+                except OSError:
+                    return
+
+        server = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Relay)
+        server.daemon_threads = True
+        server.target_port = target_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread
+
+    def qualify_promotion(info, principal, canvas_path, expected):
+        global STAGE
+        nonlocal host_port
+        original_primary_port = host_port
+        interval_marks = {}
+        def inside(*args, timeout=90):
+            return subprocess.check_output(
+                ['docker', 'exec', '--user', 'postgres', container, *args], timeout=timeout,
+            ).decode().strip()
+        def standby_sql(statement):
+            return inside('psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-p', '5433',
+                          '-d', SOURCE, '-c', statement)
+
+        mappings = info['NetworkSettings']['Ports']['5433/tcp']
+        require(len(mappings) == 1 and mappings[0]['HostIp'] == '127.0.0.1',
+                'Standby must bind only loopback on the runner')
+        promoted_port = int(mappings[0]['HostPort'])
+        require(1024 <= promoted_port <= 65535 and promoted_port != host_port,
+                'Standby port must be distinct')
+        STAGE = 'promotion_streaming_backup'
+        inside('pg_basebackup', '-U', 'postgres', '-D', '/pitr/standby',
+               '-R', '-Xs', '-c', 'fast', timeout=180)
+        STAGE = 'promotion_standby_start'
+        inside('pg_ctl', '-D', '/pitr/standby', '-l', '/pitr/standby.log',
+               '-o', '-h 0.0.0.0 -p 5433', '-w', 'start')
+        require(standby_sql('SELECT pg_is_in_recovery()') == 't', 'Standby is not in recovery')
+        STAGE = 'promotion_wal_replay'
+        marker = sql(SOURCE, 'SELECT pg_current_wal_flush_lsn();').strip()
+        require(bool(re.fullmatch(r'[0-9A-F]+/[0-9A-F]+', marker)), 'Invalid WAL position')
+        for _ in range(60):
+            if standby_sql(f"SELECT pg_last_wal_replay_lsn() >= '{marker}'::pg_lsn") == 't':
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('Standby WAL replay deadline')
+
+        source_app = app if reconnect else None
+        if reconnect:
+            require(source_app is not None and source_app.poll() is None, 'Source API stopped early')
+        STAGE = 'promotion_primary_loss'
+        interval_marks['promotion_primary_loss_started'] = time.monotonic()
+        inside('pg_ctl', '-D', '/var/lib/postgresql/data', '-m', 'immediate', '-w', 'stop')
+        primary = subprocess.run(
+            ['docker', 'exec', container, 'pg_isready', '-h', '127.0.0.1', '-p', '5432'],
+            capture_output=True, timeout=10,
+        )
+        require(primary.returncode == 2, 'Original primary still responds or probe failed')
+        inside('pg_ctl', '-D', '/pitr/standby', '-w', 'promote')
+        require(standby_sql('SELECT pg_is_in_recovery()') == 'f', 'Standby promotion failed')
+        if reconnect:
+            STAGE = 'promotion_switch_stable_endpoint'
+            require(database_endpoint is not None, 'Stable endpoint is missing')
+            database_endpoint.target_port = promoted_port
+        host_port = promoted_port
+
+        STAGE = 'promotion_application_cutover'
+        if reconnect:
+            require(app is source_app and app.poll() is None, 'Source API restarted during promotion')
+        else:
+            start(SOURCE, 'promoted-api-writer')
+        token = login()
+        require(scope(token) == principal, 'Principal changed after promotion')
+        require(http('GET', canvas_path)[0] in (401, 403), 'Unauthenticated Canvas read succeeded')
+        require(ok('GET', canvas_path, token=token) == expected, 'Pre-loss Canvas changed')
+        interval_marks['promotion_first_authenticated_read_confirmed'] = time.monotonic()
+        created = ok('POST', '/api/canvas',
+                     {'title': 'Created after promotion', 'canvas_type': 'document'}, token=token)
+        new_path = '/api/canvas/' + created['canvas_id']
+        require(new_path != canvas_path, 'New Canvas identity was reused')
+        material = ok('GET', new_path, token=token)
+        if reconnect:
+            require(app is source_app and app.poll() is None, 'Source API stopped after cutover')
+        returned_path = returned_material = None
+        if reconnect:
+            STAGE = 'failback_reseed_original_endpoint'
+            interval_marks['failback_reseed_started'] = time.monotonic()
+            def return_sql(statement):
+                return inside('psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-p', '5432',
+                              '-d', SOURCE, '-c', statement)
+
+            recovery_dir = '/pitr/return-standby'
+            inside('pg_basebackup', '-p', '5433', '-U', 'postgres', '-D', recovery_dir,
+                   '-R', '-Xs', '-c', 'fast', timeout=180)
+            inside('pg_ctl', '-D', recovery_dir, '-l', '/pitr/return.log',
+                   '-o', '-h 0.0.0.0 -p 5432', '-w', 'start')
+            require(return_sql('SELECT pg_is_in_recovery()') == 't',
+                    'Return endpoint is not a standby')
+            STAGE = 'failback_wal_replay'
+            return_marker = standby_sql('SELECT pg_current_wal_flush_lsn()')
+            require(bool(re.fullmatch(r'[0-9A-F]+/[0-9A-F]+', return_marker)),
+                    'Invalid failback WAL position')
+            for _ in range(60):
+                replayed = return_sql(f"SELECT pg_last_wal_replay_lsn() >= '{return_marker}'::pg_lsn")
+                if replayed.strip() == 't':
+                    break
+                time.sleep(1)
+            else:
+                raise RuntimeError('Return standby WAL replay deadline')
+            STAGE = 'failback_switch_stable_endpoint'
+            inside('pg_ctl', '-D', '/pitr/standby', '-m', 'fast', '-w', 'stop')
+            prior_writer = subprocess.run(
+                ['docker', 'exec', container, 'pg_isready', '-h', '127.0.0.1', '-p', '5433'],
+                capture_output=True, timeout=10,
+            )
+            require(prior_writer.returncode == 2, 'Previous writer still responds or probe failed')
+            inside('pg_ctl', '-D', recovery_dir, '-w', 'promote')
+            require(return_sql('SELECT pg_is_in_recovery()') == 'f',
+                    'Return standby promotion failed')
+            database_endpoint.target_port = original_primary_port
+            host_port = original_primary_port
+            STAGE = 'failback_running_application_read'
+            token = login()
+            require(scope(token) == principal, 'Principal changed after failback')
+            require(ok('GET', canvas_path, token=token) == expected, 'Failback lost original Canvas')
+            interval_marks['failback_first_authenticated_read_confirmed'] = time.monotonic()
+            require(ok('GET', new_path, token=token) == material, 'Failback lost post-promotion Canvas')
+            returned = ok('POST', '/api/canvas',
+                          {'title': 'Created after failback', 'canvas_type': 'document'}, token=token)
+            returned_path = '/api/canvas/' + returned['canvas_id']
+            require(returned_path not in (canvas_path, new_path), 'Failback reused Canvas identity')
+            returned_material = ok('GET', returned_path, token=token)
+            require(app is source_app and app.poll() is None, 'Source API restarted during failback')
+        stop()
+        STAGE = 'promotion_fresh_application_read'
+        start(SOURCE, 'promoted-api-reader')
+        token = login()
+        require(scope(token) == principal, 'Fresh reader principal changed')
+        require(ok('GET', canvas_path, token=token) == expected, 'Fresh reader lost pre-loss Canvas')
+        require(ok('GET', new_path, token=token) == material, 'Fresh reader lost post-promotion write')
+        if returned_path is not None:
+            require(ok('GET', returned_path, token=token) == returned_material,
+                    'Fresh reader lost post-failback write')
+            report['controlled_failback'] = {
+                'return_standby_reseeded': True,
+                'replay_barrier_reached': True,
+                'prior_writer_stopped': True,
+                'return_standby_promoted': True,
+                'original_api_process_reconnected': True,
+                'all_three_canvas_records_survived': True,
+            }
+        stop()
+        require(len(set(report['process_pids'])) == (2 if reconnect else 3),
+                'Unexpected number of API processes')
+        loads = [json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
+        require(set(report['process_pids']).issubset({row['pid'] for row in loads}),
+                'Guard-load PID proof missing')
+        intervals = {}
+        if ('promotion_primary_loss_started' in interval_marks
+                and 'promotion_first_authenticated_read_confirmed' in interval_marks):
+            intervals['promotion_primary_loss_to_first_authenticated_read'] = round(
+                interval_marks['promotion_first_authenticated_read_confirmed']
+                - interval_marks['promotion_primary_loss_started'], 3)
+        if reconnect and ('failback_reseed_started' in interval_marks
+                and 'failback_first_authenticated_read_confirmed' in interval_marks):
+            intervals['failback_reseed_to_first_authenticated_read'] = round(
+                interval_marks['failback_first_authenticated_read_confirmed']
+                - interval_marks['failback_reseed_started'], 3)
+        report['controlled_service_recovery'] = {
+            'clock': 'time.monotonic',
+            'unit': 'seconds',
+            'intervals': intervals,
+            'boundaries': {
+                'promotion_primary_loss_to_first_authenticated_read': [
+                    'promotion_primary_loss_started', 'promotion_first_authenticated_read_confirmed'],
+                'failback_reseed_to_first_authenticated_read': [
+                    'failback_reseed_started', 'failback_first_authenticated_read_confirmed'],
+            },
+            'caveat': 'Observed controlled disposable-loopback qualification only; not production RTO or RPO.',
+        }
+        report.update(
+            phase='passed', scope='Controlled manual PostgreSQL promotion and Atom restart on the promoted database',
+            executed_source=executed_source,
+            standby_promotion={
+                'replay_barrier_reached': True, 'primary_stopped': True, 'standby_promoted': True,
+                'same_principal': True, 'authenticated_canvas_preserved': True,
+                'new_canvas_survives_fresh_api_process': True,
+            },
+        )
+
+        if reconnect:
+            report['scope'] = 'Controlled manual PostgreSQL promotion and failback with a running Atom API'
+            report['standby_promotion']['original_api_process_reconnected'] = True
+            report['standby_promotion']['stable_loopback_endpoint_switched'] = True
+        report['diagnostic'] = ('controlled_manual_database_failback' if reconnect
+                                else 'controlled_manual_database_promotion')
+        report['limits'] = [
+            'Controlled disposable loopback ' + ('failback' if reconnect else 'promotion')
+            + ' qualification; not ordinary production operation.',
+            'Recorded monotonic intervals are observed diagnostic durations only; they are not production RTO or RPO.',
+            'Synthetic qualification data only; no user data, credentials, external services, or real failover targets are used.',
+            'Single container and short-lived test window; no soak, multiworker, or kernel-wide egress proof.',
+        ]
+
     port = 0
     try:
         STAGE='owned_container_creation'
         existing = subprocess.check_output(['docker','ps','-a','--filter','name=^/'+owned_name+'$','--format','{{.ID}}'],text=True).strip()
         require(not existing, 'Refuse an existing container name')
         pitr_mounts = ['--tmpfs', '/pitr:rw,nosuid,size=536870912',
-                       '--publish', '127.0.0.1::5433'] if pitr else []
+                       '--publish', '127.0.0.1::5433'] if (pitr or promotion) else []
         pitr_config = ['-c', 'archive_mode=on', '-c', 'wal_level=replica',
                        '-c', "archive_command=test ! -f /pitr/wal/%f && cp %p /pitr/wal/%f"] if pitr else []
+        database_command = ['postgres:15', *pitr_config]
+        if promotion:
+            # Keep the disposable container alive when its primary stops.
+            database_command = [
+                '--entrypoint', 'bash', 'postgres:15', '-c',
+                'docker-entrypoint.sh postgres & wait || true; exec sleep infinity',
+            ]
         created = subprocess.run(['docker','run','--detach','--rm','--name',owned_name,
             '--label','atom.restore.run='+run_id,'--label','atom.restore.source='+executed_source,
             '--memory=512m','--cpus=1','--tmpfs','/var/lib/postgresql/data:rw,nosuid,size=268435456','--publish','127.0.0.1::5432',
-            *pitr_mounts,'--env','POSTGRES_PASSWORD','--env','POSTGRES_DB='+SOURCE,'postgres:15',*pitr_config],
+            *pitr_mounts,'--env','POSTGRES_PASSWORD','--env','POSTGRES_DB='+SOURCE,*database_command],
             env=dict(os.environ,POSTGRES_PASSWORD=database_password),capture_output=True,text=True,timeout=180)
         require(created.returncode==0, 'Owned container creation refused')
         container=created.stdout.strip()
@@ -545,7 +781,13 @@ def main():
             result=subprocess.run([sys.executable,'-c',CHILD_GUARD + "import runpy; runpy.run_path('scripts/initialize_postgres.py', run_name='__main__')"],cwd=ROOT/'backend',env=environment(SOURCE),stdout=handle,stderr=subprocess.STDOUT,timeout=180)
         require(result.returncode==0,'Existing fresh initializer refused')
         STAGE='canonical_source_setup'
+        if reconnect:
+            database_endpoint, endpoint_thread = start_database_endpoint(host_port)
+            primary_host_port = host_port
+            host_port = database_endpoint.server_address[1]
         start(SOURCE,'source-api')
+        if reconnect:
+            host_port = primary_host_port
         registered=ok('POST','/api/auth/register',{'email':email,'password':password,'first_name':'Restore','last_name':'Fixture'})
         token=registered['access_token'];principal=scope(token)
         require(all(principal.get(k) for k in ['id','workspace_id','tenant_id']),'Canonical principal scope incomplete')
@@ -587,7 +829,12 @@ def main():
             require(Path(workspace).name == workspace and workspace not in ('.', '..'),
                     'Unexpected workspace identifier')
             vector_dir = world / 'lance' / workspace
-        stop();token=None
+        if not reconnect:
+            stop()
+        token = None
+        if promotion:
+            qualify_promotion(info, principal, '/api/canvas/' + canvas_id, source_canvas)
+            return
         if pitr:
             qualify_pitr(info, principal, source_identity)
             print(json.dumps({'phase': report['phase'], 'source_prefix': report['source_prefix'],
@@ -724,6 +971,10 @@ def main():
             limits=['Controlled existing startup test gate; not ordinary production boot or browser proof.','Python socket guard plus explicit loopback PostgreSQL; not kernel-wide egress qualification.','Only the recorded SQL and optional single office file are covered; other files and vector workloads, roles/ACLs/extensions/PITR/container restart/multiworker/soak remain outside this run.','Synthetic archive remains private on disposable runner; no user backup was read.'])
     finally:
         stop()
+        if database_endpoint is not None:
+            database_endpoint.shutdown()
+            database_endpoint.server_close()
+            endpoint_thread.join(timeout=5)
         cleanup_ok = True
         if container:
             checked=subprocess.run(['docker','inspect',container],capture_output=True,text=True,timeout=15)
@@ -752,7 +1003,15 @@ def main():
             text=log.read_text(errors='replace')
             diagnostics.append({'log':log.name,'bytes':log.stat().st_size,
                 'traceback_frames':re.findall(r'^\s*File "([^"\n]+)", line (\d+), in ([^\n]+)',text,re.M),
-                'exception_types':re.findall(r'^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Violation)):',text,re.M)})
+                'exception_types':re.findall(r'^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Violation)):',text,re.M),
+                **({'connection_error_markers': {label: phrase in text.lower() for label, phrase in (
+                    ('connection_refused', 'connection refused'),
+                    ('closed_unexpectedly', 'closed the connection unexpectedly'),
+                    ('auth_refused', 'password authentication failed'),
+                    ('read_only', 'read-only'),
+                    ('timeout', 'timeout expired'),
+                    ('ssl', 'ssl error'),
+                )}} if reconnect else {})})
         (out/'diagnostics.json').write_text(json.dumps(diagnostics,indent=2)+'\n')
         (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
         require(cleanup_ok, 'Owned container cleanup not certified')
