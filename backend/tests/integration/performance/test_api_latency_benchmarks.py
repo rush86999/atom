@@ -112,6 +112,9 @@ def scoped_agent_benchmark(tmp_path, monkeypatch, request):
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
     monkeypatch.setattr(
         "api.agent_governance_routes.get_db_session", lambda: Session(engine))
+    # read_canvas resolves get_db_session lazily from core.database, so the
+    # FastAPI get_db override alone leaves the read route on the real engine.
+    monkeypatch.setattr("core.database.get_db_session", lambda: Session(engine))
     client = TestClient(app)
     try:
         yield client, small_ids, visible_ids
@@ -254,33 +257,46 @@ class TestAPILatency:
         assert result.status_code in [200, 401, 404, 405]
 
     @pytest.mark.benchmark(group="api-latency")
-    def test_canvas_create_latency(self, benchmark):
+    def test_canvas_create_latency(self, benchmark, scoped_agent_benchmark):
         """
         Benchmark canvas creation endpoint.
 
         Target: <100ms P50 (canvas creation)
-        Endpoint: POST /api/v1/canvas
+        Endpoint: POST /api/canvas
         Input: Simple markdown canvas
-        Verify: 201 response with canvas_id
+        Verify: 200 response with success and canvas_id for every measured call
         """
-        from fastapi.testclient import TestClient
-
-        client = TestClient(app)
+        client, _, _ = scoped_agent_benchmark
+        title = "Benchmark canvas"
+        created_ids = []
 
         def create_canvas():
             response = client.post(
-                "/api/v1/canvas",
-                json={
-                    "type": "markdown",
-                    "content": "# Test Canvas\n\nThis is a benchmark test."
-                }
+                "/api/canvas",
+                json={"title": title, "canvas_type": "markdown"},
             )
-            # Accept 201 or 404 (endpoint may not exist yet)
-            assert response.status_code in [201, 404, 422]
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["success"] is True
+            assert body["canvas_id"]
+            created_ids.append(body["canvas_id"])
             return response
 
-        result = benchmark(create_canvas)
-        assert result.status_code in [201, 404, 422]
+        benchmark.pedantic(create_canvas, rounds=20, iterations=1, warmup_rounds=3)
+
+        # Read the last measured creation back through the normal read route,
+        # outside the timed calls, to confirm it was actually persisted.
+        detail = client.get(f"/api/canvas/{created_ids[-1]}")
+        assert detail.status_code == 200, detail.text
+        body = detail.json()
+        # read_canvas returns this schema at the top level (no canvas/data
+        # wrapper), so assert it directly rather than unwrapping.
+        assert body["success"] is True
+        assert body["canvas_id"] == created_ids[-1]
+        assert body["canvas_type"] == "markdown"
+        assert body["title"] == title
+        assert body["action_type"] == "create"
+        assert body["audit_id"]
 
     @pytest.mark.benchmark(group="api-latency")
     def test_episode_list_latency(self, benchmark, db_session):
