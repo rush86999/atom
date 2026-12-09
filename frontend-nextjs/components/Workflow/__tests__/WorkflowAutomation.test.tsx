@@ -3285,4 +3285,358 @@ describe('WorkflowAutomation', () => {
 
     clickSpy.mockRestore();
   });
+
+  // An event receipt may link to the current workflow definition only when the
+  // execution's workflow id exactly matches a visible list item and that item's
+  // server-computed can_edit is explicitly true. Opening it reuses the normal
+  // correction lifecycle and closes the receipt only after the editor opens.
+  test('edits the current workflow from an authorized event execution receipt', async () => {
+    const eventWorkflow = {
+      id: 'event-wf',
+      name: 'Event Route Workflow',
+      description: 'Saved event route',
+      version: '1.0',
+      revision: 4,
+      can_edit: true,
+      nodes: [
+        {
+          id: 'n1',
+          type: 'action',
+          title: 'Send Email',
+          description: '',
+          position: { x: 0, y: 0 },
+          config: { service: 'email', action: 'send', parameters: {} },
+          connections: [],
+        },
+      ],
+      connections: [],
+      triggers: ['event'],
+      enabled: true,
+    };
+    const writeCalls: string[] = [];
+    let detailGets = 0;
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'evt_run_edit',
+                workflow_id: 'event-wf',
+                status: 'completed',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 1,
+              },
+            ],
+          })
+        )
+      ),
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json([eventWorkflow]))
+      ),
+      rest.get('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        detailGets += 1;
+        expect(req.params.workflow_id).toBe('event-wf');
+        return res(ctx.status(200), ctx.json({ ...eventWorkflow, can_edit: true }));
+      }),
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        writeCalls.push('create');
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected create' }));
+      }),
+      rest.put('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        writeCalls.push('update');
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected update' }));
+      }),
+      rest.post(
+        '/api/v1/workflows/workflows/:workflow_id/execute',
+        (req, res, ctx) => {
+          writeCalls.push('execute');
+          return res(ctx.status(500), ctx.json({ detail: 'unexpected execute' }));
+        }
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    await screen.findByText('completed');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'View execution details' })
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('button', { name: 'Download run receipt' })
+    ).toBeInTheDocument();
+
+    const editLink = within(dialog).getByRole('button', {
+      name: 'Edit current workflow',
+    });
+    fireEvent.click(editLink);
+    fireEvent.click(editLink);
+
+    await screen.findByTestId('workflow-builder');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    expect(detailGets).toBe(1);
+    expect(writeCalls).toEqual([]);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  test('keeps the receipt open when the fresh workflow capability is now read-only', async () => {
+    const staleListWorkflow = {
+      id: 'event-wf',
+      name: 'Event Route Workflow',
+      description: '',
+      version: '1.0',
+      revision: 4,
+      can_edit: true,
+      nodes: [
+        {
+          id: 'n1',
+          type: 'action',
+          title: 'Send Email',
+          description: '',
+          position: { x: 0, y: 0 },
+          config: { service: 'email', action: 'send', parameters: {} },
+          connections: [],
+        },
+      ],
+      connections: [],
+      triggers: ['event'],
+      enabled: true,
+    };
+    let detailGets = 0;
+    const writeCalls: string[] = [];
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'evt_run_stale_capability',
+                workflow_id: 'event-wf',
+                status: 'completed',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 1,
+              },
+            ],
+          })
+        )
+      ),
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json([staleListWorkflow]))
+      ),
+      rest.get('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        detailGets += 1;
+        return res(
+          ctx.status(200),
+          ctx.json({ ...staleListWorkflow, can_edit: false })
+        );
+      }),
+      rest.put('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        writeCalls.push('update');
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected update' }));
+      }),
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        writeCalls.push('create');
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected create' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    await screen.findByText('completed');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'View execution details' })
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Edit current workflow' })
+    );
+
+    await waitFor(() => {
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Error',
+          description: 'Failed to load workflow',
+          variant: 'error',
+        })
+      );
+    });
+    expect(detailGets).toBe(1);
+    expect(writeCalls).toEqual([]);
+    expect(screen.queryByTestId('workflow-builder')).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/execution id: evt_run_stale_capability/i)
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Download run receipt' })
+    ).toBeInTheDocument();
+  });
+
+  const deniedEditScenarios: Array<[string, any]> = [
+    ['a missing capability', { id: 'event-wf', can_edit: undefined }],
+    ['a denied capability', { id: 'event-wf', can_edit: false }],
+    ['a non-matching workflow id', { id: 'other-wf', can_edit: true }],
+  ];
+
+  test.each(deniedEditScenarios)(
+    'hides the current-workflow edit link for %s',
+    async (_label, listWorkflow) => {
+      server.use(
+        rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+          res(
+            ctx.status(200),
+            ctx.json({
+              success: true,
+              executions: [
+                {
+                  execution_id: 'evt_run_denied',
+                  workflow_id: 'event-wf',
+                  status: 'completed',
+                  start_time: '2024-01-01T00:00:00Z',
+                  end_time: '2024-01-01T00:05:00Z',
+                  current_step: 1,
+                  total_steps: 1,
+                },
+              ],
+            })
+          )
+        ),
+        rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+          res(ctx.status(200), ctx.json([listWorkflow]))
+        )
+      );
+
+      render(<WorkflowAutomation />);
+      await screen.findByText('Email Digest');
+      fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+      await screen.findByText('completed');
+      fireEvent.click(
+        screen.getByRole('button', { name: 'View execution details' })
+      );
+
+      const dialog = await screen.findByRole('dialog');
+      expect(
+        within(dialog).queryByRole('button', {
+          name: 'Edit current workflow',
+        })
+      ).not.toBeInTheDocument();
+      // Download remains available regardless of edit capability.
+      expect(
+        within(dialog).getByRole('button', { name: 'Download run receipt' })
+      ).toBeInTheDocument();
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    }
+  );
+
+  test('keeps event execution details open when the workflow editor load fails', async () => {
+    let detailGets = 0;
+    const eventWorkflow = {
+      id: 'event-wf',
+      name: 'Event Route Workflow',
+      description: '',
+      version: '1.0',
+      revision: 2,
+      can_edit: true,
+      nodes: [
+        {
+          id: 'n1',
+          type: 'action',
+          title: 'Send Email',
+          description: '',
+          position: { x: 0, y: 0 },
+          config: { service: 'email', action: 'send', parameters: {} },
+          connections: [],
+        },
+      ],
+      connections: [],
+      triggers: ['event'],
+      enabled: true,
+    };
+
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'evt_run_load_failure',
+                workflow_id: 'event-wf',
+                status: 'completed',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 1,
+              },
+            ],
+          })
+        )
+      ),
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json([eventWorkflow]))
+      ),
+      rest.get('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        detailGets += 1;
+        expect(req.params.workflow_id).toBe('event-wf');
+        return res(ctx.status(500), ctx.json({ detail: 'boom' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    await screen.findByText('completed');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'View execution details' })
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Edit current workflow' })
+    );
+
+    await waitFor(() => {
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Error',
+          description: 'Failed to load workflow',
+          variant: 'error',
+        })
+      );
+    });
+
+    expect(detailGets).toBe(1);
+    // The receipt remains open and intact after the failed load.
+    const reopenedDialog = await screen.findByRole('dialog');
+    expect(
+      within(reopenedDialog).getByText(/execution id: evt_run_load_failure/i)
+    ).toBeInTheDocument();
+    expect(
+      within(reopenedDialog).getByRole('button', {
+        name: 'Edit current workflow',
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(reopenedDialog).getByRole('button', {
+        name: 'Download run receipt',
+      })
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('workflow-builder')).not.toBeInTheDocument();
+  });
 });
