@@ -2020,15 +2020,58 @@ def _history_restorable(action_type: Optional[str], details: Any) -> bool:
     return details.get("content", details.get("data")) is not None
 
 
+def _history_entry(a, detail: Optional[dict] = None) -> Dict[str, Any]:
+    if not isinstance(detail, dict):
+        detail = a.details_json if isinstance(a.details_json, dict) else {}
+    return {
+        "audit_id": a.id,
+        "canvas_id": a.canvas_id,
+        "canvas_type": a.canvas_type,
+        "action_type": a.action_type,
+        "user_id": a.user_id,
+        "details": a.details_json,
+        "created_at": a.created_at.isoformat() if a.created_at else None,
+        # Additive: the same readable transition the journey shows,
+        # and an explicit answer to "can this row be restored?" —
+        # contentless events (e.g. mini_app_run) used to look
+        # restorable in the UI while the restore endpoint refused.
+        "summary": _audit_summary(a, detail),
+        "restorable": _history_restorable(a.action_type, a.details_json),
+    }
+
+
+_HISTORY_LIMIT_DEFAULT = 50
+_HISTORY_LIMIT_MAX = 200
+_HISTORY_SCAN_BATCH = 100
+
+
 @router.get("/{canvas_id}/history")
 async def get_canvas_history(
     canvas_id: str,
+    limit: int = Query(_HISTORY_LIMIT_DEFAULT, ge=1, le=_HISTORY_LIMIT_MAX),
+    versions_only: bool = Query(False),
+    view: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user)
 ):
-    """Get the version history (audit trail) for a canvas."""
+    """Get the version history (audit trail) for a canvas.
+
+    The default Activity window is unchanged: the newest ``limit`` rows,
+    including event-only rows such as ``mini_app_run``. ``versions_only`` (or
+    ``view=versions``) serves the independently bounded Versions view: only
+    rows the restore endpoint can actually accept, newest first. Known
+    event-only actions are excluded in SQL so a burst of run events cannot
+    push content versions out of the window.
+    """
     from core.database import get_db_session
     from core.models import CanvasAudit
-    from sqlalchemy import desc
+    from sqlalchemy import desc, or_
+    from tools.canvas_crud_tool import _EVENT_ONLY_ACTIONS
+
+    versions_mode = (
+        versions_only
+        or str(view or "").strip().lower() in ("versions", "version")
+    )
+    excluded_actions = ("delete",) + tuple(_EVENT_ONLY_ACTIONS)
 
     try:
         with get_db_session() as db:
@@ -2041,37 +2084,51 @@ async def get_canvas_history(
             if not _verify_canvas_owner(db, canvas_id, str(current_user.id)):
                 raise HTTPException(status_code=404, detail="Canvas not found")
 
-            audits = db.query(CanvasAudit).filter(
+            base_query = db.query(CanvasAudit).filter(
                 CanvasAudit.canvas_id == canvas_id,
-            ).order_by(desc(CanvasAudit.created_at)).limit(50).all()
+            )
+            order = (desc(CanvasAudit.created_at), desc(CanvasAudit.id))
 
-            history = [
-                {
-                    "audit_id": a.id,
-                    "canvas_id": a.canvas_id,
-                    "canvas_type": a.canvas_type,
-                    "action_type": a.action_type,
-                    "user_id": a.user_id,
-                    "details": a.details_json,
-                    "created_at": a.created_at.isoformat() if a.created_at else None,
-                    # Additive: the same readable transition the journey shows,
-                    # and an explicit answer to "can this row be restored?" —
-                    # contentless events (e.g. mini_app_run) used to look
-                    # restorable in the UI while the restore endpoint refused.
-                    "summary": _audit_summary(
-                        a, a.details_json if isinstance(a.details_json, dict) else {}),
-                    "restorable": _history_restorable(a.action_type, a.details_json),
-                }
-                for a in audits
-            ]
+            if not versions_mode:
+                audits = base_query.order_by(*order).limit(limit).all()
+                history = [_history_entry(a) for a in audits]
+            else:
+                # Portable SQL filter for the known event-only actions, then
+                # stream bounded candidate batches while checking the actual
+                # body with the same predicate the restore path mirrors.
+                content_query = base_query.filter(or_(
+                    CanvasAudit.action_type.is_(None),
+                    CanvasAudit.action_type.notin_(excluded_actions),
+                ))
+                history = []
+                offset = 0
+                while len(history) < limit:
+                    batch = (
+                        content_query.order_by(*order)
+                        .offset(offset)
+                        .limit(_HISTORY_SCAN_BATCH)
+                        .all()
+                    )
+                    if not batch:
+                        break
+                    for audit in batch:
+                        if _history_restorable(
+                                audit.action_type, audit.details_json):
+                            history.append(_history_entry(audit))
+                            if len(history) >= limit:
+                                break
+                    if len(batch) < _HISTORY_SCAN_BATCH:
+                        break
+                    offset += len(batch)
+
         return {
             "success": True,
             "canvas_id": canvas_id,
             "history": history,
             "count": len(history),
-            # Additive: ``count`` still counts every trail row (unchanged
-            # contract); this is the number of rows the version badge should
-            # show — event-only runs are not content versions.
+            # Additive: ``count`` still counts every returned trail row
+            # (unchanged contract); this is the number of rows the version
+            # badge should show — event-only runs are not content versions.
             "content_version_count": sum(
                 1 for entry in history if entry["restorable"]),
         }
