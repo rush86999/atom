@@ -149,6 +149,55 @@ class TestChatDrivenLoop:
         assert "Firecracker" in res["message"]
 
     @pytest.mark.asyncio
+    async def test_model_draft_reports_unverified_when_runtime_unavailable(
+        self, patched_db, monkeypatch,
+    ):
+        """A locally saved model draft is not verified by a dry smoke run, and
+        an unavailable host runtime must not be reported as a successful run."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        import core.mini_app_service as svc
+
+        def _no_runtime(*a, **k):
+            raise RuntimeError("Firecracker not provisioned (test)")
+
+        monkeypatch.setattr(svc, "get_miniapp_runtime", _no_runtime)
+        classify = AsyncMock(return_value=SimpleNamespace(
+            action="build", name="Inventory", canvas_type="inventory",
+            description="Sum inventory amounts",
+        ))
+        monkeypatch.setattr("core.chat_tool_planner._structured_with_fallback", classify)
+        model = SimpleNamespace(generate_completion=AsyncMock(
+            return_value={"content": "state = {'total': sum(amounts)}"}
+        ))
+        user = _uid()
+        _seed_actor(user)
+
+        res = await try_handle(
+            "build a mini app inventory tracker", [], user, model, None,
+        )
+
+        assert res is not None and res["success"] is True
+        assert res["data"]["requested_logic_generated"] is True
+        assert res["data"]["requested_behavior_verified"] is False
+        assert "Firecracker" in res["message"]
+        assert "execution is still unverified" in res["message"]
+        assert "will run on a provisioned host" not in res["message"]
+
+        # The model's draft really was saved locally before the runtime failed.
+        from core.canvas_logic_service import CanvasLogicService
+        from core.database import get_db_session
+        from core.models import Canvas, MiniApp
+
+        with get_db_session() as db:
+            draft = db.query(MiniApp).filter_by(created_by=user).one()
+            assert draft.status == "draft"
+            bp = db.query(Canvas).filter(Canvas.id == draft.blueprint_canvas_id).first()
+            logic = CanvasLogicService(db).load_logic(bp.id)
+            assert "sum(amounts)" in logic["source"]
+
+    @pytest.mark.asyncio
     async def test_publish_with_no_apps_is_honest(self, patched_db):
         res = await try_handle(
             "publish my mini app", [], _uid(), None, None

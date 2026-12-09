@@ -710,8 +710,8 @@ async def _handle_build(ask: Dict[str, Any], user_id: str, llm_service: Any,
         run_note = f"dev-run passed (dry): state={run.get('state')}"
     elif "runtime unavailable" in str(run.get("error", "")).lower():
         run_note = ("dev-run couldn't execute: this host has no Firecracker runtime "
-                    f"(fail-closed by design — see {_RUNTIME_DOC}); the logic is "
-                    "syntax-checked and will run on a provisioned host")
+                    f"(fail-closed by design — see {_RUNTIME_DOC}); "
+                    "execution is still unverified")
     else:
         run_note = f"dev-run failed: {run.get('error')}"
 
@@ -731,13 +731,25 @@ async def _handle_build(ask: Dict[str, Any], user_id: str, llm_service: Any,
         })
         return result
 
-    return _say(
+    result = _say(
         f"Built mini-app '{name}'"
         + (f" on a {kind} canvas" if kind and kind != "mini_app" else "")
         + f" — app {app_id}, blueprint canvas {scaffold.get('canvas_id')}. "
         + logic_note + ". " + run_note + ". "
+        + "Requested behavior is unverified. "
         + "Review it in the Mini-App Harness panel; say \"publish it\" when it looks right."
     )
+    result["data"].update({
+        # Only a successfully saved model-generated body counts. The starter
+        # path returns above with its own explicit flags.
+        "requested_logic_generated": bool(
+            write.get("success") and not write.get("used_starter")
+        ),
+        # A dry dev-run — even when it passes — is not acceptance of the
+        # requested behavior.
+        "requested_behavior_verified": False,
+    })
+    return result
 
 
 def _say(message: str) -> Dict[str, Any]:
