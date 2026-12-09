@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib
 import json
 import subprocess
 from collections import Counter
@@ -34,11 +35,18 @@ from core.action_effects import (
 EXTERNAL_EFFECTS = {
     "create", "update", "delete", "write", "send", "execute",
 }
+MUTATING_CLASSIFICATIONS = {
+    "external_mutation", "local_mutation", "mutation_unscoped",
+}
 PLAN_OUTPUT_ACTIONS = {"goals.decompose"}
 LOCAL_MUTATING_ACTIONS = {
     "canvas.present_chart", "canvas.present_markdown", "canvas.restore_version",
     "canvas.update", "tasks.create",
 }
+LAZY_REGISTRATION_MODULES = (
+    "core.agent_radio.radio_actions",
+    "core.bpe.actions",
+)
 HTTP_MUTATING_METHODS = {"post", "put", "patch", "delete"}
 WRITE_PREFIXES = (
     "create_", "update_", "delete_", "send_", "post_", "upload_", "connect_",
@@ -67,50 +75,86 @@ def _kinds(effects: Iterable[Any]) -> List[str]:
     })
 
 
+def _action_row(
+    name: str, action: Any, verifiers: Iterable[str]
+) -> Dict[str, Any]:
+    effects = effect_entries(getattr(action, "effects", None) or [])
+    kinds = _kinds(effects)
+    lower = {kind.lower() for kind in kinds}
+    scopes = {
+        str(item.get("scope") or "").strip().lower()
+        for item in effects
+        if isinstance(item, dict)
+    }
+    if declares_mutation(effects):
+        if "local" in scopes:
+            classification = "local_mutation"
+        elif "external" in scopes or lower & EXTERNAL_EFFECTS:
+            classification = "external_mutation"
+        else:
+            classification = "mutation_unscoped"
+    elif declares_plan_output(effects) or name in PLAN_OUTPUT_ACTIONS:
+        classification = "plan_output_validation"
+    elif declares_read_only(effects):
+        classification = "read_only"
+    elif name in LOCAL_MUTATING_ACTIONS:
+        classification = "local_mutation"
+    else:
+        classification = "undeclared"
+    return {
+        "action": name,
+        "effects": kinds,
+        "scopes": sorted(scopes - {""}),
+        "classification": classification,
+        "verifier_registered": name in verifiers,
+        "description": (getattr(action, "description", "") or "")[:180],
+    }
+
+
 def _registered_actions() -> Dict[str, Any]:
     import core.connected_actions  # noqa: F401 - register connected actions
     import core.oracle.postcondition_verifiers  # noqa: F401
     from core.action_registry import action_registry
     from core.oracle import _VERIFIERS
 
-    rows = []
-    for name in sorted(action_registry.list_actions()):
-        action = action_registry.get_action(name)
-        effects = effect_entries(getattr(action, "effects", None) or [])
-        kinds = _kinds(effects)
-        lower = {kind.lower() for kind in kinds}
-        scopes = {
-            str(item.get("scope") or "").strip().lower()
-            for item in effects
-            if isinstance(item, dict)
-        }
-        if declares_mutation(effects):
-            if "local" in scopes:
-                classification = "local_mutation"
-            elif "external" in scopes or lower & EXTERNAL_EFFECTS:
-                classification = "external_mutation"
-            else:
-                classification = "mutation_unscoped"
-        elif declares_plan_output(effects) or name in PLAN_OUTPUT_ACTIONS:
-            classification = "plan_output_validation"
-        elif declares_read_only(effects):
-            classification = "read_only"
-        elif name in LOCAL_MUTATING_ACTIONS:
-            classification = "local_mutation"
-        else:
-            classification = "undeclared"
-        rows.append({
-            "action": name,
-            "effects": kinds,
-            "scopes": sorted(scopes - {""}),
-            "classification": classification,
-            "verifier_registered": name in _VERIFIERS,
-            "description": (getattr(action, "description", "") or "")[:180],
-        })
+    names = sorted(action_registry.list_actions())
+    rows = [
+        _action_row(name, action_registry.get_action(name), _VERIFIERS)
+        for name in names
+    ]
     return {
         "actions": rows,
         "verifiers": sorted(_VERIFIERS),
         "total": len(rows),
+    }
+
+
+def _lazy_registered_actions(baseline_names: Iterable[str]) -> Dict[str, Any]:
+    """Load lazy modules after the baseline census and summarize their rows."""
+    from core.action_registry import action_registry
+    from core.oracle import _VERIFIERS
+
+    before = set(baseline_names)
+    for module_name in LAZY_REGISTRATION_MODULES:
+        importlib.import_module(module_name)
+    names = sorted(set(action_registry.list_actions()) - before)
+    rows = [
+        _action_row(name, action_registry.get_action(name), _VERIFIERS)
+        for name in names
+    ]
+    mutating = [
+        row for row in rows
+        if row["classification"] in MUTATING_CLASSIFICATIONS
+    ]
+    return {
+        "total": len(rows),
+        "actions": rows,
+        "mutating_total": len(mutating),
+        "mutating_covered": sum(
+            1 for row in mutating if row["verifier_registered"]),
+        "uncovered": [
+            row["action"] for row in mutating
+            if not row["verifier_registered"]],
     }
 
 
@@ -194,6 +238,47 @@ def _by_file(rows: List[Dict[str, Any]]) -> Dict[str, int]:
     return dict(counts.most_common())
 
 
+def _next_verifier_steps(
+    uncovered: List[Dict[str, Any]], *, registry_only: bool
+) -> List[str]:
+    steps: List[str] = []
+    labels = (
+        ("external_mutation", "external/provider"),
+        ("local_mutation", "local durable-state"),
+        ("mutation_unscoped", "unscoped"),
+    )
+    for classification, label in labels:
+        names = [
+            row["action"] for row in uncovered
+            if row["classification"] == classification
+        ]
+        if names:
+            steps.append(
+                f"Add independent readback verifiers for the remaining "
+                f"{label} mutations: "
+                + ", ".join(f"`{name}`" for name in names) + ".")
+    if steps:
+        steps.append(
+            "A registered verifier is evidence of an intended readback path, "
+            "not proof that it ran or that the mutation was executed.")
+    else:
+        steps.append(
+            "No declared registered mutation lacks a registered verifier; "
+            "registration is evidence only, not execution verification.")
+    if registry_only:
+        steps.append(
+            "HTTP mutation routes and provider-adapter write methods were "
+            "skipped in this registry-only run; both surfaces remain open.")
+    else:
+        steps.append(
+            "HTTP mutation routes remain outside the registered action "
+            "registry; route-level readback coverage stays open.")
+        steps.append(
+            "Provider-adapter write methods remain open until authoritative "
+            "readback is demonstrated; this inventory does not qualify them.")
+    return steps
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
@@ -209,6 +294,9 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     registered = _registered_actions()
+    lazy_registered = _lazy_registered_actions(
+        row["action"] for row in registered["actions"])
+    lazy_actions = lazy_registered["actions"]
     routes = [] if args.registry_only else _route_scan([
         repo / "backend/api",
         repo / "backend/integrations",
@@ -239,19 +327,27 @@ def main() -> int:
     mutating_uncovered = [
         row["action"] for row in mutating if not row["verifier_registered"]]
 
+    lazy_uncovered_rows = [
+        row for row in lazy_actions
+        if row["classification"] in MUTATING_CLASSIFICATIONS
+        and not row["verifier_registered"]]
+    next_verifiers = _next_verifier_steps(
+        [row for row in mutating if not row["verifier_registered"]]
+        + lazy_uncovered_rows,
+        registry_only=bool(args.registry_only),
+    )
+
     payload = {
         "schema": "atom-oracle-mutation-surface-2",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "source": args.source.strip() or _source(),
         "registry_only": bool(args.registry_only),
-        "lazy_registration_modules": [
-            "core.agent_radio.radio_actions",
-            "core.bpe.actions",
-        ],
         "scope": (
             "Source-bound inventory of registered action effect declarations "
             "and independent postcondition verifiers. It is not a "
-            "qualification run; uncovered declarations remain explicit."),
+            "qualification run; uncovered declarations remain explicit. A "
+            "registered verifier is registration evidence, not proof that the "
+            "verifier ran or that a mutation was executed."),
         "registered_actions": {
             "total": registered["total"],
             "external_mutation": external,
@@ -262,6 +358,7 @@ def main() -> int:
             "undeclared": undeclared,
             "read_or_other_count": len(read_only),
         },
+        "lazy_registered_actions": lazy_registered,
         "coverage": {
             "mutating_total": len(mutating),
             "mutating_covered": sum(
@@ -305,20 +402,15 @@ def main() -> int:
             "Declared mutations without an independent verifier are never "
             "certified applied: the shared adapter downgrades an already "
             "dispatched effect to uncertain and preserves its identity.",
-            "The uncovered names above remain explicit; add a verifier or "
+            "Any uncovered names above remain explicit; add a verifier or "
             "keep them out of mutating assignment dispatch.",
             "HTTP mutation routes remain outside the registered action "
             "registry; this slice does not qualify them.",
+            "Registration evidence is not execution verification: a "
+            "registered verifier does not show that it ran, that readback "
+            "succeeded, or that the mutation was applied.",
         ],
-        "next_verifiers": [
-            "Add independent readback verifiers for the remaining local "
-            "mini-app mutations or keep them out of mutating assignment "
-            "dispatch.",
-            "Provider mutations (Shopify) need authoritative readback before "
-            "they can be applied through the assignment path.",
-            "Plan-output validation remains structural; add persistence "
-            "postconditions only where an action actually persists state.",
-        ],
+        "next_verifiers": next_verifiers,
     }
     (out / "inventory.json").write_text(
         json.dumps(payload, indent=2, sort_keys=True) + "\n")
@@ -330,9 +422,11 @@ def main() -> int:
         "",
         "This is a source-bound registry/verifier matrix, not a qualification "
         "run. It records the trusted effect declaration of every registered "
-        "action and whether an independent postcondition verifier exists.",
+        "action and whether an independent postcondition verifier is "
+        "registered. Registration is evidence of a declared readback path, "
+        "not proof that the verifier ran or that a mutation was executed.",
         "",
-        "## Registered actions",
+        "## Registered actions (baseline)",
         "",
         f"- Total registered actions: **{registered['total']}**",
         f"- Declared mutating actions: **{len(mutating)}** "
@@ -350,13 +444,33 @@ def main() -> int:
         f"- Explicit read-only actions: **{len(read_only)}**",
         f"- Undeclared actions: **{len(undeclared)}**",
         "",
-        f"The {registered['total']}-action surface matches `core.action_registry` + "
-        "`core.connected_actions` (the baseline import). Lazy modules "
-        "`core.agent_radio.radio_actions` and `core.bpe.actions` also declare "
-        "effects but are registered only when their surfaces load; their "
-        "mutations remain unverified and follow the same uncertain-after-"
-        "dispatch rule.",
+        f"The {registered['total']}-action baseline surface matches "
+        "`core.action_registry` + `core.connected_actions` (the baseline "
+        "import).",
+        "",
+        "## Lazy-registration actions",
+        "",
+        (
+            "Importing "
+            + ", ".join(
+                f"`{name}`" for name in LAZY_REGISTRATION_MODULES)
+            + " after the baseline census registered "
+            f"**{lazy_registered['total']}** additional actions: "
+            f"**{lazy_registered['mutating_total']}** declared mutations "
+            f"({lazy_registered['mutating_covered']} covered, "
+            f"{len(lazy_registered['uncovered'])} uncovered)."
+        ),
     ]
+    if lazy_actions:
+        lines += [""]
+        lines += [
+            f"- `{row['action']}` — {row['classification']}; "
+            + ("verifier registered" if row["verifier_registered"]
+               else "no verifier registered")
+            for row in lazy_actions
+        ]
+    else:
+        lines += ["", "- none"]
     if not args.registry_only:
         lines += [
             "",
@@ -382,7 +496,10 @@ def main() -> int:
         "## Uncovered declared mutations",
         "",
     ]
-    lines += [f"- `{name}`" for name in mutating_uncovered] or ["- none"]
+    lines += [
+        f"- `{name}`"
+        for name in mutating_uncovered + lazy_registered["uncovered"]
+    ] or ["- none"]
     if undeclared:
         lines += [
             "",
