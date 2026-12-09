@@ -1178,6 +1178,168 @@ describe('WorkflowAutomation', () => {
     ]);
   });
 
+  // A reusable Topic routing starter must open an editable, unsaved draft in
+  // the canonical visual builder. It is a manual (trigger-less) classifier
+  // graph with two self-notification branches; nothing is subscribed or
+  // executed until the user explicitly saves.
+  test('loads the Topic Routing starter as an editable draft and saves it on demand', async () => {
+    let savedPayload: any = null;
+    let executeCalls = 0;
+    server.use(
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        savedPayload = req.body;
+        return res(
+          ctx.status(200),
+          ctx.json({
+            id: 'topic-routing-wf',
+            name: savedPayload.name,
+            description: savedPayload.description,
+            version: '1.0',
+            nodes: savedPayload.nodes,
+            connections: savedPayload.connections,
+            triggers: savedPayload.triggers,
+            enabled: savedPayload.enabled,
+          })
+        );
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/execute', (req, res, ctx) => {
+        executeCalls += 1;
+        return res(ctx.status(200), ctx.json({ execution_id: 'unexpected' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    expect(executeCalls).toBe(0);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /topic routing starter/i })
+    );
+    await screen.findByTestId('workflow-builder');
+
+    // Opening the starter is local-only: it is an unsaved draft and must not
+    // create/execute anything before the user presses Save.
+    expect(savedPayload).toBeNull();
+    expect(executeCalls).toBe(0);
+
+    const initialData = JSON.parse(
+      screen.getByTestId('builder-initial-data').textContent || 'null'
+    );
+    expect(initialData.nodes.map((n: any) => n.type)).toEqual([
+      'action',
+      'action',
+      'action',
+    ]);
+    expect(initialData.nodes.some((n: any) => n.type === 'trigger')).toBe(false);
+
+    const classifyDraft = initialData.nodes.find((n: any) => n.id === 'classify');
+    expect(classifyDraft.data).toEqual(
+      expect.objectContaining({
+        service: 'ai',
+        serviceId: 'ai',
+        action: 'classify_text',
+        text: 'A customer requests a copy of their invoice.',
+        categories: ['billing', 'support'],
+      })
+    );
+    const notifyDrafts = initialData.nodes.filter(
+      (n: any) => n.data.action === 'notify_caller'
+    );
+    expect(notifyDrafts).toHaveLength(2);
+    expect(
+      notifyDrafts.every(
+        (n: any) => n.data.service === 'workflow_notification'
+      )
+    ).toBe(true);
+
+    expect(initialData.edges).toEqual([
+      {
+        id: 'edge-classify-matched',
+        source: 'classify',
+        target: 'notify-matched',
+        type: 'addStepEdge',
+        data: { condition: '${classify.result.result.matched}' },
+      },
+      {
+        id: 'edge-classify-unmatched',
+        source: 'classify',
+        target: 'notify-unmatched',
+        type: 'addStepEdge',
+        data: { condition: 'not ${classify.result.result.matched}' },
+      },
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(savedPayload).not.toBeNull());
+
+    expect(savedPayload.triggers).toEqual([]);
+    expect(
+      savedPayload.nodes.map(
+        (n: any) => `${n.config.service}.${n.config.action}`
+      )
+    ).toEqual([
+      'ai.classify_text',
+      'workflow_notification.notify_caller',
+      'workflow_notification.notify_caller',
+    ]);
+    expect(savedPayload.nodes.some((n: any) => n.type === 'trigger')).toBe(
+      false
+    );
+
+    const classifyNode = savedPayload.nodes.find(
+      (n: any) => n.id === 'classify'
+    );
+    expect(classifyNode.type).toBe('action');
+    expect(classifyNode.config).toEqual({
+      service: 'ai',
+      action: 'classify_text',
+      parameters: {
+        text: 'A customer requests a copy of their invoice.',
+        categories: ['billing', 'support'],
+      },
+    });
+
+    const notifyNodes = savedPayload.nodes.filter(
+      (n: any) => n.config.action === 'notify_caller'
+    );
+    expect(notifyNodes).toHaveLength(2);
+    expect(
+      savedPayload.nodes.every(
+        (n: any) => n.config.event_subscription === undefined
+      )
+    ).toBe(true);
+    expect(savedPayload.event_subscriptions).toBeUndefined();
+    expect(notifyNodes.map((node: any) => node.config.parameters.title)).toEqual([
+      'Topic matched',
+      'Review unmatched topic',
+    ]);
+    notifyNodes.forEach((node: any) => {
+      expect(node.config.service).toBe('workflow_notification');
+      expect(node.config.event_subscription).toBeUndefined();
+      expect(node.config.parameters.event_subscription).toBeUndefined();
+      expect(typeof node.config.parameters.message).toBe('string');
+    });
+
+    // Exact matched / not-matched wire conditions survive the standard save.
+    expect(savedPayload.connections).toEqual([
+      {
+        id: 'edge-classify-matched',
+        source: 'classify',
+        target: 'notify-matched',
+        condition: '${classify.result.result.matched}',
+      },
+      {
+        id: 'edge-classify-unmatched',
+        source: 'classify',
+        target: 'notify-unmatched',
+        condition: 'not ${classify.result.result.matched}',
+      },
+    ]);
+
+    // Saving a definition must never execute it.
+    expect(executeCalls).toBe(0);
+  });
+
   // Test 18c: saving a reused graph POSTs a create (there is no update
   // contract), but preserves the saved triggers/enabled verbatim, plus node
   // descriptions/config and connection conditions.
