@@ -124,6 +124,11 @@ records, not permission for new sends or proof that every connector works.
   require a configured, reachable provider.
 - **Existing data trouble:** preserve the data and keys. Do not delete or
   reseed the database as a troubleshooting step.
+- **TXT document without a model:** Documents shows **Text available · Semantic
+  search unavailable**. The text stays readable and exportable. Reupload the
+  same unchanged file once an embedding model is available to index it. The
+  offline sample also works with an empty model cache once dependencies are
+  installed.
 
 See [troubleshooting](TROUBLESHOOTING.md), the
 [measured first-use record](../demo/FIRST_USE_TEST_2026-11-01.md), or
