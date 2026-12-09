@@ -21,6 +21,8 @@
 > [PostgreSQL production guidance](../operations/postgresql-production.md).
 > A real rollout requires its own approved target, secrets, backup/restore proof,
 > smoke checks and recovery plan; this page supplies none of that evidence.
+> For current recovery evidence and deployment examples, see
+> [Production Deployment](./PRODUCTION_DEPLOYMENT.md).
 
 ## Table of Contents
 
@@ -344,21 +346,16 @@ curl -f https://staging.atom.example.com/health/db
 # Expected HTTP 200 responses report alive, ready, and healthy respectively.
 ```
 
-**Step 5: Run manual smoke tests** (optional)
-```bash
-# Run automated smoke tests
-./scripts/smoke-tests.sh staging
+**Step 5: Run smoke tests** (optional)
 
-# Or manual smoke tests
-./scripts/manual-smoke-tests.sh staging
+Use the approved smoke suite for the target environment. This repository does
+not ship a generic smoke-test script. The suite should confirm, for example:
 
-# Expected output:
-# ✓ Authentication: Success
-# ✓ Health endpoints: All pass
-# ✓ Agent execution: API responds
-# ✓ Canvas presentation: API responds
-# ✓ Skills endpoint: API responds
-```
+- Authentication succeeds
+- Health endpoints all pass
+- Agent execution API responds
+- Canvas presentation API responds
+- Skills endpoint responds
 
 **Step 6: Verify metrics**
 ```bash
@@ -407,10 +404,11 @@ graph TD
 ### Step-by-Step Procedure
 
 **Step 1: Verify staging deployment**
-```bash
-# Run comprehensive smoke tests against staging
-./scripts/smoke-tests.sh staging --comprehensive
 
+Run the approved target-specific smoke suite against staging. This repository
+does not include a generic smoke-test script.
+
+```bash
 # Check staging metrics
 curl "$PROMETHEUS_URL/api/v1/query?query=deployment_success_rate{environment=\"staging\"}"
 curl "$PROMETHEUS_URL/api/v1/query?query=error_rate{environment=\"staging\"}"
@@ -455,14 +453,15 @@ curl "$PROMETHEUS_URL/api/v1/query?query=canary_traffic_percentage"
 ```
 
 **Step 4: Verify production deployment**
+
+Check the health endpoints, run the approved target-specific smoke suite for
+production, then check production metrics.
+
 ```bash
 # Check health endpoints
 curl -f https://atom.example.com/health/live
 curl -f https://atom.example.com/health/ready
 curl -f https://atom.example.com/health/db
-
-# Run smoke tests against production
-./scripts/smoke-tests.sh production
 
 # Check production metrics
 curl "$PROMETHEUS_URL/api/v1/query?query=error_rate{environment=\"production\"}"
