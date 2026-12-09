@@ -75,6 +75,40 @@ Evidence: `docs/acceptance/evidence/first_use_smoke_20261101/`. This is a
 focused launcher/first-use check after the measured journey; the full install
 and sample job were not repeated after the memory-path fix.
 
+## Bounded local recheck — 2026-12-09
+
+A separate browser measurement was taken at tested checkout
+`5210c167880ae226ec156e060848208d3542173d`, with reference `main`
+`69099415fff3117f54ee8ea7030c4ce02d3148d7`. It used a fresh scratch database
+with dependencies and the cached embedding model already present. This local
+first-use measurement covers these elapsed stages:
+
+| Local elapsed stage | Seconds |
+|---|---:|
+| Backend startup | 8.67 |
+| Sample run | 1.66 |
+| Frontend startup | 36.38 |
+| Chromium ordinary sign-in | 27.89 |
+| First Assignments view | 13.21 |
+| **Total** | **87.81** |
+
+Chromium signed in normally and the first Assignments view showed the completed
+sample on the first visit. The sample returned `232990.00`. The download
+returned HTTP 200 with 37,466 bytes, and its SHA-256 matched the recorded
+artifact. The sample data is synthetic.
+
+The tested checkout has nine source changes beyond reference `main`. These cover
+performance tests, routing settings, and Workflow Builder.
+
+Hosted check: [PR #1343 run](https://github.com/rush86999/atom/actions/runs/48243270268).
+
+That hosted run verified clean setup, an isolated storage-binary probe and full
+app boot on Python 3.11, 3.12 and 3.13 from source
+`73b05ce59baa2be9c4140b47876022b948017d63`, with job IDs `148095349823`,
+`148095350137` and `148095353091`. The hosted check represents setup/boot, and
+the local measurement represents local first use. Cold install is a 15-minute
+target.
+
 ## Remaining honest limitations
 
 - Cold-cache install time is not measured; 15 minutes remains a target.

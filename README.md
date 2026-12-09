@@ -163,13 +163,12 @@ Then open http://localhost:3101. Stop the development processes with **Ctrl+C**;
 restart with `make dev` against the same checkout to keep your local data.
 Do not delete the database or generated keys to troubleshoot an existing install.
 
-**Measured first use:** approximately **5 min 15 s** in one recorded macOS /
-Python 3.11 / Node 20.19 run at `8b1abd7e6`, with warm package caches, including
-setup, startup, sample and browser access. Full first use on current `main`
-and cold-cache install time were not re-measured; **15 minutes remains a
-cold-install target, not a measured guarantee.** See the
-[setup guide](docs/getting_started/quick-start.md) and
-[measured first-use record](docs/demo/FIRST_USE_TEST_2026-11-01.md).
+**Measured first use:** A November macOS run took about **5 min 15 s** from
+setup through browser access with warm package caches. A December 9 replay
+took about **88 seconds** from startup to the first Assignments view with
+dependencies and the embedding model already cached. **15 minutes remains
+the cold-install target.** See the [setup guide](docs/getting_started/quick-start.md)
+and [measured first-use record](docs/demo/FIRST_USE_TEST_2026-11-01.md).
 
 ## See what an employee can do
 
