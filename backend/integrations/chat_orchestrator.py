@@ -3993,6 +3993,8 @@ def _planner_receipt_rows(plan: Any,
                 "action": docs.get("action") or "search",
             }],
         })
+        if executed and not docs.get("error"):
+            rows[-1]["evidence_refs"].extend(docs.get("document_sources") or [])
     service = str(getattr(plan, "service", "") or "")
     if service and service != "documents":
         # The SAME execution contract the settle arm uses — dispatched /
@@ -39139,6 +39141,26 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
             )
         )
+        document_sources = []
+        if isinstance(response, dict):
+            execution_id = response.get("execution_id")
+            if not _is_error_turn and isinstance(execution_id, str) and execution_id:
+                for receipt in session.get(f"_planner_tool_receipts_{execution_id}") or []:
+                    if receipt.get("tool") != "documents.search":
+                        continue
+                    document_sources.extend(
+                        {"resource_id": ref["resource_id"], "file_name": ref["file_name"]}
+                        for ref in receipt["evidence_refs"]
+                        if ref.get("kind") == "document_source"
+                    )
+                document_sources = document_sources[:10]
+            metadata = response.get("metadata")
+            if document_sources or isinstance(metadata, dict) and "document_sources" in metadata:
+                metadata = dict(metadata) if isinstance(metadata, dict) else {}
+                metadata.pop("document_sources", None)
+                if document_sources:
+                    metadata["document_sources"] = document_sources
+                response["metadata"] = metadata
         session["history"].append({
             "message": message,
             "response": response,
@@ -39249,6 +39271,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         _asst_msg_id = str(_uuid_msg.uuid4())
                         _msg_meta: Dict[str, Any] = {}
                         _msg_meta["assistant_message_id"] = _asst_msg_id
+                        if document_sources:
+                            _msg_meta["document_sources"] = document_sources
                         _turn_execution_id = (
                             response.get("execution_id")
                             if isinstance(response, dict) else None

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { cn } from "@/lib/utils";
 import { ReasoningChain } from "@/components/Agents/ReasoningChain";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,14 @@ export interface ChatAction {
     data?: any;
 }
 
+/** One backend-supplied document attached to a turn
+ * (metadata.document_sources[]). This is NOT a citation claim: it records a
+ * file that was supplied with the answer, not that the model used it. */
+export interface DocumentSource {
+    resourceId: string;
+    fileName: string;
+}
+
 export interface ChatMessageData {
     id: string;
     type: "user" | "assistant" | "system" | "error";
@@ -84,6 +93,9 @@ export interface ChatMessageData {
     /** Train-from-chat state for this turn — a `/teach` confirmation or a
      * detected directive awaiting confirmation (backend metadata.teaching). */
     teaching?: TeachingNoticeData;
+    /** Backend-supplied documents for this turn. Rendered as a separate
+     * "Sources supplied" disclosure; never derived from the answer text. */
+    documentSources?: DocumentSource[];
 }
 
 export interface ReasoningStep {
@@ -111,6 +123,31 @@ export function reasoningTextToStep(text?: string | null): ReasoningStep | null 
         content: t,
         timestamp: new Date().toISOString(),
     };
+}
+
+/** Validate the optional wire shape
+ * `metadata.document_sources=[{resource_id, file_name}]`. Malformed entries
+ * are ignored, and a missing/non-array payload yields no sources at all, so
+ * legacy messages keep rendering exactly as before. */
+export function normalizeDocumentSources(raw: unknown): DocumentSource[] {
+    if (!Array.isArray(raw)) return [];
+    const sources: DocumentSource[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+        if (!item || typeof item !== "object") continue;
+        const candidate = item as { resource_id?: unknown; file_name?: unknown };
+        if (typeof candidate.resource_id !== "string" || typeof candidate.file_name !== "string") {
+            continue;
+        }
+        const resourceId = candidate.resource_id.trim();
+        const fileName = candidate.file_name.trim();
+        if (!resourceId || resourceId !== candidate.resource_id || resourceId.length > 200
+                || resourceId === "." || resourceId === ".." || !fileName || seen.has(resourceId)) continue;
+        seen.add(resourceId);
+        sources.push({ resourceId, fileName });
+        if (sources.length >= 10) break;
+    }
+    return sources;
 }
 
 interface ChatMessageProps {
@@ -273,6 +310,32 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                         </CardFooter>
                     )}
                 </Card>
+
+                {/* Sources supplied with this turn. A separate, collapsed
+                    disclosure — deliberately not inline citations, so the UI
+                    never implies the answer used/cited every listed file. */}
+                {message.type === 'assistant' && Array.isArray(message.documentSources) && message.documentSources.length > 0 && (
+                    <details className="mt-2 px-1 text-[10px] text-muted-foreground" data-testid="sources-supplied">
+                        <summary
+                            className="cursor-pointer select-none hover:text-foreground"
+                            title="Files supplied with this turn — not necessarily cited in the answer."
+                        >
+                            Sources supplied ({message.documentSources.length})
+                        </summary>
+                        <ul className="mt-1 space-y-0.5">
+                            {message.documentSources.map((source, idx) => (
+                                <li key={`${source.resourceId}-${idx}`}>
+                                    <Link
+                                        href={`/documents/${encodeURIComponent(source.resourceId)}`}
+                                        className="underline underline-offset-2 hover:text-foreground"
+                                    >
+                                        {source.fileName}
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
+                )}
 
                 <span className="text-[10px] text-muted-foreground mt-1 px-1 flex items-center gap-1.5">
                     {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

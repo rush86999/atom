@@ -871,6 +871,10 @@ async def get_chat_history(
                                    "failure_reason"):
                             if _meta.get(_k) is not None:
                                 _entry["response"][_k] = _meta[_k]
+                    if row.role == "assistant" and _meta.get("document_sources"):
+                        _entry["response"]["metadata"] = {
+                            "document_sources": _meta["document_sources"],
+                        }
                     # Surface the persisted chain-of-thought so reloading a
                     # session re-renders the "Reasoning Process" drawer (the
                     # trace route only covers agent-tool steps, not CoT).
@@ -2666,6 +2670,12 @@ async def send_chat_message(
             response.get("session_id") or session_id or request.session_id,
         )
 
+        metadata = dict(response.get("data") or {})
+        metadata.pop("document_sources", None)
+        sources = (response.get("metadata") or {}).get("document_sources")
+        if response.get("success", True) and sources:
+            metadata["document_sources"] = sources
+
         _final = ChatMessageResponse(
             success=response.get("success", True),
             message=response.get("message", "Message processed successfully"),
@@ -2676,7 +2686,7 @@ async def send_chat_message(
             requires_confirmation=response.get("requires_confirmation", False),
             next_steps=response.get("next_steps", []),
             timestamp=response.get("timestamp", ""),
-            metadata=response.get("data", {}), # Map 'data' to 'metadata' for frontend
+            metadata=metadata,
             memory_context=response.get("memory_context"),
             model=response.get("model"),
             provider=response.get("provider"),

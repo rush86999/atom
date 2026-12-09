@@ -305,6 +305,123 @@ class TestReceipts:
         assert "degraded" in rows[0]["outcome"]
 
 
+class TestDocumentSourceLinks:
+    def test_hybrid_positive_hit_keeps_scope_paths_and_typed_sources(self,
+                                                                   monkeypatch):
+        import sys
+        import types
+        import core.chat_tool_planner as ctp
+
+        hits = [
+            {"id": "doc-1", "source": "ingested", "bridged": True,
+             "title": "price-list.xlsx", "content": "F-5216 | 5,350.00"},
+            {"id": "doc-2", "source": "ingested", "bridged": True,
+             "title": "empty.xlsx", "content": "", "preview": ""},
+            {"id": "doc-3", "source": "ingested", "bridged": False,
+             "title": "unbridged.xlsx", "content": "not bridged"},
+            {"id": "conv-1", "source": "conversation", "bridged": True,
+             "title": "chat", "content": "conversation hit"},
+        ]
+
+        class _FakeHybrid:
+            def __init__(self, **_kwargs):
+                pass
+
+            async def search(self, **_kwargs):
+                return {"status": "success", "results": hits,
+                        "legs": {"documents": {"status": "ok"}}}
+
+        hybrid_mod = types.ModuleType(
+            "core.hybrid_search.documents_hybrid")
+        hybrid_mod.DocumentsHybridSearch = _FakeHybrid
+        monkeypatch.setitem(
+            sys.modules, "core.hybrid_search.documents_hybrid", hybrid_mod)
+
+        assembler = types.ModuleType("core.memory_context_assembler")
+        assembler._standalone_question_for_retry = lambda _q: ""
+        assembler._successful_complete_zero_result = lambda _r: False
+        assembler._supported_source_restriction = lambda _q: (None, "")
+        monkeypatch.setitem(
+            sys.modules, "core.memory_context_assembler", assembler)
+
+        async def _scope(_user_id, _context):
+            return {"workspace_id": "ws-1"}, ""
+
+        monkeypatch.setattr(ctp, "_planner_document_scope", _scope)
+        plan = _plan("documents", use_tool=True, intent="search",
+                     query="F-5216 price")
+        result = asyncio.run(ctp._documents_ingested_hybrid_lookup(
+            plan, "F-5216 price", "user-x", {}))
+        assert "F-5216 | 5,350.00" in result["block"]
+        assert "conversation hit" in result["block"]
+        assert "not bridged" in result["block"]
+
+        meta = plan._result_meta["documents_read"]
+        # Scope paths remain the untyped execution record (and may name a
+        # conversation); typed sources are a separate, filtered list.
+        assert "conv-1" in meta["paths"]
+        assert meta["document_sources"] == [{
+            "kind": "document_source",
+            "resource_id": "doc-1",
+            "file_name": "price-list.xlsx",
+            "source": "ingested",
+        }]
+
+    def test_receipt_rows_and_outcome_contract_preserve_source_refs(self):
+        import core.chat_tool_planner as ctp
+        import integrations.chat_orchestrator as co
+        from core.task_outcome_contract import build_task_outcome
+
+        source = {
+            "kind": "document_source", "resource_id": "doc-1",
+            "file_name": "price-list.xlsx", "source": "ingested",
+        }
+        plan = _plan("documents", use_tool=True, intent="search",
+                     query="F-5216 price")
+        ctp._stamp_documents_receipt(
+            plan, action="search", query="F-5216 price", executed=True,
+            match_count=1, paths=["knowledge/documents/doc-1"],
+            document_sources=[source])
+        rows = co._planner_receipt_rows(plan)
+        refs = rows[0]["evidence_refs"]
+        assert refs[0]["kind"] == "documents"
+        assert [r for r in refs if r["kind"] == "document_source"] \
+            == [source]
+
+        outcome = build_task_outcome(
+            objective="find the F-5216 price", tool_outcomes=rows,
+            evidence_refs=refs)
+        settled = outcome["tool_outcomes"][0]["evidence_refs"]
+        assert [r for r in settled if r.get("kind") == "document_source"] \
+            == [source]
+
+    def test_partial_positive_keeps_sources_but_failed_keeps_none(self):
+        import core.chat_tool_planner as ctp
+        import integrations.chat_orchestrator as co
+
+        source = {
+            "kind": "document_source", "resource_id": "doc-1",
+            "file_name": "price-list.xlsx", "source": "ingested",
+        }
+        partial = _plan("documents", use_tool=True)
+        ctp._stamp_documents_receipt(
+            partial, action="search", query="q", executed=True,
+            match_count=1, degraded=True, document_sources=[source])
+        row = co._planner_receipt_rows(partial)[0]
+        assert row["verified"] is False
+        assert any(r.get("kind") == "document_source"
+                   for r in row["evidence_refs"])
+
+        failed = _plan("documents", use_tool=True)
+        ctp._stamp_documents_receipt(
+            failed, action="search", query="q", executed=False,
+            error="store unavailable", document_sources=[source])
+        row = co._planner_receipt_rows(failed)[0]
+        assert row["verified"] is False
+        assert not any(r.get("kind") == "document_source"
+                       for r in row["evidence_refs"])
+
+
 class TestNarrationAgreement:
     def test_unbacked_search_claims_detection(self):
         """CASE 12 (detection half) — narration naming sources nothing

@@ -9402,6 +9402,7 @@ def _stamp_documents_receipt(
     match_count: int = 0, paths: Optional[List[str]] = None,
     degraded: bool = False, truncated: bool = False,
     error: str = "", workspace_id: Any = None,
+    document_sources: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     """Stamp the turn's durable documents-execution receipt on the plan
     (pristine-J2 finding: a documents search that ran left NO receipt,
@@ -9424,6 +9425,7 @@ def _stamp_documents_receipt(
             "truncated": bool(truncated),
             "error": str(error or "")[:200],
             "workspace_id": workspace_id,
+            **({"document_sources": document_sources} if document_sources else {}),
         }
     except Exception:  # noqa: BLE001 — a receipt must never fail the lane
         pass
@@ -9577,15 +9579,8 @@ async def _documents_ingested_hybrid_lookup(
             # Usable evidence survives incomplete coverage, but
             # the receipt marks the loss and the block says so,
             # so the answer cannot imply a complete search.
-            _stamp_documents_receipt(
-                plan, action="search", query=_hybrid_query,
-                executed=True, match_count=len(_hybrid_hits),
-                paths=[str(h.get("id") or "")
-                       for h in _hybrid_hits],
-                degraded=_hybrid_incomplete,
-                error="",
-                workspace_id=_hybrid_ws)
             _lines = []
+            document_sources = {}
             for _h in _hybrid_hits:
                 _title = str(_h.get("title")
                              or _h.get("id") or "")
@@ -9594,6 +9589,29 @@ async def _documents_ingested_hybrid_lookup(
                 _src = str(_h.get("source") or "documents")
                 _lines.append(
                     f"- [{_src}] {_title}: {_body[:1200]}")
+                doc_id = _h.get("id")
+                if (_body and _h.get("source") == "ingested"
+                        and _h.get("bridged") is True
+                        and isinstance(doc_id, str)
+                        and 0 < len(doc_id) <= 200
+                        and doc_id == doc_id.strip()
+                        and doc_id not in {".", ".."}
+                        and len(document_sources) < 10):
+                    document_sources.setdefault(doc_id, {
+                        "kind": "document_source",
+                        "resource_id": doc_id,
+                        "file_name": _title[:255],
+                        "source": "ingested",
+                    })
+            _stamp_documents_receipt(
+                plan, action="search", query=_hybrid_query,
+                executed=True, match_count=len(_hybrid_hits),
+                paths=[str(h.get("id") or "")
+                       for h in _hybrid_hits],
+                degraded=_hybrid_incomplete,
+                error="",
+                workspace_id=_hybrid_ws,
+                document_sources=list(document_sources.values()))
             _partial_note = ""
             if _hybrid_incomplete:
                 _partial_note = (
