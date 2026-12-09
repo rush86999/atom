@@ -535,3 +535,44 @@ class TestOpenRouterBenchmarkSource:
 
         result = await fetcher.refresh_benchmarks(force=True)
         assert len(result) == 15
+
+    @pytest.mark.asyncio
+    async def test_refresh_returns_openrouter_when_static_fallback_disabled(
+        self, tmp_path, monkeypatch
+    ):
+        """OpenRouter rows survive the no-static path when other sources fail."""
+        fetcher = _benchmark_fetcher(tmp_path)
+        openrouter_scores = {
+            "anthropic/claude-opus-5": 63.1,
+            "z-ai/glm-5.3": 48.2,
+        }
+        saved = {}
+
+        async def empty_lmsys():
+            return {}
+
+        async def fake_openrouter():
+            return dict(openrouter_scores)
+
+        async def failed_alternative():
+            raise RuntimeError("source down")
+
+        def capture_save():
+            saved["benchmarks"] = dict(fetcher.benchmark_cache)
+            saved["last_fetch"] = fetcher.last_fetch
+
+        monkeypatch.setattr(fetcher, "fetch_from_lmsys", empty_lmsys)
+        monkeypatch.setattr(fetcher, "fetch_from_openrouter", fake_openrouter)
+        monkeypatch.setattr(
+            fetcher, "fetch_from_artificial_analysis", failed_alternative)
+        monkeypatch.setattr(fetcher, "fetch_from_benchmark_moe", failed_alternative)
+        monkeypatch.setattr(fetcher, "_save_cache", capture_save)
+
+        result = await fetcher.refresh_benchmarks(
+            force=True, use_static_fallback=False)
+
+        assert result == openrouter_scores
+        assert fetcher.benchmark_cache == openrouter_scores
+        assert fetcher.last_fetch is not None
+        assert saved["benchmarks"] == openrouter_scores
+        assert saved["last_fetch"] == fetcher.last_fetch

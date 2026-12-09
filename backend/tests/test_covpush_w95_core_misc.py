@@ -1147,6 +1147,7 @@ def fetcher(tmp_path, monkeypatch):
         LMSYS.return_value = lmsys
         f = DynamicBenchmarkFetcher(cache_service=MagicMock())
         f._lmsys = lmsys
+        f.fetch_from_openrouter = AsyncMock(return_value={})
         yield f
 
 
