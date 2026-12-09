@@ -65,9 +65,10 @@ class SkillRetrievalService:
         # association table). ``None`` or a non-session db (e.g. unit-test
         # MagicMock) keeps the historical "all skills" behavior. Never raises —
         # a failed workspace lookup degrades to the unfiltered list.
+        reviewed_prompt_descriptions: dict[str, str] = {}
         if workspace_id and skills and isinstance(db, Session):
             try:
-                from core.models import SkillExecution, workspace_skills
+                from core.models import Skill, SkillExecution, workspace_skills
 
                 assigned_skill_ids = {
                     row[0]
@@ -86,6 +87,42 @@ class SkillRetrievalService:
                     .all()
                 }
                 skills = [s for s in skills if s["skill_id"] in allowed_exec_ids]
+                if tenant_id:
+                    rows = (
+                        db.query(
+                            SkillExecution.id,
+                            Skill.description,
+                            Skill.tags,
+                        )
+                        .join(Skill, Skill.id == SkillExecution.skill_id)
+                        .filter(
+                            SkillExecution.id.in_(allowed_exec_ids),
+                            SkillExecution.tenant_id == tenant_id,
+                            SkillExecution.workspace_id == workspace_id,
+                            SkillExecution.status == "Active",
+                            SkillExecution.skill_source == "community",
+                            SkillExecution.sandbox_enabled.is_(False),
+                            SkillExecution.input_params["skill_type"]
+                            .as_string() == "prompt_only",
+                            Skill.tenant_id == tenant_id,
+                            Skill.type == "prompt",
+                            Skill.category == "auto_dev",
+                            Skill.is_approved.is_(True),
+                            Skill.is_public.is_(False),
+                            Skill.code.is_(None),
+                        )
+                        .all()
+                    )
+                    for exec_id, description, tags in rows:
+                        if (
+                            description
+                            and isinstance(tags, list)
+                            and "memento" in tags
+                            and "reviewed" in tags
+                        ):
+                            reviewed_prompt_descriptions[exec_id] = (
+                                description[:2000]
+                            )
                 if not skills:
                     return ""
             except Exception as e:  # pragma: no cover - defensive
@@ -99,6 +136,11 @@ class SkillRetrievalService:
         scored: List[tuple] = []
         for skill in skills:
             detail = self._fetch_detail(registry, skill)
+            reviewed_description = reviewed_prompt_descriptions.get(
+                skill.get("skill_id")
+            )
+            if reviewed_description:
+                detail["description"] = reviewed_description
             text = " ".join(
                 [
                     detail.get("skill_name") or "",
@@ -133,6 +175,13 @@ class SkillRetrievalService:
                     f'{{"skill": "{name}", "inputs": <object>}}.'
                 )
                 continue
+            if skill.get("skill_id") in reviewed_prompt_descriptions:
+                lines.append(
+                    f"- `{name}` (reviewed prompt guidance — apply directly "
+                    "without tools):\n"
+                    f"  {description}"
+                )
+                continue
             if str(skill.get("skill_type") or "") not in ("", "prompt_only"):
                 # Same rule for any code-bearing community skill: the model
                 # gets the name/description, never source bytes.
@@ -144,7 +193,7 @@ class SkillRetrievalService:
                 + (f" ({usage}...)" if usage else "")
             )
         lines.append(
-            "Only invoke a skill if it directly matches the task; otherwise "
+            "Only use a skill if it directly matches the task; otherwise "
             "ignore this block."
         )
         return "\n".join(lines)
