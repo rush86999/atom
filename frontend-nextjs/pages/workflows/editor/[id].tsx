@@ -87,6 +87,26 @@ const mapStepTypeToNode = (stepType: string): string => {
     }
 };
 
+const PRESERVED_STEP_DATA_FIELDS = [
+    'service',
+    'action',
+    'condition',
+    'retry_config',
+    'estimated_duration',
+    'is_optional',
+] as const;
+
+const preservedStepData = (data: Node['data']): Record<string, unknown> => {
+    const preserved: Record<string, unknown> = {};
+    if (!data || typeof data !== 'object') return preserved;
+    for (const field of PRESERVED_STEP_DATA_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(data, field)) {
+            preserved[field] = data[field];
+        }
+    }
+    return preserved;
+};
+
 type RunResponse = {
     execution_id?: unknown;
     status?: unknown;
@@ -351,8 +371,12 @@ export default function WorkflowEditorPage() {
                 step_id: node.id,
                 name: node.data.label,
                 description: node.data.description,
-                step_type: mapNodeToStepType(node.type),
+                // Keep the loaded canonical type; only new nodes need the
+                // lossy UI node-type mapping.
+                step_type: asNonEmptyString(node.data.step_type)
+                    ?? mapNodeToStepType(node.type),
                 parameters: node.data.parameters || [],
+                ...preservedStepData(node.data),
                 depends_on: data.edges
                     .filter(e => e.target === node.id)
                     .map(e => e.source)

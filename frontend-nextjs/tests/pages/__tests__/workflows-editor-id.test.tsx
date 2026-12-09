@@ -39,6 +39,45 @@ jest.mock("@/components/Automations/WorkflowBuilder", () => ({
       <button onClick={() => props.onSave({ nodes: props.initialData?.nodes || [], edges: props.initialData?.edges || [] })}>
         save-from-builder
       </button>
+      <button
+        onClick={() => {
+          const nodes = (props.initialData?.nodes || []).map((node: any, index: number) =>
+            index === 0
+              ? {
+                  ...node,
+                  data: {
+                    ...node.data,
+                    label: "Edited label",
+                    description: "Edited description",
+                    parameters: [
+                      { name: "edited_param", type: "string", default_value: "edited" },
+                    ],
+                  },
+                }
+              : node
+          );
+          const [first, second] = nodes;
+          const editedEdges =
+            first && second
+              ? [
+                  ...(props.initialData?.edges || []).filter(
+                    (edge: any) =>
+                      !(edge.source === first.id && edge.target === second.id) &&
+                      !(edge.source === second.id && edge.target === first.id)
+                  ),
+                  {
+                    id: `e-${second.id}-${first.id}`,
+                    source: second.id,
+                    target: first.id,
+                    type: "addStepEdge",
+                  },
+                ]
+              : props.initialData?.edges || [];
+          props.onSave({ nodes, edges: editedEdges });
+        }}
+      >
+        save-edited-from-builder
+      </button>
       <button onClick={() => props.onRun?.()}>
         run-from-builder
       </button>
@@ -76,6 +115,41 @@ const WORKFLOW = {
       step_type: "condition",
       parameters: [],
       depends_on: ["s2"],
+    },
+  ],
+};
+
+const CONDITIONED_WORKFLOW = {
+  template_id: "wf-1",
+  name: "Conditioned Watch",
+  description: "Watch two price thresholds",
+  steps: [
+    {
+      step_id: "cond-a",
+      name: "First Condition",
+      description: "Check lower bound",
+      step_type: "ai_task",
+      service: "pricing",
+      action: "evaluate_threshold",
+      condition: "${input.price} < 100",
+      retry_config: { max_attempts: 3, backoff_seconds: 30 },
+      estimated_duration: 45,
+      is_optional: true,
+      parameters: [{ name: "threshold", type: "number", default_value: 100 }],
+      depends_on: [],
+    },
+    {
+      step_id: "cond-b",
+      name: "Second Condition",
+      description: "Check upper bound",
+      step_type: "condition",
+      service: "pricing",
+      action: "evaluate_threshold",
+      condition: "${input.price} > 200",
+      retry_config: { max_attempts: 2, backoff_seconds: 60 },
+      estimated_duration: 30,
+      parameters: [],
+      depends_on: ["cond-a"],
     },
   ],
 };
@@ -246,6 +320,65 @@ describe("WorkflowEditorPage", () => {
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Saved", description: "Workflow template updated successfully." })
     );
+  });
+
+  it("preserves conditioned step execution metadata while saving edited dependencies", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url === "/api/workflow-templates/wf-1") {
+        return Promise.resolve(okResponse(CONDITIONED_WORKFLOW));
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<WorkflowEditorPage />);
+    await waitFor(() => {
+      expect(screen.getByTestId("builder-node-types")).toHaveTextContent(
+        "cond-a:action:First Condition"
+      );
+    });
+    expect(screen.getByTestId("builder-node-types")).toHaveTextContent(
+      "cond-b:condition:Second Condition"
+    );
+    expect(screen.getByTestId("builder-edges")).toHaveTextContent("1");
+
+    fireEvent.click(screen.getByRole("button", { name: /save-edited-from-builder/i }));
+
+    await waitFor(() => {
+      const saveCall = mockFetch.mock.calls.find(
+        ([url, opts]) => url === "/api/workflow-templates/wf-1" && opts?.method === "PUT"
+      );
+      expect(saveCall).toBeTruthy();
+      const body = JSON.parse(saveCall[1].body);
+
+      expect(body.steps).toHaveLength(2);
+      const condA = body.steps.find((step: any) => step.step_id === "cond-a");
+      const condB = body.steps.find((step: any) => step.step_id === "cond-b");
+
+      // Editable graph values are still authoritative.
+      expect(condA.name).toBe("Edited label");
+      expect(condA.description).toBe("Edited description");
+      expect(condA.parameters).toEqual([
+        { name: "edited_param", type: "string", default_value: "edited" },
+      ]);
+      expect(condA.depends_on).toEqual(["cond-b"]);
+      expect(condB.depends_on).toEqual([]);
+
+      // Canonical step types and execution metadata survive the round trip as
+      // their original typed values, ready for backend normalization.
+      expect(condA.step_type).toBe("ai_task");
+      expect(condB.step_type).toBe("condition");
+      expect(condA.service).toBe("pricing");
+      expect(condA.action).toBe("evaluate_threshold");
+      expect(condA.condition).toEqual("${input.price} < 100");
+      expect(condA.retry_config).toEqual({ max_attempts: 3, backoff_seconds: 30 });
+      expect(condA.estimated_duration).toBe(45);
+      expect(condA.is_optional).toBe(true);
+      expect(condB.service).toBe("pricing");
+      expect(condB.action).toBe("evaluate_threshold");
+      expect(condB.condition).toEqual("${input.price} > 200");
+      expect(condB.retry_config).toEqual({ max_attempts: 2, backoff_seconds: 60 });
+      expect(condB.estimated_duration).toBe(30);
+    });
   });
 
   it("shows an error toast when saving fails", async () => {
