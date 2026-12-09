@@ -17,6 +17,13 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December 9 controlled verification checkpoint
+
+- **Ordinary sign-in (Goal 1).** On runtime main `a5189f5df`, the initial cold development sign-in form redirected to a NextAuth error. Two later fresh cold runs authenticated on the first attempt and landed on `/dashboard`. The retained sanitized result is [verification.json](../acceptance/evidence/typed_canvas_core_20261209/verification.json).
+- **Typed Canvas and resulting assignment (Goals 5, 8, 15).** In a successful full web session in Canvas, 17 typed Canvas checks passed: an industrial quote derived USD 350.00, a service proposal derived CAD 630.00, an exception queue resumed to USD 170.00 after its clarification, and a replacement source completed at USD 2000.00. A typed receipt started an ordinary assignment that completed. Reload preserved the configured fields, and replacing the source invalidated its earlier clarification. Chromium recorded zero page errors. Separately, 43 focused Canvas, mini-app, and training tests passed offline.
+- **Offline workflow and email checks (Goals 11, 12).** 67 offline tests and 16 subtests passed, covering Outlook forwarding, approved draft dispatch, sending an immutable draft, draft persistence, and event trigger dispatch. Connector tests used a simulated provider.
+- **Benchmark and remaining limits.** The Canvas benchmark [#1333](https://github.com/rush86999/atom/pull/1333) merged at `a5189f5df` and measured a P50 of 6.27 ms and a P95 of 7.26 ms over 20 local scratch writes. Live Outlook intake, registered held-out inputs, scored model qualification, and production topology targets remain open. An approved web profile and later mobile remain open.
+
 ## December 8 browser verification
 
 - **Full-profile board and task workspaces.** A synthetic account used the served web UI to create a board and task, link a Canvas, and reload the same Canvas link. After both servers stopped, a fresh backend and browser used a SQLite backup of that world to reopen the original Canvas through the board. Both browser runs used frontend and backend runtime files identical to main at `14350c8da`. Further Full-profile journeys and the release-profile decision remain open.
