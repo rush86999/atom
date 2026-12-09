@@ -1,5 +1,9 @@
 # Enhanced Workflow Automation System Guide
 
+> This guide records an older service layout. For the current setup, see the
+> [Compose deployment guide](../deployment/DOCKER_DEPLOYMENT.md) and
+> [workflow authoring instructions](README.md#start-a-workflow-from-outlook-events).
+
 ## Overview
 
 The Enhanced Workflow Automation System is a comprehensive AI-powered platform that provides intelligent automation, advanced monitoring, and automated troubleshooting for cross-platform workflows. This system builds upon the existing workflow automation foundation with significant improvements in service detection, optimization, and reliability.
@@ -64,7 +68,11 @@ The Enhanced Workflow Automation System is a comprehensive AI-powered platform t
 - **Database**: Enhanced workflow tables and metrics storage
 - **External Services**: 180+ integrated services with improved connectivity
 
-## Deployment Guide
+## Historical deployment notes
+
+> These commands require the archived service layout. The original
+> [deployment script](../../archive/2026-07-consolidation/scripts/deploy_enhanced_workflow_automation.sh)
+> is retained in the July consolidation archive.
 
 ### Prerequisites
 
@@ -108,7 +116,9 @@ The Enhanced Workflow Automation System is a comprehensive AI-powered platform t
    python3 -c "from enhanced_workflow_monitoring import EnhancedWorkflowMonitor; monitor = EnhancedWorkflowMonitor(); monitor.start_monitoring()"
    ```
 
-## API Endpoints
+## Historical API examples
+
+> These examples document API requests for the archived service layout.
 
 ### Enhanced Workflow Generation
 
