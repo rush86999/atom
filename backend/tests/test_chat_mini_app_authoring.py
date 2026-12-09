@@ -435,6 +435,126 @@ async def test_verify_build_does_not_repair_untyped_error(failure):
 
 
 @pytest.mark.asyncio
+async def test_verify_build_all_runtime_blocked_cases_is_unverified():
+    from unittest.mock import AsyncMock
+
+    from core.chat_mini_app_authoring import _verify_build
+    from core.mini_app_service import RUNTIME_UNAVAILABLE_REASON
+
+    cases = [{"name": "one", "expect_state": {"n": 1}},
+             {"name": "two", "expect_state": {"n": 2}}]
+    report = {
+        "success": True,
+        "tests_sha256": "tests-sha",
+        "total": 2,
+        "passed": 0,
+        "all_passed": False,
+        "results": [
+            {
+                "name": name,
+                "passed": False,
+                "error": "Mini-app runtime unavailable on this host.",
+                "reason": RUNTIME_UNAVAILABLE_REASON,
+            }
+            for name in ("one", "two")
+        ],
+    }
+    run_cases = AsyncMock(return_value=report)
+    repair = AsyncMock(return_value="repaired-sha")
+    save_cases = AsyncMock(return_value={"success": True})
+
+    outcome = await _verify_build(
+        "app", {}, cases, "tests-sha", "source-sha",
+        save_cases, run_cases, repair,
+    )
+
+    assert outcome == {
+        "status": "unverified",
+        "reason": RUNTIME_UNAVAILABLE_REASON,
+        "report": report,
+        "source_sha256": "source-sha",
+    }
+    repair.assert_not_awaited()  # a blocked run is not a failed controller
+    run_cases.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_tests_preserves_typed_runtime_unavailable_reason(monkeypatch):
+    import core.mini_app_service as svc
+
+    async def _blocked(*args, **kwargs):
+        return {
+            "success": False,
+            "error": "Mini-app runtime unavailable on this host.",
+            "reason": svc.RUNTIME_UNAVAILABLE_REASON,
+        }
+
+    monkeypatch.setattr(svc, "run_stateful", _blocked)
+    report = await svc.run_tests(
+        "app", "canvas", [{"name": "blocked", "expect_state": {"n": 1}}],
+    )
+
+    assert report["passed"] == 0
+    assert report["total"] == 1
+    assert report["results"] == [{
+        "name": "blocked",
+        "passed": False,
+        "error": "Mini-app runtime unavailable on this host.",
+        "reason": svc.RUNTIME_UNAVAILABLE_REASON,
+    }]
+
+
+@pytest.mark.asyncio
+async def test_chat_reports_runtime_blocked_acceptance_as_unverified(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from core.mini_app_service import RUNTIME_UNAVAILABLE_REASON
+    from core.task_lifecycle import _approval_payload_hash
+
+    cases = [{"name": "blocked", "expect_state": {"n": 1}}]
+    blocked_report = {
+        "success": True,
+        "tests_sha256": _approval_payload_hash(cases),
+        "total": 1,
+        "passed": 0,
+        "all_passed": False,
+        "results": [{
+            "name": "blocked",
+            "passed": False,
+            "error": "Mini-app runtime unavailable on this host.",
+            "reason": RUNTIME_UNAVAILABLE_REASON,
+        }],
+    }
+    monkeypatch.setattr(
+        "core.chat_mini_app_authoring._author_logic",
+        AsyncMock(return_value={
+            "success": True, "source_sha256": "source-sha",
+            "version": 1, "used_starter": False,
+        }),
+    )
+    for name, stub in (
+        ("mini_app_scaffold", AsyncMock(return_value={
+            "success": True, "app_id": "app", "canvas_id": "canvas"})),
+        ("mini_app_set_tests", AsyncMock(return_value={"success": True})),
+        ("mini_app_run_tests", AsyncMock(return_value=blocked_report)),
+    ):
+        monkeypatch.setattr(f"tools.mini_app_tool.{name}", stub)
+
+    result = await try_handle(
+        "Build an inventory mini app", [], "actor", None,
+        acceptance_cases=cases,
+    )
+
+    acceptance = result["data"]["acceptance"]
+    assert acceptance["status"] == "unverified"
+    assert acceptance["reason"] == RUNTIME_UNAVAILABLE_REASON
+    assert acceptance["report"] is blocked_report
+    assert "unverified" in result["message"].lower()
+    assert "runtime is unavailable" in result["message"].lower()
+    assert "0/1 supplied acceptance cases passed" not in result["message"]
+
+
+@pytest.mark.asyncio
 async def test_verify_build_preserves_existing_mismatch_diagnostic():
     from unittest.mock import AsyncMock
 
