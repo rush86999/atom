@@ -1,0 +1,105 @@
+# Disposable, non-required observation probe. Do not add this workflow to
+# branch protection. It records roughly how long ubuntu-latest and ubuntu-slim
+# take to receive a runner for the same synthetic backend aggregate predicate.
+# It does not alter protected checks, does not post any status to a pull
+# request, and does not prove either runner has faster queue time; compare the
+# two recorded delays and only claim a difference the observations support.
+name: runner-probe
+
+on:
+  push:
+    branches:
+      - codex/ci-aggregate-runner-observation-20261209
+
+# No token permissions are needed: there is no checkout, API call, artifact,
+# package install, secret, or cross-job dependency.
+permissions: {}
+
+jobs:
+  runner-probe-observation-ubuntu-latest:
+    name: runner-probe-observation-ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Accept six synthetic success lanes satisfy the aggregate predicate
+        shell: bash
+        env:
+          ATOM_CI_CORE_RESULT: success
+          ATOM_CI_CORE_ISOLATED_RESULT: success
+          ATOM_CI_CORE_EXTRA_RESULT: success
+          ATOM_CI_CORE_EXTRA_ISOLATED_RESULT: success
+          ATOM_CI_ORACLE_RESULT: success
+          ATOM_CI_DOCKER_RESULT: success
+        run: |
+          if [ "$ATOM_CI_CORE_RESULT" != "success" ] || [ "$ATOM_CI_CORE_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_ORACLE_RESULT" != "success" ] || [ "$ATOM_CI_DOCKER_RESULT" != "success" ]; then
+            echo "A required backend lane did not succeed."
+            exit 1
+          fi
+          echo "Every required backend lane succeeded."
+
+      - name: Reject a synthetic denied lane is rejected by the aggregate predicate
+        shell: bash
+        env:
+          ATOM_CI_CORE_RESULT: success
+          ATOM_CI_CORE_ISOLATED_RESULT: success
+          ATOM_CI_CORE_EXTRA_RESULT: success
+          ATOM_CI_CORE_EXTRA_ISOLATED_RESULT: success
+          ATOM_CI_ORACLE_RESULT: success
+          ATOM_CI_DOCKER_RESULT: failure
+        run: |
+          if (
+            if [ "$ATOM_CI_CORE_RESULT" != "success" ] || [ "$ATOM_CI_CORE_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_ORACLE_RESULT" != "success" ] || [ "$ATOM_CI_DOCKER_RESULT" != "success" ]; then
+              echo "A required backend lane did not succeed."
+              exit 1
+            fi
+            echo "Every required backend lane succeeded."
+          ); then
+            echo "Expected the synthetic denied lane to be rejected, but it passed."
+            exit 1
+          fi
+          echo "The synthetic denied lane was correctly rejected."
+
+  runner-probe-observation-ubuntu-slim:
+    name: runner-probe-observation-ubuntu-slim
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+
+    steps:
+      - name: Accept six synthetic success lanes satisfy the aggregate predicate
+        shell: bash
+        env:
+          ATOM_CI_CORE_RESULT: success
+          ATOM_CI_CORE_ISOLATED_RESULT: success
+          ATOM_CI_CORE_EXTRA_RESULT: success
+          ATOM_CI_CORE_EXTRA_ISOLATED_RESULT: success
+          ATOM_CI_ORACLE_RESULT: success
+          ATOM_CI_DOCKER_RESULT: success
+        run: |
+          if [ "$ATOM_CI_CORE_RESULT" != "success" ] || [ "$ATOM_CI_CORE_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_ORACLE_RESULT" != "success" ] || [ "$ATOM_CI_DOCKER_RESULT" != "success" ]; then
+            echo "A required backend lane did not succeed."
+            exit 1
+          fi
+          echo "Every required backend lane succeeded."
+
+      - name: Reject a synthetic denied lane is rejected by the aggregate predicate
+        shell: bash
+        env:
+          ATOM_CI_CORE_RESULT: success
+          ATOM_CI_CORE_ISOLATED_RESULT: success
+          ATOM_CI_CORE_EXTRA_RESULT: success
+          ATOM_CI_CORE_EXTRA_ISOLATED_RESULT: success
+          ATOM_CI_ORACLE_RESULT: success
+          ATOM_CI_DOCKER_RESULT: failure
+        run: |
+          if (
+            if [ "$ATOM_CI_CORE_RESULT" != "success" ] || [ "$ATOM_CI_CORE_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_ORACLE_RESULT" != "success" ] || [ "$ATOM_CI_DOCKER_RESULT" != "success" ]; then
+              echo "A required backend lane did not succeed."
+              exit 1
+            fi
+            echo "Every required backend lane succeeded."
+          ); then
+            echo "Expected the synthetic denied lane to be rejected, but it passed."
+            exit 1
+          fi
+          echo "The synthetic denied lane was correctly rejected."
