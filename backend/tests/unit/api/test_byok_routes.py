@@ -12,6 +12,8 @@ assertions (the original file's style), and the fixture imports the router
 normally with an auth override.
 """
 
+from types import SimpleNamespace
+
 import pytest
 from unittest.mock import Mock, patch
 from fastapi import FastAPI
@@ -219,3 +221,215 @@ class TestUsageAndOptimization:
         """GET /api/ai/pdf/providers lists PDF-capable providers."""
         response = client.get("/api/ai/pdf/providers")
         assert response.status_code in [200, 401, 500]
+
+
+# =============================================================================
+# Test Class: First-use provider catalogue evidence
+# =============================================================================
+
+@pytest.fixture
+def catalogue_client(app):
+    """Bind provider-test dependencies to an isolated manager."""
+    from api.byok_routes import get_byok_manager
+    from core.auth import get_current_tenant
+
+    usage_stats = {}
+    manager = Mock()
+    manager.providers = {}
+    manager.get_tenant_usage.side_effect = (
+        lambda tenant_id: usage_stats.setdefault(tenant_id, {})
+    )
+    app.dependency_overrides[get_byok_manager] = lambda: manager
+    app.dependency_overrides[get_current_tenant] = (
+        lambda: SimpleNamespace(id="t-1", name="Test tenant")
+    )
+    return TestClient(app), manager
+
+
+def _model_entry(model_id):
+    return SimpleNamespace(id=model_id)
+
+
+def _complete_payload(entries, **overrides):
+    payload = SimpleNamespace(data=entries, has_more=False, next_page=None)
+    for name, value in overrides.items():
+        setattr(payload, name, value)
+    return payload
+
+
+def _probe_with_payload(client, manager, configured_model, payload,
+                        provider_id="openai"):
+    manager.providers[provider_id] = SimpleNamespace(model=configured_model)
+    with patch("core.llm.byok_handler.BYOKHandler") as handler_cls:
+        model_client = Mock()
+        model_client.models.list.return_value = payload
+        handler_cls.return_value.clients = {provider_id: model_client}
+        response = client.post(f"/api/ai/providers/{provider_id}/test")
+    return response
+
+
+class TestProviderCatalogueProbe:
+    def test_reports_configured_model_beyond_first_five(self, catalogue_client):
+        """A configured model past the five-entry sample is still detected."""
+        client, manager = catalogue_client
+        entries = [_model_entry(f"model-{i}") for i in range(1, 7)]
+
+        response = _probe_with_payload(
+            client, manager, "model-6", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [f"model-{i}" for i in range(1, 6)]
+        assert data["model_count"] == 6
+        assert data["configured_model_available"] is True
+
+        usage = manager.get_tenant_usage("t-1")["openai"]
+        assert usage.last_check_ok is True
+        assert usage.last_check_model == "model-6"
+
+    def test_empty_complete_catalogue_reports_zero_and_absent(
+        self, catalogue_client
+    ):
+        """An empty complete list establishes absence of a concrete model."""
+        client, manager = catalogue_client
+
+        response = _probe_with_payload(
+            client, manager, "model-1", _complete_payload([])
+        )
+
+        data = response.json()["data"]
+        assert data["sample_models"] == []
+        assert data["model_count"] == 0
+        assert data["configured_model_available"] is False
+
+    def test_paginated_catalogue_does_not_claim_absence(self, catalogue_client):
+        """Absence from one page is not a false claim when more pages exist."""
+        client, manager = catalogue_client
+        entries = [_model_entry(f"model-{i}") for i in range(1, 6)]
+        payload = _complete_payload(
+            entries, has_more=True, next_page="cursor-2"
+        )
+
+        response = _probe_with_payload(
+            client, manager, "model-6", payload
+        )
+
+        data = response.json()["data"]
+        assert data["model_count"] == 5
+        assert data["configured_model_available"] is None
+
+    def test_present_model_is_true_even_when_page_is_incomplete(
+        self, catalogue_client
+    ):
+        """A confirmed present ID remains true despite pagination."""
+        client, manager = catalogue_client
+        entries = [_model_entry(f"model-{i}") for i in range(1, 6)]
+        payload = _complete_payload(
+            entries, has_more=True, next_page="cursor-2"
+        )
+
+        response = _probe_with_payload(
+            client, manager, "model-3", payload
+        )
+
+        data = response.json()["data"]
+        assert data["configured_model_available"] is True
+
+    def test_malformed_catalogue_ignores_bad_entries_and_claims_no_absence(
+        self, catalogue_client
+    ):
+        """Malformed/blank/duplicate entries neither count nor prove absence."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("model-1"),
+            _model_entry("   "),
+            SimpleNamespace(),
+            {"id": None},
+            {"id": "model-1"},
+            "model-2",
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "model-6", _complete_payload(entries)
+        )
+
+        data = response.json()["data"]
+        assert data["model_count"] == 2
+        assert data["sample_models"] == ["model-1", "model-2"]
+        assert data["configured_model_available"] is None
+
+    @pytest.mark.parametrize("configured_model", ["", "   ", "auto",
+                                                 "gpt-4o-latest"])
+    def test_non_concrete_configured_models_report_unknown(
+        self, catalogue_client, configured_model
+    ):
+        """Blank, automatic, and alias selectors have no catalogue verdict."""
+        client, manager = catalogue_client
+
+        response = _probe_with_payload(
+            client, manager, configured_model,
+            _complete_payload([_model_entry("model-1")]),
+        )
+
+        data = response.json()["data"]
+        assert data["model_count"] == 1
+        assert data["configured_model_available"] is None
+
+    def test_auth_failure_keeps_catalogue_fields_unknown(
+        self, catalogue_client
+    ):
+        """Existing auth classification is preserved; no catalogue is claimed."""
+        client, manager = catalogue_client
+        manager.providers["openai"] = SimpleNamespace(model="model-1")
+        with patch("core.llm.byok_handler.BYOKHandler") as handler_cls:
+            model_client = Mock()
+            model_client.models.list.side_effect = RuntimeError(
+                "401 Unauthorized"
+            )
+            handler_cls.return_value.clients = {"openai": model_client}
+            response = client.post("/api/ai/providers/openai/test")
+
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is False
+        assert data["status"] == "authentication_failed"
+        assert data["model_count"] is None
+        assert data["configured_model_available"] is None
+
+        usage = manager.get_tenant_usage("t-1")["openai"]
+        assert usage.last_check_ok is False
+        assert usage.last_check_status == "authentication_failed"
+
+    def test_sdk_page_uses_local_has_next_page(self, catalogue_client):
+        """A SyncPage's callable has_next_page() decides completeness locally."""
+        client, manager = catalogue_client
+        entries = [_model_entry("model-1")]
+
+        class _SdkPage:
+            def __init__(self, has_next):
+                self.data = entries
+                self._has_next = has_next
+                # Terminal pages also expose callable next_page_info; ignore it.
+                self.next_page_info = lambda: None
+
+            def has_next_page(self):
+                return self._has_next
+
+        paginated = _probe_with_payload(
+            client, manager, "model-2", _SdkPage(True)
+        ).json()["data"]
+        assert paginated["model_count"] == 1
+        assert paginated["configured_model_available"] is None
+
+        present = _probe_with_payload(
+            client, manager, "model-1", _SdkPage(True)
+        ).json()["data"]
+        assert present["configured_model_available"] is True
+
+        terminal = _probe_with_payload(
+            client, manager, "model-2", _SdkPage(False)
+        ).json()["data"]
+        assert terminal["configured_model_available"] is False

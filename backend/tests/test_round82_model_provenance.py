@@ -43,6 +43,80 @@ def test_resolved_model_set_get_clear():
     assert get_resolved_model() is None
 
 
+# ── build-evidence identity (mutable transport placeholders rejected) ──
+
+
+def test_mutable_default_model_is_not_a_build_identity():
+    from core.llm.model_provenance import (
+        normalize_model_build_identity,
+        normalize_model_identity,
+    )
+
+    # The native MLX server's mutable CLI placeholder, normalized for case
+    # and surrounding whitespace, is not build evidence.
+    assert normalize_model_build_identity("  DeFaUlT_MoDeL  ") is None
+    # It is still a raw route/provenance label, never rewritten in place.
+    assert normalize_model_identity("  DeFaUlT_MoDeL  ") == "DeFaUlT_MoDeL"
+    # Concrete labels are preserved without imposing version/naming rules.
+    assert normalize_model_build_identity(" llama3.1:8b ") == "llama3.1:8b"
+    assert normalize_model_identity(" llama3.1:8b ") == "llama3.1:8b"
+
+
+def test_mutable_default_model_echo_is_not_transport_identity():
+    from core.llm.model_provenance import (
+        accepted_transport_call,
+        clear_route_attribution,
+        set_echoed_response_model,
+        set_requested_route,
+        set_served_route,
+    )
+
+    clear_route_attribution()
+    set_requested_route("mlx", "llama3.1:8b")
+    set_echoed_response_model(" DeFaUlT_MoDeL ")
+    set_served_route("mlx", "llama3.1:8b")
+    transport = accepted_transport_call()
+    assert transport["response_identity"] is None
+    # Dispatch and route audit retain the accepted route exactly.
+    assert transport["served_route"] == {
+        "provider": "mlx", "model": "llama3.1:8b"}
+    assert transport["requested_route"] == {
+        "provider": "mlx", "model": "llama3.1:8b"}
+    clear_route_attribution()
+
+
+def test_capture_model_provenance_drops_placeholder_build():
+    from core.llm.model_provenance import capture_model_provenance
+
+    provenance = capture_model_provenance({
+        "provider": "mlx",
+        "model": "llama3.1:8b",
+        "resolved_model": "default_model",
+    }, include_route_attribution=False)
+    assert provenance == {
+        "provider": "mlx",
+        "model": "llama3.1:8b",
+        "source": "runtime_result",
+    }
+
+
+def test_capture_model_provenance_keeps_placeholder_route_model():
+    from core.llm.model_provenance import capture_model_provenance
+
+    # The placeholder is still the actual served/requested model label; only
+    # the separate resolved_model build evidence is screened out.
+    provenance = capture_model_provenance({
+        "provider": "mlx",
+        "model": "default_model",
+        "resolved_model": "default_model",
+    }, include_route_attribution=False)
+    assert provenance == {
+        "provider": "mlx",
+        "model": "default_model",
+        "source": "runtime_result",
+    }
+
+
 # ── family normalization (policy: collapse dates/snapshots, keep variants) ──
 
 

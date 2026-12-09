@@ -2,7 +2,8 @@
  * OnboardingWizard component tests.
  *
  * Covers the 4-step flow: Welcome → Profile → Connect (Ollama probe + API key
- * cards) → Ready, plus onboarding completion and failure surfaces.
+ * cards) → Ready, plus explicit provider catalogue checks, the skip/no-probe
+ * path, onboarding completion and failure surfaces.
  * fetch is mocked per-test; the toast hook is mocked to record calls.
  */
 import React from 'react';
@@ -47,10 +48,23 @@ const renderWizard = (user: any = { first_name: 'Ada' }) => {
 describe('OnboardingWizard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.localStorage.setItem('token', 'onboarding-test-token');
     mockFetch([
       { match: '/api/onboarding/probe-ollama', res: () => ({ ok: false, status: 200 }) },
     ]);
   });
+
+  const goToReadyWithApiKey = async (provider = 'openai', key = 'sk-1234567890') => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: provider } });
+    fireEvent.change(screen.getByPlaceholderText(/sk-|API key/), {
+      target: { value: key },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save key & continue/i }));
+    await screen.findByText('Saved — not verified');
+  };
 
   it('renders the welcome step with the user first name', () => {
     renderWizard();
@@ -125,7 +139,7 @@ describe('OnboardingWizard', () => {
       onboarding_completed: false,
       provider_configured: 'ollama',
     });
-    expect(screen.getByRole('heading', { name: /You're Ready!/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Workspace ready/i })).toBeInTheDocument();
 
     const post = (global.fetch as jest.Mock).mock.calls.find(
       ([url]: [string, RequestInit?]) => String(url).includes('/api/ai/providers/ollama/keys')
@@ -196,7 +210,7 @@ describe('OnboardingWizard', () => {
       onboarding_completed: false,
       provider_configured: 'anthropic',
     });
-    expect(screen.getByRole('heading', { name: /You're Ready!/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Workspace ready/i })).toBeInTheDocument();
 
     const post = (global.fetch as jest.Mock).mock.calls.find(
       ([url]: [string, RequestInit?]) => String(url).includes('/api/ai/providers/anthropic/keys')
@@ -236,6 +250,186 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText('Connect Your Intelligence')).toBeInTheDocument();
   });
 
+  it('checks the saved provider only when asked and confirms a nonempty catalogue', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              message: 'ok',
+              model: 'gpt-4o-mini',
+              sample_models: ['gpt-4o-mini', 'gpt-4o'],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+
+    const fetchMock = global.fetch as jest.Mock;
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/test'))).toBe(false);
+    expect(screen.getByText(/Saving stores the provider/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(await screen.findByText('Model catalogue available')).toBeInTheDocument();
+    expect(screen.getByText(/Catalogue sample:/)).toHaveTextContent(/gpt-4o-mini/);
+    expect(screen.getByText(/does not measure task quality/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Read the first-use guide/i })
+    ).toHaveAttribute('href', 'https://github.com/rush86999/atom#try-atom-locally');
+
+    const checkCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes('/api/ai/providers/openai/test')
+    );
+    expect(checkCall[1].method).toBe('POST');
+    expect(checkCall[1].body).toBeUndefined();
+    expect(checkCall[1].headers).toEqual({
+      Authorization: 'Bearer onboarding-test-token',
+    });
+  });
+
+  it('flags an unavailable configured model and links to Settings → AI', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              message: 'ok',
+              model: 'gpt-5',
+              model_count: 1,
+              configured_model_available: false,
+              sample_models: ['gpt-4o-mini'],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(await screen.findByText('Configured model not available')).toBeInTheDocument();
+    expect(screen.getByText(/gpt-5/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Open Settings → AI/i })
+    ).toHaveAttribute('href', '/settings/ai');
+  });
+
+  it('keeps the user moving when the provider catalogue is empty', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              message: 'No models installed',
+              sample_models: [],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(await screen.findByText('No models in catalogue')).toBeInTheDocument();
+    expect(screen.getByText(/pull a model/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Start Automating/i })).toBeEnabled();
+  });
+
+  it.each([
+    {
+      label: 'authentication failure',
+      status: 401,
+      body: {
+        success: false,
+        data: { ok: false, status: 'authentication_failed', message: 'Invalid API key' },
+      },
+      title: 'Provider authentication failed',
+      nextAction: /Re-enter a valid API key/i,
+    },
+    {
+      label: 'quota or rate limit',
+      status: 429,
+      body: {
+        success: false,
+        data: { ok: false, status: 'usage_limit', message: 'Rate limit reached' },
+      },
+      title: 'Provider quota or rate limit reached',
+      nextAction: /Review the provider plan/i,
+    },
+    {
+      label: 'unavailable provider',
+      status: 503,
+      body: {
+        success: false,
+        data: { ok: false, status: 'unavailable', message: 'Connection refused' },
+      },
+      title: 'Provider unavailable',
+      nextAction: /Confirm it is running/i,
+    },
+    {
+      label: 'malformed response',
+      status: 200,
+      body: {
+        success: true,
+        data: { ok: true, status: 'ok', sample_models: 'not-an-array' },
+      },
+      title: 'Unexpected provider response',
+      nextAction: /unexpected response/i,
+    },
+  ])(
+    'explains $label and preserves continue without a model',
+    async ({ status, body, title, nextAction }) => {
+      mockFetch([
+        { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+        { match: '/api/ai/providers/openai/test', res: () => ({ ok: status < 400, status, json: body }) },
+      ]);
+
+      await goToReadyWithApiKey();
+      fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+      expect(await screen.findByText(title)).toBeInTheDocument();
+      expect(screen.getByText(nextAction)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Start Automating/i })).toBeEnabled();
+    }
+  );
+
+  it('does not show provider check or call the test endpoint when skipping Connect', () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    expect(screen.getByText('Connect Your Intelligence')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    expect(screen.getByRole('heading', { name: /Workspace ready/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Check provider/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/No AI provider is saved/i)).toBeInTheDocument();
+    expect(
+      (global.fetch as jest.Mock).mock.calls.some(([url]) => String(url).includes('/test'))
+    ).toBe(false);
+  });
+
   it('completes onboarding, calls onUpdate and closes the dialog', async () => {
     mockFetch([
       { match: '/api/onboarding/update', res: () => ({ ok: true, json: {} }) },
@@ -245,7 +439,7 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
 
-    expect(screen.getByRole('heading', { name: /You're Ready!/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Workspace ready/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Start Automating/i }));
 
     await waitFor(() => {

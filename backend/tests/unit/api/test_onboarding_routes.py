@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from unittest.mock import Mock, patch, MagicMock
 from datetime import datetime
+from types import SimpleNamespace
 
 from api import onboarding_routes
 from core.models import User
@@ -506,3 +507,342 @@ class TestOnboardingBranchCoverage:
         assert response.status_code == 200
         assert mock_user.onboarding_step == "final_step"
         assert mock_user.onboarding_completed is True
+
+
+# =============================================================================
+# Test First Completed Result
+# =============================================================================
+
+def _completed_parameters(**assignment_overrides):
+    assignment = {
+        "status": "completed",
+        "completion_criteria": ["Return a verified result"],
+        "outcome": {"objective_met": True},
+    }
+    assignment.update(assignment_overrides)
+    return {"task_lifecycle": {"assignment": assignment}}
+
+
+def _scoped_user(**overrides):
+    values = {
+        "id": "user-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "workspace-1",
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _default_profile_user(**overrides):
+    """Authenticated user whose personal profile has NULL scope fields."""
+    values = {
+        "id": "user-1",
+        "tenant_id": None,
+        "workspace_id": None,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+@pytest.fixture
+def goal_run_store(monkeypatch):
+    """A real SQLite JSON GoalRun stand-in for the durable-source predicate."""
+    from sqlalchemy import JSON, Column, Integer, String, create_engine
+    from sqlalchemy.orm import declarative_base, sessionmaker
+    import core.models
+
+    base = declarative_base()
+
+    class FakeGoalRun(base):
+        __tablename__ = "goal_runs"
+
+        id = Column(Integer, primary_key=True)
+        created_by = Column(String, nullable=False)
+        tenant_id = Column(String, nullable=False)
+        workspace_id = Column(String, nullable=False)
+        parameters = Column(JSON)
+        status = Column(String)
+
+    monkeypatch.setattr(core.models, "GoalRun", FakeGoalRun)
+    engine = create_engine("sqlite:///:memory:")
+    base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    try:
+        yield session, FakeGoalRun
+    finally:
+        session.close()
+
+
+def _add_goal_run(session, model, parameters, **overrides):
+    values = {
+        "created_by": "user-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "workspace-1",
+        "parameters": parameters,
+        "status": "running",
+    }
+    values.update(overrides)
+    session.add(model(**values))
+    session.commit()
+
+
+class TestFirstCompletedResult:
+    """Tests for the additive verified-completion signal."""
+
+    def test_completed_canonical_assignment_qualifies(self, goal_run_store):
+        session, model = goal_run_store
+        _add_goal_run(session, model, _completed_parameters())
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _scoped_user()
+        ) is True
+
+    def test_domain_action_output_and_document_are_independent(self, goal_run_store):
+        session, model = goal_run_store
+        parameters = _completed_parameters(
+            domain="research",
+            action="summarize",
+            output={"template": None, "document_id": None},
+        )
+        _add_goal_run(session, model, parameters)
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _scoped_user()
+        ) is True
+
+    def test_assignment_completion_does_not_require_a_run_status(self, goal_run_store):
+        session, model = goal_run_store
+        _add_goal_run(session, model, _completed_parameters(), status="waiting")
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _scoped_user()
+        ) is True
+
+    @pytest.mark.parametrize(
+        "parameters",
+        [
+            _completed_parameters(status="waiting"),
+            _completed_parameters(status="failed"),
+            _completed_parameters(outcome={"objective_met": False}),
+            _completed_parameters(outcome={"objective_met": "true"}),
+            _completed_parameters(completion_criteria=None),
+            _completed_parameters(completion_criteria=[]),
+            _completed_parameters(completion_criteria={}),
+            _completed_parameters(completion_criteria=""),
+            _completed_parameters(completion_criteria=False),
+            _completed_parameters(completion_criteria=0),
+            {
+                "task_lifecycle": {
+                    "assignment": {
+                        "status": "completed",
+                        "outcome": {"objective_met": True},
+                    }
+                }
+            },
+        ],
+    )
+    def test_nonpassing_or_unverified_assignments_do_not_qualify(
+        self, goal_run_store, parameters
+    ):
+        session, model = goal_run_store
+        _add_goal_run(session, model, parameters)
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _scoped_user()
+        ) is False
+
+    def test_outcome_completion_criteria_is_not_an_assignment_contract(
+        self, goal_run_store
+    ):
+        """put_assignment records criteria on assignment, not inside outcome."""
+        session, model = goal_run_store
+        parameters = _completed_parameters()
+        parameters["task_lifecycle"]["assignment"].pop("completion_criteria")
+        parameters["task_lifecycle"]["assignment"]["outcome"][
+            "completion_criteria"
+        ] = ["Return a verified result"]
+        _add_goal_run(session, model, parameters)
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _scoped_user()
+        ) is False
+
+    @pytest.mark.parametrize(
+        "user_overrides,run_overrides",
+        [
+            (
+                {"tenant_id": None, "workspace_id": None},
+                {"tenant_id": "default", "workspace_id": "default"},
+            ),
+            ({"tenant_id": None}, {"tenant_id": "default"}),
+            ({"workspace_id": None}, {"workspace_id": "default"}),
+        ],
+    )
+    def test_null_profile_fields_normalize_to_default_scope(
+        self, goal_run_store, user_overrides, run_overrides
+    ):
+        session, model = goal_run_store
+        _add_goal_run(session, model, _completed_parameters(), **run_overrides)
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _scoped_user(**user_overrides)
+        ) is True
+
+    @pytest.mark.parametrize(
+        "row_overrides",
+        [
+            {"created_by": "other-user"},
+            {"tenant_id": "other-tenant"},
+            {"workspace_id": "other-workspace"},
+        ],
+    )
+    def test_null_profile_default_scope_stays_isolated(
+        self, goal_run_store, row_overrides
+    ):
+        session, model = goal_run_store
+        run_values = {"tenant_id": "default", "workspace_id": "default"}
+        run_values.update(row_overrides)
+        _add_goal_run(session, model, _completed_parameters(), **run_values)
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _default_profile_user()
+        ) is False
+
+    def test_null_profile_does_not_borrow_a_nondefault_tenant_scope(
+        self, goal_run_store
+    ):
+        session, model = goal_run_store
+        _add_goal_run(
+            session,
+            model,
+            _completed_parameters(),
+            tenant_id="tenant-1",
+            workspace_id="default",
+        )
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _default_profile_user()
+        ) is False
+
+    @pytest.mark.parametrize(
+        "row_overrides",
+        [
+            {"created_by": "other-user"},
+            {"tenant_id": "other-tenant"},
+            {"workspace_id": "other-workspace"},
+        ],
+    )
+    def test_cross_scope_runs_do_not_qualify(self, goal_run_store, row_overrides):
+        session, model = goal_run_store
+        _add_goal_run(session, model, _completed_parameters(), **row_overrides)
+
+        assert onboarding_routes._has_completed_first_result(
+            session, _scoped_user()
+        ) is False
+
+    def test_query_compiles_for_sqlite_and_postgresql(self, goal_run_store):
+        from sqlalchemy import select
+        from sqlalchemy.dialects import postgresql, sqlite
+
+        class RecordingQuery:
+            def __init__(self):
+                self.conditions = []
+                self.selected = ()
+
+            def filter(self, *conditions):
+                self.conditions.extend(conditions)
+                return self
+
+            def first(self):
+                return None
+
+        class RecordingDB:
+            def __init__(self):
+                self.recorded = RecordingQuery()
+
+            def query(self, *selected):
+                self.recorded.selected = selected
+                return self.recorded
+
+        db = RecordingDB()
+        assert onboarding_routes._has_completed_first_result(
+            db, _scoped_user()
+        ) is False
+
+        statement = select(*db.recorded.selected).where(*db.recorded.conditions)
+        sqlite_compiled = statement.compile(dialect=sqlite.dialect())
+        postgres_compiled = statement.compile(dialect=postgresql.dialect())
+
+        def uses_lifecycle_path(compiled):
+            if "task_lifecycle" in str(compiled):
+                return True
+            return any(
+                "task_lifecycle" in str(value)
+                for value in compiled.params.values()
+            )
+
+        assert uses_lifecycle_path(sqlite_compiled)
+        assert uses_lifecycle_path(postgres_compiled)
+
+
+class TestFirstCompletedResultProgress:
+    """Tests for the field on GET /api/onboarding/progress."""
+
+    @staticmethod
+    def _install_progress_queries(db, *, has_execution, has_chat):
+        from core.models import AgentExecution, AgentRegistry, ChatMessage
+
+        def query_result(value):
+            query = MagicMock()
+            query.filter.return_value = query
+            query.join.return_value = query
+            query.first.return_value = value
+            return query
+
+        def query_for(model):
+            if model is AgentRegistry.id:
+                return query_result(object())
+            if model is AgentExecution.id:
+                return query_result(object() if has_execution else None)
+            if model is ChatMessage.id:
+                return query_result(object() if has_chat else None)
+            return query_result(None)
+
+        db.query.side_effect = query_for
+
+    def test_signal_is_independent_of_provider(
+        self, client, mock_db, monkeypatch
+    ):
+        monkeypatch.setattr(onboarding_routes, "_provider_configured", lambda: False)
+        monkeypatch.setattr(
+            onboarding_routes, "_has_completed_first_result", lambda db, user: True
+        )
+
+        response = client.get("/api/onboarding/progress")
+
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["provider_configured"] is False
+        assert data["first_completed_result"] is True
+
+    @pytest.mark.parametrize(
+        "has_execution,has_chat",
+        [(False, True), (True, False)],
+    )
+    def test_legacy_first_job_done_is_preserved_for_chat_and_failed_runs(
+        self, client, mock_db, monkeypatch, has_execution, has_chat
+    ):
+        self._install_progress_queries(
+            mock_db, has_execution=has_execution, has_chat=has_chat
+        )
+        monkeypatch.setattr(onboarding_routes, "_provider_configured", lambda: True)
+        monkeypatch.setattr(
+            onboarding_routes, "_has_completed_first_result", lambda db, user: False
+        )
+
+        response = client.get("/api/onboarding/progress")
+
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["first_job_done"] is True
+        assert data["first_completed_result"] is False
