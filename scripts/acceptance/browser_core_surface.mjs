@@ -115,13 +115,25 @@ async function visit(page, route, timeout = 45000) {
   }
   await page.waitForTimeout(300);
   const text = await page.locator("body").innerText().catch(() => "");
+  // The genuine scope page is marked by its level-one heading. Inline
+  // notices for deferred subfeatures are plain copy, so a whole-body regex
+  // would falsely flag core routes such as /documents and /agents.
+  const scopeHeadingLocator = page.getByRole("heading", {
+    level: 1,
+    name: /is not part of this release\s*$/i,
+  });
+  const scopeHeadingCount = await scopeHeadingLocator.count().catch(() => 0);
+  const scopeHeading = scopeHeadingCount
+    ? await scopeHeadingLocator.first().innerText().catch(() => null)
+    : null;
   return {
     route,
     finalUrl: new URL(page.url()).pathname,
     status: rec ? rec.status() : null,
     ms: Date.now() - started,
     textSample: text.slice(0, 400),
-    notInRelease: /not part of this release/i.test(text),
+    notInRelease: scopeHeadingCount > 0,
+    scopeHeading,
   };
 }
 
