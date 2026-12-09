@@ -822,6 +822,9 @@ cover the measured database boundaries. The
 has its own controlled evidence. Production persistent-volume restart,
 multi-worker failover and soak testing remain open.
 
+The [local release-kit SQLite/artifact and memory-inclusive search restore](../engineering/LOCAL_RELEASE_KIT_RESTORE_2026_12_08.md)
+records two controlled local drills.
+
 ## Performance & Scalability
 
 ### Query Latency
