@@ -1648,6 +1648,11 @@ def bench_env(tmp_path, monkeypatch):
     fake_lmsys.close = AsyncMock()
     monkeypatch.setattr(dbf, "LMSYSClient", MagicMock(return_value=fake_lmsys))
     monkeypatch.setattr(dbf, "UniversalCacheService", MagicMock(return_value=MagicMock()))
+    monkeypatch.setattr(
+        dbf.DynamicBenchmarkFetcher,
+        "fetch_from_openrouter",
+        AsyncMock(return_value={}),
+    )
     return dbf, fake_lmsys
 
 

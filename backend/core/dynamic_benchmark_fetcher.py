@@ -365,12 +365,17 @@ class DynamicBenchmarkFetcher:
     ) -> Dict[str, float]:
         """Refresh benchmark data from external sources.
 
-        Strategy: Try LMSYS first (most reliable), fall back to static if needed.
-        Artificial Analysis and Benchmark.moe are temporarily disabled due to API issues.
+        Strategy: Try LMSYS first (most reliable); OpenRouter's public catalog
+        supplies supplemental Artificial Analysis indices concurrently. If LMSYS
+        is unavailable or too sparse, merge the alternative sources (Artificial
+        Analysis, Benchmark.moe), then fall back to static benchmarks when
+        enabled. When static fallback is disabled, usable OpenRouter scores are
+        still cached and returned.
 
         Args:
             force: Force API calls even if cache is valid
-            use_static_fallback: Fall back to static benchmarks if all APIs fail
+            use_static_fallback: Fall back to static benchmarks if all primary
+                APIs fail
 
         Returns:
             Dict mapping model names to quality scores (0-100)
@@ -432,9 +437,17 @@ class DynamicBenchmarkFetcher:
             logger.info(f"Successfully fetched {len(self.benchmark_cache)} benchmark scores from alternative sources")
             return self.benchmark_cache
 
-        # All sources failed, fall back to static benchmarks
-        logger.error("All external benchmark sources failed")
+        # All primary sources failed; OpenRouter may still have usable rows.
+        if openrouter_scores:
+            logger.warning(
+                "LMSYS and alternative benchmark sources failed; "
+                "OpenRouter scores are the only external data available"
+            )
+        else:
+            logger.error("All external benchmark sources failed")
+
         if use_static_fallback:
+            # Static benchmarks keep default precedence; OpenRouter only fills gaps.
             logger.info("Falling back to static benchmarks")
             self.benchmark_cache = self._apply_supplement(
                 self._get_static_benchmarks(), openrouter_scores, "openrouter")
@@ -442,7 +455,13 @@ class DynamicBenchmarkFetcher:
             self._save_cache()
             return self.benchmark_cache
 
-        # No fallback available
+        # No fallback: still cache and return OpenRouter rows when present.
+        if openrouter_scores:
+            self.benchmark_cache = dict(openrouter_scores)
+            self.last_fetch = datetime.now()
+            self._save_cache()
+            return self.benchmark_cache
+
         return {}
 
     def _get_static_benchmarks(self) -> Dict[str, float]:
