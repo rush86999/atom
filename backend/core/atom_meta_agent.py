@@ -126,7 +126,7 @@ def _is_error_observation(observation: Any) -> bool:
 # (generate_completion / generate_structured_response). LLMService has no
 # generate_response method; a caller must never assume one.
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 logger = logging.getLogger(__name__)
 
@@ -310,6 +310,13 @@ class ReActStep(BaseModel):
     actions: Optional[List[ToolCall]] = Field(None, description="Multiple INDEPENDENT tools to execute in parallel in this step (Workstream G). Tools that depend on each other's output must NOT be batched here.")
     final_answer: Optional[str] = Field(None, description="The final response if the task is complete")
     confidence: float = Field(0.9, description="Confidence score for this step")
+    # Server-only completion-failure marker. It is a private attribute, not a
+    # model field, so model output cannot declare an authoritative provider
+    # failure and the public schema is unchanged. ``_react_step`` sets it only
+    # when the shared completion helper reports a typed failure; ``execute``
+    # consumes it as a failed run instead of accepting the safe fallback text
+    # as a valid answer.
+    _completion_failure: Optional[Dict[str, Any]] = PrivateAttr(default=None)
 
 
 # ============================================================================
@@ -594,6 +601,11 @@ def _resolve_collaboration_domains(
         if canonical not in domains:
             domains.append(canonical)
     return {"domains": domains, "unresolved": unresolved}
+
+
+_PROVIDER_UNAVAILABLE_MESSAGE = (
+    "Unable to process request - AI provider unavailable."
+)
 
 
 def _completion_text_outcome(
@@ -2285,7 +2297,29 @@ class AtomMetaAgent:
                     await step_callback(step_record)
             
                 execution_history += f"Thought: {react_step.thought}\n"
-            
+
+                # The fallback completion path can only return text after the
+                # shared helper accepted it, or return a safe message carrying
+                # this server-only typed failure. Consume the failure as an
+                # authoritative failed outcome: the safe message is not a
+                # valid final_answer and must not graduate the run to success.
+                _completion_failure = getattr(
+                    react_step, "_completion_failure", None)
+                if isinstance(_completion_failure, dict):
+                    status = "failed"
+                    failure_reason = str(
+                        _completion_failure.get("reason")
+                        or "generation_failed")
+                    failure_mode = str(
+                        _completion_failure.get("mode")
+                        or "llm_completion")
+                    final_answer = _PROVIDER_UNAVAILABLE_MESSAGE
+                    step_record["final_answer"] = final_answer
+                    step_record["step_type"] = "final_answer"
+                    steps.append(step_record)
+                    execution_history += f"Final Answer: {final_answer}\n"
+                    break
+
                 # Check for final answer
                 if react_step.final_answer:
                     step_record["final_answer"] = react_step.final_answer
@@ -3111,19 +3145,24 @@ What is your next step?"""
             temperature=0.2
         )
 
-        raw_response = response_data.get("content")
+        # The canonical completion facade is the only authority on whether this
+        # call produced accepted text. Do not infer failure from words in an
+        # ordinary answer (previous string heuristic).
+        raw_response, completion_failure = _completion_text_outcome(response_data)
         self._ledger_llm_decision(model="fast", prompt=user_prompt, response=raw_response)
-        
-        # Handle None, empty, or error responses
-        is_error = not raw_response or any(kw in str(raw_response).lower() for kw in ["not initialized", "error", "restriction", "budget", "expired", "failed", "no eligible"])
-        
-        if is_error:
-            return ReActStep(
+
+        if completion_failure is not None:
+            step = ReActStep(
                 thought="System encountered an issue or restriction.",
-                final_answer=raw_response if raw_response else "Unable to process request - AI provider unavailable."
+                final_answer=_PROVIDER_UNAVAILABLE_MESSAGE,
             )
-        
-        # Simple fallback parsing: If it doesn't look like JSON and has no action, treat as final answer
+            # Server-only marker. PrivateAttr is absent from the model schema,
+            # so a model-generated step can never claim this authoritative
+            # provider failure.
+            step._completion_failure = completion_failure
+            return step
+
+        # Simple fallback parsing: If it doesn't look like JSON and has no action, treat as final answer.
         return ReActStep(
             thought=raw_response[:200] if raw_response else "Reasoning generated",
             final_answer=raw_response

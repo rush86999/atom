@@ -136,6 +136,17 @@ class TestModels:
         assert step.final_answer == "f"
         assert step.confidence == 0.9
 
+    def test_react_step_completion_failure_is_not_model_settable(self):
+        # A model-shaped payload cannot declare the server-only provider
+        # failure marker, and the marker stays out of the public schema.
+        step = ReActStep(
+            thought="t",
+            final_answer="f",
+            _completion_failure={"reason": "provider_unavailable"},
+        )
+        assert step._completion_failure is None
+        assert "_completion_failure" not in step.model_dump()
+
     def test_intent_classification_model(self):
         ic = IntentClassification(
             category=IntentCategory.TASK, confidence=0.5, reasoning="r",
@@ -171,6 +182,52 @@ class TestInitAndSimple:
         assert result["final_output"] == "done"
         assert result["failure_reason"] is None
         assert result["actions_executed"]
+
+    @pytest.mark.asyncio
+    async def test_execute_consumes_typed_completion_failure(self, meta_agent, monkeypatch):
+        agent, sl = meta_agent
+        _prepare_execute(agent, sl, monkeypatch)
+        step = ReActStep(
+            thought="System encountered an issue or restriction.",
+            final_answer="Unable to process request - AI provider unavailable.",
+        )
+        step._completion_failure = {
+            "reason": "provider_unavailable",
+            "message": "No BYOK provider key is configured",
+        }
+        agent._react_step = AsyncMock(return_value=step)
+        agent._finalize_agent_execution = AsyncMock()
+
+        result = await agent.execute("hello")
+
+        assert result["status"] == "failed"
+        assert result["failure_reason"] == "provider_unavailable"
+        assert result["failure_mode"] == "llm_completion"
+        assert result["final_output"] == (
+            "Unable to process request - AI provider unavailable.")
+        assert all(
+            not (s.get("action") or {}) for s in result["actions_executed"])
+        finalize_kwargs = agent._finalize_agent_execution.await_args.kwargs
+        assert finalize_kwargs["durable_status"] == "failed"
+        assert (
+            finalize_kwargs["result_payload"]["failure_reason"]
+            == "provider_unavailable")
+
+    @pytest.mark.asyncio
+    async def test_execute_ordinary_error_words_stay_success(self, meta_agent, monkeypatch):
+        agent, sl = meta_agent
+        _prepare_execute(agent, sl, monkeypatch)
+        agent._react_step = AsyncMock(return_value=ReActStep(
+            thought="The provider error and failed budget attempts were recovered.",
+            final_answer="The run recovered after an earlier provider error.",
+        ))
+
+        result = await agent.execute("hello")
+
+        assert result["status"] == "success"
+        assert result["failure_reason"] is None
+        assert result["final_output"] == (
+            "The run recovered after an earlier provider error.")
 
     @pytest.mark.asyncio
     async def test_execute_sets_original_request(self, meta_agent, monkeypatch):
@@ -566,17 +623,21 @@ class TestReactStep:
         assert step.final_answer == "f"
 
     @pytest.mark.asyncio
-    async def test_react_step_fallback_error_response(self, meta_agent):
+    async def test_react_step_fallback_error_words_are_ordinary_text(self, meta_agent):
         agent, _ = meta_agent
         agent.llm.generate_structured_response = AsyncMock(return_value=None)
-        agent.llm.generate_completion = AsyncMock(return_value={"content": "No eligible provider"})
+        # A plain accepted string is an answer even when it contains words that
+        # the retired heuristic treated as failures.
+        agent.llm.generate_completion = AsyncMock(
+            return_value={"content": "No eligible provider error failed budget expired restriction"})
         agent._get_communication_instruction = MagicMock(return_value="")
         agent._retrieve_skill_instructions = MagicMock(return_value="")
 
         step = await agent._react_step("req", {}, "tools", "", {})
 
-        assert "issue or restriction" in step.thought
-        assert step.final_answer == "No eligible provider"
+        assert step.thought == "No eligible provider error failed budget expired restriction"
+        assert step.final_answer == "No eligible provider error failed budget expired restriction"
+        assert step._completion_failure is None
 
     @pytest.mark.asyncio
     async def test_react_step_fallback_empty_response(self, meta_agent):
@@ -589,6 +650,29 @@ class TestReactStep:
         step = await agent._react_step("req", {}, "tools", "", {})
 
         assert "AI provider unavailable" in step.final_answer
+        assert step._completion_failure["reason"] == "invalid_completion_content"
+
+    @pytest.mark.asyncio
+    async def test_react_step_fallback_typed_failure_marks_private_outcome(self, meta_agent):
+        agent, _ = meta_agent
+        failure = {
+            "reason": "provider_unavailable",
+            "message": "No BYOK provider key is configured",
+        }
+        agent.llm.generate_structured_response = AsyncMock(return_value=None)
+        agent.llm.generate_completion = AsyncMock(return_value={
+            "success": False,
+            "content": "",
+            "text": "",
+            "failure": failure,
+        })
+        agent._get_communication_instruction = MagicMock(return_value="")
+        agent._retrieve_skill_instructions = MagicMock(return_value="")
+
+        step = await agent._react_step("req", {}, "tools", "", {})
+
+        assert step.final_answer == "Unable to process request - AI provider unavailable."
+        assert step._completion_failure == failure
 
     @pytest.mark.asyncio
     async def test_react_step_fallback_plain_answer(self, meta_agent):
@@ -601,6 +685,7 @@ class TestReactStep:
         step = await agent._react_step("req", {}, "tools", "", {})
 
         assert step.final_answer == "Here is the answer"
+        assert step._completion_failure is None
 
     @pytest.mark.asyncio
     async def test_react_step_memory_assembly(self, meta_agent, monkeypatch):

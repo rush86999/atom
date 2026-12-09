@@ -33,6 +33,7 @@ sys.modules['core.canvas_context_provider'] = MagicMock()
 from core.atom_meta_agent import (
     AtomMetaAgent,
     SpecialtyAgentTemplate,
+    _completion_text_outcome,
     handle_data_event_trigger,
     handle_manual_trigger,
     get_atom_agent
@@ -988,7 +989,7 @@ class TestErrorRecoveryAndRetry:
     @patch('core.atom_meta_agent.SessionLocal')
     @pytest.mark.asyncio
     async def test_llm_error_response_fallback(self, mock_session, mock_canvas, mock_llm, mock_mcp, mock_orchestrator, mock_world_model):
-        """Cover LLM error response fallback (lines 654-675)"""
+        """A typed completion failure stays a failed run, not a final answer."""
         mock_canvas.return_value = MagicMock()
         mock_db = MagicMock()
         mock_workspace = MagicMock()
@@ -1005,12 +1006,19 @@ class TestErrorRecoveryAndRetry:
         mock_world_model_instance.recall_experiences = AsyncMock(return_value={})
         mock_world_model.return_value = mock_world_model_instance
 
-        # Mock BYOK LLM to return None (error)
+        # Mock BYOK LLM to return None for structured output, then a typed
+        # canonical completion failure from the fallback path.
         mock_llm_instance = MagicMock()
         mock_llm_instance.generate_structured_response = AsyncMock(return_value=None)
-        # Source fallback (atom_meta_agent.py:1277) calls generate_completion
-        # and reads response_data["content"].
-        mock_llm_instance.generate_completion = AsyncMock(return_value={"content": "AI provider unavailable"})
+        mock_llm_instance.generate_completion = AsyncMock(return_value={
+            "success": False,
+            "content": "",
+            "text": "",
+            "failure": {
+                "reason": "provider_unavailable",
+                "message": "No BYOK provider key is configured",
+            },
+        })
         agent = AtomMetaAgent()
         agent.llm = mock_llm_instance
 
@@ -1019,23 +1027,26 @@ class TestErrorRecoveryAndRetry:
 
         result = await agent.execute("test request")
         assert result is not None
+        assert result["status"] == "failed"
+        assert result["failure_reason"] == "provider_unavailable"
         assert "unavailable" in result["final_output"].lower()
 
-    @pytest.mark.parametrize("error_message,is_error", [
-        ("not initialized", True),
-        ("error", True),
-        ("restriction", True),
-        ("budget", True),
-        ("expired", True),
-        ("failed", True),
-        ("no eligible", True),
-        ("normal response", False),
+    @pytest.mark.parametrize("text", [
+        "not initialized",
+        "error",
+        "restriction",
+        "budget",
+        "expired",
+        "failed",
+        "no eligible",
+        "normal response",
     ])
-    def test_error_detection(self, error_message, is_error):
-        """Cover error detection in responses (line 663)"""
-        error_keywords = ["not initialized", "error", "restriction", "budget", "expired", "failed", "no eligible"]
-        is_detected_error = any(kw in error_message.lower() for kw in error_keywords)
-        assert is_detected_error == is_error
+    def test_error_words_in_accepted_text_are_not_failures(self, text):
+        """Only the typed completion outcome can declare a failure."""
+        accepted, failure = _completion_text_outcome(
+            {"success": True, "content": text})
+        assert accepted == text
+        assert failure is None
 
     @patch('core.atom_meta_agent.WorldModelService')
     @patch('core.atom_meta_agent.AdvancedWorkflowOrchestrator')
