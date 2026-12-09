@@ -510,13 +510,23 @@ export default function CanvasDetailPage() {
             const data = (resp as any).data || resp;
             if (data.success !== false) {
                 // Derive the version from the append-only audit trail: each
-                // present/update appends a row, matching the v{n} badge that
-                // the chat flow shows. Best-effort — never blocks rendering.
+                // content revision appends a row, matching the v{n} badge that
+                // the chat flow shows. Event-only rows (mini_app_run) are in
+                // the history but are NOT content versions. Prefer the server's
+                // additive count; older payloads only carry count/history, so
+                // fall back to the previous all-rows behavior.
                 let version: number | undefined;
                 try {
                     const hist = await apiClient.get(`/api/canvas/${canvasId}/history`);
                     const histData = (hist as any).data || hist;
-                    const count = histData?.count ?? histData?.history?.length;
+                    const rows = Array.isArray(histData?.history) ? histData.history : [];
+                    const hasRestorableFlags = rows.some(
+                        (h: any) => typeof h?.restorable === "boolean"
+                    );
+                    const count = histData?.content_version_count
+                        ?? (hasRestorableFlags
+                            ? rows.filter((h: any) => h.restorable).length
+                            : (histData?.count ?? rows.length));
                     if (typeof count === "number" && count > 0) {
                         version = count;
                     }
