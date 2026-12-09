@@ -1301,3 +1301,33 @@ in the [December 7 handoff](https://github.com/rush86999/atom/commit/fd0d66abe).
 **Goal 5, Canvas and editable outputs.** [PR #1297](https://github.com/rush86999/atom/pull/1297) merged at `940ab587`. In [the isolated Linux KVM test](https://github.com/rush86999/atom/actions/runs/47996930611/job/147242469950), one Firecracker guest saved a counter, the API restarted, and a fresh authenticated Chromium session reopened the same Canvas and displayed the exact saved JSON and version. The counter remained 1 until a second distinct guest advanced it to 2. The test verified that no fallback ran. This qualifies the tested reopen and restart path with synthetic state on Linux.
 
 **Long-running work.** [PR #1295](https://github.com/rush86999/atom/pull/1295) merged at `b5e70ac8`. The controlled Chromium journey canceled one unanswered job. The job and execution remained canceled, and later answers caused no task dispatch or model calls. The test used scratch data and scripted model responses. Live Outlook callback delivery and production multi-worker qualification remain open.
+
+### December 8 workflow audit and editable workbook verification
+
+Workflow export receipts passed 27 backend checks and two Chromium cases using
+synthetic Outlook and Calendar inputs. Domain-independent text categories
+passed controlled checks for both sources. Three DeepSeek CLI smoke probes
+covered the classifier prompt and parser using synthetic inputs.
+[Workflow receipts #1324](https://github.com/rush86999/atom/pull/1324) ·
+[Text categories #1326](https://github.com/rush86999/atom/pull/1326)
+
+Branch decision receipts merged at `b0fb06b63` after all 17 trusted checks
+passed. The exact merged tree passed 66 focused backend tests and two Chromium
+cases. Post-merge CI was still running at this checkpoint.
+[Branch receipts #1327](https://github.com/rush86999/atom/pull/1327) ·
+[Main CI](https://github.com/rush86999/atom/actions/runs/48211887035)
+
+The employee source-answer journey passed 30 Chromium checks at `b5a985f50`
+with scratch data, local embeddings and deterministic model responses. One
+original job, execution and task survived restart and source replay. At
+`b0fb06b63`, Chromium edited a synthetic workbook through Canvas and
+downloaded the saved file. Reopening the file confirmed the edit and preserved
+the formula and neighboring value. Reloading Canvas showed the same edit.
+The workbook test used the Office API for setup and a scratch identity. A
+separate run passed 40 backend and 24 frontend component checks.
+
+Live Outlook intake still needs an approved callback-only HTTPS endpoint and
+an enrolled test mailbox. The registered held-out workbook and companion
+records are still missing. Independently scored model qualification,
+production topology recovery and thresholds, and final web profile
+acceptance remain open.
