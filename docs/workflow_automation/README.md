@@ -102,6 +102,14 @@ Connection conditions also work with other registered actions. The trigger and i
 
 Calendar change history covers a fixed calendar and time range. Atom shows **Coverage only** when that history cannot establish which missed events were newly created. Review the calendar before rerunning any work that may have been missed.
 
+## Route work by topic
+
+Add **Atom AI → Classify Text** between a trigger and the actions it can lead to. Set **Text** to a workflow variable, such as `${input.event.payload.subject}`, and enter the categories the rule can use. For example, enter `procurement, support`. The action returns a configured category or an unmatched result.
+
+On an outgoing connection, check the classifier's category against the label for that route. If the classifier's step ID is `classify`, a procurement condition is `${classify.result.result.category} == 'procurement'`. A separate review route can use `not ${classify.result.result.matched}`. Substitute the actual step ID in either expression.
+
+Choose the action for each route in the editor. Test matching, ambiguous, and unrelated inputs before enabling unattended execution. The model and provider used for classification appear in the action result.
+
 ## 📖 Related Documentation
 
 - **[Queen Agent](../agents/QUEEN_AGENT.md)** - Structured workflow automation

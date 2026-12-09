@@ -269,6 +269,52 @@ describe('NodeConfigSidebar', () => {
     );
   });
 
+  it('renders and saves the native Atom AI classify_text inputs without bridge metadata', async () => {
+    const nativeNode = {
+      id: 'ai-1',
+      type: 'action',
+      data: {
+        service: 'Atom AI',
+        serviceId: 'ai',
+        action: 'classify_text',
+        label: 'Classify Text',
+        config: {},
+      },
+    };
+    render(
+      <NodeConfigSidebar
+        selectedNode={nativeNode}
+        allNodes={[nativeNode]}
+        onClose={onClose}
+        onUpdateNode={onUpdateNode}
+      />
+    );
+
+    // Native catalog props render immediately; no metadata lookup is needed.
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByText('Text')).toBeInTheDocument();
+    expect(screen.getByText('Categories (List)')).toBeInTheDocument();
+
+    const [textField, categoriesField] = screen.getAllByRole('textbox');
+    fireEvent.change(textField, { target: { value: 'I need a refund' } });
+    expect(onUpdateNode).toHaveBeenLastCalledWith(
+      'ai-1',
+      expect.objectContaining({
+        config: expect.objectContaining({ text: 'I need a refund' }),
+      })
+    );
+
+    fireEvent.change(categoriesField, {
+      target: { value: 'billing, support' },
+    });
+    expect(onUpdateNode).toHaveBeenLastCalledWith(
+      'ai-1',
+      expect.objectContaining({
+        config: expect.objectContaining({ categories: ['billing', 'support'] }),
+      })
+    );
+  });
+
   it('renders every supported prop type', async () => {
     fetchSpy.mockResolvedValue(jsonResponse(metadata));
     render(
