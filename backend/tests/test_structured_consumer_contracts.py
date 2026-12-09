@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from pydantic import ValidationError
 
 from core.chat_tool_planner import ToolPlan, plan_tool_use
 from core.goals.goal_run_router import GoalRunRouter, RouterDecisionModel
@@ -140,6 +141,42 @@ def test_planner_typed_no_tool_is_not_transport_none(monkeypatch):
     failed = asyncio.run(plan_tool_use(
         "hello there", [], "user-1", object()))
     assert failed is None
+
+
+def test_tool_plan_null_reason_is_normalized_to_the_empty_default():
+    # Live Ollama responses carry ``"reason": null`` alongside a valid plan.
+    # Rejecting it sent Instructor into identical retries until the 120s
+    # planner budget expired, so None must map to the existing "" default.
+    plan = ToolPlan.model_validate({
+        "use_tool": True,
+        "service": "datasets",
+        "intent": "search",
+        "query": "WG-350DSAV",
+        "reason": None,
+    })
+    assert plan.reason == ""
+    assert isinstance(plan.reason, str)
+    assert plan.use_tool is True
+    assert plan.service == "datasets"
+    assert plan.intent == "search"
+    assert plan.query == "WG-350DSAV"
+
+
+def test_tool_plan_non_null_reason_and_json_schema_are_unchanged():
+    plan = ToolPlan.model_validate({"use_tool": False, "reason": "declined"})
+    assert plan.reason == "declined"
+    schema = ToolPlan.model_json_schema()
+    assert schema["properties"]["reason"]["type"] == "string"
+    assert schema["properties"]["reason"].get("default") == ""
+
+
+def test_tool_plan_malformed_non_string_reason_is_still_rejected():
+    with pytest.raises(ValidationError):
+        ToolPlan.model_validate({
+            "use_tool": True, "service": "datasets",
+            "intent": "search", "query": "WG-350DSAV",
+            "reason": {"unexpected": "object"},
+        })
 
 
 def test_planner_uses_the_scoped_json_output_mode():
