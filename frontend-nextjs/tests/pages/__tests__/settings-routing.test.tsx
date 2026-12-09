@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ChakraProvider, defaultSystem } from "@chakra-ui/react";
 import RoutingDashboardPage from "@/pages/settings/routing";
 import { apiClient } from "@/lib/api-client";
+import { useUserRole } from "@/lib/user-role";
 
 // Chakra v3 recipes clone their default recipe objects with structuredClone
 // during render. The jest jsdom sandbox does not expose the Node global, so
@@ -18,12 +19,53 @@ jest.mock("@/lib/api-client", () => ({
   apiClient: { get: jest.fn() },
 }));
 
+jest.mock("@/lib/user-role", () => ({
+  useUserRole: jest.fn(),
+}));
+
 jest.mock("@/components/layout/Layout", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 const mockGet = apiClient.get as jest.Mock;
+const mockUseUserRole = useUserRole as jest.Mock;
+
+const ADMIN_ROLE = {
+  role: "workspace_admin",
+  userId: "user-admin",
+  level: 5,
+  isSupervisor: true,
+  isAdmin: true,
+  loading: false,
+};
+
+const MEMBER_ROLE = {
+  role: "member",
+  userId: "user-member",
+  level: 3,
+  isSupervisor: false,
+  isAdmin: false,
+  loading: false,
+};
+
+const PENDING_ROLE = {
+  role: null,
+  userId: null,
+  level: 0,
+  isSupervisor: false,
+  isAdmin: false,
+  loading: true,
+};
+
+const UNKNOWN_ROLE = {
+  role: null,
+  userId: null,
+  level: 0,
+  isSupervisor: false,
+  isAdmin: false,
+  loading: false,
+};
 
 const ENABLED_RESPONSE = {
   data: {
@@ -46,17 +88,66 @@ const ENABLED_RESPONSE = {
 
 const renderWithChakra = (ui: React.ReactElement) =>
   render(<ChakraProvider value={defaultSystem}>{ui}</ChakraProvider>);
+
 describe("RoutingDashboardPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGet.mockResolvedValue(ENABLED_RESPONSE);
+    mockUseUserRole.mockReturnValue(ADMIN_ROLE);
   });
 
-  it("shows the loading skeleton while stats are pending", () => {
-    mockGet.mockReturnValue(new Promise(() => {}));
-    const { container } = renderWithChakra(<RoutingDashboardPage />);
-    expect(container.querySelectorAll(".animate-pulse").length).toBe(3);
+  it("waits for the current identity before fetching stats", () => {
+    mockUseUserRole.mockReturnValue(PENDING_ROLE);
+
+    renderWithChakra(<RoutingDashboardPage />);
+
+    expect(screen.getByText(/checking your workspace permissions/i)).toBeInTheDocument();
+    expect(screen.queryByText("Learning Router is off")).not.toBeInTheDocument();
+    expect(mockGet).not.toHaveBeenCalled();
   });
+
+  it("does not fetch admin-only stats for an ordinary member", async () => {
+    mockUseUserRole.mockReturnValue(MEMBER_ROLE);
+
+    renderWithChakra(<RoutingDashboardPage />);
+
+    expect(await screen.findByText(/available to workspace admins and above/i)).toBeInTheDocument();
+    expect(screen.queryByText("Learning Router is off")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /settings/i })).toHaveAttribute("href", "/settings");
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unknown identity distinct from a confirmed insufficient role", () => {
+    mockUseUserRole.mockReturnValue(UNKNOWN_ROLE);
+
+    renderWithChakra(<RoutingDashboardPage />);
+
+    expect(screen.getByText(/couldn't verify your workspace role/i)).toBeInTheDocument();
+    expect(screen.queryByText(/your current role does not have access/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Learning Router is off")).not.toBeInTheDocument();
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("treats a cached admin role without a verified user id as unknown", () => {
+    mockUseUserRole.mockReturnValue({ ...ADMIN_ROLE, userId: null });
+
+    renderWithChakra(<RoutingDashboardPage />);
+
+    expect(screen.getByText(/couldn't verify your workspace role/i)).toBeInTheDocument();
+    expect(screen.queryByText(/your current role does not have access/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Learning Router is off")).not.toBeInTheDocument();
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("shows the loading skeleton while admin stats are pending", () => {
+    mockGet.mockReturnValue(new Promise(() => {}));
+
+    const { container } = renderWithChakra(<RoutingDashboardPage />);
+
+    expect(container.querySelectorAll(".animate-pulse").length).toBe(3);
+    expect(screen.queryByText("Learning Router is off")).not.toBeInTheDocument();
+  });
+
   it("renders the disabled banner when routing is off", async () => {
     mockGet.mockResolvedValue({
       data: {
@@ -143,17 +234,67 @@ describe("RoutingDashboardPage", () => {
     });
   });
 
-  it("falls back to the disabled state when the fetch fails", async () => {
-    mockGet.mockRejectedValue(new Error("boom"));
+  it("shows a retry instead of the disabled banner when stats retrieval fails", async () => {
+    mockGet
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce(ENABLED_RESPONSE);
 
     renderWithChakra(<RoutingDashboardPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Learning Router is off")).toBeInTheDocument();
+      expect(screen.getByText("Couldn't load routing telemetry")).toBeInTheDocument();
     });
-    expect(screen.getAllByText("0").length).toBeGreaterThanOrEqual(2); // Feedback Samples + Models Tracked fallbacks
+    expect(screen.queryByText("Learning Router is off")).not.toBeInTheDocument();
+    expect(screen.queryByText("ATOM_LEARNING_ROUTER=false")).not.toBeInTheDocument();
+    expect(mockGet).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+
     await waitFor(() => {
-      expect(screen.getByText("No per-model data yet. Data appears here as users chat and submit feedback.")).toBeInTheDocument();
+      expect(screen.getByText("5,123")).toBeInTheDocument();
     });
+    expect(mockGet).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats an HTTP 200 stats error as unavailable and keeps the last good telemetry", async () => {
+    const STATS_ERROR_RESPONSE = {
+      data: {
+        enabled: false,
+        ema_enabled: false,
+        stats: { error: "stats backend exploded: secret detail" },
+      },
+    };
+    mockGet
+      .mockResolvedValueOnce(STATS_ERROR_RESPONSE)
+      .mockResolvedValueOnce(ENABLED_RESPONSE)
+      .mockResolvedValueOnce(STATS_ERROR_RESPONSE);
+
+    renderWithChakra(<RoutingDashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Couldn't load routing telemetry")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    expect(screen.queryByText("Learning Router is off")).not.toBeInTheDocument();
+    expect(screen.queryByText("ATOM_LEARNING_ROUTER=false")).not.toBeInTheDocument();
+    expect(screen.queryByText(/no per-model data yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/stats backend exploded/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+
+    await waitFor(() => expect(screen.getByText("5,123")).toBeInTheDocument());
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /refresh/i })).not.toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Couldn't load routing telemetry")).toBeInTheDocument();
+    });
+    // Keep the last known good metrics rather than replacing them with zeros.
+    expect(screen.getByText("5,123")).toBeInTheDocument();
+    expect(screen.queryByText("Learning Router is off")).not.toBeInTheDocument();
+    expect(screen.queryByText(/stats backend exploded/i)).not.toBeInTheDocument();
   });
 });
