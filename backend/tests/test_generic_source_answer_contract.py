@@ -69,8 +69,9 @@ def _source_fixture(real_env, tmp_path, monkeypatch):
     return doc, version
 
 
+@pytest.mark.parametrize("repeat", [False, True])
 def test_source_only_answer_resumes_same_job_with_verified_effect(
-        real_env, tmp_path, monkeypatch):
+        real_env, tmp_path, monkeypatch, repeat):
     board_id, column_id = _seed_board(real_env)
     doc, version = _source_fixture(real_env, tmp_path, monkeypatch)
 
@@ -110,7 +111,9 @@ def test_source_only_answer_resumes_same_job_with_verified_effect(
         )
     finished.called = False
 
-    calls = _install_model(monkeypatch, [wait, resumed, finished])
+    script = [wait, resumed, resumed, finished] if repeat else [
+        wait, resumed, finished]
+    calls = _install_model(monkeypatch, script)
     started = _run(
         real_env, operation_id="generic-source-answer",
         parameters={"sync": True, "task_input": "Create a source-backed task"})
@@ -133,10 +136,25 @@ def test_source_only_answer_resumes_same_job_with_verified_effect(
     assert body["job_status"] == "success", body
     assert body["execution_id"] == data["execution_id"]
     assert finished.called is True
-    assert any(
-        (step.get("action") or {}).get("tool") == "tasks.create"
-        and step["output"].get("oracle_verified") is True
-        for step in body["result"]["steps"])
+    task_steps = [
+        step for step in body["result"]["steps"]
+        if (step.get("action") or {}).get("tool") == "tasks.create"
+    ]
+    assert len(task_steps) == (2 if repeat else 1)
+    assert all(
+        step["output"].get("oracle_verified") is True
+        for step in task_steps)
+    if repeat:
+        # The duplicate model action is answered from the durable claim:
+        # replayed/idempotent, with no second dispatch to the leaf action.
+        replay = task_steps[1]["output"]
+        assert replay["action_result"] == "already_applied"
+        assert replay["already_applied"] is True
+        assert replay["replayed"] is True
+        assert replay["idempotent"] is True
+        assert replay["verified"] is True
+        assert replay["business_success"] is True
+        assert replay["success"] is True
     with real_env.SessionLocal() as db:
         assert db.query(BoardTask).filter(
             BoardTask.board_id == board_id,
