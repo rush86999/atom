@@ -414,15 +414,24 @@ async def test_retry_repaired_to_history_service_over_memory():
     memory default because the model, not a pattern scan, made the call."""
     from core.chat_tool_planner import plan_tool_use
 
+    repaired_query = "Acme quote in Outlook"
+    repaired = ToolPlan(
+        use_tool=True,
+        service="outlook",
+        intent="search",
+        query=repaired_query,
+        reason="history explicitly asks for the Acme quote in Outlook",
+    )
     llm = MagicMock()
     llm.generate_structured_response = AsyncMock(side_effect=[
         _plan(None),
-        _plan("outlook"),
+        repaired,
     ])
-    history = [{"message": "search outlook for the Acme quote"}]
+    history = [{"role": "user", "content": "search outlook for the Acme quote"}]
     with patch("core.chat_tool_planner.get_connected_services", return_value=["outlook"]):
         result = await plan_tool_use("try again", history, "user-1", llm)
     assert result is not None and result.service == "outlook"
+    assert result.query == repaired_query
     assert llm.generate_structured_response.await_count == 2
 
 

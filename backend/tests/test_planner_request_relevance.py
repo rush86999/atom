@@ -135,7 +135,8 @@ class TestReplanArm:
         decline = ToolPlan(use_tool=False, service=None, intent="search")
         plan = await plan_tool_use(SCORECARD_ASK, HISTORY, "u1",
                                    _llm(off, decline))
-        assert plan is None
+        assert plan is decline
+        assert plan.use_tool is False
 
     async def test_canvas_target_stamp_requires_edit_opt_in(self, monkeypatch):
         _planner_env(monkeypatch)
