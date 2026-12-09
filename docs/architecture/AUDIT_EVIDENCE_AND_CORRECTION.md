@@ -205,7 +205,10 @@ Not performed here (root/independent review must do it):
   [Approval parameter history](https://github.com/rush86999/atom/pull/990)
 - Learning revision history records the correction reason, actor, and
   before-and-after values. The history remains available after confirmation and
-  promotion. [Learning correction history](https://github.com/rush86999/atom/pull/994)
+  promotion. Authorized workspace members can choose **Download revision
+  history** to save a bounded, unsigned JSON copy. The export uses the same
+  source and employee access checks as the history view.
+  [Learning correction history](https://github.com/rush86999/atom/pull/994)
 
 Audit Trail records correction requests and links to a review destination when
 the recorded event establishes that link. Distinct-reviewer coverage across
