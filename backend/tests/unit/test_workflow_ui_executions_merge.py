@@ -5,6 +5,7 @@ WorkflowEngine → ExecutionStateManager → DB WorkflowExecution table) never
 appeared. _merge_persisted_executions must surface them.
 """
 
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,18 +34,34 @@ def app():
     return app
 
 
-def test_get_executions_includes_persisted_engine_executions(app):
+@pytest.mark.parametrize(
+    "status, receipt_workflow, receipt_kind",
+    [
+        ("RUNNING", "wf_1", None),
+        ("COMPLETED", "wf_1", "manual_graph"),
+        ("PARTIAL", "wf_1", "manual_graph"),
+        ("COMPLETED", "other_workflow", None),
+        ("COMPLETED", None, None),
+    ],
+)
+def test_get_executions_includes_persisted_engine_executions(
+    app, status, receipt_workflow, receipt_kind
+):
     """A durable-engine execution (DB WorkflowExecution row) must appear in
     the Executions tab response."""
     row = SimpleNamespace(
         execution_id="exec_durable_1",
         workflow_id="wf_1",
-        status="RUNNING",
+        status=status,
         input_data='{"foo": "bar"}',
         steps='{"s1": {}}',
         outputs='{"result": "ok"}',
         created_at=datetime.now(timezone.utc),
-        completed_at=None,
+        completed_at=datetime.now(timezone.utc) if status != "RUNNING" else None,
+        context=json.dumps({"_atom_manual_graph": {
+            "workflow_id": receipt_workflow,
+            "execution_id": "exec_durable_1",
+        }}) if receipt_workflow else "{}",
         error=None,
         owner_id="u1",
         user_id="u1",
@@ -68,10 +85,14 @@ def test_get_executions_includes_persisted_engine_executions(app):
     assert resp.status_code == 200
     data = resp.json()
     assert data["success"] is True
-    ids = [e["execution_id"] for e in data["executions"]]
-    assert "exec_durable_1" in ids, (
-        "durable-engine execution missing from Executions tab"
-    )
+    execution, = data["executions"]
+    assert execution["execution_id"] == "exec_durable_1"
+    assert execution["trigger_data"] == {"foo": "bar"}
+    assert "_atom_manual_graph" not in resp.text
+    if receipt_kind:
+        assert execution["receipt_kind"] == receipt_kind
+    else:
+        assert "receipt_kind" not in execution
 
 
 def test_merge_persisted_executions_requires_current_user():
