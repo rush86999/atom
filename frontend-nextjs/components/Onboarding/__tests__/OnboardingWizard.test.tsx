@@ -84,7 +84,7 @@ describe('OnboardingWizard', () => {
     expect((screen.getByLabelText(/primary role/i) as HTMLInputElement).value).toBe('Developer');
 
     fireEvent.change(screen.getByLabelText(/primary role/i), { target: { value: 'Marketer' } });
-    fireEvent.change(screen.getByLabelText(/automate first/i), { target: { value: 'Lead processing' } });
+    fireEvent.change(screen.getByLabelText(/what work do you want help with first/i), { target: { value: 'Lead processing' } });
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
     expect(screen.getByText('Connect Your Intelligence')).toBeInTheDocument();
   });
