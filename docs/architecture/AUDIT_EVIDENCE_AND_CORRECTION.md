@@ -1,8 +1,8 @@
 # Audit Evidence & Correction Requests
 
-Status: implemented for F1/F2/F3/F6 of the audit/correction slice. F4
-(approval `modified_params` snapshot) and F5 (Learning history/reason) remain
-separate OPEN gaps and are NOT changed here.
+The original audit and correction work covered F1, F2, F3 and F6. Follow-up
+changes added approval parameter history (F4) and Learning revision history
+(F5). See [the implementation status](#7-follow-up-work-and-remaining-gaps).
 
 Research basis (narrow concepts only, no certification claim):
 
@@ -198,11 +198,16 @@ Not performed here (root/independent review must do it):
 - Screenshot/keyboard pass at mobile/desktop widths and screen-reader labels.
 - The documented `saas_audit_logs` tamper limitation (no hash chain) remains.
 
-## 7. Remaining gaps (separate owners)
+## 7. Follow-up work and remaining gaps
 
-- **F4**: `intervention_service` still overwrites `HitlAction.params` in
-  place; the original reviewed snapshot is not preserved. Not touched here.
-- **F5**: Learning correction reason/history and four-eyes review remain with
-  the conversation-learning worker. Not touched here.
-- No regulated-compliance, e-signature, independent-reviewer, retention or
-  "certified complete" guarantee is made.
+- **F4. Approval parameters.** The decision history preserves the original
+  and effective parameters. Older records without a captured original show it
+  as unknown. [PR #990](https://github.com/rush86999/atom/pull/990)
+- **F5. Learning revisions.** A correction records its reason and revision
+  history. The corrected revision needs fresh confirmation before promotion.
+  Authorized workspace members can open the history and choose **Download
+  revision history**. The read-only JSON export is bounded and unsigned, with
+  the same source and employee access checks as the history view.
+  [PR #994](https://github.com/rush86999/atom/pull/994)
+- Independent review, statutory retention, tamper evidence, e-signatures and
+  certification require separate validation.
