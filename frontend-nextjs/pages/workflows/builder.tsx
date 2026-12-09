@@ -119,22 +119,27 @@ export default function WorkflowBuilder() {
     }, [setNodes]);
 
     const handleSave = async () => {
+        const stepNodes = nodes.filter(n => n.type === 'agent');
+        // Only persisted steps may be dependency sources. The canvas also
+        // contains a synthetic "Start" node that is not a serialized step, so
+        // edges sourced from it must stay visual-only and never be sent.
+        const stepIds = new Set(stepNodes.map(node => node.id));
         const templateData = {
             name: workflowName,
             description: `Visual workflow: ${workflowName}`,
             category: 'automation',
             complexity: 'intermediate',
             tags: ['visual', 'agent-pipeline'],
-            steps: nodes
-                .filter(n => n.type === 'agent')
-                .map((node) => ({
-                    step_id: node.id,
-                    name: node.data.label,
-                    description: node.data.description,
-                    step_type: 'agent_execution',
-                    parameters: [{ name: 'agent_id', type: 'string', default_value: node.data.agentId }],
-                    depends_on: edges.filter(e => e.target === node.id).map(e => e.source)
-                }))
+            steps: stepNodes.map((node) => ({
+                step_id: node.id,
+                name: node.data.label,
+                description: node.data.description,
+                step_type: 'agent_execution',
+                parameters: [{ name: 'agent_id', type: 'string', default_value: node.data.agentId }],
+                depends_on: edges
+                    .filter(e => e.target === node.id && stepIds.has(e.source))
+                    .map(e => e.source)
+            }))
         };
 
         try {
