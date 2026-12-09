@@ -11,6 +11,7 @@ Handles the execution of workflows with support for:
 import asyncio
 import copy
 from core.asyncio_compat import get_event_loop, iscoroutinefunction
+from enum import Enum
 import json
 from datetime import datetime, timezone
 import logging
@@ -58,6 +59,14 @@ except ImportError:
     HAS_STRIPE = False
 
 logger = logging.getLogger(__name__)
+
+
+class ConditionOutcome(str, Enum):
+    """Typed result of evaluating one workflow condition."""
+
+    MATCHED = "matched"
+    NOT_MATCHED = "not_matched"
+    UNAVAILABLE = "unavailable"
 
 # Internal marker the dispatcher attaches to every step (regardless of the
 # primary service, so an ``ai`` fallback is covered too). It carries ONLY the
@@ -940,6 +949,59 @@ class WorkflowEngine:
         adjacency = graph["adjacency"]
         reverse_adjacency = graph["reverse_adjacency"]
 
+        # Event runs carry a frozen admission graph. Only that graph is audited;
+        # manual graph workflows keep the existing boolean caller and receive
+        # no context evidence.
+        frozen_connections = None
+        context = state.get("context") if isinstance(state, dict) else None
+        if isinstance(context, str):
+            try:
+                context = json.loads(context)
+            except (TypeError, ValueError):
+                context = None
+        admission = (
+            context.get("_atom_event_admission")
+            if isinstance(context, dict) else None)
+        if (str(execution_id).startswith("evt_")
+                and isinstance(admission, dict)):
+            snapshot = admission.get("workflow_snapshot")
+            workflow_id = str(
+                (state.get("workflow_id") if isinstance(state, dict) else None)
+                or workflow.get("id") or "").strip()
+            if (isinstance(snapshot, dict)
+                    and str(admission.get("execution_id") or "").strip()
+                    == str(execution_id)
+                    and str(admission.get("workflow_id") or "").strip()
+                    == workflow_id
+                    and isinstance(snapshot.get("nodes"), list)
+                    and isinstance(snapshot.get("connections"), list)):
+                snapshot_id = str(
+                    snapshot.get("id") or snapshot.get("workflow_id")
+                    or "").strip()
+                if not snapshot_id or snapshot_id == workflow_id:
+                    frozen_connections = snapshot["connections"]
+
+        # Track evaluated conditional connections in local memory only. Each
+        # decision is keyed by the edge's ordinal in the frozen snapshot
+        # connection list; it never feeds activation, joins, completion or
+        # resume.
+        branch_decisions: Dict[int, str] = {}
+        conditional_ordinals: Dict[int, int] = {}
+        if isinstance(frozen_connections, list):
+            used_ordinals = set()
+            for conn in graph["connections"]:
+                for index, candidate in enumerate(frozen_connections):
+                    if index not in used_ordinals and candidate == conn:
+                        used_ordinals.add(index)
+                        if isinstance(conn, dict) and conn.get("condition"):
+                            conditional_ordinals[id(conn)] = index
+                        break
+
+        def record_branch_decision(conn, outcome):
+            ordinal = conditional_ordinals.get(id(conn))
+            if ordinal is not None:
+                branch_decisions[ordinal] = outcome.value
+
         # Track step status
         step_status = {step_id: state["steps"].get(step_id, {}).get("status", "PENDING")
                       for step_id in nodes}
@@ -954,7 +1016,11 @@ class WorkflowEngine:
             condition = conn.get("condition")
             if condition is None or condition == "":
                 return True  # No condition means always activate
-            return self._evaluate_condition(condition, current_state)
+            if frozen_connections is None:
+                return self._evaluate_condition(condition, current_state)
+            outcome = self._evaluate_condition_result(condition, current_state)
+            record_branch_decision(conn, outcome)
+            return outcome is ConditionOutcome.MATCHED
 
         # Initialize: evaluate already completed steps (for resume scenarios)
         for step_id, status in step_status.items():
@@ -1211,11 +1277,26 @@ class WorkflowEngine:
                     execution_id, ws_manager, user_id):
                 return
 
+            branch_evidence = None
+            if frozen_connections is not None and branch_decisions:
+                branch_evidence = {
+                    "_atom_branch_decisions": [
+                        {"ordinal": ordinal,
+                         "outcome": branch_decisions[ordinal]}
+                        for ordinal in sorted(branch_decisions)
+                    ]
+                }
+
             completed = all(status == "COMPLETED" for status in step_status.values())
             if completed:
                 async with state_lock:
-                    status_updated = await self.state_manager.update_execution_status(
-                        execution_id, "COMPLETED")
+                    if branch_evidence is None:
+                        status_updated = await self.state_manager.update_execution_status(
+                            execution_id, "COMPLETED")
+                    else:
+                        status_updated = await self.state_manager.update_execution_status(
+                            execution_id, "COMPLETED",
+                            context_patch=branch_evidence)
                     if status_updated is False:
                         # A cancellation committed between the final boundary
                         # read and this UPDATE. The row stays CANCELLED; do not
@@ -1257,8 +1338,13 @@ class WorkflowEngine:
                 # Some steps stuck (maybe due to unmet conditions)
                 logger.warning(f"Workflow execution {execution_id} ended with pending steps")
                 async with state_lock:
-                    status_updated = await self.state_manager.update_execution_status(
-                        execution_id, "PARTIAL")
+                    if branch_evidence is None:
+                        status_updated = await self.state_manager.update_execution_status(
+                            execution_id, "PARTIAL")
+                    else:
+                        status_updated = await self.state_manager.update_execution_status(
+                            execution_id, "PARTIAL",
+                            context_patch=branch_evidence)
                     if status_updated is False:
                         # Cancellation won the race with this terminal write.
                         # Keep the durable CANCELLED row and stay silent.
@@ -2452,8 +2538,22 @@ class WorkflowEngine:
         - "${input.count} > 5"
         - "${step2.result.status} == 'completed'"
         """
+        return (
+            self._evaluate_condition_result(condition, state)
+            is ConditionOutcome.MATCHED
+        )
+
+    def _evaluate_condition_result(
+        self, condition: str, state: Dict[str, Any],
+    ) -> ConditionOutcome:
+        """Return the typed outcome of the condition evaluator.
+
+        This is the single implementation used by the boolean
+        :meth:`_evaluate_condition` public surface and by graph branch
+        receipts; callers must not duplicate the evaluation logic.
+        """
         if not condition:
-            return True  # No condition means always execute
+            return ConditionOutcome.MATCHED  # No condition means always execute
 
         try:
             # First, replace all variable references with their values
@@ -2467,7 +2567,7 @@ class WorkflowEngine:
                 if value is None:
                     # Variable not found, condition evaluates to False
                     logger.warning(f"Variable {var_path} not found in condition: {condition}")
-                    return False
+                    return ConditionOutcome.UNAVAILABLE
 
                 # Convert value to appropriate string representation for eval
                 if isinstance(value, str):
@@ -2494,20 +2594,25 @@ class WorkflowEngine:
 
                 # Convert to boolean
                 if isinstance(result, bool):
-                    return result
-                else:
-                    # Non-boolean result, treat as truthy/falsy
-                    return bool(result)
+                    return (
+                        ConditionOutcome.MATCHED if result
+                        else ConditionOutcome.NOT_MATCHED
+                    )
+                # Non-boolean result, treat as truthy/falsy
+                return (
+                    ConditionOutcome.MATCHED if bool(result)
+                    else ConditionOutcome.NOT_MATCHED
+                )
 
             except SafeEvalError as e:
                 logger.error(f"Code injection blocked in condition '{condition}': {e}")
                 # If expression is unsafe, default to False for safety
-                return False
+                return ConditionOutcome.UNAVAILABLE
 
         except Exception as e:
             logger.error(f"Error evaluating condition '{condition}': {e}")
             # If we can't evaluate, default to False for safety
-            return False
+            return ConditionOutcome.UNAVAILABLE
 
     def _resolve_parameters(self, parameters: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
         """
