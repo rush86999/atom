@@ -40,6 +40,7 @@ const TEMPLATES = [
     rating: 4.5,
     created_at: "2026-01-10T00:00:00Z",
     complexity: "medium",
+    can_import: true,
     steps: [
       { name: "Fetch lead", service: "salesforce", action: "query" },
       { name: "Enrich", service: "clearbit", action: "enrich" },
@@ -58,6 +59,7 @@ const TEMPLATES = [
     rating: 0,
     created_at: "2026-02-01T00:00:00Z",
     complexity: "low",
+    can_import: true,
     steps: [],
     input_schema: {},
   },
@@ -177,6 +179,7 @@ describe("MarketplacePage", () => {
                 rating: 4.0,
                 created_at: "2026-03-01T00:00:00Z",
                 complexity: "high",
+                can_import: true,
                 steps: [],
                 input_schema: {},
               },
@@ -229,6 +232,7 @@ describe("MarketplacePage", () => {
         "Import failed: Not authorized",
       );
     });
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("shows a connection error toast when the import request throws", async () => {
@@ -245,6 +249,109 @@ describe("MarketplacePage", () => {
       expect(toast.error).toHaveBeenCalledWith(
         "Failed to connect to server",
       );
+    });
+  });
+
+  describe("import permission feedback", () => {
+    const deniedTemplates = TEMPLATES.map((template) => ({
+      ...template,
+      can_import: false,
+    }));
+
+    it("keeps templates browsable and previewable while disabling grid import", async () => {
+      mockFetch.mockImplementation(() =>
+        Promise.resolve(okResponse(deniedTemplates)),
+      );
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+
+      const previewButtons = screen.getAllByRole("button", {
+        name: /Preview/i,
+      });
+      expect(previewButtons[0]).toBeEnabled();
+
+      const importButtons = screen.getAllByRole("button", {
+        name: /^Import$/i,
+      });
+      importButtons.forEach((button) => expect(button).toBeDisabled());
+      expect(
+        screen.getAllByText(
+          "You don't have permission to import workflows.",
+        ).length,
+      ).toBeGreaterThan(0);
+
+      fireEvent.click(importButtons[0]);
+      expect(mockFetch).not.toHaveBeenCalledWith(
+        expect.stringContaining("/import"),
+        expect.anything(),
+      );
+    });
+
+    it("keeps preview content visible and disables import inside the dialog", async () => {
+      mockFetch.mockImplementation(() =>
+        Promise.resolve(okResponse(deniedTemplates)),
+      );
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /Preview/i })[0],
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Lead Enrichment")).toBeInTheDocument();
+      expect(within(dialog).getByText("Fetch lead")).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole("button", { name: /Import Workflow/i }),
+      ).toBeDisabled();
+      expect(
+        within(dialog).getByText(
+          "You don't have permission to import workflows.",
+        ),
+      ).toBeInTheDocument();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: /Import Workflow/i }),
+      );
+      expect(mockFetch).not.toHaveBeenCalledWith(
+        expect.stringContaining("/import"),
+        expect.anything(),
+      );
+    });
+
+    it("enables import only for templates explicitly marked importable", async () => {
+      mockFetch.mockImplementation(() =>
+        Promise.resolve(
+          okResponse([
+            { ...TEMPLATES[0], can_import: true },
+            { ...TEMPLATES[1], can_import: false },
+          ]),
+        ),
+      );
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+
+      const importButtons = screen.getAllByRole("button", {
+        name: /^Import$/i,
+      });
+      expect(importButtons[0]).toBeEnabled();
+      expect(importButtons[1]).toBeDisabled();
+    });
+
+    it("defaults to denying import when can_import is missing or malformed", async () => {
+      mockFetch.mockImplementation(() =>
+        Promise.resolve(
+          okResponse([
+            { ...TEMPLATES[0], can_import: undefined },
+            { ...TEMPLATES[1], can_import: "true" },
+          ]),
+        ),
+      );
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+
+      screen
+        .getAllByRole("button", { name: /^Import$/i })
+        .forEach((button) => expect(button).toBeDisabled());
     });
   });
 
@@ -321,6 +428,7 @@ describe("MarketplacePage", () => {
         usage_count: 0,
         rating: 0,
         complexity: "beginner",
+        can_import: true,
         steps: [],
         input_schema: {},
       },

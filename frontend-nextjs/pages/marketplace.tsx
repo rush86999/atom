@@ -45,6 +45,7 @@ interface WorkflowTemplate {
     rating: number
     steps?: any[]
     input_schema?: any
+    can_import?: boolean
 }
 
 interface TemplateReadiness {
@@ -70,6 +71,8 @@ const formatCategory = (category?: string) => {
     return categories.find(cat => cat.value === category)?.label
         || category.replace(/_/g, " ").replace(/\b\w/g, char => char.toUpperCase())
 }
+
+const IMPORT_PERMISSION_MESSAGE = "You don't have permission to import workflows."
 
 export default function MarketplacePage() {
     const router = useRouter()
@@ -136,7 +139,9 @@ export default function MarketplacePage() {
                 rating: t.rating || 0,
                 created_at: t.created_at || new Date().toISOString(),
                 steps: t.steps || [],
-                input_schema: t.input_schema || {}
+                input_schema: t.input_schema || {},
+                // Default deny: only an explicit API true enables import.
+                can_import: t.can_import === true
             }))
             setTemplates(mapped)
             const personalIds = mapped
@@ -158,10 +163,16 @@ export default function MarketplacePage() {
         fetchTemplates()
     }, [fetchTemplates])
 
-    const handleImport = async (id: string) => {
+    const handleImport = async (template: WorkflowTemplate) => {
+        // Guard dispatch even if a stale render or programmatic call slips past
+        // the disabled controls. The server remains the authority.
+        if (template.can_import !== true) {
+            toast.error(IMPORT_PERMISSION_MESSAGE)
+            return
+        }
         try {
             const token = localStorage.getItem('auth_token')
-            const response = await fetch(`/api/workflow-templates/${id}/import`, {
+            const response = await fetch(`/api/workflow-templates/${template.id}/import`, {
                 method: 'POST',
                 headers: { 
                     'Content-Type': 'application/json',
@@ -314,11 +325,21 @@ export default function MarketplacePage() {
                                 <Button className="w-full" variant="outline" onClick={() => openPreview(template)}>
                                     Preview
                                 </Button>
-                                <Button className="w-full" onClick={() => handleImport(template.id)}>
+                                <Button
+                                    className="w-full"
+                                    onClick={() => handleImport(template)}
+                                    disabled={template.can_import !== true}
+                                    title={template.can_import !== true ? IMPORT_PERMISSION_MESSAGE : undefined}
+                                >
                                     <Zap className="h-4 w-4 mr-2" />
                                     Import
                                 </Button>
                             </CardFooter>
+                            {template.can_import !== true && (
+                                <p className="px-6 pb-4 text-xs text-muted-foreground">
+                                    {IMPORT_PERMISSION_MESSAGE}
+                                </p>
+                            )}
                         </Card>
                     ))}
                 </div>
@@ -430,13 +451,22 @@ export default function MarketplacePage() {
                     </div>
 
                     <DialogFooter className="mt-6 gap-2 sm:gap-0">
+                        {previewTemplate && previewTemplate.can_import !== true && (
+                            <p className="mr-auto self-center text-sm text-muted-foreground">
+                                {IMPORT_PERMISSION_MESSAGE}
+                            </p>
+                        )}
                         <Button variant="outline" onClick={() => setIsPreviewOpen(false)}>Close</Button>
-                        <Button onClick={() => {
-                            if (previewTemplate) {
-                                handleImport(previewTemplate.id);
-                                setIsPreviewOpen(false);
-                            }
-                        }}>
+                        <Button
+                            onClick={() => {
+                                if (previewTemplate && previewTemplate.can_import === true) {
+                                    handleImport(previewTemplate);
+                                    setIsPreviewOpen(false);
+                                }
+                            }}
+                            disabled={!previewTemplate || previewTemplate.can_import !== true}
+                            title={previewTemplate && previewTemplate.can_import !== true ? IMPORT_PERMISSION_MESSAGE : undefined}
+                        >
                             <Download className="w-4 h-4 mr-2" />
                             Import Workflow
                         </Button>

@@ -17,6 +17,8 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 from fastapi.testclient import TestClient
 
 import api.workflow_template_routes
+from core.models import UserRole
+from core.rbac_service import Permission, RBACService
 
 
 # =============================================================================
@@ -96,8 +98,12 @@ def client(mock_template_manager):
     app = FastAPI()
     app.include_router(router)
 
-    # Round 37: template mutations require auth — override the dependency.
-    app.dependency_overrides[get_current_user] = lambda: MagicMock(id="test-user")
+    # Round 37: template mutations require auth and workflow:manage. Use an
+    # admin so the pre-existing create/update/import success tests continue to
+    # exercise the documented authorized path.
+    test_user = MagicMock(id="test-user")
+    test_user.role = UserRole.ADMIN
+    app.dependency_overrides[get_current_user] = lambda: test_user
 
     # Mock the template manager directly
     # The route calls get_template_manager() (a factory), so the patch must
@@ -109,9 +115,49 @@ def client(mock_template_manager):
 
 
 @pytest.fixture
+def client_for_role(mock_template_manager):
+    """Factory for a client whose authenticated user has a specific role."""
+    from fastapi import FastAPI
+    from api.workflow_template_routes import router
+    from core.auth import get_current_user
+
+    with patch(
+        'api.workflow_template_routes.get_template_manager',
+        return_value=mock_template_manager,
+    ):
+        def _build(role):
+            app = FastAPI()
+            app.include_router(router)
+            user = MagicMock(id=f"test-{role}")
+            user.role = role
+            app.dependency_overrides[get_current_user] = lambda: user
+            return TestClient(app)
+
+        yield _build
+
+
+@pytest.fixture
 def sample_template_id():
     """Sample template ID for testing."""
     return "tpl_123"
+
+
+def _make_list_template(template_id: str, name: str):
+    """Build a minimal template object shaped like the list endpoint input."""
+    template = MagicMock()
+    template.template_id = template_id
+    template.name = name
+    template.description = f"{name} description"
+    template.category = MagicMock()
+    template.category.value = "automation"
+    template.complexity = MagicMock()
+    template.complexity.value = "intermediate"
+    template.tags = []
+    template.usage_count = 0
+    template.rating = 0.0
+    template.is_featured = False
+    template.steps = []
+    return template
 
 
 # =============================================================================
@@ -279,6 +325,49 @@ class TestTemplateListing:
         data = response.json()
         assert isinstance(data, list)
         assert len(data) == 2
+
+    def test_list_templates_member_cannot_import(self, client_for_role, mock_template_manager):
+        """Regular members can browse the list but cannot import to manage workflows."""
+        mock_template_manager.list_templates.return_value = [
+            _make_list_template("tpl_1", "Template 1"),
+        ]
+
+        response = client_for_role(UserRole.MEMBER).get("/api/workflow-templates/")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        assert data[0]["can_import"] is False
+
+    def test_list_templates_admin_can_import(self, client_for_role, mock_template_manager):
+        """Admins retain workflow:manage and see import enabled."""
+        mock_template_manager.list_templates.return_value = [
+            _make_list_template("tpl_1", "Template 1"),
+        ]
+
+        response = client_for_role(UserRole.ADMIN).get("/api/workflow-templates/")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data[0]["can_import"] is True
+
+    def test_list_templates_can_import_computed_once_per_list(self, client_for_role, mock_template_manager):
+        """The actor permission is evaluated once, not once per template."""
+        mock_template_manager.list_templates.return_value = [
+            _make_list_template("tpl_1", "Template 1"),
+            _make_list_template("tpl_2", "Template 2"),
+        ]
+
+        with patch.object(RBACService, "check_permission", return_value=True) as check:
+            response = client_for_role(UserRole.MEMBER).get("/api/workflow-templates/")
+
+        assert response.status_code == 200
+        manage_calls = [
+            call_args for call_args in check.call_args_list
+            if call_args[0][1] == Permission.WORKFLOW_MANAGE
+        ]
+        assert len(manage_calls) == 1
+        assert all(item["can_import"] is True for item in response.json())
 
     def test_list_templates_with_category_filter(self, client, mock_template_manager):
         """Test listing templates filtered by category."""
@@ -790,6 +879,15 @@ class TestTemplateImport:
         data = response.json()
         assert data["status"] == "success"
         assert "workflow_id" in data
+
+    def test_import_template_member_forbidden(self, client_for_role, mock_template_manager, sample_template_id):
+        """Import authorization is unchanged: members still receive HTTP 403."""
+        response = client_for_role(UserRole.MEMBER).post(
+            f"/api/workflow-templates/{sample_template_id}/import"
+        )
+
+        assert response.status_code == 403
+        mock_template_manager.create_workflow_from_template.assert_not_called()
 
     def test_import_template_not_found(self, client, mock_template_manager, sample_template_id):
         """Test importing non-existent template returns 404."""
