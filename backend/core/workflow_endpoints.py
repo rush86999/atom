@@ -306,6 +306,17 @@ class WorkflowDefinition(BaseModel):
     # rewritten by a structured save.
     metadata: Optional[Any] = None
 
+class WorkflowDefinitionResponse(WorkflowDefinition):
+    """Read-only GET projection with the derived ``can_edit`` hint.
+
+    ``can_edit`` is computed per request from the current actor and the
+    returned row. It is deliberately absent from the input models
+    (``WorkflowDefinition`` and ``WorkflowSaveRequest``), so create/save
+    callers can neither supply nor persist it.
+    """
+
+    can_edit: bool = False
+
 class WorkflowEditRequest(BaseModel):
     command: str
     user_id: Optional[str] = None
@@ -417,6 +428,8 @@ def _resolve_workflow_steps(workflow: Dict[str, Any]) -> List[Dict[str, Any]]:
 _REVISION_EXCLUDED_KEYS = (
     "revision",
     "corrections",
+    # GET-only derived edit hint: never part of the stored row or digest.
+    "can_edit",
 )
 
 
@@ -610,6 +623,46 @@ def _is_visible_to_user(workflow: Dict[str, Any], user: User) -> bool:
 
 def _visible_workflows(user: User) -> List[Dict]:
     return [w for w in load_workflows() if _is_visible_to_user(w, user)]
+
+
+def _is_canonical_generated_workflow(workflow: Dict[str, Any]) -> bool:
+    """True for generated catalog projections owned by a canonical blueprint.
+
+    These rows keep their design in the durable SQL blueprint and must not be
+    edited through the catalog. Shared by the structured edit route and the
+    read-only ``can_edit`` projection so the two cannot drift.
+    """
+    deployment = workflow.get("deployment")
+    return bool(
+        isinstance(deployment, dict)
+        and deployment.get("canonical_workflow_id")
+    )
+
+
+def _can_edit_workflow(workflow: Dict[str, Any], user: User) -> bool:
+    """Derive read-only editability exactly like the structured save route.
+
+    Eligibility mirrors ``save_structured_workflow``: the current actor needs
+    ``WORKFLOW_MANAGE``, the row must be visible to that actor, and generated
+    rows with a canonical SQL owner stay read-only. Ordinary rows remain
+    editable under the existing route's ownership policy (no extra owner
+    check is introduced here).
+    """
+    if not RBACService.check_permission(user, Permission.WORKFLOW_MANAGE):
+        return False
+    if not _is_visible_to_user(workflow, user):
+        return False
+    return not _is_canonical_generated_workflow(workflow)
+
+
+def _workflow_response(workflow: Dict[str, Any], user: User) -> Dict[str, Any]:
+    """Enrich one visible definition for GET and attach its edit hint."""
+    enriched = _enrich_workflow(workflow)
+    # Attach only after enrichment/revision so ``can_edit`` never participates
+    # in the deterministic revision or the stored row material.
+    enriched["can_edit"] = _can_edit_workflow(workflow, user)
+    return enriched
+
 
 
 def _find_visible_workflow(workflow_id: str, user: User) -> Optional[Dict[str, Any]]:
@@ -1387,14 +1440,11 @@ def _can_deploy_directly(agent) -> bool:
         get_maturity_level_from_score(score), score)
 
 
-@router.get("/workflows", response_model=List[WorkflowDefinition])
+@router.get("/workflows", response_model=List[WorkflowDefinitionResponse])
 async def get_workflows(user: User = Depends(require_permission(Permission.WORKFLOW_VIEW))):
-    workflows = _visible_workflows(user)
-    for w in workflows:
-        _enrich_workflow(w)
-    return workflows
+    return [_workflow_response(w, user) for w in _visible_workflows(user)]
 
-@router.get("/workflows/{workflow_id}", response_model=WorkflowDefinition)
+@router.get("/workflows/{workflow_id}", response_model=WorkflowDefinitionResponse)
 async def get_workflow(
     workflow_id: str,
     response: Response,
@@ -1403,7 +1453,7 @@ async def get_workflow(
     workflow = _find_visible_workflow(workflow_id, user)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
-    enriched = _enrich_workflow(workflow)
+    enriched = _workflow_response(workflow, user)
     # The body carries the opaque revision used by the visual-editor save; the
     # ETag mirrors it for cache/read consumers.
     response.headers["ETag"] = f'"{enriched["revision"]}"'
@@ -1487,6 +1537,9 @@ async def create_workflow(workflow: WorkflowDefinition, user: User = Depends(req
     workflow.updatedAt = datetime.now().isoformat()
 
     workflow_dict = workflow.dict()
+    # GET-only derived hint; never trust a caller-supplied value even if a
+    # request model config ever admits extra fields.
+    workflow_dict.pop("can_edit", None)
     for identity_field in ("tenant_id", "workspace_id", "created_by", "event_binding_version", "event_activation"):
         workflow_dict.pop(identity_field, None)
     subscriptions_provided = ("event_subscriptions" in workflow.model_fields_set
@@ -1648,8 +1701,7 @@ def _commit_structured_workflow_save(
         if index < 0:
             return False, {"status": "missing"}
         current = rows[index]
-        if isinstance(current.get("deployment"), dict) and current[
-                "deployment"].get("canonical_workflow_id"):
+        if _is_canonical_generated_workflow(current):
             return False, {"status": "canonical"}
         if current != baseline:
             return False, {
@@ -1665,6 +1717,8 @@ def _commit_structured_workflow_save(
 
         final = copy.deepcopy(modified)
         final.pop("correction_history", None)
+        # GET-only derived hint must never be written back to the catalog.
+        final.pop("can_edit", None)
         now = datetime.now().isoformat()
         final["updatedAt"] = now
         if "updated_at" in current:
@@ -1742,8 +1796,7 @@ async def save_structured_workflow(
     if not _is_visible_to_user(baseline, user):
         raise HTTPException(status_code=404, detail="Workflow not found")
 
-    deployment = baseline.get("deployment")
-    if isinstance(deployment, dict) and deployment.get("canonical_workflow_id"):
+    if _is_canonical_generated_workflow(baseline):
         raise HTTPException(status_code=409, detail={
             "error": "canonical_workflow",
             "code": "canonical_workflow",
@@ -2292,9 +2345,9 @@ def _commit_workflow_edit(
         current = rows[index]
         if current != baseline:
             return False, {"status": "stale"}
-        if isinstance(current.get("deployment"), dict) and current[
-                "deployment"].get("canonical_workflow_id"):
+        if _is_canonical_generated_workflow(current):
             return False, {"status": "canonical"}
+        modified.pop("can_edit", None)
         rows[index] = modified
         return True, {"status": "committed"}
 
@@ -2471,8 +2524,7 @@ async def edit_workflow_natural_language(
     workflow = next((w for w in workflows if w.get('id') == workflow_id or w.get('workflow_id') == workflow_id), None)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
-    if isinstance(workflow.get("deployment"), dict) and workflow[
-            "deployment"].get("canonical_workflow_id"):
+    if _is_canonical_generated_workflow(workflow):
         return _edit_refusal(WorkflowEditResponse(
             success=False, message="", modified_workflow=None, changes=[]),
             "canonical")
@@ -2806,8 +2858,7 @@ async def execute_workflow(
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
 
-    deployment = workflow.get("deployment")
-    if isinstance(deployment, dict) and deployment.get("canonical_workflow_id"):
+    if _is_canonical_generated_workflow(workflow):
         return await _execute_generated_workflow(
             workflow, workflow_id=workflow_id, input_data=input_data,
             user=user, db=db)
@@ -3962,8 +4013,7 @@ async def schedule_workflow(
         workflow = _load_template_definition(workflow_id, user, db)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
-    deployment = workflow.get("deployment")
-    if isinstance(deployment, dict) and deployment.get("canonical_workflow_id"):
+    if _is_canonical_generated_workflow(workflow):
         from core.workflow_blueprint_service import load_blueprint
         scope = _caller_scope(user)
         view = load_blueprint(

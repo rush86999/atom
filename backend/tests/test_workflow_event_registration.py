@@ -147,16 +147,16 @@ from types import SimpleNamespace
 from fastapi import Response
 from core import workflow_endpoints as routes
 routes.WORKFLOWS_FILE = sys.argv[1]
-actor = SimpleNamespace(id="owner", tenant_id="tenant", workspace_id="workspace")
+actor = SimpleNamespace(id="owner", tenant_id="tenant", workspace_id="workspace", role="workspace_admin")
 result = asyncio.run(routes.get_workflow("workflow-one", Response(), user=actor))
-print("REGISTRATION_READBACK:" + json.dumps({"subscriptions": result["event_subscriptions"], "owner": result["created_by"]}))
+print("REGISTRATION_READBACK:" + json.dumps({"subscriptions": result["event_subscriptions"], "owner": result["created_by"], "can_edit": result["can_edit"]}))
 '''
     result = subprocess.run([sys.executable, '-c', script, str(catalog)],
                             env=os.environ.copy(), capture_output=True, text=True, timeout=60)
-    assert result.returncode == 0, 'Fresh process readback failed'
+    assert result.returncode == 0, f'Fresh process readback failed: {result.stderr}'
     lines = [s for s in result.stdout.splitlines() if s.startswith('REGISTRATION_READBACK:')]
     assert len(lines) == 1
-    assert json.loads(lines[0].split(':', 1)[1]) == {'subscriptions': [sub], 'owner': actor.id}
+    assert json.loads(lines[0].split(':', 1)[1]) == {'subscriptions': [sub], 'owner': actor.id, 'can_edit': True}
 
 
 def test_graph_trigger_derives_registration_disable_and_removal(world):

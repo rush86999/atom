@@ -98,6 +98,8 @@ The server needs a public HTTPS callback base in `ATOM_PUBLIC_WEBHOOK_BASE_URL` 
 
 Open **Executions** and select **View execution details** on the run you want to review. **Download run receipt** records the steps Atom observed, their statuses, and any recorded provider outcomes. When the subject does not match in this example, the run is marked **partial** and the receipt records the trigger without a forward step.
 
+If you can edit the workflow, choose **Edit current workflow** from the run details. Enter a **Save reason** when saving the correction. Reopen the workflow to review the reason and revisions in **Change history**. The original run receipt stays available for review.
+
 Connection conditions also work with other registered actions. The trigger and its event data, the condition, and the action each stay editable in the workflow.
 
 Calendar change history covers a fixed calendar and time range. Atom shows **Coverage only** when that history cannot establish which missed events were newly created. Review the calendar before rerunning any work that may have been missed.

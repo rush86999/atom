@@ -500,3 +500,55 @@ def test_public_invoice_callback_forwards_once_and_other_topic_does_not(
         partial_steps = json.loads(partial.steps)
         assert 'forward' not in partial_steps
         assert partial_steps['source-trigger']['output']['result']['payload']['subject'] == 'invoice receipt'
+
+
+def test_get_can_edit_is_derived_per_viewer_and_never_persisted(http_world):
+    """List/single GETs expose read-only editability matching the save route."""
+    client, factory, provider, principal, adapter = http_world
+    save_rule(client)
+
+    def stored_catalog():
+        with open(workflows.WORKFLOWS_FILE, encoding='utf-8') as handle:
+            return json.load(handle)
+
+    listed = client.get('/api/v1/workflows/workflows')
+    assert listed.status_code == 200, listed.text
+    row = next(w for w in listed.json() if w['id'] == 'mail-rule')
+    assert row['can_edit'] is True
+    detail = client.get('/api/v1/workflows/workflows/mail-rule')
+    assert detail.status_code == 200 and detail.json()['can_edit'] is True
+
+    # The input/save contract cannot supply or echo the derived field.
+    saved = client.put('/api/v1/workflows/workflows/mail-rule', json={
+        'revision': detail.json()['revision'], 'can_edit': True,
+        'name': 'Mail source rule'})
+    assert saved.status_code == 200, saved.text
+    assert 'can_edit' not in saved.json()
+    assert all('can_edit' not in item for item in stored_catalog())
+
+    # A current viewer without WORKFLOW_MANAGE sees the row as read-only.
+    with factory() as db:
+        owner = db.get(User, 'owner')
+        original_role = getattr(owner.role, 'value', owner.role)
+        owner.role = 'viewer'
+        db.commit()
+    listed = client.get('/api/v1/workflows/workflows')
+    assert next(w for w in listed.json() if w['id'] == 'mail-rule')['can_edit'] is False
+    assert client.get('/api/v1/workflows/workflows/mail-rule').json()['can_edit'] is False
+
+    # Canonical generated rows remain read-only even for a managing actor.
+    with factory() as db:
+        db.get(User, 'owner').role = original_role
+        db.commit()
+    catalog = stored_catalog()
+    for item in catalog:
+        if item.get('id') == 'mail-rule':
+            item['deployment'] = {
+                'tenant_id': 'tenant', 'workspace_id': 'workspace',
+                'canonical_workflow_id': 'mail-rule'}
+    with open(workflows.WORKFLOWS_FILE, 'w', encoding='utf-8') as handle:
+        json.dump(catalog, handle)
+    listed = client.get('/api/v1/workflows/workflows')
+    assert next(w for w in listed.json() if w['id'] == 'mail-rule')['can_edit'] is False
+    detail = client.get('/api/v1/workflows/workflows/mail-rule')
+    assert detail.status_code == 200 and detail.json()['can_edit'] is False

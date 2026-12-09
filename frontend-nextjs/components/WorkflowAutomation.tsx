@@ -136,6 +136,9 @@ interface WorkflowDefinition {
   triggers?: string[];
   enabled?: boolean;
   corrections?: WorkflowCorrection[];
+  // Server-computed edit capability for the visible list projection. Only an
+  // explicit boolean `true` may unlock editing; absence is not permission.
+  can_edit?: boolean;
 }
 
 const isRecord = (value: any): value is Record<string, any> =>
@@ -555,6 +558,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   const [resumeExecutionId, setResumeExecutionId] = useState<string | null>(null);
   const [exportingExecution, setExportingExecution] = useState(false);
   const [exportExecutionError, setExportExecutionError] = useState<string | null>(null);
+  const [receiptEditLoading, setReceiptEditLoading] = useState(false);
 
   const [builderInitialData, setBuilderInitialData] = useState<any>(null); // For AI generated workflows
   const [genPrompt, setGenPrompt] = useState("");
@@ -569,6 +573,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   const [builderLoadKey, setBuilderLoadKey] = useState(0);
   const saveInFlightRef = useRef(false);
   const editSessionRef = useRef(0);
+  const receiptEditInFlightRef = useRef(false);
 
   // [Lesson 3] Time-Travel State
   const [isForkModalOpen, setIsForkModalOpen] = useState(false);
@@ -950,7 +955,8 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   };
 
   const loadWorkflowForEditing = async (
-    workflow: WorkflowDefinition
+    workflow: WorkflowDefinition,
+    options?: { requireCanEdit?: boolean; apply?: boolean }
   ): Promise<WorkflowDefinition> => {
     const token = localStorage.getItem('auth_token');
     const response = await fetch(
@@ -972,39 +978,81 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     const loadedCorrections =
       persistedCorrections ??
       normalizeWorkflowCorrections(workflow.corrections);
+    // The detail response is authoritative for capability; a list projection
+    // hint must never bypass a fresh read-only response.
+    const freshCanEdit = isRecord(data) ? data.can_edit : undefined;
     const loaded: WorkflowDefinition = {
       ...workflow,
       ...data,
       id: data.id || workflow.id,
       revision: data.revision ?? workflow.revision,
+      can_edit:
+        typeof freshCanEdit === 'boolean' ? freshCanEdit : undefined,
       corrections: loadedCorrections,
     };
-    editSessionRef.current += 1;
-    setBuilderInitialData(null);
-    setSelectedWorkflow(loaded);
-    setEditingWorkflowId(loaded.id);
-    setEditingRevision(loaded.revision ?? null);
-    setChangeHistory(loadedCorrections);
-    setBuilderSaveError(null);
-    setBuilderSaveConflict(false);
-    setBuilderLoadKey((key) => key + 1);
-    setViewMode("builder");
+
+    if (options?.requireCanEdit && loaded.can_edit !== true) {
+      throw new Error("Workflow is no longer editable");
+    }
+
+    if (options?.apply !== false) {
+      editSessionRef.current += 1;
+      setBuilderInitialData(null);
+      setSelectedWorkflow(loaded);
+      setEditingWorkflowId(loaded.id);
+      setEditingRevision(loaded.revision ?? null);
+      setChangeHistory(loadedCorrections);
+      setBuilderSaveError(null);
+      setBuilderSaveConflict(false);
+      setBuilderLoadKey((key) => key + 1);
+      setViewMode("builder");
+    }
     return loaded;
   };
 
-  const handleWorkflowEdit = async (workflow: WorkflowDefinition) => {
+  const handleWorkflowEdit = async (
+    workflow: WorkflowDefinition,
+    options?: { requireFreshCanEdit?: boolean; usePageLoading?: boolean }
+  ): Promise<boolean> => {
+    const usePageLoading = options?.usePageLoading !== false;
+    const requireFreshCanEdit = options?.requireFreshCanEdit === true;
     // Step-based / template-derived workflows keep the canonical route editor.
     // Ordinary node-based (visual) workflows edit in place with the same ID.
     if (!Array.isArray(workflow.nodes) || workflow.created_from_template) {
-      router.push(`/workflows/editor/${workflow.created_from_template || workflow.id}`);
-      return;
+      try {
+        if (requireFreshCanEdit) {
+          const loaded = await loadWorkflowForEditing(workflow, {
+            requireCanEdit: true,
+            apply: false,
+          });
+          const navigated = await router.push(
+            `/workflows/editor/${loaded.created_from_template || loaded.id}`
+          );
+          return navigated !== false;
+        }
+        const navigated = await router.push(
+          `/workflows/editor/${workflow.created_from_template || workflow.id}`
+        );
+        return navigated !== false;
+      } catch (error) {
+        console.error("Failed to open workflow editor", error);
+        toast({
+          title: "Error",
+          description: "Failed to open workflow editor",
+          variant: "error",
+        });
+        return false;
+      }
     }
 
     // Invalidate any save still in flight for a previous edit session.
     editSessionRef.current += 1;
     try {
-      setLoading(true);
-      await loadWorkflowForEditing(workflow);
+      if (usePageLoading) setLoading(true);
+      await loadWorkflowForEditing(workflow, {
+        requireCanEdit: requireFreshCanEdit,
+      });
+      return true;
     } catch (error) {
       console.error("Failed to load workflow for editing", error);
       toast({
@@ -1012,8 +1060,9 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         description: "Failed to load workflow",
         variant: "error",
       });
+      return false;
     } finally {
-      setLoading(false);
+      if (usePageLoading) setLoading(false);
     }
   };
 
@@ -1471,6 +1520,45 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         : 'Download the partial event run receipt as JSON'
       : 'Download the completed execution results as JSON'
     : 'Only a completed execution has downloadable results';
+
+  // Event run details may offer a shortcut to the current workflow definition.
+  // It requires an exact id match in the visible list and an explicit true
+  // `can_edit` capability from the server; a missing value is not permission.
+  const activeExecutionWorkflow =
+    activeExecutionIsEvent && activeExecution
+      ? workflows.find(
+          (workflow) => workflow.id === activeExecution.workflow_id
+        ) ?? null
+      : null;
+  const activeExecutionWorkflowEditable =
+    activeExecutionWorkflow !== null &&
+    activeExecutionWorkflow.can_edit === true;
+
+  const handleEditActiveExecutionWorkflow = async () => {
+    if (receiptEditInFlightRef.current) return;
+    if (
+      !activeExecutionWorkflow ||
+      activeExecutionWorkflow.can_edit !== true
+    ) {
+      return;
+    }
+    receiptEditInFlightRef.current = true;
+    setReceiptEditLoading(true);
+    try {
+      const opened = await handleWorkflowEdit(activeExecutionWorkflow, {
+        requireFreshCanEdit: true,
+        usePageLoading: false,
+      });
+      // Keep the receipt open unless the fresh detail response was editable and
+      // the editor actually opened.
+      if (opened) {
+        setIsExecutionModalOpen(false);
+      }
+    } finally {
+      receiptEditInFlightRef.current = false;
+      setReceiptEditLoading(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -2200,6 +2288,23 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
+                  {activeExecutionWorkflowEditable && (
+                    <Button
+                      size="sm"
+                      variant="link"
+                      className="h-auto px-0"
+                      title="Edit the current workflow definition"
+                      onClick={handleEditActiveExecutionWorkflow}
+                      disabled={receiptEditLoading}
+                    >
+                      {receiptEditLoading ? (
+                        <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                      ) : (
+                        <Edit className="w-4 h-4 mr-1" />
+                      )}
+                      Edit current workflow
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
