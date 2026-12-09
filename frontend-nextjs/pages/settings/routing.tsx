@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { Box, Heading, Container, Text, Button } from '@chakra-ui/react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Activity, RefreshCw, AlertCircle, TrendingUp, Database } from 'lucide-react';
+import { useUserRole } from '@/lib/user-role';
 interface EmaModelScore {
     score: number;
     success_rate: number;
@@ -30,28 +31,56 @@ interface RoutingStatsResponse {
     stats: RoutingStats | { error?: string };
 }
 
+const TELEMETRY_UNAVAILABLE_MESSAGE = 'The routing stats request failed. Please try again.';
+
+const isStatsError = (stats: unknown): stats is { error: string } =>
+    !!stats && typeof stats === 'object' && typeof (stats as { error?: unknown }).error === 'string';
+
 const RoutingDashboardPage: React.FC = () => {
+    const { role, userId, loading: roleLoading, isAdmin, level } = useUserRole({ allowCookieAuth: true });
     const [data, setData] = useState<RoutingStatsResponse | null>(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [fetchError, setFetchError] = useState<string | null>(null);
 
-    const fetchStats = async () => {
+    // A cached role can survive a failed /api/auth/me refresh, but without a
+    // verified user id it is stale and must not unlock admin telemetry.
+    const identityResolved = !roleLoading && !!userId;
+    const canViewTelemetry = identityResolved && isAdmin;
+    const roleUnknown = !identityResolved || (!role && level === 0);
+
+    const fetchStats = useCallback(async () => {
         setRefreshing(true);
+        setFetchError(null);
         try {
             const { apiClient } = await import('../../lib/api-client');
             const response = await apiClient.get('/api/chat/routing-stats');
             const result = (response as any).data || response;
+            if (isStatsError(result?.stats)) {
+                // HTTP 200 can still mean telemetry failed; keep any last known
+                // good data and surface the generic retry instead of zeros.
+                setFetchError(TELEMETRY_UNAVAILABLE_MESSAGE);
+                return;
+            }
             setData(result);
         } catch (err) {
             console.error('Failed to load routing stats:', err);
-            setData({ enabled: false, ema_enabled: false, stats: { feedback_samples: 0, model_success_rates: {}, ema_scores: {} } });
+            // Do not synthesize a disabled router state when the read fails;
+            // keep any previously loaded dashboard data and offer a retry.
+            setFetchError(TELEMETRY_UNAVAILABLE_MESSAGE);
         } finally {
             setLoading(false);
             setRefreshing(false);
         }
-    };
+    }, []);
 
-    useEffect(() => { fetchStats(); }, []);
+    useEffect(() => {
+        // Wait until /api/auth/me has resolved a verified identity before
+        // reading admin-only telemetry, so members and stale caches never
+        // trigger a guaranteed 403.
+        if (!canViewTelemetry) return;
+        void fetchStats();
+    }, [canViewTelemetry, fetchStats]);
 
     const stats = data?.stats as RoutingStats | undefined;
     const enabled = data?.enabled ?? false;
@@ -71,6 +100,77 @@ const RoutingDashboardPage: React.FC = () => {
                     <Text color="gray.500">How Atom dynamically scores, ranks, and learns to route requests to optimal models.</Text>
                 </Box>
 
+                {roleLoading ? (
+                    <Card className="mb-6">
+                        <CardContent className="pt-6">
+                            <p className="font-medium">Checking your workspace permissions…</p>
+                            <p className="text-sm text-muted-foreground mt-1">
+                                Routing telemetry is limited to workspace admins and above.
+                            </p>
+                        </CardContent>
+                    </Card>
+                ) : !canViewTelemetry ? (
+                    <Card className="mb-6">
+                        <CardContent className="flex items-start gap-3 pt-6">
+                            <AlertCircle className="h-5 w-5 text-muted-foreground mt-0.5" />
+                            <div>
+                                <p className="font-medium">
+                                    {roleUnknown
+                                        ? "We couldn't verify your workspace role"
+                                        : 'Routing telemetry is unavailable'}
+                                </p>
+                                <p className="text-sm text-muted-foreground mt-1">
+                                    {roleUnknown
+                                        ? 'Sign in again or open Settings to continue. Routing telemetry is limited to workspace admins and above.'
+                                        : 'Routing telemetry is available to workspace admins and above. Your current role does not have access.'}
+                                </p>
+                                <Link href="/settings">
+                                    <Text as="span" color="blue.500" _hover={{ textDecoration: 'underline' }} cursor="pointer">
+                                        Go to Settings
+                                    </Text>
+                                </Link>
+                            </div>
+                        </CardContent>
+                    </Card>
+                ) : (
+                    <>
+                        {fetchError && (
+                            <Card className="mb-6 border-red-300 bg-red-50">
+                                <CardContent className="flex items-start gap-3 pt-6">
+                                    <AlertCircle className="h-5 w-5 text-red-600 mt-0.5" />
+                                    <div>
+                                        <p className="font-medium text-red-900">Couldn't load routing telemetry</p>
+                                        <p className="text-sm text-red-700 mt-1">{fetchError}</p>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            mt={3}
+                                            onClick={() => { void fetchStats(); }}
+                                            disabled={refreshing}
+                                        >
+                                            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+                                            Retry
+                                        </Button>
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        )}
+
+                        {loading && !data ? (
+                            <Card className="mb-6">
+                                <CardHeader>
+                                    <CardTitle>Per-Model Success Rate</CardTitle>
+                                </CardHeader>
+                                <CardContent>
+                                    <div className="space-y-2">
+                                        <div className="h-4 w-3/4 rounded bg-muted animate-pulse" />
+                                        <div className="h-4 w-1/2 rounded bg-muted animate-pulse" />
+                                        <div className="h-4 w-2/3 rounded bg-muted animate-pulse" />
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        ) : data ? (
+                            <>
                 {!enabled && !emaEnabled && (
                     <Card className="mb-6 border-amber-300 bg-amber-50">
                         <CardContent className="flex items-start gap-3 pt-6">
@@ -200,13 +300,7 @@ const RoutingDashboardPage: React.FC = () => {
                         </Button>
                     </CardHeader>
                     <CardContent>
-                        {loading ? (
-                            <div className="space-y-2">
-                                <div className="h-4 w-3/4 rounded bg-muted animate-pulse" />
-                                <div className="h-4 w-1/2 rounded bg-muted animate-pulse" />
-                                <div className="h-4 w-2/3 rounded bg-muted animate-pulse" />
-                            </div>
-                        ) : Object.keys(successRates).length === 0 ? (
+                        {Object.keys(successRates).length === 0 ? (
                             <p className="text-sm text-muted-foreground">
                                 No per-model data yet. Data appears here as users chat and submit feedback.
                             </p>
@@ -226,14 +320,18 @@ const RoutingDashboardPage: React.FC = () => {
                         )}
                     </CardContent>
                 </Card>
+                            </>
+                        ) : null}
 
-                <Box mt={6}>
-                    <Link href="/settings/ai">
-                        <Text color="blue.500" _hover={{ textDecoration: 'underline' }} cursor="pointer">
-                            ← Back to AI Provider Settings
-                        </Text>
-                    </Link>
-                </Box>
+                        <Box mt={6}>
+                            <Link href="/settings/ai">
+                                <Text color="blue.500" _hover={{ textDecoration: 'underline' }} cursor="pointer">
+                                    ← Back to AI Provider Settings
+                                </Text>
+                            </Link>
+                        </Box>
+                    </>
+                )}
             </Container>
         </>
     );
