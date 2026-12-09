@@ -405,3 +405,26 @@ def test_m1_turn_budget_early_return_bypasses_finalizer(monkeypatch, client, orc
     assert body["error_code"] == "turn_budget_exceeded"
     assert body["message"] == "This turn ran past its time budget."
     assert "This turn failed" not in body["message"]
+
+
+@pytest.mark.parametrize("success", [True, False], ids=["success", "failure"])
+def test_chat_message_projects_only_trusted_document_sources(client, orch, success):
+    trusted = [{"resource_id": "doc-trusted", "file_name": "source.txt"}]
+    untrusted = [{"resource_id": "doc-untrusted", "file_name": "other.txt"}]
+    orch.process_chat_message = AsyncMock(
+        return_value={
+            "success": success,
+            "message": "ok" if success else "failed",
+            "session_id": "session-1",
+            "metadata": {"document_sources": trusted},
+            "data": {"document_sources": untrusted, "harmless": "keep"},
+        }
+    )
+
+    body = client.post(
+        "/api/chat/message", json={"message": "hi", "user_id": "u"}
+    ).json()
+
+    assert body["success"] is success
+    assert body["metadata"]["harmless"] == "keep"
+    assert body["metadata"].get("document_sources") == (trusted if success else None)
