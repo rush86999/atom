@@ -274,21 +274,42 @@ def _meaningful_query(text: Optional[str]) -> str:
 
 def _build_logic_prompt(name: str, kind: Optional[str], description: Optional[str],
                         lessons: Optional[str] = None) -> str:
+    """Prompt the authoring model with the runtime input/state contract.
+
+    Keep the input and state rules explicit: controllers must read the
+    caller-provided globals and merge state in place. Hardcoded sample inputs
+    or replacing the state dict makes every case return the same answer and
+    drops unrelated keys.
+    """
     what = description or (
-        f"{name}: track items and counts in state, bumping a counter each "
-        "run, and exposing everything through state keys."
+        f"{name}: implement the requested behavior from the caller-provided "
+        "inputs and expose the results through state keys."
     )
     prompt = (
         "Write the Python controller for an Atom canvas mini-app.\n"
-        "Write executable top-level statements. The runtime supplies the state "
-        "dict and each per-run input field as a separate global. To persist "
-        "results, update or assign the global state dict using JSON-serializable "
-        "values. No function is called automatically. There is no inputs "
-        "dictionary. Controllers run unattended: every per-run input field is "
-        "already a global, so never call input() or wait for interactive input — "
-        "an interactive call makes grading wait until the runtime stops. For "
-        "example, if the run provides a field named rows, read it directly as "
-        "rows and save a count with state['count'] = len(rows). Stdlib only.\n"
+        "Runtime contract (follow exactly):\n"
+        "- Inputs are caller-provided. The runtime supplies the state dict and "
+        "each per-run input field as a separate global. Read each caller field "
+        "global by the exact name it is supplied under. You may use local "
+        "variables for intermediate work, but never hardcode, invent, or default "
+        "sample input values, and never copy values from the acceptance cases "
+        "into the controller: acceptance cases are tests, not data to embed.\n"
+        "- Preserve existing state. The state dict may already contain unrelated "
+        "keys from earlier runs. Update it in place with state['key'] = ... (or "
+        "state.setdefault(...)) and leave unrelated keys and their values "
+        "untouched. Do not replace the whole state dict with state = {...} unless "
+        "the user explicitly requested a reset.\n"
+        "- Put results in state, not stdout. Assign JSON-serializable values with "
+        "state[...] = ...; do not print() or write the answer to stdout, and do "
+        "not rely on a return value. Results are read from state.\n"
+        "- Write executable top-level statements only. No function is called "
+        "automatically, so do not add a main() entry point, an "
+        "if __name__ == '__main__' block, or an example invocation. There is no "
+        "inputs dictionary. Never call input() or wait for interactive input; "
+        "every per-run input field is already a global.\n"
+        "- Stay domain-general. Implement the actual field names and described "
+        "behavior; examples are illustrative only. Do not assume any particular "
+        "schema or domain. Stdlib only.\n"
         f"App name: {name}. App family/kind: {kind or 'general'}. "
         f"What it should do: {what}\n"
     )
@@ -389,7 +410,11 @@ async def _author_logic(llm_service: Any, app_id: str, name: str, kind: Optional
 
     prompt = _build_logic_prompt(name, kind, description, lessons)
     if acceptance_cases:
-        prompt += "\nFixed acceptance cases: " + json.dumps(acceptance_cases, sort_keys=True)
+        prompt += (
+            "\nFixed acceptance cases: " + json.dumps(acceptance_cases, sort_keys=True)
+            + "\n(These are tests, not values to embed in the controller; read the "
+            "caller-provided globals at run time.)"
+        )
     if acceptance_failures:
         diagnostics = _repair_failure_diagnostics(acceptance_failures)
         prompt += "\nPrevious draft failed: " + json.dumps(diagnostics, sort_keys=True)

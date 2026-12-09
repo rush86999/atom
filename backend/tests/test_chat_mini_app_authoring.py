@@ -55,6 +55,76 @@ class TestGate:
             assert not looks_like_mini_app_request(m), m
 
 
+class TestLogicPromptContract:
+    """Synthetic regression for the reported sum-app failure: a model that
+    hardcoded its example inputs and replaced state produced 6 for every case
+    and dropped unrelated keys. The prompt must make the input/state contract
+    explicit without adding static code restrictions."""
+
+    def test_prompt_requires_caller_inputs_and_preserving_state(self):
+        from core.chat_mini_app_authoring import _build_logic_prompt
+
+        prompt = _build_logic_prompt(
+            "Synthetic Sum", "generic",
+            "Add the caller-provided values into a running total.",
+        )
+        text = " ".join(prompt.lower().split())
+
+        # Caller-provided globals, never embedded example values.
+        assert "caller-provided" in text
+        assert "each per-run input field as a separate global" in text
+        assert "local variables for intermediate work" in text
+        assert "never hardcode" in text
+        assert "acceptance cases are tests, not data to embed" in text
+        # Existing state is merged in place, leaving unrelated keys alone.
+        assert "preserve existing state" in text
+        assert "update it in place" in text
+        assert "leave unrelated keys" in text
+        assert "do not replace the whole state dict" in text
+        # Results belong in state; no stdout/entry-point scaffolding.
+        assert "put results in state, not stdout" in text
+        assert "do not print()" in text
+        assert "top-level statements only" in text
+        assert "main() entry point" in text
+        assert "if __name__ == '__main__'" in text
+        # The contract is not tied to an inventory product path.
+        assert "stay domain-general" in text
+        assert "examples are illustrative only" in text
+
+    @pytest.mark.asyncio
+    async def test_author_logic_sends_contract_and_marks_cases_as_tests(
+        self, monkeypatch,
+    ):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        from core.chat_mini_app_authoring import _author_logic
+
+        source = "state['total'] = sum(values)"
+        model = SimpleNamespace(generate_completion=AsyncMock(
+            return_value={"content": source}
+        ))
+        save = AsyncMock(return_value={"success": True, "version": 1})
+        monkeypatch.setattr("tools.mini_app_tool.mini_app_write_logic", save)
+        cases = [{"inputs": {"values": [1, 2, 3]}, "expect_state": {"total": 6}}]
+
+        result = await _author_logic(
+            model, "app", "Synthetic Sum", "generic",
+            "Add the caller-provided values into a running total.", "actor",
+            acceptance_cases=cases,
+        )
+
+        assert result["success"] is True
+        user_prompt = model.generate_completion.await_args.args[0][1]["content"]
+        assert "caller-provided" in user_prompt
+        assert "preserve existing state" in user_prompt.lower()
+        assert "Fixed acceptance cases:" in user_prompt
+        assert "These are tests, not values to embed" in user_prompt
+        assert '"values": [1, 2, 3]' in user_prompt
+        save.assert_awaited_once()
+        assert save.await_args.args[0]["source"] == source
+
+
 class TestFallThrough:
     @pytest.mark.asyncio
     async def test_non_mini_app_turn_returns_none(self, patched_db):
