@@ -40,6 +40,10 @@ EVENT_ADMISSION_KEY = "_atom_event_admission"
 
 _SCOPE_KEYS = ("tenant_id", "workspace_id", "user_id")
 
+_TERMINAL_EXECUTION_STATUSES = (
+    "COMPLETED", "PARTIAL", "FAILED", "CANCELLED",
+)
+
 _EVENT_ID_PREFIX = "evt_"
 
 
@@ -997,7 +1001,14 @@ class ExecutionStateManager:
             )
             await db.commit()
 
-    async def update_execution_status(self, execution_id: str, status: str, error: Optional[str] = None) -> bool:
+    async def update_execution_status(
+        self,
+        execution_id: str,
+        status: str,
+        error: Optional[str] = None,
+        *,
+        context_patch: Optional[Dict[str, Any]] = None,
+    ) -> bool:
         """Update the overall execution status and report whether it matched.
 
         A durable ``CANCELLED`` is authoritative over later runner writes.
@@ -1007,6 +1018,11 @@ class ExecutionStateManager:
         must not replace it. Repeating the cancellation itself stays allowed.
         The check is part of the SQL update so two workers cannot race between
         reading the status and writing it.
+
+        ``context_patch`` optionally merges server-authored values into the
+        existing execution context in the same version-guarded UPDATE as the
+        status. That path also refuses to touch an already terminal row. With
+        no patch the historical status-only write is unchanged.
 
         Terminal statuses also record ``completed_at`` atomically with the
         same UTC timestamp used for ``updated_at``. Repeating the same terminal
@@ -1026,7 +1042,76 @@ class ExecutionStateManager:
         }
         now = datetime.now(timezone.utc)
 
+        values = {
+            "status": status,
+            "error": error,
+            "version": WorkflowExecution.version + 1,
+            "updated_at": now,
+        }
+        if is_terminal:
+            values["completed_at"] = case(
+                (
+                    func.upper(WorkflowExecution.status)
+                    == normalized_status,
+                    WorkflowExecution.completed_at,
+                ),
+                else_=now,
+            )
+        else:
+            # A retry moved the row back to a live status; do not leave a
+            # completion time from its previous terminal attempt behind.
+            values["completed_at"] = None
+
         async with get_async_db_session() as db:
+            if context_patch is not None:
+                # CAS on the observed version so a concurrent context/status
+                # writer is never overwritten. Terminal rows (including a
+                # durable CANCELLED) fail closed before any bytes change.
+                for _ in range(3):
+                    observed = await db.execute(select(
+                        WorkflowExecution.context,
+                        WorkflowExecution.version,
+                    ).where(
+                        WorkflowExecution.execution_id == execution_id
+                    ))
+                    row = observed.first()
+                    if row is None:
+                        return False
+                    stored_context, observed_version = row
+                    if isinstance(stored_context, dict):
+                        merged_context = dict(stored_context)
+                    elif isinstance(stored_context, str):
+                        if not stored_context:
+                            merged_context = {}
+                        else:
+                            try:
+                                merged_context = json.loads(stored_context)
+                            except (TypeError, ValueError):
+                                return False
+                            if not isinstance(merged_context, dict):
+                                return False
+                    elif stored_context is None:
+                        merged_context = {}
+                    else:
+                        return False
+                    merged_context.update(context_patch)
+                    statement = update(WorkflowExecution).where(
+                        WorkflowExecution.execution_id == execution_id,
+                        WorkflowExecution.version == observed_version,
+                        func.coalesce(
+                            func.upper(WorkflowExecution.status), ""
+                        ).notin_(_TERMINAL_EXECUTION_STATUSES),
+                    )
+                    patched_values = dict(values)
+                    patched_values["context"] = json.dumps(merged_context)
+                    result = await db.execute(
+                        statement.values(**patched_values))
+                    await db.commit()
+                    rowcount = getattr(result, "rowcount", 0)
+                    if rowcount and rowcount > 0:
+                        return True
+                return False
+
             statement = update(WorkflowExecution).where(
                 WorkflowExecution.execution_id == execution_id
             )
@@ -1036,25 +1121,6 @@ class ExecutionStateManager:
                         func.upper(WorkflowExecution.status), ""
                     ) != "CANCELLED"
                 )
-            values = {
-                "status": status,
-                "error": error,
-                "version": WorkflowExecution.version + 1,
-                "updated_at": now,
-            }
-            if is_terminal:
-                values["completed_at"] = case(
-                    (
-                        func.upper(WorkflowExecution.status)
-                        == normalized_status,
-                        WorkflowExecution.completed_at,
-                    ),
-                    else_=now,
-                )
-            else:
-                # A retry moved the row back to a live status; do not leave a
-                # completion time from its previous terminal attempt behind.
-                values["completed_at"] = None
             result = await db.execute(statement.values(**values))
             await db.commit()
             rowcount = getattr(result, "rowcount", 0)

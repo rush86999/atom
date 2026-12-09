@@ -3447,6 +3447,8 @@ _EVENT_STEP_COMPLETED = "COMPLETED"
 _EVENT_TRIGGER_METHOD = "durable_event_admission"
 _EVENT_CONNECTOR_METHOD = "service_registry"
 _EVENT_PROVIDER_BOOLEAN_KEYS = ("provider_accepted", "effect_uncertain")
+_EVENT_BRANCH_CONTEXT_KEY = "_atom_branch_decisions"
+_EVENT_BRANCH_OUTCOMES = frozenset({"matched", "not_matched", "unavailable"})
 
 
 def _event_refusal(error: str, message: str, **detail: Any) -> None:
@@ -3502,6 +3504,113 @@ def _event_provider_outcomes(
             if step_outcomes:
                 outcomes[step_id] = step_outcomes
     return outcomes
+
+
+def _event_branch_decisions(
+    context: Dict[str, Any],
+    connections: List[Any],
+    node_by_id: Dict[str, Dict[str, Any]],
+    raw_steps: Dict[str, Any],
+    root_id: str,
+) -> List[Dict[str, Any]]:
+    """Resolve persisted branch ordinals into frozen conditional edges.
+
+    The engine records only an edge ordinal and a typed outcome. The frozen
+    snapshot remains the authority for the edge identity, so an ordinal must
+    address a real conditional connection whose endpoints are snapshot nodes.
+    The source must also be a recorded completed step inside the admitted
+    root's reachable graph.
+    """
+    raw = context.get(_EVENT_BRANCH_CONTEXT_KEY)
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        _event_refusal(
+            "event_branch_decisions_invalid",
+            "the durable branch decisions are malformed",
+        )
+    if not raw:
+        return []
+
+    reachable = {root_id}
+    while True:
+        expanded = reachable | {
+            str(connection.get("target") or "")
+            for connection in connections
+            if isinstance(connection, dict)
+            and str(connection.get("source") or "") in reachable
+        }
+        if expanded == reachable:
+            break
+        reachable = expanded
+
+    decisions: List[Dict[str, Any]] = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            _event_refusal(
+                "event_branch_decisions_invalid",
+                "a durable branch decision is not an object",
+            )
+        ordinal = item.get("ordinal")
+        if (type(ordinal) is not int or ordinal < 0
+                or ordinal >= len(connections)):
+            _event_refusal(
+                "event_branch_decisions_invalid",
+                "a durable branch ordinal is outside the frozen snapshot",
+            )
+        if ordinal in seen:
+            _event_refusal(
+                "event_branch_decisions_invalid",
+                "a durable branch ordinal appears more than once",
+            )
+        seen.add(ordinal)
+        connection = connections[ordinal]
+        if (not isinstance(connection, dict)
+                or not str(connection.get("condition") or "").strip()):
+            _event_refusal(
+                "event_branch_decisions_invalid",
+                "a durable branch ordinal is not a conditional snapshot edge",
+            )
+        source = str(connection.get("source") or "").strip()
+        target = str(connection.get("target") or "").strip()
+        if (not source or source not in node_by_id
+                or not target or target not in node_by_id):
+            _event_refusal(
+                "event_branch_decisions_invalid",
+                "a durable branch edge does not join frozen snapshot steps",
+            )
+        source_entry = raw_steps.get(source)
+        if (not isinstance(source_entry, dict)
+                or str(source_entry.get("status") or "").strip().upper()
+                != _EVENT_STEP_COMPLETED):
+            _event_refusal(
+                "event_branch_decisions_invalid",
+                "a durable branch source was not recorded as a completed step",
+            )
+        if source not in reachable or target not in reachable:
+            _event_refusal(
+                "event_branch_decisions_invalid",
+                "a durable branch edge is outside the admitted root graph",
+            )
+        outcome = item.get("outcome")
+        if not isinstance(outcome, str) or outcome not in _EVENT_BRANCH_OUTCOMES:
+            _event_refusal(
+                "event_branch_decisions_invalid",
+                "a durable branch outcome is not matched, not_matched or "
+                "unavailable",
+            )
+        connection_id = connection.get("id")
+        if not isinstance(connection_id, str) or not connection_id:
+            connection_id = None
+        decisions.append({
+            "ordinal": ordinal,
+            "connection_id": connection_id,
+            "source": source,
+            "target": target,
+            "outcome": outcome,
+        })
+    return decisions
 
 
 def _export_event_receipt_contract(row: Any) -> Dict[str, Any]:
@@ -3726,6 +3835,8 @@ def _export_event_receipt_contract(row: Any) -> Dict[str, Any]:
         "triggered_root": root_id,
         "steps": steps,
         "provider_outcomes": _event_provider_outcomes(raw_steps, node_by_id),
+        "branch_decisions": _event_branch_decisions(
+            context, connections, node_by_id, raw_steps, root_id),
     }
 
 
@@ -3820,6 +3931,8 @@ async def export_execution_result(
         }
         if event_contract["provider_outcomes"]:
             document["provider_outcomes"] = event_contract["provider_outcomes"]
+        if event_contract["branch_decisions"]:
+            document["branch_decisions"] = event_contract["branch_decisions"]
         return _export_attachment(
             document, row.workflow_id, row.execution_id)
 
