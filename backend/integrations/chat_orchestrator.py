@@ -1865,6 +1865,38 @@ _CHAIN_CELL_RE = re.compile(r"\b([A-Z]{1,3})(\d{1,5})\s*==?")
 #: Cell references anywhere in a reply: "G235 = ...", "row 235 has F235".
 _CELL_MENTION_RE = re.compile(r"\b([A-Z]{1,3}\d{1,5})\b")
 
+#: RESERVED terminal streaming frame for provider saturation. The transport
+#: emits this EXACT normalized text when every configured LLM provider is busy
+#: serving another request. It is a RETRYABLE condition — not a missing
+#: provider or an exhausted credit balance — so only this exact frame projects
+#: to ``model_busy``; every other "[Error: …]" keeps the established
+#: terminal-provider classification (and billing recovery URL).
+_BUSY_STREAM_ERROR_TEXT = (
+    "[Error: All LLM providers are busy serving another request. "
+    "Please retry in a moment.]"
+)
+
+
+def _normalize_model_busy_text(text: Any) -> str:
+    """Whitespace-normalized text, for matching the reserved busy FRAME."""
+    return " ".join(str(text or "").split())
+
+
+def _is_model_busy_stream_error(text: Any) -> bool:
+    """True ONLY for the exact reserved busy frame (normalized whitespace)."""
+    return _normalize_model_busy_text(text) == _BUSY_STREAM_ERROR_TEXT
+
+
+def _apply_model_busy_envelope(
+        response: Dict[str, Any]) -> Dict[str, Any]:
+    """Project the busy frame as a retryable failure with no billing URL."""
+    response["success"] = False
+    response["error_code"] = "model_busy"
+    response["failure_reason"] = "model_busy"
+    response.pop("recovery_url", None)
+    return response
+
+
 #: Provider-layer failures that reach the reply path as ORDINARY TEXT — the
 #: streaming ladder yields "[Error: …]" and generate_completion returns the
 #: "check your API key" apology as content. Validators that count cell
@@ -9723,6 +9755,7 @@ class ChatOrchestrator:
                 error_code = response.get("error_code")
                 if error_code in {
                     "no_llm_provider",
+                    "model_busy",
                     "turn_budget_exceeded",
                     "budget_exceeded",
                 }:
@@ -18733,15 +18766,43 @@ class ChatOrchestrator:
             #    answered and feedback can be tied to a routing decision.
             used_model = None
             used_provider = None
+            # Retryable provider saturation (the reserved busy frame) is a
+            # terminal failure like any other, but it must NOT project to the
+            # missing-provider/credit envelope. Initialized for every turn so
+            # the response boundary can read it safely.
+            _llm_model_busy = False
             if ai_response:
                 from core.chat_canvas_editor import (
                     canvas_operation_has_receipt,
                     reply_claims_canvas_change,
                 )
 
+                # Always run the initial carrier first: a completed,
+                # successful, handled, terminal fleet result wins even when
+                # the fast reply carried a retryable provider-saturation
+                # frame. Only classify an incoming model_busy when there is
+                # no completed _agent_done to carry the turn.
                 (main_message, ai_response, used_model, used_provider,
                  _agent_done) = self._initial_turn_carrier(
                     ai_response, feature_responses)
+                _incoming_model_busy = bool(
+                    _agent_done is None
+                    and (
+                        (isinstance(ai_response, dict)
+                         and ai_response.get("model_busy"))
+                        or _is_model_busy_stream_error(
+                            (ai_response or {}).get("content"))))
+                if _incoming_model_busy:
+                    main_message = _BUSY_STREAM_ERROR_TEXT
+                    ai_response = {
+                        **(ai_response or {}),
+                        "content": main_message,
+                        "success": False,
+                        "model_busy": True,
+                    }
+                    used_model = ai_response.get("model")
+                    used_provider = ai_response.get("provider")
+                    _llm_model_busy = True
 
                 # VERIFIED-FIELD NARRATION GUARD (L2 narration defect,
                 # 2026-10-19): when this turn compared a typed field on
@@ -18864,13 +18925,22 @@ class ChatOrchestrator:
                 # never success, never re-anchored as a normal answer.
                 _llm_provider_failed = False
                 try:
+                    _llm_model_busy = bool(
+                        (isinstance(ai_response, dict)
+                         and ai_response.get("model_busy"))
+                        or _is_model_busy_stream_error(main_message))
                     _llm_provider_failed = bool(
                         _is_llm_error_text(main_message))
-                    if _llm_provider_failed:
+                    if _llm_model_busy:
+                        logger.warning(
+                            "[provider] reply leg returned the reserved busy "
+                            "frame — terminal retryable model_busy")
+                    elif _llm_provider_failed:
                         logger.warning(
                             "[provider] reply leg returned provider "
                             "failure as content — terminal failed outcome")
                 except Exception:  # noqa: BLE001 — detection never blocks
+                    _llm_model_busy = False
                     _llm_provider_failed = False
                 # HONEST EXECUTION STATUS (2026-09-24 task-continuity
                 # regression): a turn resuming an outstanding file task
@@ -19430,7 +19500,12 @@ class ChatOrchestrator:
                 response["failure_reason"] = (
                     _terminal_outcome.get("failure_reason")
                     or response.get("error_code"))
-            if locals().get("_llm_provider_failed"):
+            if locals().get("_llm_model_busy"):
+                # Retryable saturation: a failed turn with a stable code and
+                # NO billing/setup URL. The generic "[Error: …]" path below
+                # stays exactly as it was.
+                _apply_model_busy_envelope(response)
+            elif locals().get("_llm_provider_failed"):
                 # Mirrors the no_llm_provider convention so the client
                 # renders a distinct retry/top-up UI and the turn counts
                 # as failed everywhere (ledger, status, history flag).
@@ -29120,6 +29195,24 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             getattr(self.llm_service.handler,
                                     "_last_used_model", None) or _s_model,
                         )
+                        if (_is_model_busy_stream_error(_full)
+                                or _is_model_busy_stream_error(_streamed)):
+                            # Retryable provider saturation is a TERMINAL
+                            # frame: do not let the guard ladder regenerate it
+                            # or the non-streaming fallback replace it with a
+                            # paid retry. The common terminal-failure path
+                            # below projects it as ``model_busy``.
+                            logger.warning(
+                                "[provider] reply stream carried the reserved "
+                                "busy frame — terminal retryable model_busy")
+                            return {
+                                "success": False,
+                                "content": _BUSY_STREAM_ERROR_TEXT,
+                                "model": _stream_route[1],
+                                "provider": _stream_route[0],
+                                "reasoning": _turn_reasoning,
+                                "model_busy": True,
+                            }
                         # GROUNDING GUARD: a streamed reply that denies having
                         # data contradicts the LIVE TOOL RESULT injected above
                         # (model-quality wobble, observed live). One grounded
@@ -29671,6 +29764,21 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         logger.warning("chat streaming produced no tokens — falling back")
                         _stream_zero_visible = True
                 except Exception as stream_err:
+                    if _is_model_busy_stream_error(stream_err):
+                        # The transport surfaced the reserved busy frame as
+                        # the stream failure. It is terminal and retryable —
+                        # do not let the non-streaming fallback replace it
+                        # with a paid retry.
+                        logger.warning(
+                            "[provider] stream raised the reserved busy frame "
+                            "— terminal retryable model_busy")
+                        return {
+                            "success": False,
+                            "content": _BUSY_STREAM_ERROR_TEXT,
+                            "model": locals().get("_s_model"),
+                            "provider": locals().get("_s_prov"),
+                            "model_busy": True,
+                        }
                     logger.warning(f"chat streaming failed — non-streaming fallback: {stream_err}")
 
             if _streamed is None:
@@ -29772,6 +29880,21 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                     # response — see the same final-answer text.
                     response_data["content"] = _strip_protocol_tags(
                         response_data.get("content"), captured=_reasoning_parts)
+                    if _is_model_busy_stream_error(
+                            (response_data or {}).get("content")):
+                        # The reserved busy frame is a retryable terminal
+                        # failure, not an answer: short-circuit before the
+                        # corrective guards can regenerate (and pay for) it.
+                        logger.warning(
+                            "[provider] non-streaming reply carried the "
+                            "reserved busy frame — terminal retryable "
+                            "model_busy")
+                        return {
+                            **response_data,
+                            "success": False,
+                            "content": _BUSY_STREAM_ERROR_TEXT,
+                            "model_busy": True,
+                        }
                     _turn_reasoning = (
                         (response_data or {}).get("reasoning")
                         or ("\n\n".join(p.strip() for p in _reasoning_parts if p and p.strip()).strip() or None)
@@ -29794,6 +29917,20 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                     f"remaining={deadline.remaining():.1f}s "
                     f"budget={deadline.total_seconds:.1f}s"
                 )
+            if _is_model_busy_stream_error(
+                    (response_data or {}).get("content")):
+                # Also covers a provider that reports the reserved busy frame
+                # with success=False: the turn is still a retryable terminal
+                # failure, not a template/legacy-fallback opportunity.
+                logger.warning(
+                    "[provider] reply carried the reserved busy frame before "
+                    "the answer guards — terminal retryable model_busy")
+                return {
+                    **(response_data or {}),
+                    "success": False,
+                    "content": _BUSY_STREAM_ERROR_TEXT,
+                    "model_busy": True,
+                }
             if response_data.get("success"):
                 # Reasoning/protocol-tag hygiene: some models leak internal
                 # reasoning or tool-call syntax into content. The final
@@ -31599,6 +31736,20 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
             return None
         except Exception as e:
+            if _is_model_busy_stream_error(e):
+                # The reserved busy frame can also arrive as the reply leg's
+                # failure. Keep it terminal/retryable instead of collapsing
+                # into the generic template/fallback path.
+                logger.warning(
+                    "[provider] reply leg raised the reserved busy frame — "
+                    "terminal retryable model_busy")
+                return {
+                    "success": False,
+                    "content": _BUSY_STREAM_ERROR_TEXT,
+                    "model": None,
+                    "provider": None,
+                    "model_busy": True,
+                }
             logger.warning(f"Unified conversational response failed: {e}")
             # DETERMINISTIC SAVE (2026-09-24 review, gap 2): a verified
             # structured answer must not die with the narration model —
@@ -39132,7 +39283,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             not _resp_dict.get("success", True)
             or _resp_dict.get("cancelled")
             or _resp_dict.get("error_code") in (
-                "no_llm_provider", "budget_exceeded", "turn_budget_exceeded")
+                "no_llm_provider", "model_busy", "budget_exceeded",
+                "turn_budget_exceeded")
             or (
                 _is_malformed_output is not None
                 and                 _is_malformed_output(

@@ -315,6 +315,188 @@ describe('useChatInterface — turn binding', () => {
     });
   });
 
+  describe('retryable provider saturation', () => {
+    const BUSY =
+      '[Error: All LLM providers are busy serving another request. Please retry in a moment.]';
+
+    it('renders model_busy as an error bubble without a setup banner or paid retry', async () => {
+      const { result } = mountChat();
+      await act(async () => { result.current.setInput('hello'); });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: false,
+              message: BUSY,
+              session_id: SESSION,
+              execution_id: 'exec-busy',
+              error_code: 'model_busy',
+              failure_reason: 'model_busy',
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      await act(async () => { await result.current.handleSend(); });
+
+      // No provider setup/top-up banner for a busy model.
+      expect(result.current.providerError).toBeNull();
+      // The failed turn is an error bubble, not an assistant answer.
+      const errorBubble = result.current.messages.find(
+        (m: any) => m.type === 'error' && m.errorCode === 'model_busy',
+      );
+      expect(errorBubble).toBeDefined();
+      expect(errorBubble.content).toBe(BUSY);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && m.content === BUSY,
+        ),
+      ).toBe(false);
+      expect(result.current.isProcessing).toBe(false);
+      // Exactly one chat POST for the user's turn — no automatic paid retry.
+      expect(
+        mockPost.mock.calls.filter(([url]) => url === '/api/chat/message'),
+      ).toHaveLength(1);
+    });
+
+    it('replaces a streamed busy frame with the retryable error bubble', async () => {
+      const { result } = mountChat();
+      await act(async () => { result.current.setInput('hello'); });
+      let resolvePost: (v: any) => void = () => {};
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return new Promise((res) => { resolvePost = res; });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      act(() => { void result.current.handleSend(); });
+      emitBurst([
+        token('exec-busy-stream', BUSY),
+        tokenDone('exec-busy-stream', BUSY),
+      ]);
+      // The reserved streamed frame is already an error bubble, not an
+      // assistant answer, before the POST resolves.
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && m.errorCode === 'model_busy',
+        ),
+      ).toBe(true);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && m.content === BUSY,
+        ),
+      ).toBe(false);
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: false,
+            message: BUSY,
+            session_id: SESSION,
+            execution_id: 'exec-busy-stream',
+            error_code: 'model_busy',
+            failure_reason: 'model_busy',
+          },
+        });
+      });
+
+      await waitFor(() =>
+        expect(
+          result.current.messages.filter(
+            (m: any) => m.type === 'error' && m.errorCode === 'model_busy',
+          ),
+        ).toHaveLength(1),
+      );
+      // The reserved frame is not left behind as a normal assistant answer.
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && m.content === BUSY,
+        ),
+      ).toBe(false);
+    });
+
+    it('keeps an earlier history bubble with the exact busy text while the current turn settles', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [{
+                id: 'history-busy-1',
+                message: 'earlier question',
+                response: { message: BUSY },
+              }],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() =>
+        expect(
+          result.current.messages.some(
+            (m: any) => m.id === 'history-busy-1' && m.content === BUSY,
+          ),
+        ).toBe(true),
+      );
+
+      await act(async () => { result.current.setInput('hello'); });
+      let resolvePost: (v: any) => void = () => {};
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return new Promise((res) => { resolvePost = res; });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      act(() => { void result.current.handleSend(); });
+      emitBurst([
+        token('exec-busy-history', BUSY),
+        tokenDone('exec-busy-history', BUSY),
+      ]);
+
+      // The streamed frame's own placeholder is replaced, but the earlier
+      // history bubble with the same text is not removed by text matching.
+      expect(
+        result.current.messages.some(
+          (m: any) => m.id === 'history-busy-1' && m.content === BUSY,
+        ),
+      ).toBe(true);
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: false,
+            message: BUSY,
+            session_id: SESSION,
+            execution_id: 'exec-busy-history',
+            error_code: 'model_busy',
+            failure_reason: 'model_busy',
+          },
+        });
+      });
+
+      await waitFor(() =>
+        expect(
+          result.current.messages.some(
+            (m: any) => m.id === 'history-busy-1' && m.content === BUSY,
+          ),
+        ).toBe(true),
+      );
+      expect(
+        result.current.messages.filter(
+          (m: any) => m.type === 'error' && m.errorCode === 'model_busy',
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
   describe('reasoning-step placement', () => {
     const stepFrame = (executionId: string, thought: string, sessionId = SESSION) => ({
       type: 'agent_step_update',
