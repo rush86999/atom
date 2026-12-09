@@ -11811,6 +11811,7 @@ class ChatOrchestrator:
                             apply_interpretation_references,
                             build_turn_decision,
                             deterministic_continuation_ready,
+                            deterministic_source_read_ready,
                             interpretation_deterministic_continuation,
                             interpret_turn_request,
                         )
@@ -11828,6 +11829,7 @@ class ChatOrchestrator:
                         # shape instead of paying 60s to rediscover facts
                         # the durable state already holds.
                         _det_continuation = None
+                        _det_source_read = None
                         _pending_confirmation_fastpath = False
                         _pending_fastpath_t0 = time.monotonic()
                         try:
@@ -11877,6 +11879,34 @@ class ChatOrchestrator:
                                         "general interpretation skipped")
                             except Exception:  # noqa: BLE001 — optional
                                 _det_continuation = None
+                        if _det_continuation is None:
+                            # FRESH EXPLICIT SOURCE-READ ADMISSION (the
+                            # 88.5s optional-interpretation incident):
+                            # the request names ONE source family and the
+                            # synchronous decision already carries a
+                            # granted ``source_ask`` research action. The
+                            # normal planner retrieves against that
+                            # contract; the optional interpretation only
+                            # rediscovered it. Ambiguous/unresolved named
+                            # sources, compounds, comparisons, mutations,
+                            # teaching, scheduling and delegation all
+                            # fail closed inside the predicate and keep
+                            # the interpretation path.
+                            try:
+                                _det_source_read = (
+                                    deterministic_source_read_ready(
+                                        message, session, _td))
+                            except Exception:  # noqa: BLE001 — optional
+                                _det_source_read = None
+                            if _det_source_read is not None:
+                                _det_continuation = _det_source_read
+                                logger.info(
+                                    "[turn-interpretation] fresh explicit "
+                                    "source read admitted (source=%s); "
+                                    "general interpretation skipped",
+                                    ",".join(
+                                        _det_source_read.get("sources")
+                                        or []))
                         # ONE STRUCTURED INTERPRETATION PER REQUEST
                         # (2026-10-08 Phase-2 slice): the async entry
                         # point proposes subjects/actions/scope-change
@@ -11888,17 +11918,52 @@ class ChatOrchestrator:
                         # request_scope) so executor inputs stop being
                         # re-derived by independent miners.
                         _refinement = (
-                            {"status": "skipped"}
+                            {"status": "skipped",
+                             "reason": "deterministic_source_read"}
+                            if _det_source_read is not None
+                            else {"status": "skipped"}
                             if _det_continuation is not None else {})
+                        _interp_request_id = str(
+                            (context or {}).get("request_id") or "")
+
+                        def _deterministic_interpretation():
+                            """The accepted deterministic record.
+
+                            A fresh source read uses a REPLACE scope and
+                            a source-read origin: it is not a
+                            continuation. The model step is recorded as
+                            deliberately skipped, never attributed.
+                            """
+                            _ref = ((_det_continuation or {}).get(
+                                "reference") or {})
+                            if _det_source_read is not None:
+                                return (
+                                    interpretation_deterministic_continuation(
+                                        message, _interp_request_id, _td,
+                                        _ref,
+                                        scope_change="replace",
+                                        origin=(
+                                            "deterministic:source_read"),
+                                        note=("deterministic explicit "
+                                              "source read"),
+                                        model_step_reason=(
+                                            "deterministic_source_read_"
+                                            "admission")))
+                            return (
+                                interpretation_deterministic_continuation(
+                                    message, _interp_request_id, _td,
+                                    _ref))
+
                         try:
                             _interp_wait = (
                                 0.0
-                                if _pending_confirmation_fastpath
+                                if (_pending_confirmation_fastpath
+                                    or _det_source_read is not None)
                                 else _interpretation_wait_seconds(
                                     _deadline.remaining()))
-                            _interp_request_id = str(
-                                (context or {}).get("request_id") or "")
-                            if _det_continuation is not None:
+
+                            if (_det_continuation is not None
+                                    and _det_source_read is None):
                                 # OPTIONAL REFINEMENT, NOT A REQUIREMENT:
                                 # a specific model proposal (identifier,
                                 # exclusion) may still win, but it gets a
@@ -11913,15 +11978,20 @@ class ChatOrchestrator:
                                 _interp_wait, _deadline.remaining(),
                                 _TURN_REPLY_RESERVE_SECONDS,
                                 "; deterministic refinement"
-                                if _det_continuation is not None else "")
+                                if (_det_continuation is not None
+                                    and _det_source_read is None)
+                                else "; deterministic source read"
+                                if _det_source_read is not None else "")
                             if _interp_wait <= 0.0:
                                 if _det_continuation is not None:
                                     _td_interpretation = (
-                                        interpretation_deterministic_continuation(
-                                            message, _interp_request_id, _td,
-                                            _det_continuation.get(
-                                                "reference") or {}))
-                                    if _pending_confirmation_fastpath:
+                                        _deterministic_interpretation())
+                                    if _det_source_read is not None:
+                                        logger.info(
+                                            "[turn-interpretation] deterministic "
+                                            "source read accepted; general "
+                                            "interpretation skipped")
+                                    elif _pending_confirmation_fastpath:
                                         logger.info(
                                             "[stage-timing] accepted "
                                             "pending-task confirmation "
@@ -11995,11 +12065,7 @@ class ChatOrchestrator:
                                             "reason": "wait_timeout"})
                                     if _det_continuation is not None:
                                         _td_interpretation = (
-                                            interpretation_deterministic_continuation(
-                                                message, _interp_request_id,
-                                                _td,
-                                                _det_continuation.get(
-                                                    "reference") or {}))
+                                            _deterministic_interpretation())
                                         logger.warning(
                                             "[turn-interpretation] refinement "
                                             "wait %.1fs expired — using "
@@ -12027,11 +12093,7 @@ class ChatOrchestrator:
                                                 _interp_err)[:200]})
                                     if _det_continuation is not None:
                                         _td_interpretation = (
-                                            interpretation_deterministic_continuation(
-                                                message, _interp_request_id,
-                                                _td,
-                                                _det_continuation.get(
-                                                    "reference") or {}))
+                                            _deterministic_interpretation())
                                         logger.warning(
                                             "[turn-interpretation] refinement "
                                             "failed — using deterministic "
@@ -12049,11 +12111,7 @@ class ChatOrchestrator:
                                     "status": "failed",
                                     "reason": "outer_budget_seam"})
                                 _td_interpretation = (
-                                    interpretation_deterministic_continuation(
-                                        message, locals().get(
-                                            "_interp_request_id", ""), _td,
-                                        _det_continuation.get(
-                                            "reference") or {}))
+                                    _deterministic_interpretation())
                             else:
                                 _td_interpretation = None
                             logger.debug(
@@ -12073,9 +12131,7 @@ class ChatOrchestrator:
                                 or str(_td_interpretation.get(
                                     "scope_change") or "") == "unresolved"):
                             _td_interpretation = (
-                                interpretation_deterministic_continuation(
-                                    message, _interp_request_id, _td,
-                                    _det_continuation.get("reference") or {}))
+                                _deterministic_interpretation())
                             _det_accepted = True
                         if _det_accepted:
                             _td = apply_degraded_continuation_references(
