@@ -1,11 +1,13 @@
 import asyncio
+import json
 from unittest.mock import AsyncMock
 
 import pytest
 
 from core import workflow_event_worker as worker
 from core.execution_state_manager import ExecutionStateManager
-from core.models import Notification
+from core.models import Notification, WorkflowExecution
+from core.workflow_endpoints import _export_event_receipt_contract
 from core.workflow_engine import WorkflowEngine
 from tests.test_workflow_event_reservation import event_db
 from tests.test_workflow_event_source_enrollment import enrollment_world
@@ -53,7 +55,7 @@ def test_topic_routing_at_workflow_boundary(http_world, monkeypatch, response, e
         "connections": [
             {"id": "source", "source": "source-trigger", "target": "classify"},
             {"id": "matched", "source": "classify", "target": "route",
-             "condition": "${classify.result.result.category} == 'procurement'"},
+             "condition": "${classify.result.result.matched}"},
             {"id": "unmatched", "source": "classify", "target": "review",
              "condition": "not ${classify.result.result.matched}"},
         ],
@@ -72,9 +74,43 @@ def test_topic_routing_at_workflow_boundary(http_world, monkeypatch, response, e
         await asyncio.gather(*list(engine._background_tasks))
 
     asyncio.run(asyncio.wait_for(drain(), timeout=30))
+    routed = response == '{"category":"procurement"}'
     with factory() as db:
         record = db.query(Notification).one()
         assert record.title == expected
+        execution = db.query(WorkflowExecution).one()
+        assert execution.execution_id.startswith("evt_")
+        assert execution.status.lower() == "completed"
+        steps = json.loads(execution.steps)
+        assert ("route" if routed else "review") in steps
+        assert ("review" if routed else "route") not in steps
+        assert all(
+            str(step.get("status") or "").upper() == "COMPLETED"
+            for step in steps.values())
+        context = json.loads(execution.context)
+        assert context["_atom_branch_decisions"] == [
+            {"ordinal": 1, "outcome": "matched" if routed else "not_matched"},
+            {"ordinal": 2, "outcome": "not_matched" if routed else "matched"},
+        ]
+        receipt = _export_event_receipt_contract(execution)
+    assert receipt["steps"] == [
+        {"step_id": step_id, "status": "completed"} for step_id in steps]
+    assert receipt["branch_decisions"] == [
+        {
+            "ordinal": 1,
+            "connection_id": "matched",
+            "source": "classify",
+            "target": "route",
+            "outcome": "matched" if routed else "not_matched",
+        },
+        {
+            "ordinal": 2,
+            "connection_id": "unmatched",
+            "source": "classify",
+            "target": "review",
+            "outcome": "not_matched" if routed else "matched",
+        },
+    ]
     completion.assert_awaited_once()
     assert completion.call_args.kwargs["tenant_id"] == "tenant"
     assert completion.call_args.kwargs["workspace_id"] == "workspace"
