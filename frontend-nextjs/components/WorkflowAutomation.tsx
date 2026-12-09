@@ -153,6 +153,11 @@ const isPartialStatus = (status: string | undefined): boolean =>
 const isEventExecutionId = (executionId: string | undefined): boolean =>
   typeof executionId === 'string' && executionId.startsWith('evt_');
 
+// Backend-supplied hint for ordinary manual branch runs that are receipts even
+// though their execution id does not use the event (`evt_`) prefix.
+const isManualGraphReceipt = (receiptKind: string | undefined): boolean =>
+  receiptKind === 'manual_graph';
+
 // Durable engine outputs persist each step as
 // {status, service, action, result, timestamp, execution_method}. Only a real
 // service_registry connector envelope may carry outcome flags, and the Outlook
@@ -602,6 +607,8 @@ interface WorkflowExecution {
   results?: Record<string, any>;
   errors?: string[];
   has_errors?: boolean;
+  // Optional backend hint for non-event receipts, e.g. "manual_graph".
+  receipt_kind?: string;
 }
 
 interface ServiceInfo {
@@ -1604,19 +1611,32 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   const activeExecutionIsEvent = isEventExecutionId(
     activeExecution?.execution_id
   );
+  const activeExecutionIsManualGraphReceipt = isManualGraphReceipt(
+    activeExecution?.receipt_kind
+  );
+  // Reuse the receipt download for ordinary manual branch runs only when the
+  // backend explicitly marks them. Compiled results without that hint keep the
+  // existing completed-only "Download results" behavior.
+  const activeExecutionIsReceipt =
+    activeExecutionIsEvent || activeExecutionIsManualGraphReceipt;
   const activeExecutionCanDownload =
     activeExecutionCompleted ||
-    (activeExecutionIsEvent && isPartialStatus(activeExecution?.status));
-  const activeDownloadLabel = activeExecutionIsEvent
+    (activeExecutionIsReceipt && isPartialStatus(activeExecution?.status));
+  const activeDownloadLabel = activeExecutionIsReceipt
     ? 'Download run receipt'
     : 'Download results';
+  const activeReceiptScope = activeExecutionIsEvent
+    ? 'event'
+    : 'manual branch';
   const activeDownloadTitle = activeExecutionCanDownload
-    ? activeExecutionIsEvent
+    ? activeExecutionIsReceipt
       ? activeExecutionCompleted
-        ? 'Download the completed event run receipt as JSON'
-        : 'Download the partial event run receipt as JSON'
+        ? `Download the completed ${activeReceiptScope} run receipt as JSON`
+        : `Download the partial ${activeReceiptScope} run receipt as JSON`
       : 'Download the completed execution results as JSON'
-    : 'Only a completed execution has downloadable results';
+    : activeExecutionIsReceipt
+      ? 'Only a completed run receipt has a downloadable result'
+      : 'Only a completed execution has downloadable results';
 
   // Event run details may offer a shortcut to the current workflow definition.
   // It requires an exact id match in the visible list and an explicit true

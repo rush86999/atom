@@ -3448,6 +3448,119 @@ describe('WorkflowAutomation', () => {
     clickSpy.mockRestore();
   });
 
+  test('allows a partial manual graph run receipt but keeps a legacy partial download disabled', async () => {
+    const exportRequests: string[] = [];
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'manual_partial_123',
+                workflow_id: 'w1',
+                status: 'partial',
+                receipt_kind: 'manual_graph',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+              {
+                execution_id: 'legacy_partial_123',
+                workflow_id: 'w1',
+                status: 'partial',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+            ],
+          })
+        )
+      ),
+      rest.get(
+        '/api/v1/workflows/workflows/executions/manual_partial_123/export',
+        (req, res, ctx) => {
+          exportRequests.push(req.url.toString());
+          return res(
+            ctx.status(200),
+            ctx.set('Content-Type', 'application/json'),
+            ctx.set(
+              'Content-Disposition',
+              'attachment; filename="workflow-w1-run-manual_partial_123.json"'
+            ),
+            ctx.body('{"schema":"atom.workflow.execution-result.v1"}')
+          );
+        }
+      )
+    );
+
+    const createObjectURL = jest.fn(() => 'blob:manual-partial-receipt');
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    const partialStatuses = await screen.findAllByText('partial');
+    expect(partialStatuses).toHaveLength(2);
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'View execution details' })[0]
+    );
+
+    const manualButton = await screen.findByRole('button', {
+      name: 'Download run receipt',
+    });
+    expect(manualButton).not.toBeDisabled();
+    expect(manualButton).toHaveAttribute(
+      'title',
+      'Download the partial manual branch run receipt as JSON'
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Download results' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(manualButton);
+
+    await waitFor(() => {
+      expect(exportRequests).toHaveLength(1);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+    });
+    expect(exportRequests[0]).toContain(
+      '/api/v1/workflows/workflows/executions/manual_partial_123/export'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'View execution details' })[1]
+    );
+    const legacyButton = await screen.findByRole('button', {
+      name: 'Download results',
+    });
+    expect(legacyButton).toBeDisabled();
+    expect(legacyButton).toHaveAttribute(
+      'title',
+      'Only a completed execution has downloadable results'
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Download run receipt' })
+    ).not.toBeInTheDocument();
+
+    clickSpy.mockRestore();
+  });
+
   // An event receipt may link to the current workflow definition only when the
   // execution's workflow id exactly matches a visible list item and that item's
   // server-computed can_edit is explicitly true. Opening it reuses the normal
