@@ -1542,6 +1542,27 @@ async def _verify_mini_app_start_grade(ctx: Dict[str, Any]) -> OracleResult:
         "request; admission verified, grading not evaluated")
 
 
+@register_durable_receipt_projector("tasks.create")
+def _task_durable_receipt_projection(
+    result: Dict[str, Any], expected: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Keep only the exact created task id for later durable replay.
+
+    The original registered ``tasks.create`` result nests its durable identity
+    under ``task.id``.  Project that nonempty identity and nothing else: no
+    title/board material is copied, and a result without the trusted nested id
+    leaves the receipt without an id so a later replay cannot guess a legacy
+    row.
+    """
+    task = result.get("task")
+    if not isinstance(task, dict):
+        return {}
+    task_id = str(task.get("id") or "").strip()
+    if not task_id:
+        return {}
+    return {"task_id": task_id}
+
+
 @register_postcondition("tasks.create")
 async def _verify_task_created(ctx: Dict[str, Any]) -> OracleResult:
     """A created task must persist to the DB (not just be returned by the tool)."""
