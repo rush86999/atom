@@ -15,7 +15,7 @@ from core.workflow_template_write_service import (
     update_template as _update_workflow_template_decision,
 )
 from core.security_dependencies import require_permission
-from core.rbac_service import Permission
+from core.rbac_service import Permission, RBACService
 
 logger = logging.getLogger(__name__)
 
@@ -234,7 +234,14 @@ async def list_templates(category: Optional[str] = None, limit: int = 50, curren
             templates = manager.list_templates(category=cat_enum, limit=limit)
         else:
             templates = manager.list_templates(limit=limit)
-        
+
+        # Permission is actor-scoped, not template-scoped. Compute it once for
+        # the whole list so the Marketplace can render per-template affordances
+        # without an extra request or trusting client-side role names.
+        can_import = RBACService.check_permission(
+            current_user, Permission.WORKFLOW_MANAGE
+        )
+
         return [
             {
                 "template_id": t.template_id,
@@ -246,7 +253,8 @@ async def list_templates(category: Optional[str] = None, limit: int = 50, curren
                 "usage_count": t.usage_count,
                 "rating": t.rating,
                 "is_featured": t.is_featured,
-                "steps": [s.model_dump() if hasattr(s, 'model_dump') else s.__dict__ for s in t.steps]
+                "steps": [s.model_dump() if hasattr(s, 'model_dump') else s.__dict__ for s in t.steps],
+                "can_import": can_import,
             }
             for t in templates
         ]
