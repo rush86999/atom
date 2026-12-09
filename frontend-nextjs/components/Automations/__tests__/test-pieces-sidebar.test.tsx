@@ -237,6 +237,25 @@ describe('PiecesSidebar', () => {
     });
   });
 
+  it('never health-checks or offers a SaaS connection for native Atom AI', async () => {
+    fetchSpy.mockImplementation(async (url: unknown) => {
+      if (String(url).startsWith('/api/integrations/')) {
+        return jsonResponse({}, false); // would mark connected pieces unconnected
+      }
+      return jsonResponse([]);
+    });
+    render(<PiecesSidebar onSelectPiece={onSelectPiece} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Atom AI/ }));
+    expect(screen.getByText('Classify Text')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Connect Atom AI/i })).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith('/api/integrations/loop/health');
+    });
+    expect(fetchSpy).not.toHaveBeenCalledWith('/api/integrations/ai/health');
+  });
+
   it('uses the current browser bearer for the same-origin skills request',async()=>{
     window.localStorage.setItem('auth_token','controlled-browser-generation');
     try {

@@ -233,6 +233,28 @@ describe('ActionNode', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  test('does not health-check or show Connect for the native Atom AI action', async () => {
+    mockFetch.mockResolvedValue({ ok: false } as Response);
+    renderNode(ActionNode, {
+      data: { serviceId: 'ai', service: 'Atom AI', action: 'classify_text' },
+    });
+
+    expect(screen.getByText('Atom AI')).toBeInTheDocument();
+    expect(screen.getByText('classify_text')).toBeInTheDocument();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(screen.queryByText('Connect')).not.toBeInTheDocument();
+  });
+
+  test('recognizes a reopened Atom AI node by display name without serviceId', async () => {
+    mockFetch.mockResolvedValue({ ok: false } as Response);
+    renderNode(ActionNode, {
+      data: { service: 'Atom AI', action: 'classify_text' },
+    });
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(screen.queryByText('Connect')).not.toBeInTheDocument();
+  });
+
   test('test-step success shows duration and resets to idle after 3s', async () => {
     jest.useFakeTimers();
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({ duration_ms: 250 }) } as any);

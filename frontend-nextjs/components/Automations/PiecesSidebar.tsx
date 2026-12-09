@@ -21,6 +21,14 @@ export interface Piece {
     actions: PieceAction[];
     triggers: PieceTrigger[];
     connected?: boolean;
+    /**
+     * Whether this piece needs an Atom-hosted integration connection.
+     * Native runtimes that use workspace configuration inside Atom (for
+     * example Atom AI) set this to false. It is optional and defaults to the
+     * existing connection behavior so other native and third-party pieces are
+     * unaffected.
+     */
+    requiresConnection?: boolean;
 }
 
 // Import catalog types
@@ -561,6 +569,9 @@ const PIECES: Piece[] = [
         icon: Sparkles,
         color: '#7C3AED',
         category: 'ai',
+        // Runs inside Atom against the workspace-configured model; there is no
+        // SaaS integration to connect or health-check.
+        requiresConnection: false,
         triggers: [],
         actions: [
             {
@@ -666,6 +677,36 @@ const CATEGORY_LABELS: Record<string, string> = {
     real_estate: 'Real Estate',
     other: 'Other',
     openclaw: 'Agent Skills',
+};
+
+// Normalize catalog ids and persisted display names so reopened nodes can be
+// matched regardless of spacing, case, underscores or hyphens.
+const normalizePieceLookupKey = (value?: string): string =>
+    (value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+
+export const findNativePiece = (serviceId?: string): Piece | undefined => {
+    const key = normalizePieceLookupKey(serviceId);
+    if (!key) return undefined;
+    return PIECES.find((piece) =>
+        normalizePieceLookupKey(piece.id) === key ||
+        normalizePieceLookupKey(piece.name) === key
+    );
+};
+
+/**
+ * Native pieces default to the existing connection behavior. Pieces that run
+ * inside Atom with workspace configuration opt out through the catalog flag.
+ * Unknown/external pieces keep the existing behavior because no native policy
+ * applies to them.
+ */
+export const nativePieceRequiresConnection = (
+    ...serviceIds: Array<string | undefined>
+): boolean => {
+    const nativePieces = serviceIds
+        .map((serviceId) => findNativePiece(serviceId))
+        .filter((piece): piece is Piece => Boolean(piece));
+    if (nativePieces.length === 0) return true;
+    return nativePieces.every((piece) => piece.requiresConnection !== false);
 };
 
 // Generic native action lookup. External/bridge pieces are not present in
@@ -833,8 +874,12 @@ const PiecesSidebar: React.FC<PiecesSidebarProps> = ({ onSelectPiece, className 
     useEffect(() => {
         const checkConnections = async () => {
             const connected = new Set<string>();
-            // Only check local hardcoded pieces for health status for now
-            const piecesToCheck = PIECES.filter(piece => piece.id !== 'workflow_event').slice(0, 30);
+            // Only check local hardcoded pieces for health status for now.
+            // Native pieces that run inside Atom (Atom AI) opt out of the SaaS
+            // connection/health flow via the catalog flag.
+            const piecesToCheck = PIECES
+                .filter(piece => piece.id !== 'workflow_event' && piece.requiresConnection !== false)
+                .slice(0, 30);
             await Promise.all(
                 piecesToCheck.map(async (piece) => {
                     try {
@@ -990,8 +1035,10 @@ const PiecesSidebar: React.FC<PiecesSidebarProps> = ({ onSelectPiece, className 
                                                         </>
                                                     )}
 
-                                                    {/* Connect button if not connected */}
-                                                    {!isConnected && (
+                                                    {/* Connect button if not connected. Native pieces
+                                                        without an external connection (Atom AI) do
+                                                        not advertise a SaaS connection. */}
+                                                    {!isConnected && piece.requiresConnection !== false && (
                                                         <button
                                                             onClick={() => window.open(`/integrations/${piece.id}`, '_blank')}
                                                             className="w-full flex items-center justify-center gap-1 px-2 py-1.5 mt-1 text-xs text-blue-600 hover:bg-blue-50 rounded"

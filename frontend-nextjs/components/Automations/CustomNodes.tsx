@@ -3,6 +3,7 @@ import { Handle, Position } from 'reactflow';
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Play, GitBranch, Zap, Settings, PauseCircle, Code, MessageSquare, Mail, Globe, Clock, Activity, CheckCircle2, XCircle } from 'lucide-react';
+import { nativePieceRequiresConnection } from './PiecesSidebar';
 
 // Helper for Performance Mode Overlay
 const PerformanceBadge = ({ analytics }: { analytics: { duration: number; status: string; error?: string } }) => {
@@ -67,15 +68,22 @@ export const ActionNode = memo(function ActionNode({ data, isConnectable }: any)
         exponentialBackoff: true,
     };
 
-    // Check connection status on mount
+    // Check connection status on mount. Native pieces that run inside Atom
+    // (for example Atom AI) do not use an integration connection, so they must
+    // not probe a SaaS health endpoint or show a Connect affordance. Persisted
+    // nodes may identify the piece by serviceId or by display name.
+    const connectionService = data.serviceId || data.service;
+    const connectionRequired = nativePieceRequiresConnection(data.serviceId, data.service);
     React.useEffect(() => {
-        if (data.serviceId || data.service) {
-            const serviceId = (data.serviceId || data.service || '').toLowerCase().replace(/\s+/g, '');
-            fetch(`/api/integrations/${serviceId}/health`)
-                .then(res => setIsConnected(res.ok))
-                .catch(() => setIsConnected(false));
+        if (!connectionService || !connectionRequired) {
+            setIsConnected(null);
+            return;
         }
-    }, [data.serviceId, data.service]);
+        const serviceId = (connectionService || '').toLowerCase().replace(/\s+/g, '');
+        fetch(`/api/integrations/${serviceId}/health`)
+            .then(res => setIsConnected(res.ok))
+            .catch(() => setIsConnected(false));
+    }, [connectionService, connectionRequired]);
 
     // Test this step
     const handleTestStep = async () => {
@@ -152,8 +160,9 @@ export const ActionNode = memo(function ActionNode({ data, isConnectable }: any)
                         <Play className="w-4 h-4 shrink-0 text-green-500" />
                         <CardTitle className="truncate text-sm font-bold">{serviceName}</CardTitle>
                     </div>
-                    {/* Connection Status Indicator */}
-                    {isConnected !== null && (
+                    {/* Connection Status Indicator. Native workspace-backed
+                        pieces (Atom AI) never advertise a SaaS connection. */}
+                    {connectionRequired && isConnected !== null && (
                         isConnected ? (
                             <div className="flex items-center space-x-1">
                                 <div className="w-2 h-2 bg-green-500 rounded-full" />
