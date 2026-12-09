@@ -3298,7 +3298,11 @@ Return JSON matching the TaskAnalysis schema."""
         currency, unit = style
         if currency and not unit:
             check_currency, check_unit = check_style
-            if not check_currency:
+            if check_currency and not check_unit:
+                symbol = _CURRENCY_CODE_SYMBOLS.get(check_currency.upper())
+                if symbol and currency == symbol:
+                    return True
+            elif not check_currency:
                 symbol = _CURRENCY_CODE_SYMBOLS.get(check_unit.upper())
                 if symbol and currency == symbol:
                     return True

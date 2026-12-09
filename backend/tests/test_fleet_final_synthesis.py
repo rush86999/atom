@@ -2539,14 +2539,20 @@ WAREHOUSE_FALSE_EQUATION_MESSAGE = (
 )
 
 
-def test_false_standalone_addition_equation_is_replaced():
+@pytest.mark.parametrize("equation", [
+    "18,000 USD = 7,000 USD + 5,000 USD",
+    "$18,000 = $7,000 + $5,000",
+])
+def test_false_standalone_addition_equation_is_replaced(equation):
+    message = WAREHOUSE_FALSE_EQUATION_MESSAGE.replace(
+        "18,000 USD = 7,000 USD + 5,000 USD", equation)
     reply, metadata = FleetAdmiral._reconcile_synthesis_text(
-        WAREHOUSE_OVERHEAD_TASK, WAREHOUSE_FALSE_EQUATION_MESSAGE)
+        WAREHOUSE_OVERHEAD_TASK, message)
 
     assert metadata == {
         "checked": True, "corrected": True, "residual": 6000,
         "conditional": False}
-    assert "18,000 USD = 7,000 USD + 5,000 USD" not in reply
+    assert equation not in reply
     assert "The monthly warehouse operating cost overrun is 18,000 USD." in reply
     assert "subtotal: 12,000 USD." in reply
     assert "Residual: 6,000 USD." in reply
