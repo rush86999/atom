@@ -21,11 +21,13 @@ The episode is deliberately narrow:
   qualified receipt -> TrainingPanel promote control -> INTERN -> fresh reload
   and DB/Notification readback.
 
-Controlled fixture disclosure: the agent's completed task/context and actual
-durable output records are seeded by this driver. They are a controlled
-fixture, NOT fresh model competence. No GraduationExam, HITL approval,
-qualification receipt, last_exam_id, promoted status or policy exception is
-seeded. The agent starts STUDENT with only experience preconditions.
+Controlled fixture disclosure: the agent's completed task/context, actual
+durable output records, and aggregate confidence score are seeded by this
+driver. The confidence fixture is 0.62, chosen to satisfy the separate
+self-directed floor independently of the ten controlled episodes; it is NOT
+fresh model competence. No GraduationExam, HITL approval, qualification
+receipt, last_exam_id, promoted status or policy exception is seeded. The
+agent starts STUDENT with only experience and confidence preconditions.
 
 No product code is edited. No model/provider/email/live-DB action is used.
 """
@@ -43,7 +45,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 # MUST be set before importing the guard/launcher.
 os.environ.setdefault(
@@ -86,12 +88,52 @@ def api_json(response: httpx.Response) -> dict:
     return body
 
 
+FIXTURE_AGENT_CONFIDENCE = 0.62
+
+
+def seed_agent_confidence(con: sqlite3.Connection, agent_id: str) -> dict:
+    """Write the controlled aggregate-confidence fixture on the agent row.
+
+    The readiness gate evaluates agent confidence separately from episode
+    history, so ten controlled episodes alone do not clear the self-directed
+    floor. The fixture value is written explicitly and reported in evidence.
+    """
+    cursor = con.execute(
+        "UPDATE agent_registry SET confidence_score=? "
+        "WHERE id=? AND status='student'",
+        (FIXTURE_AGENT_CONFIDENCE, agent_id),
+    )
+    if cursor.rowcount != 1:
+        raise RuntimeError(
+            "agent confidence fixture updated "
+            f"{cursor.rowcount} rows, expected 1")
+    stored = con.execute(
+        "SELECT confidence_score FROM agent_registry "
+        "WHERE id=? AND status='student'",
+        (agent_id,),
+    ).fetchone()
+    if not stored or stored[0] is None:
+        raise RuntimeError("agent confidence fixture was not stored")
+    stored_value = float(stored[0])
+    if abs(stored_value - FIXTURE_AGENT_CONFIDENCE) > 1e-9:
+        raise RuntimeError(
+            f"agent confidence fixture readback mismatch: {stored_value}")
+    return {
+        "value": FIXTURE_AGENT_CONFIDENCE,
+        "stored_value": stored_value,
+        "column": "confidence_score",
+        "note": "controlled fixture confidence; not model competence",
+    }
+
+
 def seed_controlled_work(db_path: Path, admin_id: str, agent_id: str,
                          nonce: str) -> dict:
-    """Seed only preconditions: completed task/output records.
+    """Seed only preconditions: work records and the confidence fixture.
 
-    Deliberately does NOT insert graduation_exams, hitl_actions, receipts,
-    last_exam_id, promoted status or any policy exception.
+    The aggregate confidence value is disclosed fixture state, not model
+    competence or a qualification/promotion exception. Deliberately does NOT
+    insert graduation_exams, hitl_actions, receipts, last_exam_id, promoted
+    status or any policy exception.
     """
     started = datetime.now(timezone.utc) - timedelta(days=1)
     exec_ids, episode_ids = [], []
@@ -178,6 +220,7 @@ def seed_controlled_work(db_path: Path, admin_id: str, agent_id: str,
                     exec_ids[0],
                 ),
             )
+            agent_confidence = seed_agent_confidence(con, agent_id)
     finally:
         con.close()
     return {
@@ -185,6 +228,7 @@ def seed_controlled_work(db_path: Path, admin_id: str, agent_id: str,
         "episode_ids": episode_ids,
         "artifact_id": artifact_id,
         "segment_id": segment_id,
+        "agent_confidence": agent_confidence,
         "note": "controlled fixture preconditions only; not model competence",
     }
 
@@ -715,8 +759,52 @@ def main() -> int:
             result["notification_id"] = graduation_notifications[0]["id"]
             result["promotion_history_id"] = history[0]["id"]
 
-            # Fresh UI reload must show the same durable result.
-            page.reload(wait_until="domcontentloaded")
+            # Fresh UI reload must show the durable INTERN promotion. The
+            # training panel then evaluates the next target (SUPERVISED) on
+            # its own: the prior INTERN receipt must not qualify that tier.
+            next_ready_path = f"/api/episodes/graduation/readiness/{agent_id}"
+
+            def _next_target_readiness(response):
+                parsed = urlparse(response.url)
+                return (
+                    response.request.method == "GET"
+                    and parsed.path == next_ready_path
+                    and parse_qs(parsed.query).get("target_maturity")
+                    == ["SUPERVISED"]
+                )
+
+            with page.expect_response(
+                    _next_target_readiness) as next_ready_info:
+                page.reload(wait_until="domcontentloaded")
+            next_ready_response = next_ready_info.value
+            next_ready_data = api_json(next_ready_response)
+            result["api"]["next_target_readiness"] = {
+                "method": next_ready_response.request.method,
+                "url": next_ready_response.url,
+                "status": next_ready_response.status,
+                "ready": next_ready_data.get("ready"),
+                "score": next_ready_data.get("score"),
+                "gaps": next_ready_data.get("gaps"),
+                "assessment": next_ready_data.get("assessment"),
+                "assessment_evidence_count": len(
+                    next_ready_data.get("assessment_evidence") or []),
+            }
+            if next_ready_response.status != 200:
+                raise RuntimeError(
+                    "next-target readiness failed: "
+                    f"{next_ready_response.status}")
+            # Top-level ready covers historical metrics; assessment
+            # qualification is reported separately via allowed/state.
+            next_assessment = next_ready_data.get("assessment") or {}
+            if next_assessment.get("allowed") is not False:
+                raise RuntimeError(
+                    "next-target assessment incorrectly allowed: "
+                    f"{next_assessment}")
+            if next_assessment.get("state") != "unresolved_scope":
+                raise RuntimeError(
+                    "next-target assessment is not unresolved_scope: "
+                    f"{next_assessment}")
+
             page.wait_for_selector('[data-testid="training-panel"]')
             page.wait_for_timeout(2500)
             tier_badge = page.locator('[data-testid="training-tier-badge"]')
@@ -731,8 +819,13 @@ def main() -> int:
             }
             if "intern" not in (result["ui"]["fresh_reload"]["tier_badge"] or "").lower():
                 raise RuntimeError("fresh UI reload did not show INTERN")
-            if result["ui"]["fresh_reload"]["state_title"] not in (None, "valid"):
-                raise RuntimeError("fresh UI reload state is not valid")
+            if result["ui"]["fresh_reload"]["state_title"] == "valid":
+                raise RuntimeError(
+                    "fresh UI reload reused the INTERN receipt for the next target")
+            if result["ui"]["fresh_reload"]["state_title"] != "unresolved_scope":
+                raise RuntimeError(
+                    "fresh UI reload is not in the safe unresolved state: "
+                    f"{result['ui']['fresh_reload']['state_title']!r}")
             if result["ui"]["fresh_reload"]["pending_copy"]:
                 raise RuntimeError("fresh UI reload shows stale pending copy")
             page.screenshot(
@@ -770,6 +863,8 @@ def main() -> int:
             "world": world_name,
             "agent_id": result.get("agent_id"),
             "canvas_id": result.get("canvas_id"),
+            "fixture_agent_confidence": (
+                result.get("seeded") or {}).get("agent_confidence"),
             "action_id": result.get("hitl_action_id"),
             "receipt_id": result.get("receipt_id"),
             "notification_id": result.get("notification_id"),
