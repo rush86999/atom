@@ -1056,6 +1056,75 @@ class WorkflowEngine:
                 return True
         return False
 
+    @staticmethod
+    def _prove_branch_completion(
+        step_status: Dict[str, str],
+        reverse_adjacency: Dict[str, List[Dict[str, Any]]],
+        branch_decisions: Dict[int, str],
+        conditional_ordinals: Dict[int, int],
+        conditional_edges: Dict[int, Dict[str, Any]],
+    ) -> bool:
+        """Prove that a branch run has no unselected work left to execute.
+
+        Only a pending non-root node may be pruned, and only when every
+        incoming edge is either a recorded ``NOT_MATCHED`` decision from a
+        completed source or comes from an already-proved pruned node. The
+        fixed point safely walks descendants without recursing through cycles.
+        A completed run additionally requires a recorded ``MATCHED`` edge whose
+        source and target are both completed. No step status is rewritten.
+        """
+        if not branch_decisions:
+            return False
+
+        roots = {
+            step_id for step_id in step_status
+            if not reverse_adjacency.get(step_id)
+        }
+        pruned = set()
+
+        def edge_is_unselected(conn):
+            source = conn.get("source")
+            if source in pruned:
+                return True
+            ordinal = conditional_ordinals.get(id(conn))
+            return (
+                ordinal is not None
+                and step_status.get(source) == "COMPLETED"
+                and branch_decisions.get(ordinal)
+                == ConditionOutcome.NOT_MATCHED.value
+            )
+
+        changed = True
+        while changed:
+            changed = False
+            for step_id, status in step_status.items():
+                if (status != "PENDING" or step_id in pruned
+                        or step_id in roots):
+                    continue
+                incoming = reverse_adjacency.get(step_id) or []
+                if incoming and all(
+                        edge_is_unselected(conn) for conn in incoming):
+                    pruned.add(step_id)
+                    changed = True
+
+        if any(
+            status != "COMPLETED" and step_id not in pruned
+            for step_id, status in step_status.items()
+        ):
+            return False
+
+        for ordinal, outcome in branch_decisions.items():
+            if outcome != ConditionOutcome.MATCHED.value:
+                continue
+            connection = conditional_edges.get(ordinal)
+            if not isinstance(connection, dict):
+                continue
+            if (step_status.get(connection.get("source")) == "COMPLETED"
+                    and step_status.get(connection.get("target"))
+                    == "COMPLETED"):
+                return True
+        return False
+
     async def _execute_workflow_graph(self, execution_id: str, workflow: Dict[str, Any], state: Dict[str, Any], ws_manager, user_id: str, start_time: datetime) -> None:
         """
         Execute workflow using graph traversal with conditional branching and parallel execution.
@@ -1111,10 +1180,11 @@ class WorkflowEngine:
 
         # Track evaluated conditional connections in local memory only. Each
         # decision is keyed by the edge's ordinal in the frozen snapshot
-        # connection list; it never feeds activation, joins, completion or
-        # resume.
+        # connection list. At terminal readback, these decisions can prove
+        # why an unselected path has no completed steps.
         branch_decisions: Dict[int, str] = {}
         conditional_ordinals: Dict[int, int] = {}
+        conditional_edges: Dict[int, Dict[str, Any]] = {}
         if isinstance(frozen_connections, list):
             used_ordinals = set()
             for conn in graph["connections"]:
@@ -1123,6 +1193,7 @@ class WorkflowEngine:
                         used_ordinals.add(index)
                         if isinstance(conn, dict) and conn.get("condition"):
                             conditional_ordinals[id(conn)] = index
+                            conditional_edges[index] = conn
                         break
 
         def record_branch_decision(conn, outcome):
@@ -1416,6 +1487,14 @@ class WorkflowEngine:
                 }
 
             completed = all(status == "COMPLETED" for status in step_status.values())
+            if not completed and frozen_connections is not None:
+                # Admitted event graphs can deliberately leave one side of a
+                # branch unselected. Only use the decisions already recorded
+                # against exact frozen ordinals; missing/uncertain evidence
+                # keeps the run PARTIAL. Step statuses are never rewritten.
+                completed = self._prove_branch_completion(
+                    step_status, reverse_adjacency, branch_decisions,
+                    conditional_ordinals, conditional_edges)
             if completed:
                 async with state_lock:
                     if branch_evidence is None:

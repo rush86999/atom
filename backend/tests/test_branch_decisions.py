@@ -146,3 +146,179 @@ def test_export_refuses_invalid_branch_decisions(decisions):
         _export_event_receipt_contract(_event_row(decisions))
     assert error.value.status_code == 409
     assert error.value.detail["error"] == "event_branch_decisions_invalid"
+
+
+def test_export_omits_absent_pruned_step_without_claiming_success():
+    contract = _export_event_receipt_contract(_event_row(
+        [{"ordinal": 1, "outcome": "not_matched"}],
+        step_ids=["trigger", "a"]))
+    assert [step["step_id"] for step in contract["steps"]] == [
+        "trigger", "a"]
+    assert contract["branch_decisions"] == [{
+        "ordinal": 1,
+        "connection_id": "edge-1",
+        "source": "a",
+        "target": "b",
+        "outcome": "not_matched",
+    }]
+
+
+def _branch_proof(step_status, connections, decisions):
+    reverse = {step_id: [] for step_id in step_status}
+    for connection in connections:
+        reverse[connection["target"]].append(connection)
+    ordinals = {
+        id(connection): index
+        for index, connection in enumerate(connections)
+        if connection.get("condition")
+    }
+    edges = {
+        index: connection
+        for index, connection in enumerate(connections)
+        if connection.get("condition")
+    }
+    return WorkflowEngine._prove_branch_completion(
+        step_status, reverse, decisions, ordinals, edges)
+
+
+def test_proven_not_matched_branch_prunes_descendants():
+    connections = [
+        {"source": "root", "target": "classify"},
+        {"source": "classify", "target": "route",
+         "condition": "${classify.result.result.matched}"},
+        {"source": "classify", "target": "review",
+         "condition": "not ${classify.result.result.matched}"},
+        {"source": "review", "target": "review_log"},
+    ]
+    assert _branch_proof(
+        {
+            "root": "COMPLETED",
+            "classify": "COMPLETED",
+            "route": "COMPLETED",
+            "review": "PENDING",
+            "review_log": "PENDING",
+        },
+        connections,
+        {1: "matched", 2: "not_matched"},
+    ) is True
+
+
+def test_unproven_cycle_stays_partial_without_hanging():
+    connections = [
+        {"source": "root", "target": "taken",
+         "condition": "${input.taken}"},
+        {"source": "root", "target": "left",
+         "condition": "${input.left}"},
+        {"source": "left", "target": "right"},
+        {"source": "right", "target": "left"},
+    ]
+    assert _branch_proof(
+        {
+            "root": "COMPLETED",
+            "taken": "COMPLETED",
+            "left": "PENDING",
+            "right": "PENDING",
+        },
+        connections,
+        {0: "matched", 1: "not_matched"},
+    ) is False
+
+
+def test_join_with_all_unselected_incoming_is_pruned_after_sources():
+    connections = [
+        {"source": "root", "target": "taken",
+         "condition": "${input.taken}"},
+        {"source": "root", "target": "left",
+         "condition": "${input.left}"},
+        {"source": "root", "target": "right",
+         "condition": "${input.right}"},
+        {"source": "left", "target": "join"},
+        {"source": "right", "target": "join"},
+    ]
+    assert _branch_proof(
+        {
+            "root": "COMPLETED",
+            "taken": "COMPLETED",
+            "left": "PENDING",
+            "right": "PENDING",
+            "join": "PENDING",
+        },
+        connections,
+        {0: "matched", 1: "not_matched", 2: "not_matched"},
+    ) is True
+
+
+def test_mixed_active_and_pruned_incoming_join_is_not_completed():
+    connections = [
+        {"source": "root", "target": "chosen"},
+        {"source": "root", "target": "unselected",
+         "condition": "${input.take_other}"},
+        {"source": "chosen", "target": "join",
+         "condition": "${input.join}"},
+        {"source": "unselected", "target": "join"},
+        {"source": "chosen", "target": "done",
+         "condition": "${input.done}"},
+    ]
+    assert _branch_proof(
+        {
+            "root": "COMPLETED",
+            "chosen": "COMPLETED",
+            "unselected": "PENDING",
+            "join": "PENDING",
+            "done": "COMPLETED",
+        },
+        connections,
+        {1: "not_matched", 2: "matched", 4: "matched"},
+    ) is False
+
+
+def test_unavailable_or_missing_evidence_stays_partial():
+    connections = [
+        {"source": "root", "target": "classify"},
+        {"source": "classify", "target": "route",
+         "condition": "${classify.result.result.category} == 'procurement'"},
+        {"source": "classify", "target": "review",
+         "condition": "not ${classify.result.result.matched}"},
+    ]
+    assert _branch_proof(
+        {
+            "root": "COMPLETED",
+            "classify": "COMPLETED",
+            "route": "PENDING",
+            "review": "COMPLETED",
+        },
+        connections,
+        {1: "unavailable", 2: "matched"},
+    ) is False
+
+
+def test_root_only_no_match_has_no_matched_edge_to_completed_step():
+    connections = [
+        {"source": "root", "target": "route",
+         "condition": "${input.take_route}"},
+    ]
+    assert _branch_proof(
+        {"root": "COMPLETED", "route": "PENDING"},
+        connections,
+        {0: "not_matched"},
+    ) is False
+
+
+def test_failed_source_cannot_prune_its_descendants():
+    connections = [
+        {"source": "root", "target": "chosen",
+         "condition": "${input.take_chosen}"},
+        {"source": "chosen", "target": "broken"},
+        {"source": "broken", "target": "descendant",
+         "condition": "${input.take_descendant}"},
+    ]
+    assert _branch_proof(
+        {
+            "root": "COMPLETED",
+            "chosen": "COMPLETED",
+            "broken": "FAILED",
+            "descendant": "PENDING",
+        },
+        connections,
+        {0: "matched", 2: "not_matched"},
+    ) is False
