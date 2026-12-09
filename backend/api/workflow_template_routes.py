@@ -167,12 +167,23 @@ async def create_template(
             "tags": request.tags,
             "steps": [
                 {
-                    "step_id": step.get("step_id", f"step_{i}"),
+                    # TemplateStep.step_id declares the "id" alias, so accept
+                    # it here too. Otherwise an incoming "id" is replaced by a
+                    # positional fallback and depends_on references to it fail.
+                    "step_id": step.get("step_id", step.get("id", f"step_{i}")),
                     "name": step.get("name", f"Step {i}"),
                     "description": step.get("description", ""),
                     "step_type": step.get("step_type", "agent_execution"),
                     "parameters": step.get("parameters", []),
-                    "depends_on": step.get("depends_on", [])
+                    "depends_on": step.get("depends_on", []),
+                    **{
+                        field: step[field]
+                        for field in (
+                            "service", "action", "condition",
+                            "estimated_duration", "is_optional", "retry_config",
+                        )
+                        if field in step
+                    },
                 }
                 for i, step in enumerate(request.steps)
             ]
