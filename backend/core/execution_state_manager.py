@@ -14,7 +14,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import case, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1008,30 +1008,54 @@ class ExecutionStateManager:
         The check is part of the SQL update so two workers cannot race between
         reading the status and writing it.
 
+        Terminal statuses also record ``completed_at`` atomically with the
+        same UTC timestamp used for ``updated_at``. Repeating the same terminal
+        status preserves an already-recorded completion time (including a
+        legacy NULL) instead of backfilling one, while a genuine retry back to
+        a nonterminal status clears the stale completion metadata.
+
         Returns ``True`` when the conditional UPDATE matched a row. ``False``
         means the write was rejected (for example the row is already
         ``CANCELLED``): callers must not publish or announce the status change
         they attempted. Older/fake managers that return ``None`` remain
         compatible; only an explicit ``False`` is a rejection.
         """
+        normalized_status = str(status or "").strip().upper()
+        is_terminal = normalized_status in {
+            "COMPLETED", "PARTIAL", "FAILED", "CANCELLED",
+        }
+        now = datetime.now(timezone.utc)
+
         async with get_async_db_session() as db:
             statement = update(WorkflowExecution).where(
                 WorkflowExecution.execution_id == execution_id
             )
-            if str(status or "").strip().upper() != "CANCELLED":
+            if normalized_status != "CANCELLED":
                 statement = statement.where(
                     func.coalesce(
                         func.upper(WorkflowExecution.status), ""
                     ) != "CANCELLED"
                 )
-            result = await db.execute(
-                statement.values(
-                    status=status,
-                    error=error,
-                    version=WorkflowExecution.version + 1,
-                    updated_at=datetime.now(timezone.utc)
+            values = {
+                "status": status,
+                "error": error,
+                "version": WorkflowExecution.version + 1,
+                "updated_at": now,
+            }
+            if is_terminal:
+                values["completed_at"] = case(
+                    (
+                        func.upper(WorkflowExecution.status)
+                        == normalized_status,
+                        WorkflowExecution.completed_at,
+                    ),
+                    else_=now,
                 )
-            )
+            else:
+                # A retry moved the row back to a live status; do not leave a
+                # completion time from its previous terminal attempt behind.
+                values["completed_at"] = None
+            result = await db.execute(statement.values(**values))
             await db.commit()
             rowcount = getattr(result, "rowcount", 0)
             return bool(rowcount and rowcount > 0)

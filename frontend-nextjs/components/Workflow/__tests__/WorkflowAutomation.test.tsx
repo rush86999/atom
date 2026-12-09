@@ -2639,4 +2639,384 @@ describe('WorkflowAutomation', () => {
     const button = await screen.findByRole('button', { name: /download results/i });
     expect(button).toBeDisabled();
   });
+
+  test('exposes an accessible View execution details control', async () => {
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+
+    const detailButtons = await screen.findAllByRole('button', {
+      name: 'View execution details',
+    });
+    expect(detailButtons).toHaveLength(3);
+    fireEvent.click(detailButtons[0]);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: /execution details/i })
+      ).toBeInTheDocument();
+      expect(screen.getByText(/execution id: e1/i)).toBeInTheDocument();
+    });
+  });
+
+  test('shows plain-language connector outcomes in step results and lets uncertainty win', async () => {
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'outcome-e1',
+                workflow_id: 'w1',
+                status: 'completed',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 3,
+                total_steps: 3,
+                results: {
+                  accepted_step: {
+                    status: 'completed',
+                    service: 'outlook',
+                    action: 'send_email',
+                    result: {
+                      provider_accepted: true,
+                      effect_uncertain: false,
+                    },
+                    timestamp: '2024-01-01T00:00:01Z',
+                    execution_method: 'service_registry',
+                  },
+                  uncertain_step: {
+                    status: 'completed',
+                    service: 'outlook',
+                    action: 'send_email',
+                    result: {
+                      provider_accepted: true,
+                      effect_uncertain: true,
+                    },
+                    timestamp: '2024-01-01T00:00:02Z',
+                    execution_method: 'service_registry',
+                  },
+                  neutral_step: {
+                    status: 'completed',
+                    service: 'outlook',
+                    action: 'send_email',
+                    result: {
+                      provider_accepted: false,
+                      effect_uncertain: false,
+                    },
+                    timestamp: '2024-01-01T00:00:03Z',
+                    execution_method: 'service_registry',
+                  },
+                },
+              },
+            ],
+          })
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    await screen.findByText('completed');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'View execution details' })
+    );
+
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /step: accepted_step/i })
+    );
+    let labels = await within(dialog).findAllByTestId('step-outcome-label');
+    expect(labels).toHaveLength(1);
+    expect(within(labels[0]).getByText('Provider accepted')).toBeInTheDocument();
+    expect(
+      within(labels[0]).queryByText(/effect uncertain/i)
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /step: uncertain_step/i })
+    );
+    labels = within(dialog).getAllByTestId('step-outcome-label');
+    expect(labels).toHaveLength(2);
+    const uncertain = labels.find((label) =>
+      within(label).queryByText('Effect uncertain')
+    );
+    expect(uncertain).toBeDefined();
+    expect(
+      within(uncertain!).queryByText(/provider accepted/i)
+    ).not.toBeInTheDocument();
+    expect(
+      within(uncertain!).getByText(/outcome uncertain/i)
+    ).toBeInTheDocument();
+
+    // A completed status with no positive outcome flags must not invent a
+    // provider outcome.
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /step: neutral_step/i })
+    );
+    expect(within(dialog).getAllByTestId('step-outcome-label')).toHaveLength(2);
+  });
+
+  test('ignores deeply nested flag-shaped data in step results', async () => {
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'nested-outcome-e1',
+                workflow_id: 'w1',
+                status: 'completed',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 1,
+                results: {
+                  nested_step: {
+                    status: 'completed',
+                    service: 'outlook',
+                    action: 'send_email',
+                    result: {
+                      supplied_input: {
+                        provider_accepted: true,
+                        effect_uncertain: true,
+                      },
+                      items: [
+                        {
+                          provider_accepted: true,
+                          effect_uncertain: true,
+                        },
+                      ],
+                    },
+                    timestamp: '2024-01-01T00:00:01Z',
+                    execution_method: 'service_registry',
+                  },
+                },
+              },
+            ],
+          })
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    await screen.findByText('completed');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'View execution details' })
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /step: nested_step/i })
+    );
+    await within(dialog).findByText('Captured State');
+
+    // Nested objects/arrays may be user-supplied payload, not connector proof.
+    expect(
+      within(dialog).queryByTestId('step-outcome-label')
+    ).not.toBeInTheDocument();
+  });
+
+  test('labels a completed event execution download as a run receipt', async () => {
+    const exportRequests: string[] = [];
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'evt_run_123',
+                workflow_id: 'w1',
+                status: 'completed',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 1,
+              },
+            ],
+          })
+        )
+      ),
+      rest.get(
+        '/api/v1/workflows/workflows/executions/evt_run_123/export',
+        (req, res, ctx) => {
+          exportRequests.push(req.url.toString());
+          return res(
+            ctx.status(200),
+            ctx.set('Content-Type', 'application/json'),
+            ctx.set(
+              'Content-Disposition',
+              'attachment; filename="workflow-w1-run-evt_run_123.json"'
+            ),
+            ctx.body('{"schema":"atom.workflow.execution-result.v1"}')
+          );
+        }
+      )
+    );
+
+    const createObjectURL = jest.fn(() => 'blob:event-receipt');
+    const revokeObjectURL = jest.fn();
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(window.URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    });
+    let downloadedName = '';
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloadedName = this.download;
+      });
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    await screen.findByText('completed');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'View execution details' })
+    );
+
+    const button = await screen.findByRole('button', {
+      name: 'Download run receipt',
+    });
+    expect(button).not.toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Download results' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(exportRequests).toHaveLength(1);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+    });
+    expect(exportRequests[0]).toContain(
+      '/api/v1/workflows/workflows/executions/evt_run_123/export'
+    );
+    expect(downloadedName).toBe('workflow-w1-run-evt_run_123.json');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:event-receipt');
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Results downloaded' })
+    );
+
+    clickSpy.mockRestore();
+  });
+
+  test('allows a partial event run receipt but keeps an ordinary partial download disabled', async () => {
+    const exportRequests: string[] = [];
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'evt_partial_123',
+                workflow_id: 'w1',
+                status: 'partial',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+              {
+                execution_id: 'partial_123',
+                workflow_id: 'w1',
+                status: 'partial',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+            ],
+          })
+        )
+      ),
+      rest.get(
+        '/api/v1/workflows/workflows/executions/evt_partial_123/export',
+        (req, res, ctx) => {
+          exportRequests.push(req.url.toString());
+          return res(
+            ctx.status(200),
+            ctx.set('Content-Type', 'application/json'),
+            ctx.set(
+              'Content-Disposition',
+              'attachment; filename="workflow-w1-run-evt_partial_123.json"'
+            ),
+            ctx.body('{"schema":"atom.workflow.execution-result.v1"}')
+          );
+        }
+      )
+    );
+
+    const createObjectURL = jest.fn(() => 'blob:partial-event-receipt');
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    const partialStatuses = await screen.findAllByText('partial');
+    expect(partialStatuses).toHaveLength(2);
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'View execution details' })[0]
+    );
+
+    const eventButton = await screen.findByRole('button', {
+      name: 'Download run receipt',
+    });
+    expect(eventButton).not.toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Download results' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(eventButton);
+
+    await waitFor(() => {
+      expect(exportRequests).toHaveLength(1);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+    });
+    expect(exportRequests[0]).toContain(
+      '/api/v1/workflows/workflows/executions/evt_partial_123/export'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'View execution details' })[1]
+    );
+    const ordinaryButton = await screen.findByRole('button', {
+      name: 'Download results',
+    });
+    expect(ordinaryButton).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Download run receipt' })
+    ).not.toBeInTheDocument();
+
+    clickSpy.mockRestore();
+  });
 });

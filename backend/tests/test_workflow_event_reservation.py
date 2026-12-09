@@ -15,6 +15,7 @@ SQLite file.
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime
 import json
 import os
 import sys
@@ -109,6 +110,18 @@ async def _fetch_all(session_factory):
     async with session_factory() as session:
         result = await session.execute(select(WorkflowExecution))
         return result.scalars().all()
+
+
+async def _seed_execution(session_factory, execution_id):
+    async with session_factory() as session:
+        session.add(WorkflowExecution(
+            execution_id=execution_id,
+            workflow_id="test-workflow",
+            status="PENDING",
+            input_data=json.dumps({}),
+            created_at=datetime.utcnow(),
+        ))
+        await session.commit()
 
 
 def test_reserve_persists_event_inputs_admission_context_scope_and_owner(event_db):
@@ -495,3 +508,58 @@ def test_duplicate_with_different_stored_receipt_is_rejected(event_db):
     assert first[1] is True
     assert len(rows) == 1
     assert _json_value(rows[0].input_data)["receipt"] == "A"
+
+
+@pytest.mark.asyncio
+async def test_completion_repeat_and_nonterminal_retry(event_db):
+    manager = ExecutionStateManager()
+    execution_id = _event_id("completion")
+    await _seed_execution(event_db, execution_id)
+
+    assert await manager.update_execution_status(execution_id, "COMPLETED") is True
+    completed = await _fetch_row(event_db, execution_id)
+    assert completed.completed_at is not None
+    assert completed.completed_at == completed.updated_at
+
+    # Make the recorded value distinct so a repeat can prove preservation.
+    async with event_db() as session:
+        await session.execute(
+            update(WorkflowExecution)
+            .where(WorkflowExecution.execution_id == execution_id)
+            .values(completed_at=datetime(2001, 2, 3, 4, 5, 6))
+        )
+        await session.commit()
+
+    recorded_completion = (await _fetch_row(event_db, execution_id)).completed_at
+    assert recorded_completion is not None
+
+    assert await manager.update_execution_status(execution_id, "COMPLETED") is True
+    repeated = await _fetch_row(event_db, execution_id)
+    assert repeated.completed_at == recorded_completion
+
+    # A genuine retry back to a live status clears stale completion metadata.
+    assert await manager.update_execution_status(execution_id, "RUNNING") is True
+    retried = await _fetch_row(event_db, execution_id)
+    assert retried.status == "RUNNING"
+    assert retried.completed_at is None
+
+
+@pytest.mark.asyncio
+async def test_cancelled_keeps_completion_and_rejects_late_write(event_db):
+    manager = ExecutionStateManager()
+    execution_id = _event_id("cancelled")
+    await _seed_execution(event_db, execution_id)
+
+    assert await manager.update_execution_status(execution_id, "CANCELLED") is True
+    cancelled = await _fetch_row(event_db, execution_id)
+    assert cancelled.completed_at is not None
+    assert cancelled.completed_at == cancelled.updated_at
+    cancelled_at = cancelled.completed_at
+    cancelled_version = cancelled.version
+
+    # The authoritative cancellation SQL condition rejects the late write.
+    assert await manager.update_execution_status(execution_id, "COMPLETED") is False
+    unchanged = await _fetch_row(event_db, execution_id)
+    assert unchanged.status == "CANCELLED"
+    assert unchanged.completed_at == cancelled_at
+    assert unchanged.version == cancelled_version
