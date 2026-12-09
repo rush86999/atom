@@ -1446,6 +1446,20 @@ class ToolPlan(BaseModel):
     # bodies (a body containing "message_id:" prose would poison parsing).
     _result_meta: Dict[str, Any] = PrivateAttr(default_factory=dict)
 
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _normalize_null_reason(cls, v: Any) -> Any:
+        # Small models emit ``"reason": null`` when they have nothing to add
+        # (live Ollama response: valid plan, ``reason=null``). The field is a
+        # str with an existing "" default, so null means "absent" — but a bare
+        # str validator rejects it and Instructor retries the identical plan
+        # with a larger prompt until the planner's 120s budget is gone. Map
+        # ONLY None to the default; leave every other value untouched so the
+        # field stays ``str`` and malformed non-string data is still rejected.
+        if v is None:
+            return ""
+        return v
+
     @field_validator("mentioned_date", mode="before")
     @classmethod
     def _normalize_mentioned_date(cls, v: Any) -> Optional[str]:
