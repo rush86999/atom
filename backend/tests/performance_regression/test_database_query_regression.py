@@ -122,20 +122,26 @@ def test_db_episode_filter_query(benchmark, db_session, check_regression):
     db_session.add(agent)
     db_session.commit()
 
-    # Create 50 episodes for this agent
+    # Create 50 episodes for this agent using the current AgentEpisode schema.
     episodes = []
     for i in range(50):
         episode = Episode(
             id=f"perf_test_episode_{i}_{uuid4()}",
             agent_id=agent_id,
+            tenant_id="default",
             workspace_id="default",
-            status="COMPLETED",
-            title=f"Performance Test Episode {i}",
-            summary={"test": f"episode_{i}"}
+            maturity_at_time="autonomous",
+            outcome="success",
+            success=True,
+            status="completed",
+            task_description=f"Performance Test Episode {i}",
+            metadata_json={"test": f"episode_{i}"}
         )
         episodes.append(episode)
         db_session.add(episode)
     db_session.commit()
+
+    expected_episode_ids = {episode.id for episode in episodes}
 
     def query_episodes():
         # Filter episodes by agent_id
@@ -150,8 +156,10 @@ def test_db_episode_filter_query(benchmark, db_session, check_regression):
     # Check regression: should not be >20% slower than baseline
     check_regression(benchmark.stats.stats.mean, "db_episode_filter", threshold=0.2)
 
-    # Verify query succeeded
+    # Verify all 50 rows persisted and the query returned only this agent's IDs
     assert len(result) == 50
+    assert {episode.id for episode in result} == expected_episode_ids
+    assert all(episode.agent_id == agent_id for episode in result)
 
 
 @pytest.mark.benchmark(group="database-query")

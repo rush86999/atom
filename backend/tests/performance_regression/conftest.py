@@ -23,6 +23,18 @@ from typing import Dict, Any
 import pytest
 
 
+# Metrics where a larger value is an improvement. Every other metric,
+# including all latency metrics (measured in seconds), is lower-is-better.
+# Direction is determined by metric name, never by the magnitude of the value:
+# subsecond latencies such as 0.100s are still lower-is-better.
+HIGHER_IS_BETTER_METRICS = frozenset({"cache_hit_rate"})
+
+
+def _is_higher_better(metric_name: str) -> bool:
+    """Return True when larger values improve the given metric."""
+    return metric_name in HIGHER_IS_BETTER_METRICS
+
+
 @pytest.fixture(scope="session")
 def performance_baseline() -> Dict[str, float]:
     """
@@ -100,8 +112,10 @@ def check_regression(performance_baseline: Dict[str, float]) -> callable:
 
         Note:
             - Skips check if no baseline exists (first run)
-            - Fails if current_value > baseline * (1 + threshold)
-            - For hit rates (higher is better), inverts the check
+            - Direction comes from the metric name, not from the value's magnitude
+            - Lower-is-better metrics fail if current_value > baseline * (1 + threshold)
+            - Higher-is-better metrics fail if current_value < baseline * (1 - threshold)
+            - Values exactly at the threshold are accepted
         """
         if metric_name not in performance_baseline:
             # No baseline - skip check (first run or new metric)
@@ -109,10 +123,8 @@ def check_regression(performance_baseline: Dict[str, float]) -> callable:
 
         baseline = performance_baseline[metric_name]
 
-        # Detect if this is a hit rate (higher is better)
-        # Hit rates are typically 0-1, latencies are >0
-        if baseline <= 1.0 and current_value <= 1.0:
-            # Hit rate - check for degradation (lower is worse)
+        if _is_higher_better(metric_name):
+            # Higher is better - check for degradation (lower is worse)
             regression_threshold = baseline * (1 - threshold)
             if current_value < regression_threshold:
                 percent_change = ((current_value - baseline) / baseline) * 100
@@ -122,7 +134,7 @@ def check_regression(performance_baseline: Dict[str, float]) -> callable:
                     f"change: {percent_change:.1f}%)"
                 )
         else:
-            # Latency - check for increase (higher is worse)
+            # Lower is better - check for increase (higher is worse)
             regression_threshold = baseline * (1 + threshold)
             if current_value > regression_threshold:
                 percent_change = ((current_value - baseline) / baseline) * 100
@@ -165,18 +177,18 @@ def update_baseline_on_improvement(
         bool: True if baseline should be updated
 
     Note:
-        For hit rates (higher is better), checks if current > baseline * (1 + threshold)
-        For latencies (lower is better), checks if current < baseline * (1 - threshold)
+        Direction comes from the metric name, not from the value's magnitude.
+        For higher-is-better metrics, checks if current > baseline * (1 + threshold)
+        For lower-is-better metrics, checks if current < baseline * (1 - threshold)
     """
-    # Detect hit rate vs latency
-    if baseline_value <= 1.0 and current_value <= 1.0:
-        # Hit rate - improvement means higher value
+    if _is_higher_better(metric_name):
+        # Higher is better - improvement means a higher value
         improvement_threshold_value = baseline_value * (1 + improvement_threshold)
         return current_value > improvement_threshold_value
-    else:
-        # Latency - improvement means lower value
-        improvement_threshold_value = baseline_value * (1 - improvement_threshold)
-        return current_value < improvement_threshold_value
+
+    # Lower is better - improvement means a lower value
+    improvement_threshold_value = baseline_value * (1 - improvement_threshold)
+    return current_value < improvement_threshold_value
 
 
 class BaselineUpdater:

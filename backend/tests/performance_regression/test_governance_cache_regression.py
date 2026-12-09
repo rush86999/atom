@@ -165,7 +165,7 @@ def test_governance_cache_statistics(benchmark):
     Benchmark governance cache statistics retrieval.
 
     Target: <1ms P50 (statistics must be cheap to retrieve)
-    Operation: cache.get_statistics()
+    Operation: cache.get_stats()
     Verify: Statistics include hits, misses, hit_rate
 
     Note: No baseline check for this test (statistics is a diagnostic operation,
@@ -180,7 +180,7 @@ def test_governance_cache_statistics(benchmark):
         cache.get(f"agent_{i}", "action")
 
     def get_stats():
-        stats = cache.get_statistics()
+        stats = cache.get_stats()
         assert "hits" in stats
         assert "misses" in stats
         assert "hit_rate" in stats
@@ -188,10 +188,15 @@ def test_governance_cache_statistics(benchmark):
 
     stats = benchmark(get_stats)
 
-    # Verify statistics are available
-    assert stats["hits"] >= 0
-    assert stats["misses"] >= 0
-    assert 0 <= stats["hit_rate"] <= 1
+    # Verify the statistics reflect the initialized activity, not empty defaults
+    assert stats["size"] == 50
+    assert stats["max_size"] == 1000
+    assert stats["hits"] == 50
+    assert stats["misses"] == 0
+    assert stats["hit_rate"] == 100.0
+    assert stats["evictions"] == 0
+    assert stats["invalidations"] == 0
+    assert stats["ttl_seconds"] == 60
 
 
 class TestGovernanceCacheQualityTargets:
