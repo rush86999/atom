@@ -1,8 +1,8 @@
 # Audit Evidence & Correction Requests
 
-Status: implemented for F1/F2/F3/F6 of the audit/correction slice. F4
-(approval `modified_params` snapshot) and F5 (Learning history/reason) remain
-separate OPEN gaps and are NOT changed here.
+This guide covers audit evidence and correction requests. Approval parameter
+history and Learning revision history are available in their respective
+workflows. Section 7 tracks the remaining reviewer coverage.
 
 Research basis (narrow concepts only, no certification claim):
 
@@ -198,11 +198,15 @@ Not performed here (root/independent review must do it):
 - Screenshot/keyboard pass at mobile/desktop widths and screen-reader labels.
 - The documented `saas_audit_logs` tamper limitation (no hash chain) remains.
 
-## 7. Remaining gaps (separate owners)
+## 7. Approval and Learning history
 
-- **F4**: `intervention_service` still overwrites `HitlAction.params` in
-  place; the original reviewed snapshot is not preserved. Not touched here.
-- **F5**: Learning correction reason/history and four-eyes review remain with
-  the conversation-learning worker. Not touched here.
-- No regulated-compliance, e-signature, independent-reviewer, retention or
-  "certified complete" guarantee is made.
+- Approval decision history preserves the reviewed original and effective
+  parameters. Older records without an original snapshot report it as unknown.
+  [Approval parameter history](https://github.com/rush86999/atom/pull/990)
+- Learning revision history records the correction reason, actor, and
+  before-and-after values. The history remains available after confirmation and
+  promotion. [Learning correction history](https://github.com/rush86999/atom/pull/994)
+
+Audit Trail records correction requests and links to a review destination when
+the recorded event establishes that link. Distinct-reviewer coverage across
+correction workflows remains an acceptance item.
