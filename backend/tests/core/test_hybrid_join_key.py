@@ -69,87 +69,135 @@ async def test_sync_integration_stamps_join_key_into_lancedb():
 
 @pytest.mark.asyncio
 async def test_api_ingest_document_passes_doc_id_to_lancedb():
-    """API ingest must pass its uuid as doc_id so the LanceDB id matches the API id."""
+    """API ingest must pass the scoped content id as doc_id and return it."""
     import backend.api.document_routes as doc_routes
-    from uuid import uuid4
 
-    handler_calls: list = []
+    workspace_id = "ws-api-join"
+    tenant_id = "tenant-api-join"
+    content = "Some knowledge content about revenue."
 
     class FakeHandler:
-        def add_document(self, **kwargs):
-            handler_calls.append(kwargs)
-            return True
+        def get_document_by_id(self, table_name, doc_id):
+            return None
 
     class FakeUser:
         id = "u1"
         workspaces = []
 
-    from fastapi import HTTPException
+    current_user = FakeUser()
+    # Explicit synthetic scope: workspace resolution is FK-first, and the
+    # relationship may legitimately be empty.
+    current_user.workspace_id = workspace_id
+    current_user.tenant_id = tenant_id
 
-    request = MagicMock()
-    request.content = "Some knowledge content about revenue."
-    request.type = "text"
-    request.title = "revenue.md"
-    request.metadata = None
+    request = doc_routes.DocumentIngestRequest(
+        content=content,
+        type="text",
+        title="revenue.md",
+        metadata=None,
+    )
 
-    doc_id = str(uuid4())
     with (
         patch.object(doc_routes, "get_lancedb_handler", return_value=FakeHandler()),
-        patch("uuid.uuid4", return_value=doc_id),
+        # Current write seam: the route's _upsert_document helper imports
+        # upsert_document from core.vector_upsert at call time.
+        patch(
+            "core.vector_upsert.upsert_document",
+            new=AsyncMock(return_value="written"),
+        ) as upsert,
     ):
-        # Route is async + requires request/current_user; call the inner body via
-        # a lightweight stand-in to assert the doc_id param flows through.
-        from types import SimpleNamespace
+        resp = await doc_routes.ingest_document(
+            request, current_user=current_user)
 
-        route_fn = doc_routes.ingest_document
-        # The route is a FastAPI dependency-wrapped function; call with the
-        # prepared objects directly.
-        try:
-            resp = await route_fn(request, current_user=FakeUser())
-        except HTTPException as e:
-            # FakeHandler returns success, so this should not raise.
-            raise AssertionError(f"Unexpected HTTPException: {e.detail}") from e
+    expected_id = doc_routes._content_doc_key(
+        content, workspace_id=workspace_id, tenant_id=tenant_id)
 
-    assert handler_calls, "add_document was not called"
-    kwargs = handler_calls[0]
+    upsert.assert_awaited_once()
+    kwargs = upsert.call_args.kwargs
     # Upsert contract: user-submitted text has no external record id, so the
-    # CONTENT hash is the document identity — same content → same row id.
-    expected_id = doc_routes._content_doc_key("Some knowledge content about revenue.")
-    assert kwargs["doc_id"] == expected_id, "API ingest must pass its stable doc_id into LanceDB"
+    # CONTENT hash bound to the authenticated scope is the document identity.
+    assert kwargs["doc_id"] == expected_id, (
+        "API ingest must pass its scoped stable doc_id into LanceDB")
     assert kwargs["metadata"].get("doc_id") == expected_id
+    assert kwargs["workspace_id"] == workspace_id
     assert resp.id == expected_id
 
+    # Stable within a scope, and genuinely scoped: same text in another
+    # workspace or tenant is a different identity.
+    assert doc_routes._content_doc_key(
+        content, workspace_id=workspace_id, tenant_id=tenant_id) == expected_id
+    assert doc_routes._content_doc_key(
+        content, workspace_id="ws-other", tenant_id=tenant_id) != expected_id
+    assert doc_routes._content_doc_key(
+        content, workspace_id=workspace_id,
+        tenant_id="tenant-other") != expected_id
 
-def test_file_ingest_path_stamps_source_type_and_doc_id():
-    """The file-ingest path (no PG row) must stamp source_type:'file' + a doc_id.
 
-    Without this, file-ingested vector hits are unbridged and silently
-    unresolvable by documents.cat (no PG row to resolve against). Stamping
-    source_type:'file' lets the hybrid service flag them as bridged:false.
+@pytest.mark.asyncio
+async def test_file_ingest_path_stamps_source_type_and_doc_id():
+    """File ingestion must send a stable parent id + join-key stamps.
+
+    The connector/file path has a source-native external id, so its memory
+    identity is the deterministic, source-scoped parent id rather than a
+    per-content hash. The current chunk producer must receive that parent id
+    and metadata that lets hybrid search resolve the row
+    (``pg_document_id`` and ``source_type:'file'``).
     """
-    import re
-    from pathlib import Path
+    import hashlib
 
-    src_path = Path(__file__).resolve().parents[2] / "core" / "auto_document_ingestion.py"
-    src = src_path.read_text()
-    # The file-ingest upsert call (R84f: writes funnel through the shared
-    # content-aware upsert helper; source=f"{source}:{file_name}", no
-    # external_id). Workspace-aware handler (_handler), not memory_handler.
-    file_block = re.search(
-        r'await upsert_document\(\s*'
-        r'_handler,\s*'
-        r'table_name="documents",\s*'
-        r'text=text,\s*'
-        r'doc_id=_file_doc_id,\s*'
-        r'source=f"\{source\}:\{file_name\}"',
-        src, re.DOTALL,
-    )
-    assert file_block, "could not locate the file-ingest upsert_document call"
-    # _meta (with the stamps) is defined just above the upsert call.
-    window = src[max(0, file_block.start() - 1500):file_block.start() + 900]
-    assert '"source_type": "file"' in window, (
-        "file-ingest path must stamp source_type:'file' so hybrid search flags bridged:false"
-    )
-    assert "doc_id=" in window, (
-        "file-ingest path must pass doc_id= (stable id) so the LanceDB row is join-key-stamped"
-    )
+    from core.auto_document_ingestion import AutoDocumentIngestionService
+
+    workspace_id = "ws-file-join"
+    source = "google_drive"
+    external_id = "drive-file-1"
+    # Independent expression of the established `ext_<sha1(source:id)>` key.
+    expected_id = "ext_" + hashlib.sha1(
+        f"{source}:{external_id}".encode("utf-8")
+    ).hexdigest()[:24]
+
+    class FakeHandler:
+        def get_document_by_id(self, table_name, doc_id):
+            return None
+
+    with patch("core.lancedb_handler.get_lancedb_handler"):
+        service = AutoDocumentIngestionService(workspace_id=workspace_id)
+    service.memory_handler = FakeHandler()
+    service.redactor = None
+    # The mirror is best-effort DB hygiene; this test is about the vector
+    # write contract, so keep it out of the real database.
+    service._mirror_pg_row = MagicMock()
+
+    with patch(
+        "core.vector_upsert.upsert_document_chunks",
+        new=AsyncMock(return_value="written"),
+    ) as upsert:
+        first = await service.process_file_bytes(
+            content=b"Quarterly revenue grew 20 percent.",
+            file_name="report.txt",
+            source=source,
+            user_id="u1",
+            external_id=external_id,
+        )
+        second = await service.process_file_bytes(
+            content=b"Revised quarterly revenue grew 25 percent.",
+            file_name="report.txt",
+            source=source,
+            user_id="u1",
+            external_id=external_id,
+        )
+
+    assert first["status"] == "ingested", first
+    assert second["status"] == "ingested", second
+    assert upsert.await_count == 2
+    for call in upsert.call_args_list:
+        kwargs = call.kwargs
+        assert kwargs["doc_id"] == expected_id, (
+            "file ingestion must use the stable source-scoped parent id")
+        assert kwargs["metadata"].get("pg_document_id") == expected_id, (
+            "file ingestion must stamp the join key so hybrid search can "
+            "resolve the row")
+        assert kwargs["metadata"].get("source_type") == "file"
+        assert kwargs["workspace_id"] == workspace_id
+
+    # The parent identity is independent of the content revision.
+    assert first["doc_id"] == second["doc_id"] == expected_id

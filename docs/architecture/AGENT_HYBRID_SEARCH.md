@@ -1,12 +1,13 @@
 # Agent Hybrid Search — BM25 + Vector RRF (Multi-Source)
 
 > **Status:** Phase 1 (documents leg) shipped. The agent's `documents.search`
-> is now a real hybrid search engine: BM25 (FTS5/tsvector) + vector (LanceDB)
+> is now a real hybrid search engine: BM25 (FTS5) / `ts_rank_cd` (tsvector) +
+> vector (LanceDB)
 > fused by Reciprocal Rank Fusion (RRF, k=60). Additional legs (episodes,
 > turn_facts, reasoning-steps) + `_react_step` auto-injection are named
 > follow-ups on the same architecture.
 >
-> **Last Updated:** Aug 8, 2026
+> **Last Updated:** Dec 8, 2026
 > **Related code:** `core/hybrid_search/` (package), `core/action_registry.py`
 > **Cross-references:** [`KNOWLEDGE_VFS.md`](./KNOWLEDGE_VFS.md)
 
@@ -16,8 +17,12 @@
 
 - `documents.search` was hand-weighted substring matching (`"lexical_ranked"`) —
   no semantic retrieval, no BM25. It now fuses **two real legs** via RRF:
-  - **Lexical**: BM25 over FTS5 (SQLite) / tsvector+GIN (Postgres)
-  - **Vector**: 1536-dim OpenAI embeddings → LanceDB ANN
+  - **Lexical**: BM25 over FTS5 (SQLite) / `ts_rank_cd` over generated
+    tsvector+GIN (Postgres)
+  - **Vector**: embeddings from the active provider (`EMBEDDING_PROVIDER`;
+    default `fastembed`, whose default model is 384-dim; when OpenAI is
+    selected, its default model is `text-embedding-3-small`, 1536-dim,
+    configurable via `OPENAI_EMBEDDING_MODEL`) → LanceDB ANN
 - The LanceDB vector store and Postgres documents were **disconnected silos**
   (timestamp ID vs UUID). A join-key bridge (`pg_document_id` stamped at ingest)
   lets vector hits resolve to `documents.cat` VFS paths.
@@ -29,14 +34,19 @@
   (`source="communication"`, hydrated from the comms record — bridge, don't
   copy). Env-gated via `MEMORY_CONVERSATIONS_LEG` (default on), skipped under
   a document-source filter. Mode label gains `+conversations`.
-- **Ops notes**: the FTS5 tables come from migration
-  `20260808_add_documents_fts` — on long-lived installs created via
-  `create_all`, apply the migration SQL manually (tables + backfill + sync
-  triggers) or the lexical leg silently falls back to ILIKE (which is now
-  token-based, not full-query-string). The vector column is sized to the
-  active embedding provider (384 for fastembed — the default), not a fixed
-  1536. The comms leg needs sentence-transformers (torch) for its 768-dim
-  embeddings; without it the leg degrades to empty.
+- **Ops notes**: the FTS5 tables originate in migration
+  `20260808_add_documents_fts` and are provisioned at startup (`fts_bootstrap`:
+  create table + backfill + sync triggers, including repair of the pre-repair
+  unqualified trigger bodies). If they are missing at query time, the lexical
+  leg makes a best-effort repair (`lexical_ranker._try_self_heal_fts` →
+  `fts_bootstrap.ensure_documents_fts_for_session`). The token-based ILIKE
+  fallback (not full-query-string) has several causes — e.g. stopword-only
+  queries, a missing bind, or unavailable FTS/tsvector — not only failed
+  provisioning. The vector column is sized to the active embedding provider
+  (384 for the default FastEmbed model; 1536 when OpenAI
+  `text-embedding-3-small` is selected), not a fixed 1536. The comms leg needs
+  sentence-transformers (torch) for its 768-dim embeddings; without it the leg
+  degrades to empty.
 
 ## The three discoverability goals (and where each stands)
 
@@ -55,14 +65,20 @@ VFS cites the line.
 documents.search(query)
   └─ DocumentsHybridSearch.search(query)
        ├─ Lexical leg: search_documents_lexical(db, query)
-       │    └─ BM25 over ingested_documents_fts + knowledge_documents_fts
-       │       (FTS5 external-content + triggers, SQLite; tsvector+GIN, Postgres)
-       │       Falls back to ILIKE if FTS tables absent.
+       │    ├─ SQLite: BM25 over ingested_documents_fts + knowledge_documents_fts
+       │    │    (FTS5 external-content + triggers)
+       │    └─ Postgres: ts_rank_cd over generated tsvector + GIN
+       │       ILIKE fallback for stopword-only queries, missing bind, or
+       │       unavailable FTS/tsvector.
        ├─ Vector leg: LanceDBHandler.search("documents", query)
-       │    └─ 1536-dim OpenAI embedding → ANN over LanceDB documents table
-       │       Vector hit id = PG doc id (via join-key bridge) → VFS-citable
+       │    └─ embedding from the active provider (default FastEmbed model
+       │       384-dim; OpenAI text-embedding-3-small 1536-dim by default,
+       │       overridable via OPENAI_EMBEDDING_MODEL) → ANN
+       │       Vector hits resolve to a PG id by exact id, metadata.pg_document_id,
+       │       or a <doc_id>::cN chunk's parent → VFS-citable; unresolved hits
+       │       stay in the results as bridged:false
        └─ RRF fusion (k=60): rrf(d) = Σ 1/(60 + rank_i) across both legs
-            └─ Hydrate from PG (drop/count unbridged hits)
+            └─ Hydrate from PG (unbridged hits kept and counted)
 ```
 
 ### RRF over weighted-average
@@ -79,26 +95,38 @@ The LanceDB `documents` table and Postgres `IngestedDocument`/`KnowledgeDocument
 were disconnected: LanceDB used `str(timestamp)` as the id; Postgres used
 `"doc_<ts>"` (or a UUID). No join key existed.
 
-**Fix:** generate the PG id *before* the LanceDB write and pass it as `doc_id=`,
-so the LanceDB row id equals the PG row id. Stamp `metadata.pg_document_id` +
-`source_type` for filtering/audit. Three ingest paths covered:
-- **Adapter-ingest** (`auto_document_ingestion.py:587`) — `source_type:"ingested"`
-- **API-ingest** (`api/document_routes.py`) — passes `doc_id` directly
-- **File-ingest** (`auto_document_ingestion.py:434`) — `source_type:"file"` (no PG row → flagged `bridged:false`)
+**Fix:** assign the document id *before* the LanceDB write and pass it as
+`doc_id=`, so the LanceDB row id equals the PG row id where a PG row exists.
+Stamp `metadata.pg_document_id` + `source_type` for filtering/audit. The three
+ingest paths differ:
+
+- **Adapter-ingest** (`auto_document_ingestion.py:1999`) — allocates the PG id
+  up front and stamps `source_type:"ingested"`.
+- **Pasted text `/ingest`** (`api/document_routes.py:874`) — stamps a scoped
+  content identity (`_content_doc_key(content, workspace_id, tenant_id)`) and
+  is snapshot-only: it creates no authoritative SQL row, so there is no SQL
+  hydration and the hit stays unbridged.
+- **File-ingest** (`auto_document_ingestion.py:1689`) — stamps the parent
+  `pg_document_id` + `source_type:"file"` and attempts a best-effort SQL mirror
+  (`_mirror_pg_row`, line 1741). When the mirror succeeds the hit hydrates
+  normally; only unresolved hits stay `bridged:false`.
 
 **Backfill** (`scripts/backfill_lancedb_join_keys.py`): stamps pre-bridge rows
-via two heuristic legs (external_id match; source+file_name+time-window). Stamps
-metadata only — does NOT rewrite the id column (LanceDB is append-only).
+via two heuristic legs in `backfill_matcher.match_pg_row` — an exact
+`metadata.external_id` match, then `metadata.file_name` (narrowed by
+`metadata.integration_id` when present) with the earliest-created PG row
+winning. The matcher has no `source` or time-window leg. Stamps metadata only —
+does NOT rewrite the id column (LanceDB is append-only).
 
 ## Degradation ladder
 
 | Condition | Label | Behavior |
 |---|---|---|
 | Both legs return results | `bm25_vector_rrf` | Full hybrid fusion |
-| Vector leg empty (no LanceDB/embeddings) | `lexical_only` | BM25 results only |
+| Vector leg empty (no LanceDB/embeddings) | `lexical_only` | Lexical results only |
 | Lexical leg empty | `semantic_only` | Vector results only |
 | Both empty | `no_results` | Empty list |
-| Vector hit has no PG row (unbridged) | (counted in `stats.unbridged_hits`) | Dropped from results, counted |
+| Vector hit has no PG row (unbridged) | (no label change; counted in `stats.unbridged_hits`) | Returned with `bridged:false` and a title from LanceDB metadata |
 
 Never raises — every failure degrades to a labeled empty/partial result.
 
@@ -121,8 +149,10 @@ Each is a new `*SearchLeg` class registered into the same RRF service:
 
 ## Verification
 
-- `test_hybrid_join_key.py` (3) — join-key bridge across all 3 ingest paths.
-- `test_lexical_ranker.py` (8) — FTS5 BM25 ranking + ILIKE fallback.
-- `test_documents_hybrid.py` (7) — RRF fusion, degradation ladder, unbridged counting.
-- `test_hybrid_backfill_matcher.py` (4) — backfill join-key matcher legs.
-- `test_documents_search_wired.py` (3) — action wiring, label, flag-off parity.
+Test coverage lives in:
+
+- [`test_hybrid_join_key.py`](../../backend/tests/core/test_hybrid_join_key.py) — join-key stamps across adapter, pasted-text, and file ingest paths.
+- [`test_lexical_ranker.py`](../../backend/tests/core/test_lexical_ranker.py) — FTS5 BM25 ranking + ILIKE fallback.
+- [`test_documents_hybrid.py`](../../backend/tests/core/test_documents_hybrid.py) — RRF fusion, resolution/hydration, degradation ladder, unbridged counting.
+- [`test_hybrid_backfill_matcher.py`](../../backend/tests/core/test_hybrid_backfill_matcher.py) — backfill matcher legs.
+- [`test_documents_search_wired.py`](../../backend/tests/core/test_documents_search_wired.py) — action wiring, label, flag-off parity.
