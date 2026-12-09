@@ -113,6 +113,7 @@ def main():
     out.mkdir(); world.mkdir()
     office_probe = os.environ.get('ATOM_RESTORE_OFFICE_FILE_PROBE') == '1'
     vector_probe = os.environ.get('ATOM_RESTORE_VECTOR_PROBE') == '1'
+    concurrent_probe = os.environ.get('ATOM_RESTORE_CONCURRENT_PROBE') == '1'
     require(not (office_probe and vector_probe), 'Run storage qualifications separately')
     executed_source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     require(executed_source == os.environ['GITHUB_SHA'], 'Workflow/source identity mismatch')
@@ -128,6 +129,8 @@ def main():
     endpoint_thread = None
     require(not promotion or not (pitr or office_probe or vector_probe),
             'Run standby promotion separately')
+    require(not concurrent_probe or not (pitr or promotion or office_probe or vector_probe),
+            'Run concurrent writes separately')
     container = None
     host_port = None
     run_id, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
@@ -266,11 +269,12 @@ def main():
             try: app.wait(timeout=15)
             except subprocess.TimeoutExpired: app.kill(); app.wait(timeout=10)
             app = None
-    def request(method, path, body=None, token=None, content_type='application/json'):
+    def request(method, path, body=None, token=None, content_type='application/json',
+                target_port=None):
         headers = {'Content-Type': content_type}
         if token:
             headers['Authorization'] = 'Bearer ' + token
-        conn = HTTPConnection('127.0.0.1', port, timeout=20)
+        conn = HTTPConnection('127.0.0.1', target_port or port, timeout=20)
         try:
             conn.request(method, path, body=body, headers=headers)
             response = conn.getresponse()
@@ -278,8 +282,9 @@ def main():
         finally:
             conn.close()
 
-    def http(method, path, body=None, token=None):
-        status, raw = request(method, path, json.dumps(body) if body is not None else None, token)
+    def http(method, path, body=None, token=None, target_port=None):
+        status, raw = request(method, path, json.dumps(body) if body is not None else None, token,
+                              target_port=target_port)
         try:
             value = json.loads(raw)
         except ValueError:
@@ -317,20 +322,19 @@ def main():
         require(bool(hashes), 'Vector snapshot has no files')
         return hashes
 
-    def ok(method, path, body=None, token=None, expected=(200,)):
-        status, value = http(method, path, body, token)
+    def ok(method, path, body=None, token=None, expected=(200,), target_port=None):
+        status, value = http(method, path, body, token, target_port=target_port)
         require(status in expected, 'Public route refused: ' + method + ' ' + path + ' status=' + str(status))
         return value
-    def start(database, label):
-        nonlocal app, port
+    def spawn(database, label):
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0)); listener.listen(128)
-        port = listener.getsockname()[1]
+        listen_port = listener.getsockname()[1]
         env = environment(database)
         # Existing canonical startup test gate, not an auth/DB dependency override.
         # PYTEST_VERSION alone leaves models_registration's optional imports intact.
         env['PYTEST_VERSION'] = 'hosted-restore-qualification'
-        env['PORT'] = str(port)
+        env['PORT'] = str(listen_port)
         env['ATOM_RESTORE_LISTEN_FD'] = str(listener.fileno())
         fixture_bootstrap = ''
         if vector_probe:
@@ -342,27 +346,157 @@ def main():
             )
         log = world/(label+'.log'); logs.append(log)
         with log.open('wb') as handle:
-            app = subprocess.Popen([sys.executable, '-c', CHILD_GUARD + fixture_bootstrap + "import uvicorn; uvicorn.run('main_api_app:app', host='127.0.0.1', port=int(os.environ['PORT']), fd=int(os.environ['ATOM_RESTORE_LISTEN_FD']))"],
+            process = subprocess.Popen([sys.executable, '-c', CHILD_GUARD + fixture_bootstrap + "import uvicorn; uvicorn.run('main_api_app:app', host='127.0.0.1', port=int(os.environ['PORT']), fd=int(os.environ['ATOM_RESTORE_LISTEN_FD']))"],
                 cwd=ROOT/'backend', env=env, stdout=handle, stderr=subprocess.STDOUT, pass_fds=(listener.fileno(),))
         listener.close()
-        report['process_pids'].append(app.pid)
+        report['process_pids'].append(process.pid)
         end = time.monotonic()+90
         while time.monotonic()<end:
-            require(app.poll() is None, 'API process exited before readiness')
+            require(process.poll() is None, 'API process exited before readiness')
             try:
-                status, _ = http('GET','/health')
-                if status == 200: return
+                status, _ = http('GET','/health',target_port=listen_port)
+                if status == 200: return process, listen_port
             except (OSError, HTTPException): pass
             time.sleep(.5)
+        if process.poll() is None:
+            process.terminate()
+            try: process.wait(timeout=15)
+            except subprocess.TimeoutExpired: process.kill(); process.wait(timeout=10)
         raise RuntimeError('Canonical API readiness deadline')
-    def login():
-        value = ok('POST','/api/auth/login', {'username':email,'password':password})
+    def start(database, label):
+        nonlocal app, port
+        app, port = spawn(database, label)
+    def login(target_port=None):
+        value = ok('POST','/api/auth/login', {'username':email,'password':password},
+                   target_port=target_port)
         token = value.get('access_token') or (value.get('data') or {}).get('access_token')
         require(isinstance(token,str) and token, 'Login confirmation missing')
         return token
-    def scope(token):
-        value=ok('GET','/api/auth/me',token=token)
+    def scope(token, target_port=None):
+        value=ok('GET','/api/auth/me',token=token, target_port=target_port)
         return {key:value.get(key) for key in ['id','workspace_id','tenant_id','role']}
+    def qualify_concurrent(principal):
+        import concurrent.futures
+        global STAGE
+        stop()
+        active = []
+
+        def terminate(processes):
+            for process in processes:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=10)
+
+        try:
+            STAGE = 'concurrent_writes_start_listeners'
+            first, first_port = spawn(SOURCE, 'concurrent-api-first')
+            active.append(first)
+            second, second_port = spawn(SOURCE, 'concurrent-api-second')
+            active.append(second)
+            require(first_port != second_port, 'Concurrent listeners must be independent')
+            first_token = login(first_port)
+            second_token = login(second_port)
+            require(scope(first_token, first_port) == principal, 'First API principal changed')
+            require(scope(second_token, second_port) == principal, 'Second API principal changed')
+            require(scope(first_token, second_port) == principal, 'First token rejected by second API')
+            require(scope(second_token, first_port) == principal, 'Second token rejected by first API')
+            clients, per_client = 4, 12
+            measured = clients * per_client
+            require(measured == 48, 'Measured create bound must be 48')
+            lanes = [
+                (first_port, second_port, first_token, second_token) if index % 2 == 0
+                else (second_port, first_port, second_token, first_token)
+                for index in range(clients)
+            ]
+            require({lane[0] for lane in lanes} == {first_port, second_port},
+                    'Both listeners must accept authenticated writes')
+            require(all(lane[0] != lane[1] for lane in lanes),
+                    'Every measured write must be read cross-process')
+            def client(index, write_port, read_port, write_token, read_token):
+                rows = []
+                for number in range(per_client):
+                    title = 'Concurrent Canvas ' + str(index) + ' ' + str(number)
+                    created = ok('POST', '/api/canvas',
+                                 {'title': title, 'canvas_type': 'markdown'},
+                                 token=write_token, target_port=write_port)
+                    canvas_id = created['canvas_id']
+                    view = ok('GET', '/api/canvas/' + canvas_id, token=read_token,
+                              target_port=read_port)
+                    require(view['canvas_id'] == canvas_id and view['title'] == title
+                            and view['canvas_type'] == 'markdown'
+                            and view['action_type'] == 'create',
+                            'Cross-process Canvas readback mismatch')
+                    rows.append({'id': canvas_id, 'title': title,
+                                 'audit_id': view['audit_id']})
+                return rows
+            STAGE = 'concurrent_writes_measure'
+            samples = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=clients) as pool:
+                futures = [pool.submit(client, index, *lane)
+                           for index, lane in enumerate(lanes)]
+                for future in futures:
+                    samples.extend(future.result())
+            require(len(samples) == measured and len({row['id'] for row in samples}) == measured
+                    and len({row['audit_id'] for row in samples}) == measured,
+                    'Concurrent measured Canvas/audit identity incomplete')
+            terminate(active)
+            active.clear()
+            STAGE = 'concurrent_writes_restart'
+            first_after, first_after_port = spawn(SOURCE, 'concurrent-api-restarted-first')
+            active.append(first_after)
+            second_after, second_after_port = spawn(SOURCE, 'concurrent-api-restarted-second')
+            active.append(second_after)
+            require(first_after_port != second_after_port, 'Restarted listeners must be independent')
+            first_after_token = login(first_after_port)
+            second_after_token = login(second_after_port)
+            require(scope(first_after_token, first_after_port) == principal
+                    and scope(second_after_token, second_after_port) == principal,
+                    'Restarted API principal changed')
+            for row in samples:
+                for target, token in ((first_after_port, first_after_token),
+                                      (second_after_port, second_after_token)):
+                    view = ok('GET', '/api/canvas/' + row['id'], token=token, target_port=target)
+                    require(view['canvas_id'] == row['id'] and view['title'] == row['title']
+                            and view['audit_id'] == row['audit_id'],
+                            'Restarted API lost a measured Canvas')
+            STAGE = 'concurrent_writes_audit'
+            audit_counts = json.loads(sql(SOURCE,
+                "SELECT coalesce(json_object_agg(canvas_id::text,total),'{}'::json) FROM "
+                "(SELECT canvas_id,count(*) AS total FROM public.canvas_audit "
+                "WHERE action_type='create' GROUP BY canvas_id) AS grouped;"))
+            require(all(audit_counts.get(str(row['id'])) == 1 for row in samples),
+                    'Exactly one create audit per Canvas required')
+            loads = [json.loads(line) for line in (world/'guard-loads.jsonl').read_text().splitlines()]
+            require(set(report['process_pids']).issubset({row['pid'] for row in loads}),
+                    'Guard-load PID proof missing')
+            report['concurrent_writes'] = {
+                'isolated_postgresql': True,
+                'independent_listeners': 2,
+                'shared_database': True,
+                'shared_jwt_configuration': True,
+                'authenticated_writes_on_both': True,
+                'clients': clients,
+                'measured_creates': len(samples),
+                'cross_process_immediate_reads': True,
+                'restarted_listeners': 2,
+                'all_canvas_ids_preserved': True,
+                'all_audit_ids_preserved': True,
+                'exactly_one_create_audit_per_canvas': True,
+            }
+            report['python_guard_loaded_api_pids'] = report['process_pids']
+            report.update(phase='passed',
+                scope='Controlled PostgreSQL 15 concurrent authenticated Canvas writes across two independent API listeners with restart readback')
+            report['limits'] = [
+                'Controlled disposable loopback PostgreSQL qualification using synthetic Canvas rows only.',
+                'Two short-lived Uvicorn listeners share one test database and signing configuration in the same test window; no soak or production throughput claim.',
+                'Structural identity and audit counts only; no Canvas content, credentials, or live data are published.',
+            ]
+        finally:
+            terminate(active)
     def qualify_pitr(info, principal, source_identity):
         global STAGE
         nonlocal host_port
@@ -829,6 +963,12 @@ def main():
             require(Path(workspace).name == workspace and workspace not in ('.', '..'),
                     'Unexpected workspace identifier')
             vector_dir = world / 'lance' / workspace
+        if concurrent_probe:
+            qualify_concurrent(principal)
+            print(json.dumps({'phase': report['phase'], 'source_prefix': report['source_prefix'],
+                              'concurrent_clients': report['concurrent_writes']['clients'],
+                              'measured_creates': report['concurrent_writes']['measured_creates']}))
+            return
         if not reconnect:
             stop()
         token = None
