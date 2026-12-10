@@ -1701,6 +1701,12 @@ async def update_canvas_content(
             details.pop("operation_id", None)
             details.pop("evidence_refs", None)
             details.pop("postconditions", None)
+            # agent_execution_id binds the exact action that wrote its row,
+            # like an OpenTelemetry execute-tool span — it is not canvas
+            # state. This update has no execution binding of its own, and
+            # none is inferred, so it must not inherit the previous action's.
+            # A later authoritative binding will use a separate field.
+            details.pop("agent_execution_id", None)
             details["content"] = content
             details["review_status"] = review_status
             if operation_id:
@@ -2069,6 +2075,10 @@ async def restore_canvas_version(
             new_details.pop("operation_id", None)
             new_details.pop("evidence_refs", None)
             new_details.pop("postconditions", None)
+            # Same action-level rule as update_canvas_content: a restore is a
+            # new action with no execution binding, so it must not inherit the
+            # previous action's agent_execution_id. None is inferred.
+            new_details.pop("agent_execution_id", None)
             new_details["content"] = content
             new_details["review_status"] = "accepted"
             if operation_id:
@@ -2904,6 +2914,10 @@ async def restore_deleted_canvas(
             details.pop("operation_id", None)
             details.pop("evidence_refs", None)
             details.pop("postconditions", None)
+            # Same action-level rule as update_canvas_content and
+            # restore_canvas_version: an undelete is a new action with no
+            # execution binding, and none is inferred.
+            details.pop("agent_execution_id", None)
             details["restored_from_delete"] = True
             details["tombstone_audit_id"] = str(latest.id)
             details["source_audit_id"] = str(source.id)
