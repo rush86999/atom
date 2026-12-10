@@ -28,6 +28,7 @@ if [ -d "venv" ]; then
 fi
 ADDITIONAL_ALLOWED_ORIGINS="${ADDITIONAL_ALLOWED_ORIGINS:-http://localhost:$FRONTEND_PORT,http://127.0.0.1:$FRONTEND_PORT}" \
 ALLOWED_HOSTS="${ALLOWED_HOSTS:-localhost,127.0.0.1,localhost:$BACKEND_PORT,127.0.0.1:$BACKEND_PORT,localhost:$FRONTEND_PORT,127.0.0.1:$FRONTEND_PORT,testserver}" \
+FRONTEND_URL="${FRONTEND_URL:-http://localhost:$FRONTEND_PORT}" \
 PYTHONPATH=..:. python -m uvicorn main_api_app:app --reload --port "$BACKEND_PORT" &
 BACKEND_PID=$!
 cd ..
