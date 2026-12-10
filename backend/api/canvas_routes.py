@@ -1993,6 +1993,12 @@ def _audit_summary(row, detail: Optional[dict] = None) -> str:
         return "Canvas deleted"
     if action == "submit":
         return "Form submitted"
+    if action == "mini_app_run":
+        prior = detail.get("prior_version")
+        new = detail.get("new_version")
+        if prior is not None and new is not None:
+            return f"Mini-app run (v{prior} → v{new})"
+        return "Mini-app run"
     return f"Canvas {action}"
 
 
