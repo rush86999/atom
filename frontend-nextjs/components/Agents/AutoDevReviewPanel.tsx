@@ -18,13 +18,16 @@ import { SkillReviewContext, SkillReviewIntent, reviewContext, sameReviewContext
    integration layer records on executions — WHICH tool keeps failing for
  *   this agent, before a proposed fix even exists.
  *
- * Self-fetching via GET /api/autodev/candidates?status=pending and
- * ?status=validated, plus GET /api/autodev/tool-errors. Pending items go
- * through /approve and /reject. A validated skill gets the separate explicit
- * typed /apply step only while its review binding still matches the current
- * material (apply_eligible === true); machine-validated or stale-binding
- * skills stay reviewable via approve/reject. The panel never runs the
- * proposed code.
+ * Self-fetching via GET /api/autodev/candidates?status=pending,
+ * ?status=validated and ?status=promoted, plus GET /api/autodev/tool-errors.
+ * Pending items go through /approve and /reject. A validated skill gets the
+ * separate explicit typed /apply step only while its review binding still
+ * matches the current material (apply_eligible === true); machine-validated or
+ * stale-binding skills stay reviewable via approve/reject. An applied
+ * (promoted) skill with replacement_eligible === true may draft a correction
+ * through /replacement; its current instructions stay active until a separate
+ * approve and apply, and the promoted read is optional so older backends never
+ * hide the rest of the panel. The panel never runs the proposed code.
  */
 
 type ApplicabilityDimension = { name: string; values: string[] };
@@ -141,6 +144,11 @@ interface Candidate {
   // no scope was recorded; a present summary is already validated by the
   // backend parser and must not be parsed again here.
   applicability_summary?: ApplicabilitySummary;
+  // Present on applied/promoted prompt lessons. The current instructions stay
+  // active while a reviewer drafts a replacement.
+  instructions?: string | null;
+  // Only an explicit true unlocks replacement drafting on a promoted skill.
+  replacement_eligible?: boolean;
 }
 
 interface Guidance {
@@ -170,6 +178,15 @@ function applyFailureMessage(error: any): string {
     return `Apply failed: ${error.message}`;
   }
   return "Apply refused — reload and review the current snapshot.";
+}
+
+/** Replacement failures stay visible without discarding the other panels. */
+function replacementFailureMessage(error: any): string {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  const nested = detail?.error?.message;
+  if (typeof nested === "string" && nested.trim()) return nested;
+  return "Replacement confirmation unavailable. Check the current applied lesson before retrying.";
 }
 
 interface AutoDevReviewPanelProps {
@@ -333,12 +350,87 @@ function ScopeEditor({
   );
 }
 
+/** Editorial draft for an applied lesson; it never approves or applies. */
+function ReplacementEditor({
+  candidate,
+  busy,
+  enabled,
+  onSubmit,
+  onCancel,
+}: {
+  candidate: Candidate;
+  busy: boolean;
+  enabled: boolean;
+  onSubmit: (instructions: string) => void;
+  onCancel: () => void;
+}) {
+  const [instructions, setInstructions] = useState("");
+  const valid = instructions.trim().length > 0;
+
+  return (
+    <div
+      className="rounded border bg-background/60 p-2 space-y-2"
+      data-testid="autodev-replacement-editor"
+    >
+      <p className="text-xs text-muted-foreground">
+        Submitting here only drafts a replacement. A separate approve and apply
+        is required; the current instructions stay active and nothing is
+        approved or applied automatically.
+      </p>
+      <label className="flex flex-col gap-1 text-xs">
+        <span>Corrected instructions</span>
+        <textarea
+          className="min-h-24 rounded border bg-transparent px-2 py-1 text-sm"
+          aria-label="Corrected instructions"
+          data-testid={`autodev-replacement-input-${candidate.id}`}
+          value={instructions}
+          onChange={(event) => setInstructions(event.target.value)}
+          placeholder="Describe the corrected lesson instructions"
+          disabled={busy || !enabled}
+        />
+      </label>
+      {!valid && (
+        <p className="text-xs text-red-600">
+          Enter corrected instructions to draft a replacement.
+        </p>
+      )}
+      {!enabled && (
+        <p className="text-xs text-muted-foreground">
+          Refresh to load the current applied lesson before drafting a
+          replacement.
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          disabled={busy || !enabled || !valid}
+          onClick={() => onSubmit(instructions)}
+          data-testid="autodev-replacement-submit"
+        >
+          Draft replacement
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={onCancel}
+          data-testid="autodev-replacement-cancel"
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function AutoDevReviewPanel({
   agentId,
   agentNames,
 }: AutoDevReviewPanelProps) {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [validatedSkills, setValidatedSkills] = useState<Candidate[]>([]);
+  const [promotedSkills, setPromotedSkills] = useState<Candidate[]>([]);
+  const [promotedUnavailable, setPromotedUnavailable] = useState(false);
   const [toolErrors, setToolErrors] = useState<ToolError[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -356,6 +448,14 @@ export function AutoDevReviewPanel({
   const [pendingScopeUpdate, setPendingScopeUpdate] =
     useState<ScopeUpdateIntent | null>(null);
   const [editingScopeId, setEditingScopeId] = useState<string | null>(null);
+  const [editingReplacementId, setEditingReplacementId] = useState<string | null>(null);
+  const [replacingId, setReplacingId] = useState<string | null>(null);
+  // Replacement operation identity is content-addressed per candidate: an
+  // explicit retry of the same draft reuses the original operation, while a
+  // changed draft gets a new one.
+  const replacementOpsRef = useRef<
+    Record<string, { instructions: string; operationId: string }>
+  >({});
   // Frames are read from the socket's `onMessage` listener rather than the
   // `lastMessage` state slot. That slot is ONE slot: a burst of frames inside a
   // single render commit produces one commit, so an effect keyed on it sees only
@@ -366,10 +466,11 @@ export function AutoDevReviewPanel({
   const guidanceReloadInFlight = useRef(false);
 
   // The list endpoint is status-scoped (default pending). Approved-but-not-
-  // applied skills are a separate status, so fetch both in the reviewer's
-  // scope instead of treating approval as permission to apply.
+  // applied skills and applied/promoted prompt lessons are separate statuses,
+  // so fetch each in the reviewer's scope instead of treating approval as
+  // permission to apply.
   const candidateUrl = useCallback(
-    (status: "pending" | "validated") => {
+    (status: "pending" | "validated" | "promoted") => {
       const params = new URLSearchParams({ status });
       if (agentId) params.set("agent_id", agentId);
       return `/api/autodev/candidates?${params.toString()}`;
@@ -403,6 +504,8 @@ export function AutoDevReviewPanel({
         pendingScopeUpdateRef.current = null;
         setPendingScopeUpdate(null);
         setEditingScopeId(null);
+        replacementOpsRef.current = {};
+        setEditingReplacementId(null);
       }
       reviewCtxRef.current = ctx;
       setReviewCtx(ctx);
@@ -419,6 +522,36 @@ export function AutoDevReviewPanel({
           (c) => c.kind === "skill" && c.status === "validated"
         )
       );
+      // Applied lesson replacement drafting is optional: an older backend may
+      // not expose status=promoted. That read must never hide the pending or
+      // validated panels, so its failure is contained here.
+      let promotedRows: Candidate[] | null = null;
+      try {
+        const promotedRes = await apiClient.get<{
+          data: { candidates: Candidate[]; count: number; review_context?: SkillReviewContext };
+        }>(candidateUrl("promoted"));
+        const promotedCtx = reviewContext(promotedRes.data?.data?.review_context);
+        if (ctx && promotedCtx && !sameReviewContext(promotedCtx, ctx)) {
+          promotedRows = null;
+        } else {
+          promotedRows = (promotedRes.data?.data?.candidates ?? []).filter(
+            (c) =>
+              c.kind === "skill" &&
+              c.status === "promoted" &&
+              c.replacement_eligible === true
+          );
+        }
+      } catch {
+        promotedRows = null;
+      }
+      if (promotedRows) {
+        setPromotedSkills(promotedRows);
+        setPromotedUnavailable(false);
+      } else {
+        // Keep any rows already on screen while making the unavailable read
+        // explicit; the rest of the panel remains fully usable.
+        setPromotedUnavailable(true);
+      }
       const g = await apiClient.get<{
         data: { guidance: Guidance[]; count: number };
       }>("/api/autodev/guidance");
@@ -615,6 +748,91 @@ export function AutoDevReviewPanel({
     setPendingScopeUpdate(intent);
     setEditingScopeId(null);
     await sendScopeUpdate(intent, ctx);
+  };
+
+  // Drafting a correction for an applied prompt lesson is deliberately not an
+  // approval or an application. The backend keeps the current instructions
+  // active and a separate approve + apply remains required.
+  const draftReplacement = async (
+    candidate: Candidate,
+    instructions: string
+  ) => {
+    if (
+      reviewLock.current ||
+      pendingReviewRef.current ||
+      pendingScopeUpdateRef.current
+    ) {
+      return;
+    }
+    const ctx = reviewCtxRef.current;
+    const trimmed = instructions.trim();
+    if (!ctx || !candidate.review_version) {
+      setError(
+        "Refresh to load the current applied lesson before drafting a replacement."
+      );
+      return;
+    }
+    if (!trimmed) {
+      setError("Enter corrected instructions before drafting a replacement.");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setReplacingId(candidate.id);
+    const previous = replacementOpsRef.current[candidate.id];
+    const operationId =
+      previous && previous.instructions === trimmed
+        ? previous.operationId
+        : `reviewed-skill-replacement:${newCreationOperationId()}`;
+    // Retrying the same content must reuse the original operation even after
+    // an unverified response; changing the content intentionally gets a new
+    // identity.
+    replacementOpsRef.current[candidate.id] = {
+      instructions: trimmed,
+      operationId,
+    };
+    try {
+      const response = await apiClient.post(
+        `/api/autodev/skills/${encodeURIComponent(candidate.id)}/replacement`,
+        {
+          instructions: trimmed,
+          expected_review_version: candidate.review_version,
+          operation_id: operationId,
+        },
+        { retry: false }
+      );
+      const data = response?.data?.data ?? response?.data;
+      if (
+        response?.data?.success === false ||
+        data?.candidate_id !== candidate.id ||
+        data?.verification !== "verified"
+      ) {
+        // Keep the editor, the applied lesson panel and the operation identity
+        // so the reviewer can retry the same draft idempotently.
+        setError(
+          "Replacement was not verified; nothing changed. Check the current applied lesson before retrying."
+        );
+        return;
+      }
+      delete replacementOpsRef.current[candidate.id];
+      setEditingReplacementId(null);
+      const refreshed = await load();
+      if (refreshed) {
+        setNotice(
+          "Replacement drafted. The current instructions are still active; a separate approve and apply is required."
+        );
+      } else {
+        setError(
+          "The replacement was verified, but the current list could not be refreshed. Reload to check it."
+        );
+      }
+    } catch (error: any) {
+      // Do not reload here: an unverified or failed draft must not clear or
+      // hide the existing review panels.
+      setError(replacementFailureMessage(error));
+    } finally {
+      setReplacingId(null);
+    }
   };
 
   const act = async (candidate: Candidate, action: "approve" | "reject") => {
@@ -944,6 +1162,92 @@ export function AutoDevReviewPanel({
                       </pre>
                     )}
                   </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Applied prompt lessons — draft corrections remain unapproved */}
+      {promotedUnavailable && promotedSkills.length === 0 && (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="autodev-promoted-unavailable"
+        >
+          Applied prompt lessons are unavailable right now. The rest of the
+          review panel is still shown.
+        </p>
+      )}
+      {promotedSkills.length > 0 && (
+        <div
+          className="space-y-2"
+          data-testid="autodev-promoted-skills"
+          aria-label="Applied prompt lessons with draft replacements"
+        >
+          <h4 className="text-sm font-semibold">Applied prompt lessons</h4>
+          <p className="text-xs text-muted-foreground">
+            Draft a correction while the current instructions stay active.
+            Drafting is not approval or application — a separate approve and
+            apply is required, and nothing happens automatically.
+          </p>
+          {promotedSkills.map((c) => {
+            const busy =
+              replacingId !== null ||
+              reviewBusy ||
+              !!pendingReview ||
+              !!pendingScopeUpdate;
+            const enabled = !!reviewCtx && !!c.review_version;
+            return (
+              <div
+                key={c.id}
+                className="rounded-md border border-blue-300 bg-blue-50 p-3 space-y-2 dark:border-blue-800 dark:bg-blue-950"
+                data-testid={`autodev-promoted-skill-${c.id}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Badge variant="secondary">Applied skill</Badge>
+                    <span className="min-w-0 break-words font-medium">
+                      {c.name}
+                    </span>
+                    <AgentName agentId={c.agent_id} agentNames={agentNames} />
+                  </div>
+                </div>
+                <div data-testid="autodev-replacement-current">
+                  <p className="text-xs text-muted-foreground">
+                    Current instructions (still active):
+                  </p>
+                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">
+                    {c.instructions?.trim()
+                      ? c.instructions
+                      : "No current instructions recorded."}
+                  </pre>
+                </div>
+                {editingReplacementId === c.id ? (
+                  <ReplacementEditor
+                    key={`${c.id}:${c.review_version ?? ""}`}
+                    candidate={c}
+                    busy={busy}
+                    enabled={enabled}
+                    onSubmit={(instructions) =>
+                      void draftReplacement(c, instructions)
+                    }
+                    onCancel={() => setEditingReplacementId(null)}
+                  />
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    data-testid={`autodev-replacement-start-${c.id}`}
+                    disabled={busy || !enabled}
+                    onClick={() => {
+                      setError(null);
+                      setNotice(null);
+                      setEditingReplacementId(c.id);
+                    }}
+                  >
+                    Draft correction
+                  </Button>
                 )}
               </div>
             );
